@@ -1,0 +1,23 @@
+[build-system]
+build-backend = "maturin"
+requires = ["maturin>=1.1,<2.0"]
+
+[project]
+name = "simforge"
+classifiers = [
+  "Programming Language :: Python",
+  "Programming Language :: Rust",
+  "License :: OSI Approved :: MIT License",
+  "License :: OSI Approved :: Apache Software License",
+  "Framework :: Robot Framework",
+]
+requires-python = ">=3.7"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.maturin]
+features = ["python", "pyo3/extension-module"]
+manifest-path = "simforge_py/Cargo.toml"
+python-source = "simforge_py/python"

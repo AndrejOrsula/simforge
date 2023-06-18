@@ -1,0 +1,17 @@
+[package]
+name = "simforge"
+authors.workspace = true
+categories.workspace = true
+description.workspace = true
+edition.workspace = true
+keywords.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+name = "simforge"
+path = "src/lib.rs"
+crate-type = ["rlib"]

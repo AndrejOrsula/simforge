@@ -1,0 +1,26 @@
+[package]
+name = "simforge_py"
+authors.workspace = true
+categories.workspace = true
+description.workspace = true
+edition.workspace = true
+keywords.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+pyo3 = { version = "0.19", optional = true, features = ["abi3-py37"] }
+simforge = { path = "../simforge" }
+
+[features]
+default = []
+python = ["pyo3"]
+
+[lib]
+name = "simforge"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+doc = false

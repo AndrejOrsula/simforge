@@ -1,0 +1,21 @@
+[workspace]
+members = [
+    # Core library
+    "simforge",
+    # CLI tool
+    "simforge_cli",
+    # Python module
+    "simforge_py",
+]
+
+[workspace.package]
+authors = ["Andrej Orsula <orsula.andrej@gmail.com>"]
+categories = ["science::robotics", "simulation"]
+description = "Procedural Environments for Robot Learning"
+edition = "2021"
+keywords = ["machine-learning", "robotics", "simulation", "space"]
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/AndrejOrsula/simforge"
+rust-version = "1.56"
+version = "0.1.0"

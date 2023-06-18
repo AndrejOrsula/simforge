@@ -1,0 +1,7 @@
+{
+	"name": "simforge",
+	"build": {
+		"context": "..",
+		"dockerfile": "../Dockerfile"
+	}
+}
