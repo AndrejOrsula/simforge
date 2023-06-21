@@ -48,6 +48,7 @@ env/
 ENV/
 venv.bak/
 venv/
+!**/env/
 
 ## ROS 2 & Colcon
 build/

@@ -11,6 +11,32 @@ repository.workspace = true
 rust-version.workspace = true
 version.workspace = true
 
+[dependencies]
+futures = { workspace = true, optional = true }
+nalgebra = { workspace = true }
+num-traits = { workspace = true }
+pyo3 = { workspace = true, optional = true }
+simforge_format = { path = "../simforge_format" }
+
+bevy = { version = "0.10", optional = true }
+gz = { version = "0.3", optional = true }
+mujoco-rust = { version = "0.0.6", optional = true }
+r2r = { version = "0.7", optional = true }
+rerun = { version = "0.7", optional = true }
+zenoh = { version = "0.7.2-rc", optional = true }
+
+[features]
+default = []
+
+bevy = ["dep:bevy"]
+blender = ["simforge_format/blend", "dep:pyo3"]
+gazebo = ["simforge_format/sdf", "dep:gz"]
+isaac_sim = ["simforge_format/sdf"]
+mujoco = ["simforge_format/mjcf", "dep:mujoco-rust"]
+rerun = ["dep:rerun"]
+ros2 = ["dep:r2r", "dep:futures"]
+zenoh = ["dep:zenoh"]
+
 [lib]
 name = "simforge"
 path = "src/lib.rs"

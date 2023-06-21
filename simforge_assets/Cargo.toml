@@ -1,0 +1,20 @@
+[package]
+name = "simforge_assets"
+authors.workspace = true
+categories.workspace = true
+description.workspace = true
+edition.workspace = true
+keywords.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+simforge = { path = "../simforge" }
+
+[lib]
+name = "simforge_assets"
+path = "src/lib.rs"
+crate-type = ["rlib"]

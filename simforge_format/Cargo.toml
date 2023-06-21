@@ -1,0 +1,38 @@
+[package]
+name = "simforge_format"
+authors.workspace = true
+categories.workspace = true
+description.workspace = true
+edition.workspace = true
+keywords.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+blend = { version = "0.8", optional = true }
+gltf = { version = "1.0", optional = true }
+mujoco-rust = { version = "0.0.6", optional = true }
+urdf-rs = { version = "0.7", optional = true }
+usd = { version = "0.0.9", optional = true }
+
+
+[features]
+default = []
+
+blend = ["dep:blend"]
+gltf = ["dep:gltf"]
+mjcf = ["dep:mujoco-rust"]
+sdf = ["urdf"]
+urdf = ["dep:urdf-rs"]
+usd = ["dep:usd"]
+
+
+[lib]
+name = "simforge_format"
+path = "src/lib.rs"
+crate-type = ["rlib"]
