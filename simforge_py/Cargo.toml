@@ -16,7 +16,7 @@ pyo3 = { workspace = true, optional = true }
 simforge = { path = "../simforge" }
 
 [features]
-default = []
+default = ["python"]
 python = ["pyo3"]
 
 [lib]

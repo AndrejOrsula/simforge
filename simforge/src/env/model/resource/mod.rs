@@ -1,6 +1,8 @@
+#[cfg(feature = "blender")]
 pub mod blender;
 pub mod dataset;
 
+#[cfg(feature = "blender")]
 pub use blender::{BlenderGeometryNodes, BlenderProject};
 pub use dataset::{Dataset, LocalDataset, OnlineDataset};
 

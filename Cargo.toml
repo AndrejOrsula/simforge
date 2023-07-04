@@ -31,5 +31,5 @@ anyhow = { version = "1.0" }
 futures = { version = "0.3" }
 nalgebra = { version = "0.32" }
 num-traits = { version = "0.2" }
-pyo3 = { version = "0.19", features = ["abi3-py37"] }
+pyo3 = { version = "0.19", features = ["abi3-py37", "anyhow"] }
 thiserror = { version = "1.0" }

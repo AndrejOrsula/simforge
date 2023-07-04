@@ -15,7 +15,7 @@ version.workspace = true
 futures = { workspace = true, optional = true }
 nalgebra = { workspace = true }
 num-traits = { workspace = true }
-pyo3 = { workspace = true, optional = true }
+pyo3 = { workspace = true, optional = true , features = ["auto-initialize"]}
 simforge_format = { path = "../simforge_format" }
 
 bevy = { version = "0.10", optional = true }
@@ -26,10 +26,10 @@ rerun = { version = "0.7", optional = true }
 zenoh = { version = "0.7.2-rc", optional = true }
 
 [features]
-default = []
+default = ["blender"]
 
 bevy = ["dep:bevy"]
-blender = ["simforge_format/blend", "dep:pyo3"]
+blender = ["simforge_format/blend", "pyo3"]
 gazebo = ["simforge_format/sdf", "dep:gz"]
 isaac_sim = ["simforge_format/sdf"]
 mujoco = ["simforge_format/mjcf", "dep:mujoco-rust"]

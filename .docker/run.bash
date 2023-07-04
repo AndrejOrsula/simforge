@@ -14,8 +14,8 @@ DOCKER_RUN_OPTS="${DOCKER_RUN_OPTS:-
     --ipc host
 }"
 # Flags for enabling GPU and GUI (X11) inside the container
-ENABLE_GPU="${ENABLE_GPU:-false}"
-ENABLE_GUI="${ENABLE_GUI:-false}"
+ENABLE_GPU="${ENABLE_GPU:-true}"
+ENABLE_GUI="${ENABLE_GUI:-true}"
 # List of volumes to mount (can be updated by passing -v HOST_DIR:DOCKER_DIR:OPTIONS)
 CUSTOM_VOLUMES=(
     "/etc/localtime:/etc/localtime:ro"
