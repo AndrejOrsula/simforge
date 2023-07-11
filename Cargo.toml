@@ -8,6 +8,8 @@ members = [
     "simforge_cli",
     # Standard environments and tasks
     "simforge_envs",
+    # Derive macros
+    "simforge_derive",
     # Supported description formats
     "simforge_format",
     # Python module
@@ -33,3 +35,5 @@ nalgebra = { version = "0.32" }
 num-traits = { version = "0.2" }
 pyo3 = { version = "0.19", features = ["abi3-py37", "anyhow"] }
 thiserror = { version = "1.0" }
+figment = { version = "0.10", features = ["env"] }
+serde = { version = "1.0", features = ["derive"] }

@@ -36,6 +36,7 @@ The workspace contains these packages:
 - **[simforge](simforge):** Core library
 - **[simforge_assets](simforge_assets):** Standard assets
 - **[simforge_cli](simforge_cli):** CLI tool
+- **[simforge_derive](simforge_derive):** Derive macros
 - **[simforge_envs](simforge_envs):** Standard environments and tasks
 - **[simforge_format](simforge_format):** Supported description formats
 - **[simforge_py](simforge_py):** Python module

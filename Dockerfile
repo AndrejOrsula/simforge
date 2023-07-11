@@ -51,7 +51,7 @@ RUN cargo install maturin --locked --version "${MATURIN_VERSION}"
 
 ### Install Blender as a Python module
 ARG INSTALL_BPY=true
-ARG BPY_VERSION=3.5.0
+ARG BPY_VERSION=3.6.0
 RUN if [[ "${INSTALL_BPY,,}" = true ]]; then \
         apt-get update && \
         DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \

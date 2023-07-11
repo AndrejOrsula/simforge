@@ -1,12 +1,15 @@
 use super::Resource;
 use pyo3::prelude::*;
 
+pub mod export;
 pub mod geometry_nodes;
 
 pub use geometry_nodes::BlenderGeometryNodes;
 
 pub trait BlenderProject: Resource {
-    fn export(&self) -> Result<(), String>;
+    fn export(&self) -> Result<(), String> {
+        Ok(())
+    }
 
     // fn import_bpy(&self, bpy: &PyAny) -> Result<(), String> {
     //     // let bpy = bpy.to_object(self.py());
