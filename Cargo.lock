@@ -150,12 +150,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "allocator-api2"
-version = "0.2.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "56fc6cf8dc8c4158eed8649f9b8b0ea1518eb62b544fe9490d66fa0b349eafe9"
-
-[[package]]
 name = "alsa"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -738,10 +732,10 @@ dependencies = [
  "bevy_ecs",
  "bevy_hierarchy",
  "bevy_math",
- "bevy_reflect 0.10.1",
+ "bevy_reflect",
  "bevy_time",
  "bevy_transform",
- "bevy_utils 0.10.1",
+ "bevy_utils",
 ]
 
 [[package]]
@@ -752,8 +746,8 @@ checksum = "01db46963eb9486f7884121527ec69751d0e448f9e1d5329e80ea3424118a31a"
 dependencies = [
  "bevy_derive",
  "bevy_ecs",
- "bevy_reflect 0.10.1",
- "bevy_utils 0.10.1",
+ "bevy_reflect",
+ "bevy_utils",
  "downcast-rs",
  "wasm-bindgen",
  "web-sys",
@@ -770,9 +764,9 @@ dependencies = [
  "bevy_diagnostic",
  "bevy_ecs",
  "bevy_log",
- "bevy_reflect 0.10.1",
+ "bevy_reflect",
  "bevy_tasks",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "bevy_winit",
  "crossbeam-channel",
  "downcast-rs",
@@ -798,9 +792,9 @@ dependencies = [
  "bevy_asset",
  "bevy_ecs",
  "bevy_math",
- "bevy_reflect 0.10.1",
+ "bevy_reflect",
  "bevy_transform",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "oboe",
  "parking_lot",
  "rodio",
@@ -815,9 +809,9 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_math",
- "bevy_reflect 0.10.1",
+ "bevy_reflect",
  "bevy_tasks",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "bytemuck",
 ]
 
@@ -832,10 +826,10 @@ dependencies = [
  "bevy_derive",
  "bevy_ecs",
  "bevy_math",
- "bevy_reflect 0.10.1",
+ "bevy_reflect",
  "bevy_render",
  "bevy_transform",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "bitflags 1.3.2",
  "radsort",
  "serde",
@@ -847,7 +841,7 @@ version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dff0add5ab4a6b2b7e86e18f9043bb48b6386faa3b56abaa0ed97a3d669a1992"
 dependencies = [
- "bevy_macro_utils 0.10.1",
+ "bevy_macro_utils",
  "quote",
  "syn 1.0.109",
 ]
@@ -863,7 +857,7 @@ dependencies = [
  "bevy_ecs",
  "bevy_log",
  "bevy_time",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "sysinfo 0.28.4",
 ]
 
@@ -875,10 +869,10 @@ checksum = "bed2f74687ccf13046c0f8e3b00dc61d7e656877b4a1380cf04635bb74d8e586"
 dependencies = [
  "async-channel",
  "bevy_ecs_macros",
- "bevy_ptr 0.10.1",
- "bevy_reflect 0.10.1",
+ "bevy_ptr",
+ "bevy_reflect",
  "bevy_tasks",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "downcast-rs",
  "event-listener",
  "fixedbitset",
@@ -893,7 +887,7 @@ version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a97fd126a0db7b30fb1833614b3a657b44ac88485741c33b2780e25de0f96d78"
 dependencies = [
- "bevy_macro_utils 0.10.1",
+ "bevy_macro_utils",
  "proc-macro2",
  "quote",
  "syn 1.0.109",
@@ -905,7 +899,7 @@ version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c086ebdc1f5522787d63772943277cc74a279445fb65db4d58c2c5330654648e"
 dependencies = [
- "bevy_macro_utils 0.10.1",
+ "bevy_macro_utils",
  "encase_derive_impl",
 ]
 
@@ -918,7 +912,7 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_input",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "gilrs",
 ]
 
@@ -940,12 +934,12 @@ dependencies = [
  "bevy_log",
  "bevy_math",
  "bevy_pbr",
- "bevy_reflect 0.10.1",
+ "bevy_reflect",
  "bevy_render",
  "bevy_scene",
  "bevy_tasks",
  "bevy_transform",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "gltf",
  "percent-encoding",
  "thiserror",
@@ -961,8 +955,8 @@ dependencies = [
  "bevy_core",
  "bevy_ecs",
  "bevy_log",
- "bevy_reflect 0.10.1",
- "bevy_utils 0.10.1",
+ "bevy_reflect",
+ "bevy_utils",
  "smallvec",
 ]
 
@@ -975,8 +969,8 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_math",
- "bevy_reflect 0.10.1",
- "bevy_utils 0.10.1",
+ "bevy_reflect",
+ "bevy_utils",
  "thiserror",
 ]
 
@@ -1003,8 +997,8 @@ dependencies = [
  "bevy_log",
  "bevy_math",
  "bevy_pbr",
- "bevy_ptr 0.10.1",
- "bevy_reflect 0.10.1",
+ "bevy_ptr",
+ "bevy_reflect",
  "bevy_render",
  "bevy_scene",
  "bevy_sprite",
@@ -1013,7 +1007,7 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "bevy_ui",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "bevy_window",
  "bevy_winit",
 ]
@@ -1027,7 +1021,7 @@ dependencies = [
  "android_log-sys",
  "bevy_app",
  "bevy_ecs",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "console_error_panic_hook",
  "tracing-log",
  "tracing-subscriber",
@@ -1042,18 +1036,6 @@ checksum = "5b2fee53b2497cdc3bffff2ddf52afa751242424a5fd0d51d227d4dab081d0d9"
 dependencies = [
  "quote",
  "syn 1.0.109",
- "toml_edit",
-]
-
-[[package]]
-name = "bevy_macro_utils"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fd3868e555723249fde3786891f35893b3001b2be4efb51f431467cb7fc378cd"
-dependencies = [
- "quote",
- "rustc-hash",
- "syn 2.0.23",
  "toml_edit",
 ]
 
@@ -1088,10 +1070,10 @@ dependencies = [
  "bevy_derive",
  "bevy_ecs",
  "bevy_math",
- "bevy_reflect 0.10.1",
+ "bevy_reflect",
  "bevy_render",
  "bevy_transform",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "bevy_window",
  "bitflags 1.3.2",
  "bytemuck",
@@ -1105,21 +1087,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c4b88451d4c5a353bff67dbaa937b6886efd26ae114769c17f2b35099c7a4de"
 
 [[package]]
-name = "bevy_ptr"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c74fcf37593a0053f539c3b088f34f268cbefed031d8eb8ff0fb10d175160242"
-
-[[package]]
 name = "bevy_reflect"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9fc3979471890e336f3ba87961ef3ecd45c331cf2cb2f582c885e541af228b48"
 dependencies = [
  "bevy_math",
- "bevy_ptr 0.10.1",
- "bevy_reflect_derive 0.10.1",
- "bevy_utils 0.10.1",
+ "bevy_ptr",
+ "bevy_reflect_derive",
+ "bevy_utils",
  "downcast-rs",
  "erased-serde",
  "glam 0.23.0",
@@ -1131,47 +1107,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "bevy_reflect"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "362492a6b66f676176705cc06017b012320fa260a9cf4baf3513387e9c05693e"
-dependencies = [
- "bevy_ptr 0.11.0",
- "bevy_reflect_derive 0.11.0",
- "bevy_utils 0.11.0",
- "downcast-rs",
- "erased-serde",
- "once_cell",
- "parking_lot",
- "serde",
- "thiserror",
-]
-
-[[package]]
 name = "bevy_reflect_derive"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2bc7ea7c9bc2c531eb29ba5619976613d6680453ff5dd4a7fcd08848e8bec5ad"
 dependencies = [
- "bevy_macro_utils 0.10.1",
+ "bevy_macro_utils",
  "bit-set",
  "proc-macro2",
  "quote",
  "syn 1.0.109",
- "uuid",
-]
-
-[[package]]
-name = "bevy_reflect_derive"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8e974d78eaf1b45e1b4146711b5c16e37c24234e12f3a52f5f2e28332c969d3c"
-dependencies = [
- "bevy_macro_utils 0.11.0",
- "bit-set",
- "proc-macro2",
- "quote",
- "syn 2.0.23",
  "uuid",
 ]
 
@@ -1193,12 +1138,12 @@ dependencies = [
  "bevy_log",
  "bevy_math",
  "bevy_mikktspace",
- "bevy_reflect 0.10.1",
+ "bevy_reflect",
  "bevy_render_macros",
  "bevy_tasks",
  "bevy_time",
  "bevy_transform",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "bevy_window",
  "bitflags 1.3.2",
  "codespan-reporting",
@@ -1227,7 +1172,7 @@ version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "652f8c4d9577c6e6a8b3dfd8a4ce331e8b6ecdbb99636a4b2701dec50104d6bc"
 dependencies = [
- "bevy_macro_utils 0.10.1",
+ "bevy_macro_utils",
  "proc-macro2",
  "quote",
  "syn 1.0.109",
@@ -1245,10 +1190,10 @@ dependencies = [
  "bevy_derive",
  "bevy_ecs",
  "bevy_hierarchy",
- "bevy_reflect 0.10.1",
+ "bevy_reflect",
  "bevy_render",
  "bevy_transform",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "ron",
  "serde",
  "thiserror",
@@ -1268,10 +1213,10 @@ dependencies = [
  "bevy_ecs",
  "bevy_log",
  "bevy_math",
- "bevy_reflect 0.10.1",
+ "bevy_reflect",
  "bevy_render",
  "bevy_transform",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "bitflags 1.3.2",
  "bytemuck",
  "fixedbitset",
@@ -1307,11 +1252,11 @@ dependencies = [
  "bevy_asset",
  "bevy_ecs",
  "bevy_math",
- "bevy_reflect 0.10.1",
+ "bevy_reflect",
  "bevy_render",
  "bevy_sprite",
  "bevy_transform",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "bevy_window",
  "glyph_brush_layout",
  "serde",
@@ -1326,8 +1271,8 @@ checksum = "d3edbd605df1bced312eb9888d6be3d5a5fcac3d4140038bbe3233d218399eef"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
- "bevy_reflect 0.10.1",
- "bevy_utils 0.10.1",
+ "bevy_reflect",
+ "bevy_utils",
  "crossbeam-channel",
  "thiserror",
 ]
@@ -1342,7 +1287,7 @@ dependencies = [
  "bevy_ecs",
  "bevy_hierarchy",
  "bevy_math",
- "bevy_reflect 0.10.1",
+ "bevy_reflect",
 ]
 
 [[package]]
@@ -1361,12 +1306,12 @@ dependencies = [
  "bevy_input",
  "bevy_log",
  "bevy_math",
- "bevy_reflect 0.10.1",
+ "bevy_reflect",
  "bevy_render",
  "bevy_sprite",
  "bevy_text",
  "bevy_transform",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "bevy_window",
  "bytemuck",
  "serde",
@@ -1382,26 +1327,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0a88ebbca55d360d72e9fe78df0d22e25cd419933c9559e79dae2757f7c4d066"
 dependencies = [
  "ahash 0.7.6",
- "bevy_utils_proc_macros 0.10.1",
+ "bevy_utils_proc_macros",
  "getrandom",
  "hashbrown 0.12.3",
- "instant",
- "petgraph",
- "thiserror",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "bevy_utils"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10bfde141f0cdd15e07bca72f4439a9db80877c283738f581d061972ef483b1b"
-dependencies = [
- "ahash 0.8.3",
- "bevy_utils_proc_macros 0.11.0",
- "getrandom",
- "hashbrown 0.14.0",
  "instant",
  "petgraph",
  "thiserror",
@@ -1421,17 +1349,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bevy_utils_proc_macros"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e37f2e885b0e8af59dc19871c313d3cf2a2495db35bb4d4ae0a61b3f87d5401"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.23",
-]
-
-[[package]]
 name = "bevy_window"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1441,8 +1358,8 @@ dependencies = [
  "bevy_ecs",
  "bevy_input",
  "bevy_math",
- "bevy_reflect 0.10.1",
- "bevy_utils 0.10.1",
+ "bevy_reflect",
+ "bevy_utils",
  "raw-window-handle",
 ]
 
@@ -1461,7 +1378,7 @@ dependencies = [
  "bevy_hierarchy",
  "bevy_input",
  "bevy_math",
- "bevy_utils 0.10.1",
+ "bevy_utils",
  "bevy_window",
  "crossbeam-channel",
  "once_cell",
@@ -2219,12 +2136,36 @@ dependencies = [
 
 [[package]]
 name = "darling"
+version = "0.14.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b750cb3417fd1b327431a470f388520309479ab0bf5e323505daf0290cd3850"
+dependencies = [
+ "darling_core 0.14.4",
+ "darling_macro 0.14.4",
+]
+
+[[package]]
+name = "darling"
 version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0558d22a7b463ed0241e993f76f09f30b126687447751a8638587b864e4b3944"
 dependencies = [
- "darling_core",
- "darling_macro",
+ "darling_core 0.20.1",
+ "darling_macro 0.20.1",
+]
+
+[[package]]
+name = "darling_core"
+version = "0.14.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "109c1ca6e6b7f82cc233a97004ea8ed7ca123a9af07a8230878fcfda9b158bf0"
+dependencies = [
+ "fnv",
+ "ident_case",
+ "proc-macro2",
+ "quote",
+ "strsim",
+ "syn 1.0.109",
 ]
 
 [[package]]
@@ -2242,11 +2183,22 @@ dependencies = [
 
 [[package]]
 name = "darling_macro"
+version = "0.14.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4aab4dbc9f7611d8b55048a3a16d2d010c2c8334e46304b40ac1cc14bf3b48e"
+dependencies = [
+ "darling_core 0.14.4",
+ "quote",
+ "syn 1.0.109",
+]
+
+[[package]]
+name = "darling_macro"
 version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29a358ff9f12ec09c3e61fef9b5a9902623a695a46a917b07f269bff1445611a"
 dependencies = [
- "darling_core",
+ "darling_core 0.20.1",
  "quote",
  "syn 2.0.23",
 ]
@@ -2276,6 +2228,37 @@ checksum = "fcc3dd5e9e9c0b295d6e1e4d811fb6f157d5ffd784b8d202fc62eac8035a770b"
 dependencies = [
  "proc-macro2",
  "quote",
+ "syn 1.0.109",
+]
+
+[[package]]
+name = "derive_builder"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d67778784b508018359cbc8696edb3db78160bab2c2a28ba7f56ef6932997f8"
+dependencies = [
+ "derive_builder_macro",
+]
+
+[[package]]
+name = "derive_builder_core"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c11bdc11a0c47bc7d37d582b5285da6849c96681023680b906673c5707af7b0f"
+dependencies = [
+ "darling 0.14.4",
+ "proc-macro2",
+ "quote",
+ "syn 1.0.109",
+]
+
+[[package]]
+name = "derive_builder_macro"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ebcda35c7a396850a55ffeac740804b40ffec779b98fffbb1738f4033f0ee79e"
+dependencies = [
+ "derive_builder_core",
  "syn 1.0.109",
 ]
 
@@ -2631,7 +2614,7 @@ version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e08b6c6ab82d70f08844964ba10c7babb716de2ecaeab9be5717918a5177d3af"
 dependencies = [
- "darling",
+ "darling 0.20.1",
  "proc-macro2",
  "quote",
  "syn 2.0.23",
@@ -3389,11 +3372,6 @@ name = "hashbrown"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2c6201b9ff9fd90a5a3bac2e56a830d0caa509576f0e503818ee82c181b3437a"
-dependencies = [
- "ahash 0.8.3",
- "allocator-api2",
- "serde",
-]
 
 [[package]]
 name = "hassle-rs"
@@ -6782,7 +6760,7 @@ name = "simforge"
 version = "0.1.0"
 dependencies = [
  "bevy",
- "bevy_reflect 0.11.0",
+ "derive_builder",
  "figment",
  "futures",
  "gz",
@@ -6795,6 +6773,7 @@ dependencies = [
  "serde",
  "simforge_derive",
  "simforge_format",
+ "tempfile",
  "thiserror",
  "zenoh",
 ]

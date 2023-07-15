@@ -1,184 +1,1259 @@
 use crate::utils::{Result, SimforgeError};
-use bevy_reflect::prelude::*;
-use bevy_reflect::Reflect;
-use figment::{
-    providers::{Env, Format},
-    Figment,
+use derive_builder::Builder;
+use pyo3::intern;
+use pyo3::{
+    types::{PyAny, PyDict, PyModule},
+    Py, Python,
 };
-use pyo3::prelude::*;
-use pyo3::types::{IntoPyDict, PyDict};
-use serde::Deserialize;
-use std::convert::{From, TryFrom};
-use std::fmt::Debug;
+use simforge_derive::StructIntoPyDict;
+use std::{
+    borrow::Cow,
+    convert::From,
+    fmt::Debug,
+    path::{Path, PathBuf},
+};
 
-use simforge_derive::TryIntoPyDict;
+pub trait BlenderExport: Default + Into<Py<PyDict>> + Into<Self::BuilderType> {
+    type BuilderType: Default;
+    const FN_MODULE_PATH: &'static [&'static str];
 
-pub enum ExportFormat {
-    /// Alembic
-    ABC,
-    /// Collada
-    DAE,
-    FBX,
-    GLTF,
-    OBJ,
-    PLY,
-    STL,
-    USD,
-    X3D,
-}
+    fn export<T: AsRef<Path>>(self, filepath: &T) -> Result<PathBuf> {
+        let filepath = filepath.as_ref();
 
-pub struct ExportCfgBuilder {
-    cfg: ExportCfg,
-}
+        if filepath.as_os_str().is_empty() {
+            return Err(SimforgeError::ValueError(
+                "Filepath cannot be empty".to_string(),
+            ));
+        }
 
-impl ExportCfgBuilder {
-    pub fn filepath(mut self, filepath: String) -> Self {
-        self.cfg.filepath = filepath;
-        self
+        if filepath.is_dir() {
+            return Err(SimforgeError::ValueError(
+                "Filepath cannot be a directory".to_string(),
+            ));
+        }
+
+        let filepath = if let Some(extension) = filepath.extension() {
+            if extension.is_empty() || extension.to_ascii_lowercase() == self.extension() {
+                Cow::Borrowed(filepath)
+            } else {
+                return Err(SimforgeError::ValueError(format!(
+                    "Invalid file extension (expected: '{}', actual: '{}')",
+                    self.extension(),
+                    extension.to_str().unwrap()
+                )));
+            }
+        } else {
+            Cow::Owned(filepath.with_extension(self.extension()))
+        };
+
+        let kwargs: Py<PyDict> = self.into();
+        Python::with_gil(|py| -> Result<()> {
+            let bpy: &PyAny = PyModule::import(py, intern!(py, "bpy"))?;
+            let export_fn = Self::FN_MODULE_PATH
+                .iter()
+                .fold(bpy, |attr, attr_name| attr.getattr(*attr_name).unwrap());
+
+            let kwargs = kwargs.as_ref(py);
+            kwargs.set_item(intern!(py, "filepath"), &filepath)?;
+
+            export_fn.call((), Some(kwargs))?;
+            Ok(())
+        })?;
+
+        Ok(filepath.into_owned())
     }
 
-    pub fn build(self) -> ExportCfg {
-        self.cfg
+    fn builder() -> Self::BuilderType {
+        Self::BuilderType::default()
     }
+
+    fn configure(self) -> Self::BuilderType {
+        self.into()
+    }
+
+    fn extension(&self) -> &str;
 }
 
-#[derive(Reflect, Clone, Deserialize, Debug, TryIntoPyDict)]
-pub struct ExportCfg {
-    pub filepath: String,
-    pub check_existing: bool,
+pub enum BlenderExporter {
+    Abc(AbcExporter),
+    Dae(DaeExporter),
+    Fbx(FbxExporter),
+    Gltf(GltfExporter),
+    Obj(ObjExporter),
+    Ply(PlyExporter),
+    Stl(StlExporter),
+    Usd(UsdExporter),
+    X3d(X3dExporter),
 }
 
-impl Default for ExportCfg {
-    fn default() -> Self {
-        Self {
-            filepath: String::new(),
-            check_existing: true,
+impl BlenderExporter {
+    pub fn new<T: Default + Into<BlenderExporter>>() -> Self {
+        T::default().into()
+    }
+
+    pub fn export<T: AsRef<Path>>(self, filepath: &T) -> Result<PathBuf> {
+        match self {
+            Self::Abc(exporter) => exporter.export(filepath),
+            Self::Dae(exporter) => exporter.export(filepath),
+            Self::Fbx(exporter) => exporter.export(filepath),
+            Self::Gltf(exporter) => exporter.export(filepath),
+            Self::Obj(exporter) => exporter.export(filepath),
+            Self::Ply(exporter) => exporter.export(filepath),
+            Self::Stl(exporter) => exporter.export(filepath),
+            Self::Usd(exporter) => exporter.export(filepath),
+            Self::X3d(exporter) => exporter.export(filepath),
+        }
+    }
+
+    pub fn export_with<E: Default + Into<BlenderExporter>, T: AsRef<Path>>(
+        filepath: &T,
+    ) -> Result<PathBuf> {
+        Self::new::<E>().export(filepath)
+    }
+
+    pub fn extension(&self) -> &str {
+        match self {
+            Self::Abc(exporter) => exporter.extension(),
+            Self::Dae(exporter) => exporter.extension(),
+            Self::Fbx(exporter) => exporter.extension(),
+            Self::Gltf(exporter) => exporter.extension(),
+            Self::Obj(exporter) => exporter.extension(),
+            Self::Ply(exporter) => exporter.extension(),
+            Self::Stl(exporter) => exporter.extension(),
+            Self::Usd(exporter) => exporter.extension(),
+            Self::X3d(exporter) => exporter.extension(),
         }
     }
 }
 
-pub mod export_mesh {
-    use super::*;
-
-    /// https://docs.blender.org/api/latest/bpy.ops.export_mesh.html#bpy.ops.export_mesh.ply
-    /// bpy.ops.export_mesh.ply(filepath="", check_existing=True, use_ascii=False, use_selection=False, use_mesh_modifiers=True, use_normals=True, use_uv_coords=True, use_colors=True, global_scale=1.0, axis_forward="Y", axis_up="Z")
-    pub fn ply(cfg: ExportCfg) -> Result<()> {
-        let kwargs: Py<PyDict> = cfg.try_into()?;
-
-        Python::with_gil(|py| {
-            let bpy = PyModule::import(py, "bpy")?;
-
-            bpy.getattr("ops")
-                .unwrap()
-                .getattr("export_mesh")
-                .unwrap()
-                .call_method("ply", (), Some(kwargs.as_ref(py)))?;
-
-            Ok(())
-        })
-    }
-
-    /// https://docs.blender.org/api/latest/bpy.ops.export_mesh.html#bpy.ops.export_mesh.stl
-    /// bpy.ops.export_mesh.stl(filepath="", check_existing=True, use_selection=False, global_scale=1.0, use_scene_unit=False, ascii=False, use_mesh_modifiers=True, batch_mode="OFF", global_space=((0.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0)), axis_forward="Y", axis_up="Z")
-    pub fn stl() -> Result<()> {
-        unimplemented!()
+impl From<AbcExporter> for BlenderExporter {
+    fn from(exporter: AbcExporter) -> Self {
+        Self::Abc(exporter)
     }
 }
 
-pub mod export_scene {
-    use super::*;
-
-    /// https://docs.blender.org/api/latest/bpy.ops.wm.html#bpy.ops.wm.alembic_export
-    /// bpy.ops.wm.alembic_export(filepath="", check_existing=True, start=-2147483648, end=-2147483648, xsamples=1, gsamples=1, sh_open=0.0, sh_close=1.0, selected=False, visible_objects_only=False, flatten=False, uvs=True, packuv=True, normals=True, vcolors=False, orcos=True, face_sets=False, subdiv_schema=False, apply_subdiv=False, curves_as_mesh=False, use_instancing=True, global_scale=1.0, triangulate=False, quad_method="SHORTEST_DIAGONAL", ngon_method="BEAUTY", export_hair=True, export_particles=True, export_custom_properties=True, as_background_job=False, evaluation_mode="RENDER", init_scene_frame_range=True)
-    pub fn abc() -> Result<()> {
-        unimplemented!()
+impl From<DaeExporter> for BlenderExporter {
+    fn from(exporter: DaeExporter) -> Self {
+        Self::Dae(exporter)
     }
+}
 
-    /// https://docs.blender.org/api/latest/bpy.ops.wm.html#bpy.ops.wm.collada_export
-    /// bpy.ops.wm.collada_export(filepath="", check_existing=True, prop_bc_export_ui_section="main", apply_modifiers=False, export_mesh_type=0, export_mesh_type_selection="view", export_global_forward_selection="Y", export_global_up_selection="Z", apply_global_orientation=False, selected=False, include_children=False, include_armatures=False, include_shapekeys=False, deform_bones_only=False, include_animations=True, include_all_actions=True, export_animation_type_selection="sample", sampling_rate=1, keep_smooth_curves=False, keep_keyframes=False, keep_flat_curves=False, active_uv_only=False, use_texture_copies=True, triangulate=True, use_object_instantiation=True, use_blender_profile=True, sort_by_name=False, export_object_transformation_type=0, export_object_transformation_type_selection="matrix", export_animation_transformation_type=0, export_animation_transformation_type_selection="matrix", open_sim=False, limit_precision=False, keep_bind_info=False)
-    pub fn dae() -> Result<()> {
-        unimplemented!()
+impl From<FbxExporter> for BlenderExporter {
+    fn from(exporter: FbxExporter) -> Self {
+        Self::Fbx(exporter)
     }
+}
 
-    /// https://docs.blender.org/api/latest/bpy.ops.export_scene.html#bpy.ops.export_scene.fbx
-    /// bpy.ops.export_scene.fbx(filepath="", check_existing=True, use_selection=False, use_visible=False, use_active_collection=False, global_scale=1.0, apply_unit_scale=True, apply_scale_options="FBX_SCALE_NONE", use_space_transform=True, bake_space_transform=False, object_types={"ARMATURE", "CAMERA", "EMPTY", "LIGHT", "MESH", "OTHER"}, use_mesh_modifiers=True, use_mesh_modifiers_render=True, mesh_smooth_type="OFF", colors_type="SRGB", prioritize_active_color=False, use_subsurf=False, use_mesh_edges=False, use_tspace=False, use_triangles=False, use_custom_props=False, add_leaf_bones=True, primary_bone_axis="Y", secondary_bone_axis="X", use_armature_deform_only=False, armature_nodetype="NULL", bake_anim=True, bake_anim_use_all_bones=True, bake_anim_use_nla_strips=True, bake_anim_use_all_actions=True, bake_anim_force_startend_keying=True, bake_anim_step=1.0, bake_anim_simplify_factor=1.0, path_mode="AUTO", embed_textures=False, batch_mode="OFF", use_batch_own_dir=True, use_metadata=True, axis_forward="-Z", axis_up="Y")
-    pub fn fbx() -> Result<()> {
-        unimplemented!()
+impl From<GltfExporter> for BlenderExporter {
+    fn from(exporter: GltfExporter) -> Self {
+        Self::Gltf(exporter)
     }
+}
 
-    /// https://docs.blender.org/api/latest/bpy.ops.export_scene.html#bpy.ops.export_scene.gltf
-    /// bpy.ops.export_scene.gltf(filepath="", check_existing=True, export_import_convert_lighting_mode="SPEC", gltf_export_id="", export_format="GLB", ui_tab="GENERAL", export_copyright="", export_image_format="AUTO", export_texture_dir="", export_jpeg_quality=75, export_keep_originals=False, export_texcoords=True, export_normals=True, export_draco_mesh_compression_enable=False, export_draco_mesh_compression_level=6, export_draco_position_quantization=14, export_draco_normal_quantization=10, export_draco_texcoord_quantization=12, export_draco_color_quantization=10, export_draco_generic_quantization=12, export_tangents=False, export_materials="EXPORT", export_original_specular=False, export_colors=True, export_attributes=False, use_mesh_edges=False, use_mesh_vertices=False, export_cameras=False, use_selection=False, use_visible=False, use_renderable=False, use_active_collection_with_nested=True, use_active_collection=False, use_active_scene=False, export_extras=False, export_yup=True, export_apply=False, export_animations=True, export_frame_range=False, export_frame_step=1, export_force_sampling=True, export_animation_mode="ACTIONS", export_nla_strips_merged_animation_name="Animation", export_def_bones=False, export_hierarchy_flatten_bones=False, export_optimize_animation_size=True, export_optimize_animation_keep_anim_armature=True, export_optimize_animation_keep_anim_object=False, export_negative_frame="SLIDE", export_anim_slide_to_zero=False, export_bake_animation=False, export_anim_single_armature=True, export_reset_pose_bones=True, export_current_frame=False, export_rest_position_armature=True, export_anim_scene_split_object=True, export_skins=True, export_all_influences=False, export_morph=True, export_morph_normal=True, export_morph_tangent=False, export_morph_animation=True, export_morph_reset_sk_data=True, export_lights=False, export_nla_strips=True, will_save_settings=False)
-    pub fn gltf() -> Result<()> {
-        unimplemented!()
+impl From<ObjExporter> for BlenderExporter {
+    fn from(exporter: ObjExporter) -> Self {
+        Self::Obj(exporter)
     }
+}
 
-    /// https://docs.blender.org/api/latest/bpy.ops.export_scene.html#bpy.ops.export_scene.obj
-    /// bpy.ops.export_scene.obj(filepath="", check_existing=True, use_selection=False, use_animation=False, use_mesh_modifiers=True, use_edges=True, use_smooth_groups=False, use_smooth_groups_bitflags=False, use_normals=True, use_uvs=True, use_materials=True, use_triangles=False, use_nurbs=False, use_vertex_groups=False, use_blen_objects=True, group_by_object=False, group_by_material=False, keep_vertex_order=False, global_scale=1.0, path_mode="AUTO", axis_forward="-Z", axis_up="Y")
-    ///
-    /// https://docs.blender.org/api/latest/bpy.ops.wm.html#bpy.ops.wm.obj_export
-    /// bpy.ops.wm.obj_export(filepath="", check_existing=True, export_animation=False, start_frame=-2147483648, end_frame=2147483647, forward_axis="NEGATIVE_Z", up_axis="Y", global_scale=1.0, apply_modifiers=True, export_eval_mode="DAG_EVAL_VIEWPORT", export_selected_objects=False, export_uv=True, export_normals=True, export_colors=False, export_materials=True, export_pbr_extensions=False, path_mode="AUTO", export_triangulated_mesh=False, export_curves_as_nurbs=False, export_object_groups=False, export_material_groups=False, export_vertex_groups=False, export_smooth_groups=False, smooth_group_bitflags=False)
-    pub fn obj() -> Result<()> {
-        unimplemented!()
+impl From<PlyExporter> for BlenderExporter {
+    fn from(exporter: PlyExporter) -> Self {
+        Self::Ply(exporter)
     }
+}
 
-    /// https://docs.blender.org/api/latest/bpy.ops.export_scene.html#bpy.ops.export_scene.x3d
-    /// bpy.ops.export_scene.x3d(filepath="", check_existing=True, use_selection=False, use_mesh_modifiers=True, use_triangulate=False, use_normals=False, use_compress=False, use_hierarchy=True, name_decorations=True, use_h3d=False, global_scale=1.0, path_mode="AUTO", axis_forward="Z", axis_up="Y")
-    pub fn x3d() -> Result<()> {
-        unimplemented!()
+impl From<StlExporter> for BlenderExporter {
+    fn from(exporter: StlExporter) -> Self {
+        Self::Stl(exporter)
     }
+}
 
-    /// https://docs.blender.org/api/latest/bpy.ops.wm.html#bpy.ops.wm.ply_export
-    /// bpy.ops.wm.ply_export(filepath="", check_existing=True, forward_axis="Y", up_axis="Z", global_scale=1.0, apply_modifiers=True, export_selected_objects=False, export_uv=True, export_normals=False, export_colors="SRGB", export_triangulated_mesh=False, ascii_format=False)
-    pub fn ply() -> Result<()> {
-        unimplemented!()
+impl From<UsdExporter> for BlenderExporter {
+    fn from(exporter: UsdExporter) -> Self {
+        Self::Usd(exporter)
     }
+}
 
-    /// https://docs.blender.org/api/latest/bpy.ops.wm.html#bpy.ops.wm.usd_export
-    /// bpy.ops.wm.usd_export(filepath="", check_existing=True, selected_objects_only=False, visible_objects_only=True, export_animation=False, export_hair=False, export_uvmaps=True, export_normals=True, export_materials=True, use_instancing=False, evaluation_mode="RENDER", generate_preview_surface=True, export_textures=True, overwrite_textures=False, relative_paths=True, root_prim_path="")
-    pub fn usd() -> Result<()> {
-        unimplemented!()
+impl From<X3dExporter> for BlenderExporter {
+    fn from(exporter: X3dExporter) -> Self {
+        Self::X3d(exporter)
+    }
+}
+
+/// <https://docs.blender.org/api/latest/bpy.ops.wm.html#bpy.ops.wm.alembic_export>
+#[derive(Clone, Debug, Builder, StructIntoPyDict)]
+#[builder(default, build_fn(error = "SimforgeError"))]
+pub struct AbcExporter {
+    pub check_existing: bool,
+    pub start: i32,
+    pub end: i32,
+    pub xsamples: u32,
+    pub gsamples: u32,
+    pub sh_open: f32,
+    pub sh_close: f32,
+    pub selected: bool,
+    pub visible_objects_only: bool,
+    pub flatten: bool,
+    pub uvs: bool,
+    pub packuv: bool,
+    pub normals: bool,
+    pub vcolors: bool,
+    pub orcos: bool,
+    pub face_sets: bool,
+    pub subdiv_schema: bool,
+    pub apply_subdiv: bool,
+    pub curves_as_mesh: bool,
+    pub use_instancing: bool,
+    pub global_scale: f32,
+    pub triangulate: bool,
+    #[builder(setter(into))]
+    pub quad_method: String,
+    #[builder(setter(into))]
+    pub ngon_method: String,
+    pub export_hair: bool,
+    pub export_particles: bool,
+    pub export_custom_properties: bool,
+    pub as_background_job: bool,
+    #[builder(setter(into))]
+    pub evaluation_mode: String,
+    pub init_scene_frame_range: bool,
+}
+
+impl Default for AbcExporter {
+    fn default() -> Self {
+        Self {
+            check_existing: true,
+            start: -2147483648,
+            end: -2147483648,
+            xsamples: 1,
+            gsamples: 1,
+            sh_open: 0.0,
+            sh_close: 1.0,
+            selected: false,
+            visible_objects_only: false,
+            flatten: false,
+            uvs: true,
+            packuv: true,
+            normals: true,
+            vcolors: false,
+            orcos: true,
+            face_sets: false,
+            subdiv_schema: false,
+            apply_subdiv: false,
+            curves_as_mesh: false,
+            use_instancing: true,
+            global_scale: 1.0,
+            triangulate: false,
+            quad_method: "SHORTEST_DIAGONAL".to_string(),
+            ngon_method: "BEAUTY".to_string(),
+            export_hair: true,
+            export_particles: true,
+            export_custom_properties: true,
+            as_background_job: false,
+            evaluation_mode: "RENDER".to_string(),
+            init_scene_frame_range: true,
+        }
+    }
+}
+
+impl From<AbcExporter> for AbcExporterBuilder {
+    fn from(value: AbcExporter) -> Self {
+        Self {
+            check_existing: Some(value.check_existing),
+            start: Some(value.start),
+            end: Some(value.end),
+            xsamples: Some(value.xsamples),
+            gsamples: Some(value.gsamples),
+            sh_open: Some(value.sh_open),
+            sh_close: Some(value.sh_close),
+            selected: Some(value.selected),
+            visible_objects_only: Some(value.visible_objects_only),
+            flatten: Some(value.flatten),
+            uvs: Some(value.uvs),
+            packuv: Some(value.packuv),
+            normals: Some(value.normals),
+            vcolors: Some(value.vcolors),
+            orcos: Some(value.orcos),
+            face_sets: Some(value.face_sets),
+            subdiv_schema: Some(value.subdiv_schema),
+            apply_subdiv: Some(value.apply_subdiv),
+            curves_as_mesh: Some(value.curves_as_mesh),
+            use_instancing: Some(value.use_instancing),
+            global_scale: Some(value.global_scale),
+            triangulate: Some(value.triangulate),
+            quad_method: Some(value.quad_method),
+            ngon_method: Some(value.ngon_method),
+            export_hair: Some(value.export_hair),
+            export_particles: Some(value.export_particles),
+            export_custom_properties: Some(value.export_custom_properties),
+            as_background_job: Some(value.as_background_job),
+            evaluation_mode: Some(value.evaluation_mode),
+            init_scene_frame_range: Some(value.init_scene_frame_range),
+        }
+    }
+}
+
+impl BlenderExport for AbcExporter {
+    type BuilderType = AbcExporterBuilder;
+    const FN_MODULE_PATH: &'static [&'static str] = &["ops", "wm", "alembic_export"];
+
+    fn extension(&self) -> &str {
+        "abc"
+    }
+}
+
+/// <https://docs.blender.org/api/latest/bpy.ops.wm.html#bpy.ops.wm.collada_export>
+#[derive(Clone, Debug, Builder, StructIntoPyDict)]
+#[builder(default, build_fn(error = "SimforgeError"))]
+pub struct DaeExporter {
+    pub check_existing: bool,
+    #[builder(setter(into))]
+    pub prop_bc_export_ui_section: String,
+    pub apply_modifiers: bool,
+    pub export_mesh_type: u32,
+    #[builder(setter(into))]
+    pub export_mesh_type_selection: String,
+    #[builder(setter(into))]
+    pub export_global_forward_selection: String,
+    #[builder(setter(into))]
+    pub export_global_up_selection: String,
+    pub apply_global_orientation: bool,
+    pub selected: bool,
+    pub include_children: bool,
+    pub include_armatures: bool,
+    pub include_shapekeys: bool,
+    pub deform_bones_only: bool,
+    pub include_animations: bool,
+    pub include_all_actions: bool,
+    #[builder(setter(into))]
+    pub export_animation_type_selection: String,
+    pub sampling_rate: u32,
+    pub keep_smooth_curves: bool,
+    pub keep_keyframes: bool,
+    pub keep_flat_curves: bool,
+    pub active_uv_only: bool,
+    pub use_texture_copies: bool,
+    pub triangulate: bool,
+    pub use_object_instantiation: bool,
+    pub use_blender_profile: bool,
+    pub sort_by_name: bool,
+    pub export_object_transformation_type: u32,
+    #[builder(setter(into))]
+    pub export_object_transformation_type_selection: String,
+    pub export_animation_transformation_type: u32,
+    #[builder(setter(into))]
+    pub export_animation_transformation_type_selection: String,
+    pub open_sim: bool,
+    pub limit_precision: bool,
+    pub keep_bind_info: bool,
+}
+
+impl Default for DaeExporter {
+    fn default() -> Self {
+        Self {
+            check_existing: true,
+            prop_bc_export_ui_section: "main".to_string(),
+            apply_modifiers: false,
+            export_mesh_type: 0,
+            export_mesh_type_selection: "view".to_string(),
+            export_global_forward_selection: "Y".to_string(),
+            export_global_up_selection: "Z".to_string(),
+            apply_global_orientation: false,
+            selected: false,
+            include_children: false,
+            include_armatures: false,
+            include_shapekeys: false,
+            deform_bones_only: false,
+            include_animations: true,
+            include_all_actions: true,
+            export_animation_type_selection: "sample".to_string(),
+            sampling_rate: 1,
+            keep_smooth_curves: false,
+            keep_keyframes: false,
+            keep_flat_curves: false,
+            active_uv_only: false,
+            use_texture_copies: true,
+            triangulate: true,
+            use_object_instantiation: true,
+            use_blender_profile: true,
+            sort_by_name: false,
+            export_object_transformation_type: 0,
+            export_object_transformation_type_selection: "matrix".to_string(),
+            export_animation_transformation_type: 0,
+            export_animation_transformation_type_selection: "matrix".to_string(),
+            open_sim: false,
+            limit_precision: false,
+            keep_bind_info: false,
+        }
+    }
+}
+
+impl From<DaeExporter> for DaeExporterBuilder {
+    fn from(value: DaeExporter) -> Self {
+        Self {
+            check_existing: Some(value.check_existing),
+            prop_bc_export_ui_section: Some(value.prop_bc_export_ui_section),
+            apply_modifiers: Some(value.apply_modifiers),
+            export_mesh_type: Some(value.export_mesh_type),
+            export_mesh_type_selection: Some(value.export_mesh_type_selection),
+            export_global_forward_selection: Some(value.export_global_forward_selection),
+            export_global_up_selection: Some(value.export_global_up_selection),
+            apply_global_orientation: Some(value.apply_global_orientation),
+            selected: Some(value.selected),
+            include_children: Some(value.include_children),
+            include_armatures: Some(value.include_armatures),
+            include_shapekeys: Some(value.include_shapekeys),
+            deform_bones_only: Some(value.deform_bones_only),
+            include_animations: Some(value.include_animations),
+            include_all_actions: Some(value.include_all_actions),
+            export_animation_type_selection: Some(value.export_animation_type_selection),
+            sampling_rate: Some(value.sampling_rate),
+            keep_smooth_curves: Some(value.keep_smooth_curves),
+            keep_keyframes: Some(value.keep_keyframes),
+            keep_flat_curves: Some(value.keep_flat_curves),
+            active_uv_only: Some(value.active_uv_only),
+            use_texture_copies: Some(value.use_texture_copies),
+            triangulate: Some(value.triangulate),
+            use_object_instantiation: Some(value.use_object_instantiation),
+            use_blender_profile: Some(value.use_blender_profile),
+            sort_by_name: Some(value.sort_by_name),
+            export_object_transformation_type: Some(value.export_object_transformation_type),
+            export_object_transformation_type_selection: Some(
+                value.export_object_transformation_type_selection,
+            ),
+            export_animation_transformation_type: Some(value.export_animation_transformation_type),
+            export_animation_transformation_type_selection: Some(
+                value.export_animation_transformation_type_selection,
+            ),
+            open_sim: Some(value.open_sim),
+            limit_precision: Some(value.limit_precision),
+            keep_bind_info: Some(value.keep_bind_info),
+        }
+    }
+}
+
+impl BlenderExport for DaeExporter {
+    type BuilderType = DaeExporterBuilder;
+    const FN_MODULE_PATH: &'static [&'static str] = &["ops", "wm", "collada_export"];
+
+    fn extension(&self) -> &str {
+        "dae"
+    }
+}
+
+/// <https://docs.blender.org/api/latest/bpy.ops.export_scene.html#bpy.ops.export_scene.fbxExporter>
+#[derive(Clone, Debug, Builder, StructIntoPyDict)]
+#[builder(default, build_fn(error = "SimforgeError"))]
+pub struct FbxExporter {
+    pub check_existing: bool,
+    pub use_selection: bool,
+    pub use_visible: bool,
+    pub use_active_collection: bool,
+    pub global_scale: f32,
+    pub apply_unit_scale: bool,
+    #[builder(setter(into))]
+    pub apply_scale_options: String,
+    pub use_space_transform: bool,
+    pub bake_space_transform: bool,
+    #[builder(setter(into))]
+    pub object_types: std::collections::HashSet<String>,
+    pub use_mesh_modifiers: bool,
+    pub use_mesh_modifiers_render: bool,
+    #[builder(setter(into))]
+    pub mesh_smooth_type: String,
+    #[builder(setter(into))]
+    pub colors_type: String,
+    pub prioritize_active_color: bool,
+    pub use_subsurf: bool,
+    pub use_mesh_edges: bool,
+    pub use_tspace: bool,
+    pub use_triangles: bool,
+    pub use_custom_props: bool,
+    pub add_leaf_bones: bool,
+    #[builder(setter(into))]
+    pub primary_bone_axis: String,
+    #[builder(setter(into))]
+    pub secondary_bone_axis: String,
+    pub use_armature_deform_only: bool,
+    #[builder(setter(into))]
+    pub armature_nodetype: String,
+    pub bake_anim: bool,
+    pub bake_anim_use_all_bones: bool,
+    pub bake_anim_use_nla_strips: bool,
+    pub bake_anim_use_all_actions: bool,
+    pub bake_anim_force_startend_keying: bool,
+    pub bake_anim_step: f32,
+    pub bake_anim_simplify_factor: f32,
+    #[builder(setter(into))]
+    pub path_mode: String,
+    pub embed_textures: bool,
+    #[builder(setter(into))]
+    pub batch_mode: String,
+    pub use_batch_own_dir: bool,
+    pub use_metadata: bool,
+    #[builder(setter(into))]
+    pub axis_forward: String,
+    #[builder(setter(into))]
+    pub axis_up: String,
+}
+
+impl Default for FbxExporter {
+    fn default() -> Self {
+        Self {
+            check_existing: true,
+            use_selection: false,
+            use_visible: false,
+            use_active_collection: false,
+            global_scale: 1.0,
+            apply_unit_scale: true,
+            apply_scale_options: "FBX_SCALE_NONE".to_string(),
+            use_space_transform: true,
+            bake_space_transform: false,
+            object_types: std::collections::HashSet::from_iter([
+                "ARMATURE".to_string(),
+                "CAMERA".to_string(),
+                "EMPTY".to_string(),
+                "LIGHT".to_string(),
+                "MESH".to_string(),
+                "OTHER".to_string(),
+            ]),
+            use_mesh_modifiers: true,
+            use_mesh_modifiers_render: true,
+            mesh_smooth_type: "OFF".to_string(),
+            colors_type: "SRGB".to_string(),
+            prioritize_active_color: false,
+            use_subsurf: false,
+            use_mesh_edges: false,
+            use_tspace: false,
+            use_triangles: false,
+            use_custom_props: false,
+            add_leaf_bones: true,
+            primary_bone_axis: "Y".to_string(),
+            secondary_bone_axis: "X".to_string(),
+            use_armature_deform_only: false,
+            armature_nodetype: "NULL".to_string(),
+            bake_anim: true,
+            bake_anim_use_all_bones: true,
+            bake_anim_use_nla_strips: true,
+            bake_anim_use_all_actions: true,
+            bake_anim_force_startend_keying: true,
+            bake_anim_step: 1.0,
+            bake_anim_simplify_factor: 1.0,
+            path_mode: "AUTO".to_string(),
+            embed_textures: false,
+            batch_mode: "OFF".to_string(),
+            use_batch_own_dir: true,
+            use_metadata: true,
+            axis_forward: "-Z".to_string(),
+            axis_up: "Y".to_string(),
+        }
+    }
+}
+
+impl From<FbxExporter> for FbxExporterBuilder {
+    fn from(value: FbxExporter) -> Self {
+        Self {
+            check_existing: Some(value.check_existing),
+            use_selection: Some(value.use_selection),
+            use_visible: Some(value.use_visible),
+            use_active_collection: Some(value.use_active_collection),
+            global_scale: Some(value.global_scale),
+            apply_unit_scale: Some(value.apply_unit_scale),
+            apply_scale_options: Some(value.apply_scale_options),
+            use_space_transform: Some(value.use_space_transform),
+            bake_space_transform: Some(value.bake_space_transform),
+            object_types: Some(value.object_types),
+            use_mesh_modifiers: Some(value.use_mesh_modifiers),
+            use_mesh_modifiers_render: Some(value.use_mesh_modifiers_render),
+            mesh_smooth_type: Some(value.mesh_smooth_type),
+            colors_type: Some(value.colors_type),
+            prioritize_active_color: Some(value.prioritize_active_color),
+            use_subsurf: Some(value.use_subsurf),
+            use_mesh_edges: Some(value.use_mesh_edges),
+            use_tspace: Some(value.use_tspace),
+            use_triangles: Some(value.use_triangles),
+            use_custom_props: Some(value.use_custom_props),
+            add_leaf_bones: Some(value.add_leaf_bones),
+            primary_bone_axis: Some(value.primary_bone_axis),
+            secondary_bone_axis: Some(value.secondary_bone_axis),
+            use_armature_deform_only: Some(value.use_armature_deform_only),
+            armature_nodetype: Some(value.armature_nodetype),
+            bake_anim: Some(value.bake_anim),
+            bake_anim_use_all_bones: Some(value.bake_anim_use_all_bones),
+            bake_anim_use_nla_strips: Some(value.bake_anim_use_nla_strips),
+            bake_anim_use_all_actions: Some(value.bake_anim_use_all_actions),
+            bake_anim_force_startend_keying: Some(value.bake_anim_force_startend_keying),
+            bake_anim_step: Some(value.bake_anim_step),
+            bake_anim_simplify_factor: Some(value.bake_anim_simplify_factor),
+            path_mode: Some(value.path_mode),
+            embed_textures: Some(value.embed_textures),
+            batch_mode: Some(value.batch_mode),
+            use_batch_own_dir: Some(value.use_batch_own_dir),
+            use_metadata: Some(value.use_metadata),
+            axis_forward: Some(value.axis_forward),
+            axis_up: Some(value.axis_up),
+        }
+    }
+}
+
+impl BlenderExport for FbxExporter {
+    type BuilderType = FbxExporterBuilder;
+    const FN_MODULE_PATH: &'static [&'static str] = &["ops", "export_scene", "fbx"];
+
+    fn extension(&self) -> &str {
+        "fbx"
+    }
+}
+
+/// <https://docs.blender.org/api/latest/bpy.ops.export_scene.html#bpy.ops.export_scene.gltfExporter>
+#[derive(Clone, Debug, Builder, StructIntoPyDict)]
+#[builder(default, build_fn(error = "SimforgeError"))]
+pub struct GltfExporter {
+    pub check_existing: bool,
+    #[builder(setter(into))]
+    pub export_import_convert_lighting_mode: String,
+    #[builder(setter(into))]
+    pub gltf_export_id: String,
+    #[builder(setter(into))]
+    pub export_format: String,
+    #[builder(setter(into))]
+    pub ui_tab: String,
+    #[builder(setter(into))]
+    pub export_copyright: String,
+    #[builder(setter(into))]
+    pub export_image_format: String,
+    #[builder(setter(into))]
+    pub export_texture_dir: String,
+    pub export_jpeg_quality: u32,
+    pub export_keep_originals: bool,
+    pub export_texcoords: bool,
+    pub export_normals: bool,
+    pub export_draco_mesh_compression_enable: bool,
+    pub export_draco_mesh_compression_level: u32,
+    pub export_draco_position_quantization: u32,
+    pub export_draco_normal_quantization: u32,
+    pub export_draco_texcoord_quantization: u32,
+    pub export_draco_color_quantization: u32,
+    pub export_draco_generic_quantization: u32,
+    pub export_tangents: bool,
+    #[builder(setter(into))]
+    pub export_materials: String,
+    pub export_original_specular: bool,
+    pub export_colors: bool,
+    pub export_attributes: bool,
+    pub use_mesh_edges: bool,
+    pub use_mesh_vertices: bool,
+    pub export_cameras: bool,
+    pub use_selection: bool,
+    pub use_visible: bool,
+    pub use_renderable: bool,
+    pub use_active_collection_with_nested: bool,
+    pub use_active_collection: bool,
+    pub use_active_scene: bool,
+    pub export_extras: bool,
+    pub export_yup: bool,
+    pub export_apply: bool,
+    pub export_animations: bool,
+    pub export_frame_range: bool,
+    pub export_frame_step: u32,
+    pub export_force_sampling: bool,
+    #[builder(setter(into))]
+    pub export_animation_mode: String,
+    #[builder(setter(into))]
+    pub export_nla_strips_merged_animation_name: String,
+    pub export_def_bones: bool,
+    pub export_hierarchy_flatten_bones: bool,
+    pub export_optimize_animation_size: bool,
+    pub export_optimize_animation_keep_anim_armature: bool,
+    pub export_optimize_animation_keep_anim_object: bool,
+    #[builder(setter(into))]
+    pub export_negative_frame: String,
+    pub export_anim_slide_to_zero: bool,
+    pub export_bake_animation: bool,
+    pub export_anim_single_armature: bool,
+    pub export_reset_pose_bones: bool,
+    pub export_current_frame: bool,
+    pub export_rest_position_armature: bool,
+    pub export_anim_scene_split_object: bool,
+    pub export_skins: bool,
+    pub export_all_influences: bool,
+    pub export_morph: bool,
+    pub export_morph_normal: bool,
+    pub export_morph_tangent: bool,
+    pub export_morph_animation: bool,
+    pub export_morph_reset_sk_data: bool,
+    pub export_lights: bool,
+    pub export_nla_strips: bool,
+    pub will_save_settings: bool,
+}
+
+impl Default for GltfExporter {
+    fn default() -> Self {
+        Self {
+            check_existing: true,
+            export_import_convert_lighting_mode: "SPEC".to_string(),
+            gltf_export_id: "".to_string(),
+            export_format: "GLB".to_string(),
+            ui_tab: "GENERAL".to_string(),
+            export_copyright: "".to_string(),
+            export_image_format: "AUTO".to_string(),
+            export_texture_dir: "".to_string(),
+            export_jpeg_quality: 75,
+            export_keep_originals: false,
+            export_texcoords: true,
+            export_normals: true,
+            export_draco_mesh_compression_enable: false,
+            export_draco_mesh_compression_level: 6,
+            export_draco_position_quantization: 14,
+            export_draco_normal_quantization: 10,
+            export_draco_texcoord_quantization: 12,
+            export_draco_color_quantization: 10,
+            export_draco_generic_quantization: 12,
+            export_tangents: false,
+            export_materials: "EXPORT".to_string(),
+            export_original_specular: false,
+            export_colors: true,
+            export_attributes: false,
+            use_mesh_edges: false,
+            use_mesh_vertices: false,
+            export_cameras: false,
+            use_selection: false,
+            use_visible: false,
+            use_renderable: false,
+            use_active_collection_with_nested: true,
+            use_active_collection: false,
+            use_active_scene: false,
+            export_extras: false,
+            export_yup: true,
+            export_apply: false,
+            export_animations: true,
+            export_frame_range: false,
+            export_frame_step: 1,
+            export_force_sampling: true,
+            export_animation_mode: "ACTIONS".to_string(),
+            export_nla_strips_merged_animation_name: "Animation".to_string(),
+            export_def_bones: false,
+            export_hierarchy_flatten_bones: false,
+            export_optimize_animation_size: true,
+            export_optimize_animation_keep_anim_armature: true,
+            export_optimize_animation_keep_anim_object: false,
+            export_negative_frame: "SLIDE".to_string(),
+            export_anim_slide_to_zero: false,
+            export_bake_animation: false,
+            export_anim_single_armature: true,
+            export_reset_pose_bones: true,
+            export_current_frame: false,
+            export_rest_position_armature: true,
+            export_anim_scene_split_object: true,
+            export_skins: true,
+            export_all_influences: false,
+            export_morph: true,
+            export_morph_normal: true,
+            export_morph_tangent: false,
+            export_morph_animation: true,
+            export_morph_reset_sk_data: true,
+            export_lights: false,
+            export_nla_strips: true,
+            will_save_settings: false,
+        }
+    }
+}
+
+impl From<GltfExporter> for GltfExporterBuilder {
+    fn from(value: GltfExporter) -> Self {
+        Self {
+            check_existing: Some(value.check_existing),
+            export_import_convert_lighting_mode: Some(value.export_import_convert_lighting_mode),
+            gltf_export_id: Some(value.gltf_export_id),
+            export_format: Some(value.export_format),
+            ui_tab: Some(value.ui_tab),
+            export_copyright: Some(value.export_copyright),
+            export_image_format: Some(value.export_image_format),
+            export_texture_dir: Some(value.export_texture_dir),
+            export_jpeg_quality: Some(value.export_jpeg_quality),
+            export_keep_originals: Some(value.export_keep_originals),
+            export_texcoords: Some(value.export_texcoords),
+            export_normals: Some(value.export_normals),
+            export_draco_mesh_compression_enable: Some(value.export_draco_mesh_compression_enable),
+            export_draco_mesh_compression_level: Some(value.export_draco_mesh_compression_level),
+            export_draco_position_quantization: Some(value.export_draco_position_quantization),
+            export_draco_normal_quantization: Some(value.export_draco_normal_quantization),
+            export_draco_texcoord_quantization: Some(value.export_draco_texcoord_quantization),
+            export_draco_color_quantization: Some(value.export_draco_color_quantization),
+            export_draco_generic_quantization: Some(value.export_draco_generic_quantization),
+            export_tangents: Some(value.export_tangents),
+            export_materials: Some(value.export_materials),
+            export_original_specular: Some(value.export_original_specular),
+            export_colors: Some(value.export_colors),
+            export_attributes: Some(value.export_attributes),
+            use_mesh_edges: Some(value.use_mesh_edges),
+            use_mesh_vertices: Some(value.use_mesh_vertices),
+            export_cameras: Some(value.export_cameras),
+            use_selection: Some(value.use_selection),
+            use_visible: Some(value.use_visible),
+            use_renderable: Some(value.use_renderable),
+            use_active_collection_with_nested: Some(value.use_active_collection_with_nested),
+            use_active_collection: Some(value.use_active_collection),
+            use_active_scene: Some(value.use_active_scene),
+            export_extras: Some(value.export_extras),
+            export_yup: Some(value.export_yup),
+            export_apply: Some(value.export_apply),
+            export_animations: Some(value.export_animations),
+            export_frame_range: Some(value.export_frame_range),
+            export_frame_step: Some(value.export_frame_step),
+            export_force_sampling: Some(value.export_force_sampling),
+            export_animation_mode: Some(value.export_animation_mode),
+            export_nla_strips_merged_animation_name: Some(
+                value.export_nla_strips_merged_animation_name,
+            ),
+            export_def_bones: Some(value.export_def_bones),
+            export_hierarchy_flatten_bones: Some(value.export_hierarchy_flatten_bones),
+            export_optimize_animation_size: Some(value.export_optimize_animation_size),
+            export_optimize_animation_keep_anim_armature: Some(
+                value.export_optimize_animation_keep_anim_armature,
+            ),
+            export_optimize_animation_keep_anim_object: Some(
+                value.export_optimize_animation_keep_anim_object,
+            ),
+            export_negative_frame: Some(value.export_negative_frame),
+            export_anim_slide_to_zero: Some(value.export_anim_slide_to_zero),
+            export_bake_animation: Some(value.export_bake_animation),
+            export_anim_single_armature: Some(value.export_anim_single_armature),
+            export_reset_pose_bones: Some(value.export_reset_pose_bones),
+            export_current_frame: Some(value.export_current_frame),
+            export_rest_position_armature: Some(value.export_rest_position_armature),
+            export_anim_scene_split_object: Some(value.export_anim_scene_split_object),
+            export_skins: Some(value.export_skins),
+            export_all_influences: Some(value.export_all_influences),
+            export_morph: Some(value.export_morph),
+            export_morph_normal: Some(value.export_morph_normal),
+            export_morph_tangent: Some(value.export_morph_tangent),
+            export_morph_animation: Some(value.export_morph_animation),
+            export_morph_reset_sk_data: Some(value.export_morph_reset_sk_data),
+            export_lights: Some(value.export_lights),
+            export_nla_strips: Some(value.export_nla_strips),
+            will_save_settings: Some(value.will_save_settings),
+        }
+    }
+}
+
+impl BlenderExport for GltfExporter {
+    type BuilderType = GltfExporterBuilder;
+    const FN_MODULE_PATH: &'static [&'static str] = &["ops", "export_scene", "gltf"];
+
+    fn extension(&self) -> &str {
+        match self.export_format.to_uppercase().as_str() {
+            "GLB" => "glb",
+            _ => "gltf",
+        }
+    }
+}
+
+/// <https://docs.blender.org/api/latest/bpy.ops.export_scene.html#bpy.ops.export_scene.objExporter>
+#[derive(Clone, Debug, Builder, StructIntoPyDict)]
+#[builder(default, build_fn(error = "SimforgeError"))]
+pub struct ObjExporter {
+    pub check_existing: bool,
+    pub use_selection: bool,
+    pub use_animation: bool,
+    pub use_mesh_modifiers: bool,
+    pub use_edges: bool,
+    pub use_smooth_groups: bool,
+    pub use_smooth_groups_bitflags: bool,
+    pub use_normals: bool,
+    pub use_uvs: bool,
+    pub use_materials: bool,
+    pub use_triangles: bool,
+    pub use_nurbs: bool,
+    pub use_vertex_groups: bool,
+    pub use_blen_objects: bool,
+    pub group_by_object: bool,
+    pub group_by_material: bool,
+    pub keep_vertex_order: bool,
+    pub global_scale: f32,
+    #[builder(setter(into))]
+    pub path_mode: String,
+    #[builder(setter(into))]
+    pub axis_forward: String,
+    #[builder(setter(into))]
+    pub axis_up: String,
+}
+
+impl Default for ObjExporter {
+    fn default() -> Self {
+        Self {
+            check_existing: true,
+            use_selection: false,
+            use_animation: false,
+            use_mesh_modifiers: true,
+            use_edges: true,
+            use_smooth_groups: false,
+            use_smooth_groups_bitflags: false,
+            use_normals: true,
+            use_uvs: true,
+            use_materials: true,
+            use_triangles: false,
+            use_nurbs: false,
+            use_vertex_groups: false,
+            use_blen_objects: true,
+            group_by_object: false,
+            group_by_material: false,
+            keep_vertex_order: false,
+            global_scale: 1.0,
+            path_mode: "AUTO".to_string(),
+            axis_forward: "-Z".to_string(),
+            axis_up: "Y".to_string(),
+        }
+    }
+}
+
+impl From<ObjExporter> for ObjExporterBuilder {
+    fn from(value: ObjExporter) -> Self {
+        Self {
+            check_existing: Some(value.check_existing),
+            use_selection: Some(value.use_selection),
+            use_animation: Some(value.use_animation),
+            use_mesh_modifiers: Some(value.use_mesh_modifiers),
+            use_edges: Some(value.use_edges),
+            use_smooth_groups: Some(value.use_smooth_groups),
+            use_smooth_groups_bitflags: Some(value.use_smooth_groups_bitflags),
+            use_normals: Some(value.use_normals),
+            use_uvs: Some(value.use_uvs),
+            use_materials: Some(value.use_materials),
+            use_triangles: Some(value.use_triangles),
+            use_nurbs: Some(value.use_nurbs),
+            use_vertex_groups: Some(value.use_vertex_groups),
+            use_blen_objects: Some(value.use_blen_objects),
+            group_by_object: Some(value.group_by_object),
+            group_by_material: Some(value.group_by_material),
+            keep_vertex_order: Some(value.keep_vertex_order),
+            global_scale: Some(value.global_scale),
+            path_mode: Some(value.path_mode),
+            axis_forward: Some(value.axis_forward),
+            axis_up: Some(value.axis_up),
+        }
+    }
+}
+
+impl BlenderExport for ObjExporter {
+    type BuilderType = ObjExporterBuilder;
+    const FN_MODULE_PATH: &'static [&'static str] = &["ops", "export_scene", "obj"];
+
+    fn extension(&self) -> &str {
+        "obj"
+    }
+}
+
+/// <https://docs.blender.org/api/latest/bpy.ops.export_mesh.html#bpy.ops.export_mesh.plyExporter>
+#[derive(Clone, Debug, Builder, StructIntoPyDict)]
+#[builder(default, build_fn(error = "SimforgeError"))]
+pub struct PlyExporter {
+    pub check_existing: bool,
+    pub use_ascii: bool,
+    pub use_selection: bool,
+    pub use_mesh_modifiers: bool,
+    pub use_normals: bool,
+    pub use_uv_coords: bool,
+    pub use_colors: bool,
+    pub global_scale: f32,
+    #[builder(setter(into))]
+    pub axis_forward: String,
+    #[builder(setter(into))]
+    pub axis_up: String,
+}
+
+impl Default for PlyExporter {
+    fn default() -> Self {
+        Self {
+            check_existing: true,
+            use_ascii: false,
+            use_selection: false,
+            use_mesh_modifiers: true,
+            use_normals: true,
+            use_uv_coords: true,
+            use_colors: true,
+            global_scale: 1.0,
+            axis_forward: "Y".to_string(),
+            axis_up: "Z".to_string(),
+        }
+    }
+}
+
+impl From<PlyExporter> for PlyExporterBuilder {
+    fn from(value: PlyExporter) -> Self {
+        Self {
+            check_existing: Some(value.check_existing),
+            use_ascii: Some(value.use_ascii),
+            use_selection: Some(value.use_selection),
+            use_mesh_modifiers: Some(value.use_mesh_modifiers),
+            use_normals: Some(value.use_normals),
+            use_uv_coords: Some(value.use_uv_coords),
+            use_colors: Some(value.use_colors),
+            global_scale: Some(value.global_scale),
+            axis_forward: Some(value.axis_forward),
+            axis_up: Some(value.axis_up),
+        }
+    }
+}
+
+impl BlenderExport for PlyExporter {
+    type BuilderType = PlyExporterBuilder;
+    const FN_MODULE_PATH: &'static [&'static str] = &["ops", "export_mesh", "ply"];
+
+    fn extension(&self) -> &str {
+        "ply"
+    }
+}
+
+/// <https://docs.blender.org/api/latest/bpy.ops.export_mesh.html#bpy.ops.export_mesh.stlExporter>
+#[derive(Clone, Debug, Builder, StructIntoPyDict)]
+#[builder(default, build_fn(error = "SimforgeError"))]
+pub struct StlExporter {
+    pub check_existing: bool,
+    pub use_selection: bool,
+    pub global_scale: f32,
+    pub use_scene_unit: bool,
+    pub ascii: bool,
+    pub use_mesh_modifiers: bool,
+    #[builder(setter(into))]
+    pub batch_mode: String,
+    // pub global_space: [[f32; 4]; 4],
+    #[builder(setter(into))]
+    pub axis_forward: String,
+    #[builder(setter(into))]
+    pub axis_up: String,
+}
+
+impl Default for StlExporter {
+    fn default() -> Self {
+        Self {
+            check_existing: true,
+            use_selection: false,
+            global_scale: 1.0,
+            use_scene_unit: false,
+            ascii: false,
+            use_mesh_modifiers: true,
+            batch_mode: "OFF".to_string(),
+            // global_space: [
+            //     [0.0, 0.0, 0.0, 0.0],
+            //     [0.0, 0.0, 0.0, 0.0],
+            //     [0.0, 0.0, 0.0, 0.0],
+            //     [0.0, 0.0, 0.0, 0.0],
+            // ],
+            axis_forward: "Y".to_string(),
+            axis_up: "Z".to_string(),
+        }
+    }
+}
+
+impl From<StlExporter> for StlExporterBuilder {
+    fn from(value: StlExporter) -> Self {
+        Self {
+            check_existing: Some(value.check_existing),
+            use_selection: Some(value.use_selection),
+            global_scale: Some(value.global_scale),
+            use_scene_unit: Some(value.use_scene_unit),
+            ascii: Some(value.ascii),
+            use_mesh_modifiers: Some(value.use_mesh_modifiers),
+            batch_mode: Some(value.batch_mode),
+            // global_space: Some(value.global_space),
+            axis_forward: Some(value.axis_forward),
+            axis_up: Some(value.axis_up),
+        }
+    }
+}
+
+impl BlenderExport for StlExporter {
+    type BuilderType = StlExporterBuilder;
+    const FN_MODULE_PATH: &'static [&'static str] = &["ops", "export_mesh", "stl"];
+
+    fn extension(&self) -> &str {
+        "stl"
+    }
+}
+
+/// <https://docs.blender.org/api/latest/bpy.ops.wm.html#bpy.ops.wm.usd_export>
+#[derive(Clone, Debug, Builder, StructIntoPyDict)]
+#[builder(default, build_fn(error = "SimforgeError"))]
+pub struct UsdExporter {
+    pub check_existing: bool,
+    pub selected_objects_only: bool,
+    pub visible_objects_only: bool,
+    pub export_animation: bool,
+    pub export_hair: bool,
+    pub export_uvmaps: bool,
+    pub export_normals: bool,
+    pub export_materials: bool,
+    pub use_instancing: bool,
+    #[builder(setter(into))]
+    pub evaluation_mode: String,
+    pub generate_preview_surface: bool,
+    pub export_textures: bool,
+    pub overwrite_textures: bool,
+    pub relative_paths: bool,
+    #[builder(setter(into))]
+    pub root_prim_path: String,
+}
+
+impl Default for UsdExporter {
+    fn default() -> Self {
+        Self {
+            check_existing: true,
+            selected_objects_only: false,
+            visible_objects_only: true,
+            export_animation: false,
+            export_hair: false,
+            export_uvmaps: true,
+            export_normals: true,
+            export_materials: true,
+            use_instancing: false,
+            evaluation_mode: "RENDER".to_string(),
+            generate_preview_surface: true,
+            export_textures: true,
+            overwrite_textures: false,
+            relative_paths: true,
+            root_prim_path: "".to_string(),
+        }
+    }
+}
+
+impl From<UsdExporter> for UsdExporterBuilder {
+    fn from(value: UsdExporter) -> Self {
+        Self {
+            check_existing: Some(value.check_existing),
+            selected_objects_only: Some(value.selected_objects_only),
+            visible_objects_only: Some(value.visible_objects_only),
+            export_animation: Some(value.export_animation),
+            export_hair: Some(value.export_hair),
+            export_uvmaps: Some(value.export_uvmaps),
+            export_normals: Some(value.export_normals),
+            export_materials: Some(value.export_materials),
+            use_instancing: Some(value.use_instancing),
+            evaluation_mode: Some(value.evaluation_mode),
+            generate_preview_surface: Some(value.generate_preview_surface),
+            export_textures: Some(value.export_textures),
+            overwrite_textures: Some(value.overwrite_textures),
+            relative_paths: Some(value.relative_paths),
+            root_prim_path: Some(value.root_prim_path),
+        }
+    }
+}
+
+impl BlenderExport for UsdExporter {
+    type BuilderType = UsdExporterBuilder;
+    const FN_MODULE_PATH: &'static [&'static str] = &["ops", "wm", "usd_export"];
+
+    fn extension(&self) -> &str {
+        "usdc"
+    }
+}
+
+/// <https://docs.blender.org/api/latest/bpy.ops.export_scene.html#bpy.ops.export_scene.x3dExporter>
+#[derive(Clone, Debug, Builder, StructIntoPyDict)]
+#[builder(default, build_fn(error = "SimforgeError"))]
+pub struct X3dExporter {
+    pub check_existing: bool,
+    pub use_selection: bool,
+    pub use_mesh_modifiers: bool,
+    pub use_triangulate: bool,
+    pub use_normals: bool,
+    pub use_compress: bool,
+    pub use_hierarchy: bool,
+    pub name_decorations: bool,
+    pub use_h3d: bool,
+    pub global_scale: f32,
+    #[builder(setter(into))]
+    pub path_mode: String,
+    #[builder(setter(into))]
+    pub axis_forward: String,
+    #[builder(setter(into))]
+    pub axis_up: String,
+}
+
+impl Default for X3dExporter {
+    fn default() -> Self {
+        Self {
+            check_existing: true,
+            use_selection: false,
+            use_mesh_modifiers: true,
+            use_triangulate: false,
+            use_normals: false,
+            use_compress: false,
+            use_hierarchy: true,
+            name_decorations: true,
+            use_h3d: false,
+            global_scale: 1.0,
+            path_mode: "AUTO".to_string(),
+            axis_forward: "Z".to_string(),
+            axis_up: "Y".to_string(),
+        }
+    }
+}
+
+impl From<X3dExporter> for X3dExporterBuilder {
+    fn from(value: X3dExporter) -> Self {
+        Self {
+            check_existing: Some(value.check_existing),
+            use_selection: Some(value.use_selection),
+            use_mesh_modifiers: Some(value.use_mesh_modifiers),
+            use_triangulate: Some(value.use_triangulate),
+            use_normals: Some(value.use_normals),
+            use_compress: Some(value.use_compress),
+            use_hierarchy: Some(value.use_hierarchy),
+            name_decorations: Some(value.name_decorations),
+            use_h3d: Some(value.use_h3d),
+            global_scale: Some(value.global_scale),
+            path_mode: Some(value.path_mode),
+            axis_forward: Some(value.axis_forward),
+            axis_up: Some(value.axis_up),
+        }
+    }
+}
+
+impl BlenderExport for X3dExporter {
+    type BuilderType = X3dExporterBuilder;
+    const FN_MODULE_PATH: &'static [&'static str] = &["ops", "export_scene", "x3d"];
+
+    fn extension(&self) -> &str {
+        "x3d"
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pyo3::{types::PyDict, Py, Python};
 
     #[test]
-    fn test_export() {
-        let mut cfg = ExportCfg::default();
-        cfg.filepath = "target/test.ply".to_string();
+    fn struct_into_pydict() -> Result<()> {
+        fn test_with<T: BlenderExport>() {
+            // Arrange
+            let exporter = T::default();
 
-        Python::with_gil(|py| {
-            let bpy = PyModule::import(py, "bpy").unwrap();
+            // Act
+            let pydict: Py<PyDict> = exporter.into();
 
-            let kwargs = PyDict::new(py);
-            kwargs.set_item("size", 10.0)?;
-            kwargs.set_item("location", (0.0, 0.0, 0.0))?;
-            bpy.getattr("ops")
-                .unwrap()
-                .getattr("mesh")
-                .unwrap()
-                .call_method("primitive_cube_add", (), Some(kwargs))
-                .unwrap();
+            // Assert
+            let value: bool = Python::with_gil(|py| {
+                pydict
+                    .as_ref(py)
+                    .get_item(intern!(py, "check_existing"))
+                    .unwrap()
+                    .extract()
+                    .unwrap()
+            });
+            assert_eq!(value, true);
+        }
+        test_with::<AbcExporter>();
+        test_with::<DaeExporter>();
+        test_with::<FbxExporter>();
+        test_with::<GltfExporter>();
+        test_with::<ObjExporter>();
+        test_with::<PlyExporter>();
+        test_with::<StlExporter>();
+        test_with::<UsdExporter>();
+        test_with::<X3dExporter>();
 
-            let kwargs = PyDict::new(py);
-            kwargs.set_item("size", 5.0)?;
-            kwargs.set_item("location", (0.0, 0.0, 10.0))?;
-            bpy.getattr("ops")
-                .unwrap()
-                .getattr("mesh")
-                .unwrap()
-                .call_method("primitive_cube_add", (), Some(kwargs))
-                .unwrap();
-
-            Ok::<(), PyErr>(())
-        })
-        .unwrap();
-
-        export_mesh::ply(cfg.clone()).unwrap();
-
-        // Remove the file
-        std::fs::remove_file(cfg.filepath).unwrap();
+        Ok(())
     }
 }

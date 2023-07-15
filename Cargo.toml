@@ -30,10 +30,11 @@ version = "0.1.0"
 
 [workspace.dependencies]
 anyhow = { version = "1.0" }
+derive_builder = { version = "0.12" }
+figment = { version = "0.10", features = ["env"] }
 futures = { version = "0.3" }
 nalgebra = { version = "0.32" }
 num-traits = { version = "0.2" }
 pyo3 = { version = "0.19", features = ["abi3-py37", "anyhow"] }
-thiserror = { version = "1.0" }
-figment = { version = "0.10", features = ["env"] }
 serde = { version = "1.0", features = ["derive"] }
+thiserror = { version = "1.0" }

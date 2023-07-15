@@ -1,14 +1,13 @@
-use pyo3::PyErr;
 use thiserror::Error;
+
+pub type Result<T> = std::result::Result<T, SimforgeError>;
 
 #[derive(Error, Debug)]
 pub enum SimforgeError {
-    #[error("Export error: {0}")]
-    ExportError(String),
-    #[error("Conversion error: {0}")]
-    ConversionError(String),
-    #[error("Python error: {0}")]
-    PyError(#[from] PyErr),
+    #[error("Value error: {0}")]
+    ValueError(String),
+    #[error(transparent)]
+    PyError(#[from] pyo3::PyErr),
+    #[error(transparent)]
+    BuilderUninitializedFieldError(#[from] derive_builder::UninitializedFieldError),
 }
-
-pub type Result<T> = std::result::Result<T, SimforgeError>;
