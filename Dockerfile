@@ -1,5 +1,12 @@
 ARG BASE_IMAGE_NAME=ubuntu
 ARG BASE_IMAGE_TAG=jammy
+
+### Isaac Sim image <https://catalog.ngc.nvidia.com/orgs/nvidia/containers/isaac-sim>
+ARG ISAAC_SIM_IMAGE_NAME=nvcr.io/nvidia/isaac-sim
+ARG ISAAC_SIM_IMAGE_TAG=2022.2.1
+FROM ${ISAAC_SIM_IMAGE_NAME}:${ISAAC_SIM_IMAGE_TAG} AS isaac_sim
+
+### Base image
 FROM ${BASE_IMAGE_NAME}:${BASE_IMAGE_TAG} AS base
 
 ### Use bash as the default shell
@@ -14,32 +21,60 @@ WORKDIR ${WORKSPACE}
 ### Install essentials
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
-        build-essential \
-        ca-certificates \
-        curl \
-        git && \
+    build-essential \
+    ca-certificates \
+    curl \
+    git && \
     rm -rf /var/lib/apt/lists/*
 
 ### Install GL requirements
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
-        libegl1-mesa-dev \
-        libgl1-mesa-dev \
-        libgles2-mesa-dev \
-        libglvnd-dev && \
+    libegl1-mesa-dev \
+    libgl1-mesa-dev \
+    libgles2-mesa-dev \
+    libglvnd-dev && \
     rm -rf /var/lib/apt/lists/*
 
 ### Install Python
 ARG PYTHON_VERSION=3.10
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
-        "python${PYTHON_VERSION}" \
-        "python${PYTHON_VERSION}-dev" \
-        "python${PYTHON_VERSION%%.*}-pip" && \
+    "python${PYTHON_VERSION}" \
+    "python${PYTHON_VERSION}-dev" \
+    "python${PYTHON_VERSION%%.*}-pip" && \
     rm -rf /var/lib/apt/lists/*
 
+### Re-build python with optimizations, if requested
+ARG BUILD_PYTHON=true
+ARG BUILD_PYTHON_VERSION=3.7.17
+RUN if [[ "${BUILD_PYTHON,,}" = true ]]; then \
+    PYTHON_SRC_DIR="${HOME}/python${BUILD_PYTHON_VERSION}" && \
+    apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
+    libdb4o-cil-dev \
+    libgdm-dev \
+    libncurses5-dev \
+    libpcap-dev \
+    libreadline-dev \
+    libsqlite3-dev \
+    libssl-dev \
+    libtk8.6 \
+    wget && \
+    rm -rf /var/lib/apt/lists/* && \
+    wget -q "https://www.python.org/ftp/python/${BUILD_PYTHON_VERSION}/Python-${BUILD_PYTHON_VERSION}.tar.xz" -O "/tmp/Python-${BUILD_PYTHON_VERSION}.tar.xz" && \
+    mkdir -p "${PYTHON_SRC_DIR}" && \
+    tar xf "/tmp/Python-${BUILD_PYTHON_VERSION}.tar.xz" -C "${PYTHON_SRC_DIR}" --strip-components=1 && \
+    rm "/tmp/Python-${BUILD_PYTHON_VERSION}.tar.xz" && \
+    cd ${PYTHON_SRC_DIR} && \
+    "${PYTHON_SRC_DIR}/configure" --enable-shared --enable-optimizations --with-lto --prefix="/usr" && \
+    make -j "$(nproc)" && \
+    make install && \
+    cd - ; \
+    fi
+
 ### Install Rust
-ARG RUST_VERSION=1.70
+ARG RUST_VERSION=1.71
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain "${RUST_VERSION}" --profile minimal
 SHELL ["/bin/bash", "-c"]
@@ -53,46 +88,91 @@ RUN cargo install maturin --locked --version "${MATURIN_VERSION}"
 ARG INSTALL_BPY=true
 ARG BPY_VERSION=3.6.0
 RUN if [[ "${INSTALL_BPY,,}" = true ]]; then \
-        apt-get update && \
-        DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
-            libdbus-1-dev \
-            libsm6 \
-            libxcursor-dev \
-            libxi-dev \
-            libxinerama-dev \
-            libxkbcommon-dev \
-            libxrandr-dev \
-            libxxf86vm-dev && \
-        rm -rf /var/lib/apt/lists/* && \
-        python3 -m pip install --no-cache-dir bpy=="${BPY_VERSION}" ; \
+    apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
+    libdbus-1-dev \
+    libsm6 \
+    libxcursor-dev \
+    libxi-dev \
+    libxinerama-dev \
+    libxkbcommon-dev \
+    libxrandr-dev \
+    libxxf86vm-dev && \
+    rm -rf /var/lib/apt/lists/* && \
+    python3.10 -m pip install --no-cache-dir bpy=="${BPY_VERSION}" ; \
     fi
 
 ### Install Blender application
 ARG INSTALL_BLENDER=true
 ARG BLENDER_VERSION="${BPY_VERSION}"
 RUN if [[ "${INSTALL_BLENDER,,}" = true ]]; then \
-        apt-get update && \
-        DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
-            libdbus-1-dev \
-            libsm6 \
-            libxcursor-dev \
-            libxi-dev \
-            libxinerama-dev \
-            libxkbcommon-dev \
-            libxrandr-dev \
-            libxxf86vm-dev && \
-        rm -rf /var/lib/apt/lists/* && \
-        curl -L "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/blender-${BLENDER_VERSION}-linux-x64.tar.xz" -o blender.tar.xz && \
-        tar -xf blender.tar.xz && \
-        rm blender.tar.xz && \
-        mv "blender-${BLENDER_VERSION}-linux-x64" /opt/blender && \
-        ln -s /opt/blender/blender /usr/local/bin/blender ; \
+    apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
+    libdbus-1-dev \
+    libsm6 \
+    libxcursor-dev \
+    libxi-dev \
+    libxinerama-dev \
+    libxkbcommon-dev \
+    libxrandr-dev \
+    libxxf86vm-dev && \
+    rm -rf /var/lib/apt/lists/* && \
+    curl -L "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/blender-${BLENDER_VERSION}-linux-x64.tar.xz" -o blender.tar.xz && \
+    tar -xf blender.tar.xz && \
+    rm blender.tar.xz && \
+    mv "blender-${BLENDER_VERSION}-linux-x64" /opt/blender && \
+    ln -s /opt/blender/blender /usr/local/bin/blender ; \
     fi
+
+### Install Isaac Sim
+ENV ISAAC_SIM_ROOT="${HOME}/isaac_sim"
+# Copy from isaac_sim image
+COPY --from=isaac_sim /isaac-sim "${ISAAC_SIM_ROOT}"
+# Install dependencies, configure new folders and create symlinks
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
+    libfontconfig1 \
+    libfreetype-dev \
+    libglu1-mesa \
+    libsm6 \
+    libxi6 \
+    libxrandr2 \
+    libxt6 \
+    vulkan-tools \
+    wget && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /root/.nvidia-omniverse/config && \
+    ln -s "${ISAAC_SIM_ROOT}/exts/omni.isaac.examples/omni/isaac/examples" "${ISAAC_SIM_ROOT}/extension_examples"
+# Copy additional files from isaac_sim image
+COPY --from=isaac_sim /root/.nvidia-omniverse/config /root/.nvidia-omniverse/config
+COPY --from=isaac_sim /etc/vulkan/icd.d/nvidia_icd.json /etc/vulkan/icd.d/nvidia_icd.json
+COPY --from=isaac_sim /etc/vulkan/icd.d/nvidia_icd.json /etc/vulkan/implicit_layer.d/nvidia_layers.json
+# Expose ports for streaming
+EXPOSE 47995-48012/tcp \
+    47995-48012/udp \
+    49000-49007/tcp \
+    49000-49007/udp \
+    49100/tcp \
+    8011/tcp \
+    8012/tcp \
+    8211/tcp \
+    8891/tcp \
+    8899/tcp
+# Configure Omniverse / Isaac Sim environment
+ENV OMNI_SERVER "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/${ISAAC_SIM_IMAGE_TAG}"
+ENV PYTHONEXE "/usr/bin/python3.7"
+# Source the Python environment of Isaac Sim in the profile
+RUN echo "source \"${ISAAC_SIM_ROOT}/python.sh\" -c 'print(\"Python environment for Isaac Sim is now active.\")'\nset +e" >> "${HOME}/.profile"
+
+### Determine the Python to use in PyO3
+ENV PYO3_PYTHON "/usr/bin/python3.7"
 
 ### Copy the source
 COPY . "${WORKSPACE}"
 
 ### Build the project
+# TODO: Disable debug build
 # hadolint ignore=DL3013,SC2102
-RUN cargo build --release && \
+RUN cargo build && \
+    cargo build --release && \
     python3 -m pip install --no-cache-dir "${WORKSPACE}"[test]

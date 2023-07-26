@@ -35,6 +35,6 @@ figment = { version = "0.10", features = ["env"] }
 futures = { version = "0.3" }
 nalgebra = { version = "0.32" }
 num-traits = { version = "0.2" }
-pyo3 = { version = "0.19", features = ["abi3-py37", "anyhow"] }
+pyo3 = { version = "0.19", features = ["anyhow", "auto-initialize"] }
 serde = { version = "1.0", features = ["derive"] }
 thiserror = { version = "1.0" }

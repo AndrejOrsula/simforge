@@ -1,7 +1,7 @@
 use crate::utils::{Result, SimforgeError};
 use derive_builder::Builder;
-use pyo3::intern;
 use pyo3::{
+    intern,
     types::{PyAny, PyDict, PyModule},
     Py, Python,
 };
@@ -1220,13 +1220,141 @@ impl BlenderExport for X3dExporter {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use super::super::utils::read_factory_settings;
     use super::*;
     use pyo3::{types::PyDict, Py, Python};
+    use std::path::Path;
+    use tempfile::tempdir;
+
+    pub(crate) fn export() -> Result<()> {
+        // Arrange
+        read_factory_settings(false)?;
+
+        // Act + Assert
+        export_default()?;
+        export_enum()?;
+        export_builder()?;
+        export_invalid_filepath();
+
+        fn export_default() -> Result<()> {
+            // Arrange
+            let dir = tempdir().unwrap();
+            let dirpath = dir.path();
+
+            fn test_with<T: BlenderExport>(dirpath: &Path) -> Result<()> {
+                // Arrange
+                let exporter = T::default();
+                let filepath = dirpath.join(format!("test.{}", exporter.extension()));
+
+                // Act
+                let result_filepath = exporter.export(&filepath)?;
+
+                // Assert
+                assert_eq!(result_filepath, filepath);
+
+                Ok(())
+            }
+            test_with::<AbcExporter>(dirpath)?;
+            test_with::<DaeExporter>(dirpath)?;
+            test_with::<FbxExporter>(dirpath)?;
+            test_with::<GltfExporter>(dirpath)?;
+            test_with::<ObjExporter>(dirpath)?;
+            test_with::<PlyExporter>(dirpath)?;
+            test_with::<StlExporter>(dirpath)?;
+            test_with::<UsdExporter>(dirpath)?;
+            test_with::<X3dExporter>(dirpath)?;
+
+            Ok(())
+        }
+
+        fn export_enum() -> Result<()> {
+            // Arrange
+            let dir = tempdir().unwrap();
+            let dirpath = dir.path();
+            let filepath = dirpath.join("test");
+
+            // Act
+            BlenderExporter::export_with::<AbcExporter, _>(&filepath)?;
+            BlenderExporter::export_with::<DaeExporter, _>(&filepath)?;
+            BlenderExporter::export_with::<FbxExporter, _>(&filepath)?;
+            BlenderExporter::new::<GltfExporter>().export(&filepath)?;
+            BlenderExporter::new::<ObjExporter>().export(&filepath)?;
+            BlenderExporter::new::<PlyExporter>().export(&filepath)?;
+            BlenderExporter::Stl(StlExporter::default()).export(&filepath)?;
+            BlenderExporter::Usd(UsdExporter::builder().build()?).export(&filepath)?;
+            BlenderExporter::X3d(X3dExporter::default()).export(&filepath)?;
+
+            Ok(())
+        }
+
+        fn export_builder() -> Result<()> {
+            // Arrange
+            let dir = tempdir().unwrap();
+            let dirpath = dir.path();
+            let filepath = dirpath.join("test");
+
+            // Act + Assert
+            let exporter = AbcExporter::builder().selected(false).build()?;
+            assert_eq!(exporter.selected, false);
+            exporter.export(&filepath)?;
+
+            let exporter = DaeExporter::builder().triangulate(false).build()?;
+            assert_eq!(exporter.triangulate, false);
+            exporter.export(&filepath)?;
+
+            let exporter = FbxExporter::builder().global_scale(2.0).build()?;
+            assert_eq!(exporter.global_scale, 2.0);
+            exporter.export(&filepath)?;
+
+            let exporter = GltfExporter::builder().export_lights(true).build()?;
+            assert_eq!(exporter.export_lights, true);
+            exporter.export(&filepath)?;
+
+            let exporter = ObjExporter::builder().use_edges(false).build()?;
+            assert_eq!(exporter.use_edges, false);
+            exporter.export(&filepath)?;
+
+            let exporter = PlyExporter::builder().use_ascii(true).build()?;
+            assert_eq!(exporter.use_ascii, true);
+            exporter.export(&filepath)?;
+
+            let exporter = StlExporter::builder().use_scene_unit(true).build()?;
+            assert_eq!(exporter.use_scene_unit, true);
+            exporter.export(&filepath)?;
+
+            let exporter = UsdExporter::builder().export_hair(true).build()?;
+            assert_eq!(exporter.export_hair, true);
+            exporter.export(&filepath)?;
+
+            let exporter = X3dExporter::builder().use_hierarchy(false).build()?;
+            assert_eq!(exporter.use_hierarchy, false);
+            exporter.export(&filepath)?;
+
+            Ok(())
+        }
+
+        fn export_invalid_filepath() {
+            // Arrange
+            let dir = tempdir().unwrap();
+            let dirpath = dir.path();
+
+            // Act + Assert (default with invalid filepath - existing directory)
+            let result = BlenderExporter::export_with::<AbcExporter, _>(&dirpath);
+            assert!(result.is_err());
+
+            // Act + Assert (default with invalid filepath - incorrect extension)
+            let filepath = dirpath.join("test.txt");
+            let result = BlenderExporter::export_with::<AbcExporter, _>(&filepath);
+            assert!(result.is_err());
+        }
+
+        Ok(())
+    }
 
     #[test]
     fn struct_into_pydict() -> Result<()> {
-        fn test_with<T: BlenderExport>() {
+        fn test_with<T: BlenderExport>() -> Result<()> {
             // Arrange
             let exporter = T::default();
 
@@ -1234,25 +1362,25 @@ mod tests {
             let pydict: Py<PyDict> = exporter.into();
 
             // Assert
-            let value: bool = Python::with_gil(|py| {
-                pydict
+            let value: bool = Python::with_gil(|py| -> Result<bool> {
+                Ok(pydict
                     .as_ref(py)
                     .get_item(intern!(py, "check_existing"))
                     .unwrap()
-                    .extract()
-                    .unwrap()
-            });
+                    .extract()?)
+            })?;
             assert_eq!(value, true);
+            Ok(())
         }
-        test_with::<AbcExporter>();
-        test_with::<DaeExporter>();
-        test_with::<FbxExporter>();
-        test_with::<GltfExporter>();
-        test_with::<ObjExporter>();
-        test_with::<PlyExporter>();
-        test_with::<StlExporter>();
-        test_with::<UsdExporter>();
-        test_with::<X3dExporter>();
+        test_with::<AbcExporter>()?;
+        test_with::<DaeExporter>()?;
+        test_with::<FbxExporter>()?;
+        test_with::<GltfExporter>()?;
+        test_with::<ObjExporter>()?;
+        test_with::<PlyExporter>()?;
+        test_with::<StlExporter>()?;
+        test_with::<UsdExporter>()?;
+        test_with::<X3dExporter>()?;
 
         Ok(())
     }

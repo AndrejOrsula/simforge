@@ -1,7 +1,7 @@
 use crate::{bind_python, bind_python_multi, utils::Result};
-use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::{
+    intern,
     types::{PyAny, PyDict, PyModule, PyTuple},
     Python,
 };
@@ -14,6 +14,10 @@ bind_python! {
 bind_python! {
     /// <https://docs.blender.org/api/latest/bpy.app.html#bpy.app.version>
     bpy.app.background => pub is_app_background() -> Result<bool>
+}
+bind_python! {
+    /// <https://docs.blender.org/api/latest/bpy.app.html#bpy.app.version>
+    bpy.app.version => pub bpy_version() -> Result<[u8; 3]>
 }
 
 /// <https://docs.blender.org/api/latest/bpy.app.html#bpy.app.binary_path>
@@ -38,11 +42,6 @@ pub fn autoupdate_blender_binary_path() -> Result<()> {
     Ok(())
 }
 
-bind_python! {
-    /// <https://docs.blender.org/api/latest/bpy.app.html#bpy.app.version>
-    bpy.app.version => pub bpy_version() -> Result<[u8; 3]>
-}
-
 pub fn bpy_version_string() -> Result<String> {
     Ok(bpy_version()?
         .iter()
@@ -61,4 +60,32 @@ pub fn bpy_version_minor() -> Result<u8> {
 
 pub fn bpy_version_patch() -> Result<u8> {
     Ok(bpy_version()?[2])
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub(crate) fn version() -> Result<()> {
+        // Act
+        let version = bpy_version()?;
+        let version_major = bpy_version_major()?;
+        let version_minor = bpy_version_minor()?;
+        let version_patch = bpy_version_patch()?;
+        let version_string = bpy_version_string()?;
+
+        // Assert
+        assert_eq!(version_major, version[0]);
+        assert_eq!(version_minor, version[1]);
+        assert_eq!(version_patch, version[2]);
+        assert_eq!(
+            version_string
+                .split(".")
+                .map(|v| v.parse::<u8>().unwrap())
+                .collect::<Vec<_>>(),
+            version
+        );
+
+        Ok(())
+    }
 }
