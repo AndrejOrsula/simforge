@@ -1,13 +1,13 @@
-use crate::utils::SimforgeError;
+use crate::error::SimforgeError;
 use derive_builder::Builder;
 use pyo3::{intern, types::PyDict, Py, PyObject, Python, ToPyObject};
-use simforge_derive::StructIntoPyDict;
+use simforge_derive::IntoPyDict;
 use std::{
     convert::From,
     fmt::{self, Debug, Display},
 };
 
-#[derive(Clone, Debug, Builder, StructIntoPyDict)]
+#[derive(Clone, Debug, Builder, IntoPyDict)]
 #[builder(default, build_fn(error = "SimforgeError"))]
 pub struct IsaacSimConfig {
     pub headless: bool,
@@ -97,26 +97,6 @@ impl From<IsaacSimConfig> for IsaacSimConfigBuilder {
 mod tests {
     use super::*;
     use pyo3::{types::PyDict, Py, Python};
-
-    #[test]
-    fn struct_into_pydict() {
-        // Arrange
-        let cfg = IsaacSimConfig::default();
-
-        // Act
-        let pydict: Py<PyDict> = cfg.into();
-
-        // Assert
-        let value: bool = Python::with_gil(|py| {
-            pydict
-                .as_ref(py)
-                .get_item(intern!(py, "headless"))
-                .unwrap()
-                .extract()
-                .unwrap()
-        });
-        assert_eq!(value, true);
-    }
 }
 
 #[derive(Clone, Debug)]

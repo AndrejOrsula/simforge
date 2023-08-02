@@ -10,4 +10,6 @@ pub enum SimforgeError {
     PyError(#[from] pyo3::PyErr),
     #[error(transparent)]
     BuilderUninitializedFieldError(#[from] derive_builder::UninitializedFieldError),
+    #[error("Dependency error: {0}")]
+    DependencyError(String),
 }

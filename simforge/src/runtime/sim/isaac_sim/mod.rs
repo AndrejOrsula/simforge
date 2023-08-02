@@ -1,5 +1,6 @@
 use super::{Runtime, SimRuntime};
-use crate::{bind_python, utils::Result};
+use crate::error::Result;
+use crate::macros::*;
 use pyo3::{
     intern,
     types::{PyAny, PyDict, PyList, PyModule},
@@ -47,6 +48,12 @@ impl IsaacSimRuntime {
     }
 }
 
+impl Default for IsaacSimRuntime {
+    fn default() -> Self {
+        Self::new(IsaacSimConfig::default())
+    }
+}
+
 impl Drop for IsaacSimRuntime {
     fn drop(&mut self) {
         Python::with_gil(|py| {
@@ -73,7 +80,7 @@ mod tests {
             let py_version = py.version_info();
             assert!(
                 py_version == REQUIRED_PYTHON_VERSION,
-                "The Python module of Blender (`bpy`) requires Python {}.{} but the current version is {}.{}",
+                "The Python module of Isaac Sim (`omni.isaac.*`) requires Python {}.{} but the current version is {}.{}",
                 REQUIRED_PYTHON_VERSION.0,
                 REQUIRED_PYTHON_VERSION.1,
                 py_version.major,

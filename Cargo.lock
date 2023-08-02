@@ -6767,14 +6767,17 @@ dependencies = [
  "mujoco-rust",
  "nalgebra",
  "num-traits",
+ "once_cell",
  "pyo3",
  "r2r",
  "rerun",
+ "semver",
  "serde",
  "simforge_derive",
  "simforge_format",
  "tempfile",
  "thiserror",
+ "which",
  "zenoh",
 ]
 

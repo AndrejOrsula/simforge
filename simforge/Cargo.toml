@@ -17,12 +17,15 @@ simforge_format = { path = "../simforge_format" }
 
 derive_builder = { workspace = true }
 figment = { workspace = true }
-futures = { workspace = true, optional = true }
+futures = { workspace = true }
 nalgebra = { workspace = true }
 num-traits = { workspace = true }
+once_cell = { workspace = true }
 pyo3 = { workspace = true }
+semver = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
+which = { workspace = true }
 
 bevy = { version = "0.10", optional = true }
 gz = { version = "0.3", optional = true }
@@ -40,7 +43,7 @@ gazebo = ["simforge_format/sdf", "dep:gz"]
 isaac_sim = ["simforge_format/sdf", "pyo3/abi3-py37"]
 mujoco = ["simforge_format/mjcf", "dep:mujoco-rust"]
 rerun = ["dep:rerun"]
-ros2 = ["dep:r2r", "dep:futures"]
+ros2 = ["dep:r2r"]
 zenoh = ["dep:zenoh"]
 
 [dev-dependencies]

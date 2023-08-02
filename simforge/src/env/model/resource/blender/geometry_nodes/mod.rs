@@ -1,3 +1,3 @@
-use super::BlenderProject;
+// use super::BlenderProject;
 
-pub trait BlenderGeometryNodes: BlenderProject {}
+pub trait BlenderGeometryNodes {}

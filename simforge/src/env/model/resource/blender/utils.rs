@@ -1,91 +1,109 @@
-use crate::{bind_python, bind_python_multi, utils::Result};
-use pyo3::prelude::*;
-use pyo3::{
-    intern,
-    types::{PyAny, PyDict, PyModule, PyTuple},
-    Python,
-};
-use std::collections::HashSet;
+use super::{python::*, BPY_THREAD_ID};
+use crate::error::{Result, SimforgeError};
+use pyo3::{types::PyModule, Python};
+use semver::{Version, VersionReq};
 
-bind_python! {
-    /// <https://docs.blender.org/api/latest/bpy.ops.wm.html#bpy.ops.wm.read_factory_settings>
-    bpy.ops.wm.read_factory_settings() => pub read_factory_settings(use_empty: bool) -> Result<HashSet<String>>
-}
-bind_python! {
-    /// <https://docs.blender.org/api/latest/bpy.app.html#bpy.app.version>
-    bpy.app.background => pub is_app_background() -> Result<bool>
-}
-bind_python! {
-    /// <https://docs.blender.org/api/latest/bpy.app.html#bpy.app.version>
-    bpy.app.version => pub bpy_version() -> Result<[u8; 3]>
-}
+/// Verifies that the current environment meets the requirements to use the Python API of Blender.
+pub fn verify_requirements_blender() -> Result<()> {
+    const REQ_SEMVER_PYTHON: &'static str = "3.10";
+    const REQ_SEMVER_BPY: &'static str = ">=3.5";
 
-/// <https://docs.blender.org/api/latest/bpy.app.html#bpy.app.binary_path>
-pub fn autoupdate_blender_binary_path() -> Result<()> {
-    bind_python_multi! {
-        { bpy.app.binary_path => blender_binary_path() -> Result<String> }
-        { bpy.app.binary_path = set_blender_binary_path(path: &str) }
-        { shutil.which() => shutil_which(cmd: &str) -> Result<Option<String>> }
+    // Version of Python
+    let req_python = VersionReq::parse(REQ_SEMVER_PYTHON).unwrap();
+    let python_version: Version = Python::with_gil(|py| {
+        let python_version = py.version_info();
+        Version::new(
+            python_version.major as u64,
+            python_version.minor as u64,
+            python_version.patch as u64,
+        )
+    });
+    if !req_python.matches(&python_version) {
+        return Err(SimforgeError::DependencyError(format!(
+            "The Python module of Blender (`bpy`) requires Python \"{}\" but the current version is \"{}\"",
+            REQ_SEMVER_PYTHON,
+            python_version
+        )));
     }
 
-    let binary_path = blender_binary_path()?;
-    if !binary_path.is_empty() {
-        return Ok(());
-    }
+    // Check if `bpy` module can be imported
+    Python::with_gil(|py| -> Result<()> {
+        PyModule::import(py, "bpy")?;
+        Ok(())
+    })
+    .map_err(|err| {
+        SimforgeError::DependencyError(format!(
+            "Unable to import the Python module of Blender (`bpy`): {}",
+            err
+        ))
+    })?;
 
-    if let Some(cmd) = shutil_which("blender")? {
-        set_blender_binary_path(&cmd)?;
-    } else {
-        eprintln!("Unable to find blender!");
+    // Version of `bpy` module
+    let req_bpy = VersionReq::parse(REQ_SEMVER_BPY).unwrap();
+    let bpy_version = bpy_version()?;
+    if !req_bpy.matches(&bpy_version) {
+        return Err(SimforgeError::DependencyError(format!(
+            "The required version of the Python module of Blender (`bpy`) is \"{}\" but the current version is \"{}\"",
+            REQ_SEMVER_BPY,
+            bpy_version
+        )));
     }
 
     Ok(())
 }
 
-pub fn bpy_version_string() -> Result<String> {
-    Ok(bpy_version()?
-        .iter()
-        .map(|v| v.to_string())
-        .collect::<Vec<_>>()
-        .join("."))
-}
-
-pub fn bpy_version_major() -> Result<u8> {
-    Ok(bpy_version()?[0])
-}
-
-pub fn bpy_version_minor() -> Result<u8> {
-    Ok(bpy_version()?[1])
-}
-
-pub fn bpy_version_patch() -> Result<u8> {
-    Ok(bpy_version()?[2])
-}
-
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-
-    pub(crate) fn version() -> Result<()> {
-        // Act
-        let version = bpy_version()?;
-        let version_major = bpy_version_major()?;
-        let version_minor = bpy_version_minor()?;
-        let version_patch = bpy_version_patch()?;
-        let version_string = bpy_version_string()?;
-
-        // Assert
-        assert_eq!(version_major, version[0]);
-        assert_eq!(version_minor, version[1]);
-        assert_eq!(version_patch, version[2]);
-        assert_eq!(
-            version_string
-                .split(".")
-                .map(|v| v.parse::<u8>().unwrap())
-                .collect::<Vec<_>>(),
-            version
-        );
-
-        Ok(())
+/// Autodetects and sets the path of the Blender binary to make it accessible within `bpy` module
+/// via `bpy.app.binary_path`.
+///
+/// # Errors
+///
+/// Returns error if `which blender` is unable to find the path of the Blender binary.
+pub fn autoupdate_blender_binary_path() -> Result<()> {
+    if let Ok(cmd) = which::which("blender") {
+        set_blender_binary_path(cmd.to_str().unwrap())
+    } else {
+        Err(SimforgeError::DependencyError(
+            "Unable to find the path of the Blender binary".to_string(),
+        ))
     }
+}
+
+/// Returns the thread in which the Python API of Blender is instantiated.
+/// Returns `None` if the Python API of Blender has not been instantiated yet.
+pub fn bpy_thread_id() -> Option<std::thread::ThreadId> {
+    *BPY_THREAD_ID.lock().unwrap()
+}
+
+/// Returns true if the current thread is the thread in which the Python API of Blender is instantiated
+/// or if the Python API of Blender has not been instantiated yet.
+/// Returns false otherwise if called from a different thread.
+pub fn is_current_thread_compatible() -> bool {
+    bpy_thread_id().map_or(true, |bpy_thread_id| {
+        std::thread::current().id() == bpy_thread_id
+    })
+}
+
+/// Returns the version of the Python module of Blender (`bpy`).
+pub fn bpy_version() -> Result<Version> {
+    let bpy_version = _bpy_version()?;
+    Ok(Version::new(
+        bpy_version[0] as u64,
+        bpy_version[1] as u64,
+        bpy_version[2] as u64,
+    ))
+}
+
+/// Returns the version of the Python module of Blender (`bpy`).
+pub fn bpy_version_major() -> Result<u8> {
+    Ok(_bpy_version()?[0])
+}
+
+/// Returns the version of the Python module of Blender (`bpy`).
+pub fn bpy_version_minor() -> Result<u8> {
+    Ok(_bpy_version()?[1])
+}
+
+/// Returns the version of the Python module of Blender (`bpy`).
+pub fn bpy_version_patch() -> Result<u8> {
+    Ok(_bpy_version()?[2])
 }
