@@ -1,4 +1,4 @@
-use super::{python::*, BPY_THREAD_ID};
+use super::{python::bpy, BPY_THREAD_ID};
 use crate::error::{Result, SimforgeError};
 use pyo3::{types::PyModule, Python};
 use semver::{Version, VersionReq};
@@ -58,15 +58,17 @@ pub fn verify_requirements_blender() -> Result<()> {
 /// # Errors
 ///
 /// Returns error if `which blender` is unable to find the path of the Blender binary.
-pub fn autoupdate_blender_binary_path() -> Result<()> {
+pub fn try_autodetect_blender_binary_path() -> Result<()> {
     if let Ok(cmd) = which::which("blender") {
-        set_blender_binary_path(cmd.to_str().unwrap())
+        bpy::app::set_binary_path(cmd.to_str().unwrap())
     } else {
         Err(SimforgeError::DependencyError(
             "Unable to find the path of the Blender binary".to_string(),
         ))
     }
 }
+
+// pub fn set_binary_path
 
 /// Returns the thread in which the Python API of Blender is instantiated.
 /// Returns `None` if the Python API of Blender has not been instantiated yet.
@@ -85,7 +87,7 @@ pub fn is_current_thread_compatible() -> bool {
 
 /// Returns the version of the Python module of Blender (`bpy`).
 pub fn bpy_version() -> Result<Version> {
-    let bpy_version = _bpy_version()?;
+    let bpy_version = bpy::app::version()?;
     Ok(Version::new(
         bpy_version[0] as u64,
         bpy_version[1] as u64,
@@ -95,15 +97,15 @@ pub fn bpy_version() -> Result<Version> {
 
 /// Returns the version of the Python module of Blender (`bpy`).
 pub fn bpy_version_major() -> Result<u8> {
-    Ok(_bpy_version()?[0])
+    Ok(bpy::app::version()?[0])
 }
 
 /// Returns the version of the Python module of Blender (`bpy`).
 pub fn bpy_version_minor() -> Result<u8> {
-    Ok(_bpy_version()?[1])
+    Ok(bpy::app::version()?[1])
 }
 
 /// Returns the version of the Python module of Blender (`bpy`).
 pub fn bpy_version_patch() -> Result<u8> {
-    Ok(_bpy_version()?[2])
+    Ok(bpy::app::version()?[2])
 }

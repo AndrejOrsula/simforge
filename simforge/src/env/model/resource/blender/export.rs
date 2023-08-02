@@ -12,6 +12,67 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub trait BlenderExport: Into<Self::ConfigBuilder> + ToPyDict {
+    type ConfigBuilder: Default;
+    const EXTENSIONS: &'static [&'static str];
+
+    fn extension(&self) -> &str;
+
+    fn export_fn(py: Python) -> Result<&PyAny>;
+
+    fn export<T: AsRef<Path>>(&self, filepath: &T) -> Result<PathBuf> {
+        let filepath = self.check_export_filepath(filepath)?;
+
+        Python::with_gil(|py| -> Result<()> {
+            let kwargs = self.to_pydict(py)?;
+            kwargs.set_item(intern!(py, "filepath"), &filepath)?;
+
+            Self::export_fn(py)?.call((), Some(kwargs))?;
+            Ok(())
+        })?;
+
+        Ok(filepath)
+    }
+
+    fn check_export_filepath<T: AsRef<Path>>(&self, filepath: &T) -> Result<PathBuf> {
+        let filepath = filepath.as_ref();
+
+        if filepath.as_os_str().is_empty() {
+            return Err(SimforgeError::ValueError(
+                "Filepath cannot be empty".to_string(),
+            ));
+        }
+
+        if filepath.is_dir() {
+            return Err(SimforgeError::ValueError(format!(
+                "Filepath cannot be a directory: '{}'",
+                filepath.display()
+            )));
+        }
+
+        match filepath.extension() {
+            Some(invalid_ext)
+                if invalid_ext.to_ascii_lowercase() != self.extension().to_lowercase().as_str() =>
+            {
+                Err(SimforgeError::ValueError(format!(
+                    "Invalid file extension (expected: '{expected_ext}', actual: '{invalid_ext}')",
+                    expected_ext = self.extension(),
+                    invalid_ext = invalid_ext.to_str().unwrap()
+                )))
+            }
+            _ => Ok(filepath.with_extension(self.extension())),
+        }
+    }
+
+    fn configure(self) -> Self::ConfigBuilder {
+        self.into()
+    }
+
+    fn builder() -> Self::ConfigBuilder {
+        Self::ConfigBuilder::default()
+    }
+}
+
 pub enum BlenderExporter {
     Abc(AbcExporter),
     Dae(DaeExporter),
@@ -106,67 +167,6 @@ impl BlenderExporter {
             Self::Usd(exporter) => exporter.export(filepath),
             Self::X3d(exporter) => exporter.export(filepath),
         }
-    }
-}
-
-pub trait BlenderExport: Into<Self::ConfigBuilder> + ToPyDict {
-    type ConfigBuilder: Default;
-    const EXTENSIONS: &'static [&'static str];
-
-    fn extension(&self) -> &str;
-
-    fn export_fn(py: Python) -> Result<&PyAny>;
-
-    fn export<T: AsRef<Path>>(&self, filepath: &T) -> Result<PathBuf> {
-        let filepath = self.check_export_filepath(filepath)?;
-
-        Python::with_gil(|py| -> Result<()> {
-            let kwargs = self.to_pydict(py)?;
-            kwargs.set_item(intern!(py, "filepath"), &filepath)?;
-
-            Self::export_fn(py)?.call((), Some(kwargs))?;
-            Ok(())
-        })?;
-
-        Ok(filepath)
-    }
-
-    fn check_export_filepath<T: AsRef<Path>>(&self, filepath: &T) -> Result<PathBuf> {
-        let filepath = filepath.as_ref();
-
-        if filepath.as_os_str().is_empty() {
-            return Err(SimforgeError::ValueError(
-                "Filepath cannot be empty".to_string(),
-            ));
-        }
-
-        if filepath.is_dir() {
-            return Err(SimforgeError::ValueError(format!(
-                "Filepath cannot be a directory: '{}'",
-                filepath.display()
-            )));
-        }
-
-        match filepath.extension() {
-            Some(invalid_ext)
-                if invalid_ext.to_ascii_lowercase() != self.extension().to_lowercase().as_str() =>
-            {
-                Err(SimforgeError::ValueError(format!(
-                    "Invalid file extension (expected: '{expected_ext}', actual: '{invalid_ext}')",
-                    expected_ext = self.extension(),
-                    invalid_ext = invalid_ext.to_str().unwrap()
-                )))
-            }
-            _ => Ok(filepath.with_extension(self.extension())),
-        }
-    }
-
-    fn configure(self) -> Self::ConfigBuilder {
-        self.into()
-    }
-
-    fn builder() -> Self::ConfigBuilder {
-        Self::ConfigBuilder::default()
     }
 }
 

@@ -78,289 +78,289 @@ class sdf_model_exporter(ModuleType):
     # Targeted version of SDF
     SDF_VERSION: str = "1.9"
 
-    @enum.unique
-    class TextureSource(enum.Enum):
-        """
-        Helper enum of possible sources for textures. Each source should provide a path
-        to searchable directory with the following structure (each texture type is
-        optional and image format must be supported by Gazebo):
-        ├── ./
-            ├── texture_0/
-                ├── *albedo*.png || *color*.png
-                ├── *normal*.png
-                ├── *roughness*.png
-                └── *specular*.png || *metalness*.png
-            ├── ...
-            └── texture_n/
-        Alternatively, it can point to a directory that directly contains textures and
-        no other subdirectories.
-        """
+    # @enum.unique
+    # class TextureSource(enum.Enum):
+    #     """
+    #     Helper enum of possible sources for textures. Each source should provide a path
+    #     to searchable directory with the following structure (each texture type is
+    #     optional and image format must be supported by Gazebo):
+    #     ├── ./
+    #         ├── texture_0/
+    #             ├── *albedo*.png || *color*.png
+    #             ├── *normal*.png
+    #             ├── *roughness*.png
+    #             └── *specular*.png || *metalness*.png
+    #         ├── ...
+    #         └── texture_n/
+    #     Alternatively, it can point to a directory that directly contains textures and
+    #     no other subdirectories.
+    #     """
 
-        NONE = enum.auto()
-        BLENDER_MODEL = enum.auto()
-        FILEPATH = enum.auto()
-        ONLINE = enum.auto()
+    #     NONE = enum.auto()
+    #     BLENDER_MODEL = enum.auto()
+    #     FILEPATH = enum.auto()
+    #     ONLINE = enum.auto()
 
-        def get_path(self, value: Optional[str] = None) -> Optional[str]:
-            """
-            Return a path to a directory with PBR textures.
-            """
+    #     def get_path(self, value: Optional[str] = None) -> Optional[str]:
+    #         """
+    #         Return a path to a directory with PBR textures.
+    #         """
 
-            if self.NONE == self:
-                return None
-            elif self.BLENDER_MODEL == self:
-                return path.abspath(self._generate_baked_textures())
-            elif self.FILEPATH == self:
-                if not value or not path.isdir(value):
-                    raise ValueError(
-                        f"Value '{value}' is an invalid path to a directory with "
-                        "textures."
-                    )
-                return path.abspath(value)
-            elif self.ONLINE == self:
-                return path.abspath(self._pull_online_textures(value))
-            else:
-                raise ValueError(f"Texture source '{self}' is not supported.")
+    #         if self.NONE == self:
+    #             return None
+    #         elif self.BLENDER_MODEL == self:
+    #             return path.abspath(self._generate_baked_textures())
+    #         elif self.FILEPATH == self:
+    #             if not value or not path.isdir(value):
+    #                 raise ValueError(
+    #                     f"Value '{value}' is an invalid path to a directory with "
+    #                     "textures."
+    #                 )
+    #             return path.abspath(value)
+    #         elif self.ONLINE == self:
+    #             return path.abspath(self._pull_online_textures(value))
+    #         else:
+    #             raise ValueError(f"Texture source '{self}' is not supported.")
 
-        def is_enabled(self) -> bool:
-            """
-            Returns true if textures are enabled.
-            """
+    #     def is_enabled(self) -> bool:
+    #         """
+    #         Returns true if textures are enabled.
+    #         """
 
-            return not self.NONE == self
+    #         return not self.NONE == self
 
-        @classmethod
-        def from_str(cls, source_str: str) -> sdf_model_exporter.TextureSource:
-            """
-            Return TextureSource that corresponds with a matched `source_str` string.
-            """
+    #     @classmethod
+    #     def from_str(cls, source_str: str) -> sdf_model_exporter.TextureSource:
+    #         """
+    #         Return TextureSource that corresponds with a matched `source_str` string.
+    #         """
 
-            source_str = source_str.strip().upper()
-            if not source_str or "NONE" in source_str:
-                return cls.NONE
-            elif "BLENDER" in source_str:
-                return cls.BLENDER_MODEL
-            elif "PATH" in source_str:
-                return cls.FILEPATH
-            elif "ONLINE" in source_str:
-                return cls.ONLINE
-            else:
-                raise ValueError(f"Unknown '{source_str}' texture source.")
+    #         source_str = source_str.strip().upper()
+    #         if not source_str or "NONE" in source_str:
+    #             return cls.NONE
+    #         elif "BLENDER" in source_str:
+    #             return cls.BLENDER_MODEL
+    #         elif "PATH" in source_str:
+    #             return cls.FILEPATH
+    #         elif "ONLINE" in source_str:
+    #             return cls.ONLINE
+    #         else:
+    #             raise ValueError(f"Unknown '{source_str}' texture source.")
 
-        @classmethod
-        def default(cls) -> sdf_model_exporter.TextureSource:
-            """
-            Return the default texture source.
-            """
+    #     @classmethod
+    #     def default(cls) -> sdf_model_exporter.TextureSource:
+    #         """
+    #         Return the default texture source.
+    #         """
 
-            return cls.from_str(TEXTURE_SOURCE_MODE)
+    #         return cls.from_str(TEXTURE_SOURCE_MODE)
 
-        def _generate_baked_textures(
-            cls,
-        ) -> str:
-            """
-            Bake PBR textures for the model and return a path to a directory that
-            contains them.
-            """
+    #     def _generate_baked_textures(
+    #         cls,
+    #     ) -> str:
+    #         """
+    #         Bake PBR textures for the model and return a path to a directory that
+    #         contains them.
+    #         """
 
-            # TODO[feature]: Implement baking of textures from Blender materials
-            return NotImplementedError("Baking of textures is not yet implemented!")
+    #         # TODO[feature]: Implement baking of textures from Blender materials
+    #         return NotImplementedError("Baking of textures is not yet implemented!")
 
-        def _pull_online_textures(
-            cls,
-            value: Optional[Any] = None,
-        ) -> str:
-            """
-            Get PBR textures from an online source.
-            """
+    #     def _pull_online_textures(
+    #         cls,
+    #         value: Optional[Any] = None,
+    #     ) -> str:
+    #         """
+    #         Get PBR textures from an online source.
+    #         """
 
-            # TODO[feature]: Add option for pulling PBR textures from an online source
-            return NotImplementedError(
-                "Getting textures from an online source is not yet implemented!"
-            )
+    #         # TODO[feature]: Add option for pulling PBR textures from an online source
+    #         return NotImplementedError(
+    #             "Getting textures from an online source is not yet implemented!"
+    #         )
 
-    @enum.unique
-    class InertialEstimator(enum.Enum):
-        """
-        Helper enum for estimating inertial properties of a model.
-        """
+    # @enum.unique
+    # class InertialEstimator(enum.Enum):
+    #     """
+    #     Helper enum for estimating inertial properties of a model.
+    #     """
 
-        ## Modes of estimation
-        NONE = enum.auto()
-        DENSITY = enum.auto()
-        RANDOM_DENSITY = enum.auto()
-        MASS = enum.auto()
-        RANDOM_MASS = enum.auto()
+    #     ## Modes of estimation
+    #     NONE = enum.auto()
+    #     DENSITY = enum.auto()
+    #     RANDOM_DENSITY = enum.auto()
+    #     MASS = enum.auto()
+    #     RANDOM_MASS = enum.auto()
 
-        def estimate_inertial_properties(
-            self,
-            analysed_mesh_filepath: str,
-            value: List[float],
-        ) -> Dict[
-            str,
-            Union[
-                float,
-                Tuple[float, float, float],
-                Tuple[
-                    Tuple[float, float, float],
-                    Tuple[float, float, float],
-                    Tuple[float, float, float],
-                ],
-            ],
-        ]:
-            """
-            Estimate inertial properties of the mesh assuming uniform density.
-            """
+    #     def estimate_inertial_properties(
+    #         self,
+    #         analysed_mesh_filepath: str,
+    #         value: List[float],
+    #     ) -> Dict[
+    #         str,
+    #         Union[
+    #             float,
+    #             Tuple[float, float, float],
+    #             Tuple[
+    #                 Tuple[float, float, float],
+    #                 Tuple[float, float, float],
+    #                 Tuple[float, float, float],
+    #             ],
+    #         ],
+    #     ]:
+    #         """
+    #         Estimate inertial properties of the mesh assuming uniform density.
+    #         """
 
-            # Try to import trimesh or try to install it within the Python environment
-            # Note: This step might throw an exception if it is not possible
-            # TODO[enhancement]: Add other methods for estimating inertial properties
-            self._try_install_trimesh()
-            import trimesh
+    #         # Try to import trimesh or try to install it within the Python environment
+    #         # Note: This step might throw an exception if it is not possible
+    #         # TODO[enhancement]: Add other methods for estimating inertial properties
+    #         self._try_install_trimesh()
+    #         import trimesh
 
-            # Load the mesh
-            mesh = trimesh.load(
-                analysed_mesh_filepath, force="mesh", ignore_materials=True
-            )
+    #         # Load the mesh
+    #         mesh = trimesh.load(
+    #             analysed_mesh_filepath, force="mesh", ignore_materials=True
+    #         )
 
-            # Extract or sample a floating point value from the input
-            value = self.sample_value(value)
+    #         # Extract or sample a floating point value from the input
+    #         value = self.sample_value(value)
 
-            # Set the density (either via density or mass)
-            if self.DENSITY == self or self.RANDOM_DENSITY == self:
-                mesh.density = value
-            elif self.MASS == self or self.RANDOM_MASS == self:
-                mesh.density = value / mesh.volume
-            else:
-                raise ValueError(
-                    f"Mode for estimation of inertial properties '{self}'  is not "
-                    "supported."
-                )
+    #         # Set the density (either via density or mass)
+    #         if self.DENSITY == self or self.RANDOM_DENSITY == self:
+    #             mesh.density = value
+    #         elif self.MASS == self or self.RANDOM_MASS == self:
+    #             mesh.density = value / mesh.volume
+    #         else:
+    #             raise ValueError(
+    #                 f"Mode for estimation of inertial properties '{self}'  is not "
+    #                 "supported."
+    #             )
 
-            return {
-                "mass": mesh.mass,
-                "inertia": mesh.moment_inertia,
-                "centre_of_mass": mesh.center_mass,
-            }
+    #         return {
+    #             "mass": mesh.mass,
+    #             "inertia": mesh.moment_inertia,
+    #             "centre_of_mass": mesh.center_mass,
+    #         }
 
-        def sample_value(self, value: Optional[List[float]] = None) -> Optional[float]:
-            """
-            Extract or sample a value that should be used when estimating inertial
-            properties.
-            """
+    #     def sample_value(self, value: Optional[List[float]] = None) -> Optional[float]:
+    #         """
+    #         Extract or sample a value that should be used when estimating inertial
+    #         properties.
+    #         """
 
-            if self.NONE == self:
-                return None
-            elif self.DENSITY == self or self.MASS == self:
-                if not value or (isinstance(value, Iterable) and len(value) != 1):
-                    raise ValueError(
-                        "Exactly a single value must be provided when estimating "
-                        "inertial properties with either target density of mass."
-                    )
-                return value[0] if isinstance(value, Iterable) else value
-            elif self.RANDOM_DENSITY == self or self.RANDOM_MASS == self:
-                if not value or (isinstance(value, Iterable) and len(value) != 2):
-                    raise ValueError(
-                        "A range with two values (MIN and MAX) must be provided when "
-                        "sampling a random density of mass during estimation of "
-                        "inertial properties."
-                    )
-                return random.uniform(value[0], value[1])
-            else:
-                raise ValueError(
-                    f"Mode for estimation of inertial properties '{self}'  is not "
-                    "supported."
-                )
+    #         if self.NONE == self:
+    #             return None
+    #         elif self.DENSITY == self or self.MASS == self:
+    #             if not value or (isinstance(value, Iterable) and len(value) != 1):
+    #                 raise ValueError(
+    #                     "Exactly a single value must be provided when estimating "
+    #                     "inertial properties with either target density of mass."
+    #                 )
+    #             return value[0] if isinstance(value, Iterable) else value
+    #         elif self.RANDOM_DENSITY == self or self.RANDOM_MASS == self:
+    #             if not value or (isinstance(value, Iterable) and len(value) != 2):
+    #                 raise ValueError(
+    #                     "A range with two values (MIN and MAX) must be provided when "
+    #                     "sampling a random density of mass during estimation of "
+    #                     "inertial properties."
+    #                 )
+    #             return random.uniform(value[0], value[1])
+    #         else:
+    #             raise ValueError(
+    #                 f"Mode for estimation of inertial properties '{self}'  is not "
+    #                 "supported."
+    #             )
 
-        def is_enabled(self) -> bool:
-            """
-            Returns true if estimation of inertial properties is enabled.
-            """
+    #     def is_enabled(self) -> bool:
+    #         """
+    #         Returns true if estimation of inertial properties is enabled.
+    #         """
 
-            return not self.NONE == self
+    #         return not self.NONE == self
 
-        @classmethod
-        def from_str(cls, source_str: str) -> sdf_model_exporter.InertialEstimator:
-            """
-            Return InertialEstimator that corresponds with a matched `source_str`
-            string.
-            """
+    #     @classmethod
+    #     def from_str(cls, source_str: str) -> sdf_model_exporter.InertialEstimator:
+    #         """
+    #         Return InertialEstimator that corresponds with a matched `source_str`
+    #         string.
+    #         """
 
-            source_str = source_str.strip().upper()
-            if not source_str or "NONE" in source_str:
-                return cls.NONE
-            elif "RANDOM" in source_str:
-                if "DENSITY" in source_str:
-                    return cls.RANDOM_DENSITY
-                elif "MASS" in source_str:
-                    return cls.RANDOM_MASS
-            elif "DENSITY" in source_str:
-                return cls.DENSITY
-            elif "MASS" in source_str:
-                return cls.MASS
-            else:
-                raise ValueError(
-                    f"Unknown '{source_str}' mode for estimation of inertial "
-                    "properties."
-                )
+    #         source_str = source_str.strip().upper()
+    #         if not source_str or "NONE" in source_str:
+    #             return cls.NONE
+    #         elif "RANDOM" in source_str:
+    #             if "DENSITY" in source_str:
+    #                 return cls.RANDOM_DENSITY
+    #             elif "MASS" in source_str:
+    #                 return cls.RANDOM_MASS
+    #         elif "DENSITY" in source_str:
+    #             return cls.DENSITY
+    #         elif "MASS" in source_str:
+    #             return cls.MASS
+    #         else:
+    #             raise ValueError(
+    #                 f"Unknown '{source_str}' mode for estimation of inertial "
+    #                 "properties."
+    #             )
 
-        @classmethod
-        def default(cls) -> sdf_model_exporter.InertialEstimator:
-            """
-            Return the default mode for estimating inertial properties.
-            """
+    #     @classmethod
+    #     def default(cls) -> sdf_model_exporter.InertialEstimator:
+    #         """
+    #         Return the default mode for estimating inertial properties.
+    #         """
 
-            return cls.from_str(INERTIAL_ESTIMATION_MODE)
+    #         return cls.from_str(INERTIAL_ESTIMATION_MODE)
 
-        @classmethod
-        def _try_install_trimesh(cls):
-            """
-            Return the default mode for estimating inertial properties.
-            """
+    #     @classmethod
+    #     def _try_install_trimesh(cls):
+    #         """
+    #         Return the default mode for estimating inertial properties.
+    #         """
 
-            try:
-                import trimesh
-            except ImportError as err:
-                import site
-                import subprocess
+    #         try:
+    #             import trimesh
+    #         except ImportError as err:
+    #             import site
+    #             import subprocess
 
-                cls._print_bpy(
-                    "Warn: Python module 'trimesh' could not found! This module is "
-                    "necessary to estimate inertial properties of objects. Attempting "
-                    "to install the module automatically via 'pip'...",
-                    file=sys.stderr,
-                )
-                try:
-                    subprocess.check_call([sys.executable, "-m", "ensurepip", "--user"])
-                    subprocess.check_call(
-                        [
-                            sys.executable,
-                            "-m",
-                            "pip",
-                            "install",
-                            "--upgrade",
-                            "trimesh",
-                            "pycollada",
-                            "--target",
-                            str(site.getsitepackages()[0]),
-                        ]
-                    )
-                    import trimesh
-                except subprocess.CalledProcessError as err:
-                    err_msg = (
-                        "Python module 'trimesh' cannot be installed automatically! To "
-                        "enable estimation of inertial properties, please install the "
-                        "module manually (within Blender's Python environment) or use "
-                        "the Python environment of your system (by passing Blender "
-                        "option `--python-use-system-env`). Alternatively, you can "
-                        "disable the estimation of inertial properties via script "
-                        "argument `--inertial-estimation-mode none`."
-                    )
-                    cls._print_bpy(
-                        f"Err: {err_msg}",
-                        file=sys.stderr,
-                    )
-                    raise ImportError(err_msg) from err
+    #             cls._print_bpy(
+    #                 "Warn: Python module 'trimesh' could not found! This module is "
+    #                 "necessary to estimate inertial properties of objects. Attempting "
+    #                 "to install the module automatically via 'pip'...",
+    #                 file=sys.stderr,
+    #             )
+    #             try:
+    #                 subprocess.check_call([sys.executable, "-m", "ensurepip", "--user"])
+    #                 subprocess.check_call(
+    #                     [
+    #                         sys.executable,
+    #                         "-m",
+    #                         "pip",
+    #                         "install",
+    #                         "--upgrade",
+    #                         "trimesh",
+    #                         "pycollada",
+    #                         "--target",
+    #                         str(site.getsitepackages()[0]),
+    #                     ]
+    #                 )
+    #                 import trimesh
+    #             except subprocess.CalledProcessError as err:
+    #                 err_msg = (
+    #                     "Python module 'trimesh' cannot be installed automatically! To "
+    #                     "enable estimation of inertial properties, please install the "
+    #                     "module manually (within Blender's Python environment) or use "
+    #                     "the Python environment of your system (by passing Blender "
+    #                     "option `--python-use-system-env`). Alternatively, you can "
+    #                     "disable the estimation of inertial properties via script "
+    #                     "argument `--inertial-estimation-mode none`."
+    #                 )
+    #                 cls._print_bpy(
+    #                     f"Err: {err_msg}",
+    #                     file=sys.stderr,
+    #                 )
+    #                 raise ImportError(err_msg) from err
 
     @classmethod
     def export(

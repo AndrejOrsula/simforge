@@ -7,6 +7,7 @@ use std::{
 
 pub mod export;
 pub mod geometry_nodes;
+// TODO: Make python mod (bpy bindings) private to this module
 pub mod python;
 pub mod utils;
 
@@ -15,6 +16,7 @@ pub use export::{
     ObjExporter, PlyExporter, StlExporter, UsdExporter, X3dExporter,
 };
 pub use geometry_nodes::BlenderGeometryNodes;
+use python::bpy;
 pub use utils::*;
 
 /// Static that indicates the thread in which the Python API of Blender is instantiated.
@@ -76,7 +78,7 @@ impl BlenderProject {
         Self::try_bind_thread()?;
         verify_requirements_blender()?;
 
-        python::read_factory_settings(true)?;
+        bpy::ops::read_factory_settings(true)?;
 
         Ok(Self {
             no_send_sync: std::marker::PhantomData,
@@ -107,7 +109,7 @@ impl BlenderProject {
             )));
         }
 
-        python::open_mainfile(&filepath.to_str().unwrap())?;
+        bpy::ops::open_mainfile(&filepath.to_str().unwrap())?;
 
         Ok(Self {
             no_send_sync: std::marker::PhantomData,
@@ -127,7 +129,7 @@ impl BlenderProject {
     pub fn save<T: AsRef<Path>>(&self, filepath: &T) -> Result<PathBuf> {
         let filepath = Self::check_save_filepath(filepath)?;
 
-        python::save_mainfile(&filepath.to_str().unwrap())?;
+        bpy::ops::save_mainfile(&filepath.to_str().unwrap())?;
 
         Ok(filepath)
     }
@@ -227,7 +229,7 @@ impl Default for BlenderProject {
         Self::try_bind_thread().unwrap();
         verify_requirements_blender().unwrap();
 
-        python::read_factory_settings(false).unwrap();
+        bpy::ops::read_factory_settings(false).unwrap();
 
         Self {
             no_send_sync: std::marker::PhantomData,
@@ -304,7 +306,7 @@ mod tests {
 
     pub(crate) fn export() -> Result<()> {
         // Arrange
-        let blender = BlenderProject::empty()?;
+        let blender = BlenderProject::default();
 
         // Act + Assert
         export_default(&blender)?;
