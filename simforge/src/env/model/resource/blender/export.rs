@@ -1,8 +1,9 @@
+use super::python::bpy;
 use crate::utils::{conversions::ToPyDict, Result, SimforgeError};
 use derive_builder::Builder;
 use pyo3::{
     intern,
-    types::{PyAny, PyDict, PyModule},
+    types::{PyAny, PyDict},
     Py, Python,
 };
 use simforge_derive::{IntoBuilder, ToPyDict};
@@ -18,7 +19,7 @@ pub trait BlenderExport: Into<Self::ConfigBuilder> + ToPyDict {
 
     fn extension(&self) -> &str;
 
-    fn export_fn(py: Python) -> Result<&PyAny>;
+    fn fn_export(py: Python) -> Result<&PyAny>;
 
     fn export<T: AsRef<Path>>(&self, filepath: &T) -> Result<PathBuf> {
         let filepath = self.check_export_filepath(filepath)?;
@@ -27,7 +28,7 @@ pub trait BlenderExport: Into<Self::ConfigBuilder> + ToPyDict {
             let kwargs = self.to_pydict(py)?;
             kwargs.set_item(intern!(py, "filepath"), &filepath)?;
 
-            Self::export_fn(py)?.call((), Some(kwargs))?;
+            Self::fn_export(py)?.call((), Some(kwargs))?;
             Ok(())
         })?;
 
@@ -254,11 +255,8 @@ impl BlenderExport for AbcExporter {
         Self::EXTENSIONS[0]
     }
 
-    fn export_fn(py: Python) -> Result<&PyAny> {
-        Ok(PyModule::import(py, intern!(py, "bpy"))?
-            .getattr(intern!(py, "ops"))?
-            .getattr(intern!(py, "wm"))?
-            .getattr(intern!(py, "alembic_export"))?)
+    fn fn_export(py: Python) -> Result<&PyAny> {
+        bpy::ops::wm::with_gil::fn_alembic_export(py)
     }
 }
 
@@ -356,11 +354,8 @@ impl BlenderExport for DaeExporter {
         Self::EXTENSIONS[0]
     }
 
-    fn export_fn(py: Python) -> Result<&PyAny> {
-        Ok(PyModule::import(py, intern!(py, "bpy"))?
-            .getattr(intern!(py, "ops"))?
-            .getattr(intern!(py, "wm"))?
-            .getattr(intern!(py, "collada_export"))?)
+    fn fn_export(py: Python) -> Result<&PyAny> {
+        bpy::ops::wm::with_gil::fn_collada_export(py)
     }
 }
 
@@ -481,11 +476,8 @@ impl BlenderExport for FbxExporter {
         Self::EXTENSIONS[0]
     }
 
-    fn export_fn(py: Python) -> Result<&PyAny> {
-        Ok(PyModule::import(py, intern!(py, "bpy"))?
-            .getattr(intern!(py, "ops"))?
-            .getattr(intern!(py, "export_scene"))?
-            .getattr(intern!(py, "fbx"))?)
+    fn fn_export(py: Python) -> Result<&PyAny> {
+        bpy::ops::export_scene::with_gil::fn_fbx(py)
     }
 }
 
@@ -654,11 +646,8 @@ impl BlenderExport for GltfExporter {
         }
     }
 
-    fn export_fn(py: Python) -> Result<&PyAny> {
-        Ok(PyModule::import(py, intern!(py, "bpy"))?
-            .getattr(intern!(py, "ops"))?
-            .getattr(intern!(py, "export_scene"))?
-            .getattr(intern!(py, "gltf"))?)
+    fn fn_export(py: Python) -> Result<&PyAny> {
+        bpy::ops::export_scene::with_gil::fn_gltf(py)
     }
 }
 
@@ -728,11 +717,8 @@ impl BlenderExport for ObjExporter {
         Self::EXTENSIONS[0]
     }
 
-    fn export_fn(py: Python) -> Result<&PyAny> {
-        Ok(PyModule::import(py, intern!(py, "bpy"))?
-            .getattr(intern!(py, "ops"))?
-            .getattr(intern!(py, "export_scene"))?
-            .getattr(intern!(py, "obj"))?)
+    fn fn_export(py: Python) -> Result<&PyAny> {
+        bpy::ops::export_scene::with_gil::fn_obj(py)
     }
 }
 
@@ -779,11 +765,8 @@ impl BlenderExport for PlyExporter {
         Self::EXTENSIONS[0]
     }
 
-    fn export_fn(py: Python) -> Result<&PyAny> {
-        Ok(PyModule::import(py, intern!(py, "bpy"))?
-            .getattr(intern!(py, "ops"))?
-            .getattr(intern!(py, "export_mesh"))?
-            .getattr(intern!(py, "ply"))?)
+    fn fn_export(py: Python) -> Result<&PyAny> {
+        bpy::ops::export_mesh::with_gil::fn_ply(py)
     }
 }
 
@@ -836,11 +819,8 @@ impl BlenderExport for StlExporter {
         Self::EXTENSIONS[0]
     }
 
-    fn export_fn(py: Python) -> Result<&PyAny> {
-        Ok(PyModule::import(py, intern!(py, "bpy"))?
-            .getattr(intern!(py, "ops"))?
-            .getattr(intern!(py, "export_mesh"))?
-            .getattr(intern!(py, "stl"))?)
+    fn fn_export(py: Python) -> Result<&PyAny> {
+        bpy::ops::export_mesh::with_gil::fn_stl(py)
     }
 }
 
@@ -897,11 +877,8 @@ impl BlenderExport for UsdExporter {
         Self::EXTENSIONS[0]
     }
 
-    fn export_fn(py: Python) -> Result<&PyAny> {
-        Ok(PyModule::import(py, intern!(py, "bpy"))?
-            .getattr(intern!(py, "ops"))?
-            .getattr(intern!(py, "wm"))?
-            .getattr(intern!(py, "usd_export"))?)
+    fn fn_export(py: Python) -> Result<&PyAny> {
+        bpy::ops::wm::with_gil::fn_usd_export(py)
     }
 }
 
@@ -955,10 +932,7 @@ impl BlenderExport for X3dExporter {
         Self::EXTENSIONS[0]
     }
 
-    fn export_fn(py: Python) -> Result<&PyAny> {
-        Ok(PyModule::import(py, intern!(py, "bpy"))?
-            .getattr(intern!(py, "ops"))?
-            .getattr(intern!(py, "export_scene"))?
-            .getattr(intern!(py, "x3d"))?)
+    fn fn_export(py: Python) -> Result<&PyAny> {
+        bpy::ops::export_scene::with_gil::fn_x3d(py)
     }
 }

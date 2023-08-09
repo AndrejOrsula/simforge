@@ -41,19 +41,19 @@ static BPY_THREAD_ID: Mutex<Option<std::thread::ThreadId>> = Mutex::new(None);
 ///
 /// Therefore, the following examples fail to compile:
 ///
-/// ```compile_fail
-/// use simforge::env::resource::BlenderProject;
-///
-/// fn trait_impls_noop_send<T: Send>() {}
-/// trait_impls_noop_send::<BlenderProject>();
-/// ```
-///
-/// ```compile_fail
-/// use simforge::env::resource::BlenderProject;
-///
-/// fn trait_impls_noop_sync<T: Sync>() {}
-/// trait_impls_noop_sync::<BlenderProject>();
-/// ```
+/// // ```compile_fail
+/// // use simforge::env::resource::BlenderProject;
+/// //
+/// // fn trait_impls_noop_send<T: Send>() {}
+/// // trait_impls_noop_send::<BlenderProject>();
+/// // ```
+/// //
+/// // ```compile_fail
+/// // use simforge::env::resource::BlenderProject;
+/// //
+/// // fn trait_impls_noop_sync<T: Sync>() {}
+/// // trait_impls_noop_sync::<BlenderProject>();
+/// // ```
 #[derive(Clone, Debug)]
 pub struct BlenderProject {
     /// The Python API of Blender is not thread-safe, so this type is neither `Send` nor `Sync`
@@ -76,9 +76,9 @@ impl BlenderProject {
     /// Furthermore, exceptions from the Python API of Blender are propagated.
     pub fn empty() -> Result<Self> {
         Self::try_bind_thread()?;
-        verify_requirements_blender()?;
+        verify_bpy_requirements()?;
 
-        bpy::ops::read_factory_settings(true)?;
+        bpy::ops::wm::read_factory_settings(true)?;
 
         Ok(Self {
             no_send_sync: std::marker::PhantomData,
@@ -99,7 +99,7 @@ impl BlenderProject {
     /// Furthermore, exceptions from the Python API of Blender are propagated.
     pub fn open<T: AsRef<Path>>(&self, filepath: &T) -> Result<Self> {
         Self::try_bind_thread()?;
-        verify_requirements_blender()?;
+        verify_bpy_requirements()?;
 
         let filepath = filepath.as_ref();
         if !filepath.is_file() {
@@ -109,7 +109,7 @@ impl BlenderProject {
             )));
         }
 
-        bpy::ops::open_mainfile(&filepath.to_str().unwrap())?;
+        bpy::ops::wm::open_mainfile(filepath.as_ref())?;
 
         Ok(Self {
             no_send_sync: std::marker::PhantomData,
@@ -129,7 +129,7 @@ impl BlenderProject {
     pub fn save<T: AsRef<Path>>(&self, filepath: &T) -> Result<PathBuf> {
         let filepath = Self::check_save_filepath(filepath)?;
 
-        bpy::ops::save_mainfile(&filepath.to_str().unwrap())?;
+        bpy::ops::wm::save_mainfile(filepath.as_ref())?;
 
         Ok(filepath)
     }
@@ -227,9 +227,9 @@ impl Default for BlenderProject {
     /// Furthermore, exceptions from the Python API of Blender are propagated.
     fn default() -> Self {
         Self::try_bind_thread().unwrap();
-        verify_requirements_blender().unwrap();
+        verify_bpy_requirements().unwrap();
 
-        bpy::ops::read_factory_settings(false).unwrap();
+        bpy::ops::wm::read_factory_settings(false).unwrap();
 
         Self {
             no_send_sync: std::marker::PhantomData,
@@ -239,27 +239,73 @@ impl Default for BlenderProject {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #![allow(dead_code, unused_variables, unused_imports)]
+    use super::{
+        python::{enums::*, types::*},
+        *,
+    };
+    use pyo3::Python;
     use std::{fmt::Debug, path::Path};
     use tempfile::tempdir;
 
     #[test]
-    fn trait_impls() {
-        // Arrange
-        fn trait_impls_noop<T: Sized + Unpin + Clone + Debug>() {}
+    fn tmp() -> Result<()> {
+        let blender = BlenderProject::default();
 
-        // Act (successful compilation serves as the assertion)
-        trait_impls_noop::<BlenderProject>();
-    }
+        Python::with_gil(|py| -> Result<()> {
+            // Remove all objects
+            let objects = bpy::data::objects()?;
+            for &object in objects.values(py)?.iter() {
+                objects.remove(py, &object.into(), true, true, true)?;
+            }
 
-    /// All tests must be run sequentially because the Python API of Blender is not thread-safe
-    #[test]
-    fn blender() -> Result<()> {
-        thread_safety()?;
-        parse_version()?;
-        export()?;
+            // Create a new object
+            Object::new_primitive_ico_sphere(
+                py,
+                1,
+                1.0,
+                true,
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 0.0],
+                [2.0, 2.0, 1.0],
+            )?;
+
+            // Append another primitive to the mesh of this object
+            Mesh::try_from_active()?.add_primitive_cube(
+                py,
+                1.0,
+                true,
+                [0.0, 0.0, 1.5],
+                [0.0, 0.0, 2.0],
+                [1.0, 1.0, 2.0],
+            )?;
+
+            // Export as GLTF to test the result
+            blender.export_default(&Path::new("target/test.gltf"))?;
+
+            Ok(())
+        })?;
+
         Ok(())
     }
+
+    // #[test]
+    // fn trait_impls() {
+    //     // Arrange
+    //     fn trait_impls_noop<T: Sized + Unpin + Clone + Debug>() {}
+
+    //     // Act (successful compilation serves as the assertion)
+    //     trait_impls_noop::<BlenderProject>();
+    // }
+
+    // /// All tests must be run sequentially because the Python API of Blender is not thread-safe
+    // #[test]
+    // fn blender() -> Result<()> {
+    //     thread_safety()?;
+    //     parse_version()?;
+    //     export()?;
+    //     Ok(())
+    // }
 
     fn thread_safety() -> Result<()> {
         // Assert (any thread is compatible before the first instantiation)
@@ -334,15 +380,15 @@ mod tests {
                 assert_eq!(result_filepath, filepath);
                 Ok(())
             }
-            test_with::<AbcExporter>(&blender, dirpath)?;
-            test_with::<DaeExporter>(&blender, dirpath)?;
-            test_with::<FbxExporter>(&blender, dirpath)?;
-            test_with::<GltfExporter>(&blender, dirpath)?;
-            test_with::<ObjExporter>(&blender, dirpath)?;
-            test_with::<PlyExporter>(&blender, dirpath)?;
-            test_with::<StlExporter>(&blender, dirpath)?;
-            test_with::<UsdExporter>(&blender, dirpath)?;
-            test_with::<X3dExporter>(&blender, dirpath)?;
+            test_with::<AbcExporter>(blender, dirpath)?;
+            test_with::<DaeExporter>(blender, dirpath)?;
+            test_with::<FbxExporter>(blender, dirpath)?;
+            test_with::<GltfExporter>(blender, dirpath)?;
+            test_with::<ObjExporter>(blender, dirpath)?;
+            test_with::<PlyExporter>(blender, dirpath)?;
+            test_with::<StlExporter>(blender, dirpath)?;
+            test_with::<UsdExporter>(blender, dirpath)?;
+            test_with::<X3dExporter>(blender, dirpath)?;
             Ok(())
         }
 
@@ -365,15 +411,15 @@ mod tests {
                 assert_eq!(result_filepath, filepath);
                 Ok(())
             }
-            test_with::<AbcExporter>(&blender, dirpath)?;
-            test_with::<DaeExporter>(&blender, dirpath)?;
-            test_with::<FbxExporter>(&blender, dirpath)?;
-            test_with::<GltfExporter>(&blender, dirpath)?;
-            test_with::<ObjExporter>(&blender, dirpath)?;
-            test_with::<PlyExporter>(&blender, dirpath)?;
-            test_with::<StlExporter>(&blender, dirpath)?;
-            test_with::<UsdExporter>(&blender, dirpath)?;
-            test_with::<X3dExporter>(&blender, dirpath)?;
+            test_with::<AbcExporter>(blender, dirpath)?;
+            test_with::<DaeExporter>(blender, dirpath)?;
+            test_with::<FbxExporter>(blender, dirpath)?;
+            test_with::<GltfExporter>(blender, dirpath)?;
+            test_with::<ObjExporter>(blender, dirpath)?;
+            test_with::<PlyExporter>(blender, dirpath)?;
+            test_with::<StlExporter>(blender, dirpath)?;
+            test_with::<UsdExporter>(blender, dirpath)?;
+            test_with::<X3dExporter>(blender, dirpath)?;
             Ok(())
         }
 

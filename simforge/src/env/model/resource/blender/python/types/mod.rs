@@ -1,0 +1,44 @@
+use super::{bpy, enums};
+use pyo3::PyAny;
+
+pub mod collections;
+pub mod id;
+pub mod modifier;
+pub mod objects;
+
+pub use collections::*;
+pub use id::ID;
+pub use modifier::Modifier;
+pub use objects::*;
+
+pub type Addon<'py> = &'py PyAny;
+pub type AddonPreferences<'py> = &'py PyAny;
+pub type Addons<'py> = &'py PyAny;
+pub type Camera<'py> = &'py PyAny;
+pub type Curve<'py> = &'py PyAny;
+pub type Curves<'py> = &'py PyAny;
+pub type GeometryNode<'py> = &'py PyAny;
+pub type GreasePencil<'py> = &'py PyAny;
+pub type Image<'py> = &'py PyAny;
+pub type Light<'py> = &'py PyAny;
+pub type LightProbe<'py> = &'py PyAny;
+pub type Mask<'py> = &'py PyAny;
+pub type Material<'py> = &'py PyAny;
+pub type MetaBall<'py> = &'py PyAny;
+pub type Node<'py> = &'py PyAny;
+pub type NodeTree<'py> = &'py PyAny;
+pub type NodeTreeInputs<'py> = &'py PyAny;
+pub type NodeTreeOutputs<'py> = &'py PyAny;
+pub type NodeTreePath<'py> = &'py PyAny;
+pub type Nodes<'py> = &'py PyAny;
+pub type NodesModifier<'py> = &'py PyAny;
+pub type Scene<'py> = &'py PyAny;
+pub type Screen<'py> = &'py PyAny;
+pub type ShaderNode<'py> = &'py PyAny;
+pub type SpaceView3D<'py> = &'py PyAny;
+pub type Text<'py> = &'py PyAny;
+pub type Texture<'py> = &'py PyAny;
+pub type ViewLayer<'py> = &'py PyAny;
+pub type Volume<'py> = &'py PyAny;
+pub type Window<'py> = &'py PyAny;
+pub type World<'py> = &'py PyAny;

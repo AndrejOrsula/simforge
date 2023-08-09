@@ -26,6 +26,7 @@ semver = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 which = { workspace = true }
+derive_more = { workspace = true }
 
 bevy = { version = "0.10", optional = true }
 gz = { version = "0.3", optional = true }

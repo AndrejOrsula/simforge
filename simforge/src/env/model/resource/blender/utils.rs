@@ -4,7 +4,7 @@ use pyo3::{types::PyModule, Python};
 use semver::{Version, VersionReq};
 
 /// Verifies that the current environment meets the requirements to use the Python API of Blender.
-pub fn verify_requirements_blender() -> Result<()> {
+pub fn verify_bpy_requirements() -> Result<()> {
     const REQ_SEMVER_PYTHON: &'static str = "3.10";
     const REQ_SEMVER_BPY: &'static str = ">=3.5";
 
@@ -52,24 +52,6 @@ pub fn verify_requirements_blender() -> Result<()> {
     Ok(())
 }
 
-/// Autodetects and sets the path of the Blender binary to make it accessible within `bpy` module
-/// via `bpy.app.binary_path`.
-///
-/// # Errors
-///
-/// Returns error if `which blender` is unable to find the path of the Blender binary.
-pub fn try_autodetect_blender_binary_path() -> Result<()> {
-    if let Ok(cmd) = which::which("blender") {
-        bpy::app::set_binary_path(cmd.to_str().unwrap())
-    } else {
-        Err(SimforgeError::DependencyError(
-            "Unable to find the path of the Blender binary".to_string(),
-        ))
-    }
-}
-
-// pub fn set_binary_path
-
 /// Returns the thread in which the Python API of Blender is instantiated.
 /// Returns `None` if the Python API of Blender has not been instantiated yet.
 pub fn bpy_thread_id() -> Option<std::thread::ThreadId> {
@@ -108,4 +90,20 @@ pub fn bpy_version_minor() -> Result<u8> {
 /// Returns the version of the Python module of Blender (`bpy`).
 pub fn bpy_version_patch() -> Result<u8> {
     Ok(bpy::app::version()?[2])
+}
+
+/// Autodetects and sets the path of the Blender binary to make it accessible within `bpy` module
+/// via `bpy.app.binary_path`.
+///
+/// # Errors
+///
+/// Returns error if `which blender` is unable to find the path of the Blender binary.
+pub fn try_autoupdate_app_binary_path() -> Result<()> {
+    if let Ok(cmd) = which::which("blender") {
+        bpy::app::set_binary_path(&cmd)
+    } else {
+        Err(SimforgeError::DependencyError(
+            "Unable to find the path of the Blender binary".to_string(),
+        ))
+    }
 }
