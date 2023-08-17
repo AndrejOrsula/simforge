@@ -66,11 +66,11 @@ RUN if [[ "${BUILD_PYTHON,,}" = true ]]; then \
     mkdir -p "${PYTHON_SRC_DIR}" && \
     tar xf "/tmp/Python-${BUILD_PYTHON_VERSION}.tar.xz" -C "${PYTHON_SRC_DIR}" --strip-components=1 && \
     rm "/tmp/Python-${BUILD_PYTHON_VERSION}.tar.xz" && \
-    cd ${PYTHON_SRC_DIR} && \
+    cd ${PYTHON_SRC_DIR} || exit && \
     "${PYTHON_SRC_DIR}/configure" --enable-shared --enable-optimizations --with-lto --prefix="/usr" && \
     make -j "$(nproc)" && \
     make install && \
-    cd - ; \
+    cd - || exit ; \
     fi
 
 ### Install Rust

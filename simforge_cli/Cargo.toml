@@ -12,8 +12,8 @@ rust-version.workspace = true
 version.workspace = true
 
 [dependencies]
-clap = { version = "4.3", features = ["derive"] }
-simforge = { path = "../simforge" }
+clap = { workspace = true }
+simforge = { workspace = true }
 
 [[bin]]
 name = "simforge_cli"

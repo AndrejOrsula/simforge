@@ -1,6 +1,5 @@
 use super::{Runtime, SimRuntime};
 use crate::error::Result;
-use crate::macros::*;
 use pyo3::{
     intern,
     types::{PyAny, PyDict, PyList, PyModule},

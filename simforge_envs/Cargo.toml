@@ -12,8 +12,8 @@ rust-version.workspace = true
 version.workspace = true
 
 [dependencies]
-simforge = { path = "../simforge" }
-simforge_assets = { path = "../simforge_assets" }
+simforge = { workspace = true }
+simforge_assets = { workspace = true }
 
 [lib]
 name = "simforge_envs"

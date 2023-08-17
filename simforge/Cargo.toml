@@ -12,34 +12,35 @@ rust-version.workspace = true
 version.workspace = true
 
 [dependencies]
-simforge_derive = { path = "../simforge_derive" }
-simforge_format = { path = "../simforge_format" }
-
+bevy = { workspace = true, optional = true }
+blrs = { workspace = true, optional = true }
 derive_builder = { workspace = true }
+derive_more = { workspace = true }
 figment = { workspace = true }
 futures = { workspace = true }
+gz = { workspace = true, optional = true }
+mujoco-rust = { workspace = true, optional = true }
 nalgebra = { workspace = true }
 num-traits = { workspace = true }
 once_cell = { workspace = true }
 pyo3 = { workspace = true }
+pyo3_derive_more = { workspace = true }
+pyo3_macros_more = { workspace = true }
+r2r = { workspace = true, optional = true }
+rerun = { workspace = true, optional = true }
 semver = { workspace = true }
 serde = { workspace = true }
+simforge_derive = { workspace = true }
+simforge_format = { workspace = true }
 thiserror = { workspace = true }
 which = { workspace = true }
-derive_more = { workspace = true }
-
-bevy = { version = "0.10", optional = true }
-gz = { version = "0.3", optional = true }
-mujoco-rust = { version = "0.0.6", optional = true }
-r2r = { version = "0.7", optional = true }
-rerun = { version = "0.7", optional = true }
-zenoh = { version = "0.7.2-rc", optional = true }
+zenoh = { workspace = true, optional = true }
 
 [features]
 default = ["blender"]
 
 bevy = ["dep:bevy"]
-blender = ["simforge_format/blend", "pyo3/abi3-py310"]
+blender = ["dep:blrs", "simforge_format/blend", "pyo3/abi3-py310"]
 gazebo = ["simforge_format/sdf", "dep:gz"]
 isaac_sim = ["simforge_format/sdf", "pyo3/abi3-py37"]
 mujoco = ["simforge_format/mjcf", "dep:mujoco-rust"]
@@ -48,7 +49,7 @@ ros2 = ["dep:r2r"]
 zenoh = ["dep:zenoh"]
 
 [dev-dependencies]
-tempfile = { version = "3.6" }
+tempfile = { workspace = true }
 
 [lib]
 name = "simforge"

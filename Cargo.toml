@@ -1,19 +1,29 @@
 [workspace]
 members = [
-    # Core library
-    "simforge",
-    # Standard assets
-    "simforge_assets",
-    # CLI tool
-    "simforge_cli",
-    # Standard environments and tasks
-    "simforge_envs",
-    # Derive macros
-    "simforge_derive",
-    # Supported description formats
-    "simforge_format",
-    # Python module
-    "simforge_py",
+    # Rust interface for Blender
+    "blrs",
+    # More procedural macros for builder_dervice
+    "builder_derive_more",
+    # More procedural macros for PyO3
+    "pyo3_derive_more",
+    # More declarative macros for PyO3
+    "pyo3_macros_more",
+    # # Core library
+    # "simforge",
+    # # Standard assets
+    # "simforge_assets",
+    # # CLI tool
+    # "simforge_cli",
+    # # Standard environments and tasks
+    # "simforge_envs",
+    # # Derive macros
+    # "simforge_derive",
+    # # Supported description formats
+    # "simforge_format",
+    # # GUI application
+    # "simforge_gui",
+    # # Python module
+    # "simforge_py",
 ]
 
 [workspace.package]
@@ -29,16 +39,41 @@ rust-version = "1.56"
 version = "0.1.0"
 
 [workspace.dependencies]
+blrs = { path = "blrs" }
+builder_derive_more = { path = "builder_derive_more" }
+pyo3_derive_more = { path = "pyo3_derive_more" }
+pyo3_macros_more = { path = "pyo3_macros_more" }
+simforge = { path = "simforge" }
+simforge_assets = { path = "simforge_assets" }
+simforge_derive = { path = "simforge_derive" }
+simforge_envs = { path = "simforge_envs" }
+simforge_format = { path = "simforge_format" }
+
 anyhow = { version = "1.0" }
+bevy = { version = "0.11" }
+blend = { version = "0.8" }
+clap = { version = "4.3", features = ["derive"] }
 derive_builder = { version = "0.12" }
+derive_more = { version = "0.99" }
 figment = { version = "0.10", features = ["env"] }
 futures = { version = "0.3" }
+gltf = { version = "1.0" }
+gz = { version = "0.4" }
+mujoco-rust = { version = "0.0.6" }
 nalgebra = { version = "0.32" }
 num-traits = { version = "0.2" }
 once_cell = { version = "1.18.0" }
+proc-macro2 = { version = "1" }
 pyo3 = { version = "0.19", features = ["anyhow", "auto-initialize"] }
+quote = { version = "1" }
+r2r = { version = "0.7" }
+rerun = { version = "0.8" }
 semver = { version = "1" }
 serde = { version = "1.0", features = ["derive"] }
+syn = { version = "2" }
+tempfile = { version = "3.6" }
 thiserror = { version = "1.0" }
+urdf-rs = { version = "0.7" }
+usd = { version = "0.0.9" }
 which = { version = "4.4" }
-derive_more = { version = "0.99" }
+zenoh = { version = "0.7.2-rc" }
