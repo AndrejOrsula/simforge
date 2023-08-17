@@ -93,59 +93,6 @@ mod tests {
     }
 
     // #[test]
-    // fn tmp() -> Result<()> {
-    //     let blender = BlenderProject::default();
-
-    //     Python::with_gil(|py| -> Result<()> {
-    //         // // Remove all objects
-    //         // let objects = bpy::data::objects()?;
-    //         // for &object in objects.values(py)?.iter() {
-    //         //     objects.remove(py, &object.into(), true, true, true)?;
-    //         // }
-
-    //         // Create a new object
-    //         let mut object = Object::new_mesh_primitive_ico_sphere(
-    //             py,
-    //             3,
-    //             1.0,
-    //             true,
-    //             [0.0, 0.0, 0.0],
-    //             [0.0, 0.0, 0.0],
-    //             [1.0, 1.0, 1.0],
-    //         )?;
-    //         Mesh::try_from_active()?.shade_smooth(py)?;
-
-    //         // Append another primitive to the mesh of this object
-    //         Mesh::try_from_active()?.add_primitive_cube(
-    //             py,
-    //             1.0,
-    //             true,
-    //             [0.0, 0.0, 1.5],
-    //             [0.0, 0.0, 2.0],
-    //             [1.0, 1.0, 2.0],
-    //         )?;
-
-    //         bpy::ops::object::mode_set(ObjectMode::Object, false)?;
-
-    //         println!("object location: {:?}", object.scale(py)?);
-
-    //         // let mut object = Object::from_active()?;
-    //         // object.setattr(py, "scale", [1.0, 1.0, 2.0])?;
-    //         object.set_scale(py, [1.0, 1.0, 2.0])?;
-    //         object.set_rotation_euler(py, [1.0, 0.0, 0.0])?;
-
-    //         let obs = bpy::data::objects()?.find(py, "Cube")?;
-
-    //         // Export as GLTF to test the result
-    //         blender.export_default(&Path::new("target/test.gltf"))?;
-
-    //         Ok(())
-    //     })?;
-
-    //     Ok(())
-    // }
-
-    // #[test]
     // fn trait_impls() {
     //     // Arrange
     //     fn trait_impls_noop<T: Sized + Unpin + Clone + Debug>() {}
@@ -288,7 +235,7 @@ mod tests {
             macro_rules! test_with {
                 ($exporter:ty) => {
                     // Arrange
-                    let exporter = <$exporter>::builder().check_existing(false).build()?;
+                    let exporter = <$exporter>::builder().build()?;
 
                     // Act
                     let result_filepath = blender.export(&exporter, &filepath)?;

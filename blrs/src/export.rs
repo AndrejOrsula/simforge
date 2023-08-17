@@ -1,4 +1,5 @@
 use crate::{
+    enum_expand_inner_match, enum_wrap_inner_fn,
     error::{BlenderError, Result},
     python::bpy,
     utils::conversions::ToPyDict,
@@ -25,7 +26,7 @@ pub trait BlenderExport: Into<Self::ConfigBuilder> + ToPyDict {
 
     fn fn_export(py: Python) -> Result<&PyAny>;
 
-    fn export<T: AsRef<Path>>(&self, filepath: &T) -> Result<PathBuf> {
+    fn export(&self, filepath: &impl AsRef<Path>) -> Result<PathBuf> {
         let filepath = self.check_export_filepath(filepath)?;
 
         Python::with_gil(|py| -> Result<()> {
@@ -39,7 +40,7 @@ pub trait BlenderExport: Into<Self::ConfigBuilder> + ToPyDict {
         Ok(filepath)
     }
 
-    fn check_export_filepath<T: AsRef<Path>>(&self, filepath: &T) -> Result<PathBuf> {
+    fn check_export_filepath(&self, filepath: &impl AsRef<Path>) -> Result<PathBuf> {
         let filepath = filepath.as_ref();
 
         if filepath.as_os_str().is_empty() {
@@ -91,7 +92,7 @@ pub enum BlenderExporter {
 }
 
 impl BlenderExporter {
-    pub fn from_filepath_extension<T: AsRef<Path>>(filepath: &T) -> Result<Self> {
+    pub fn from_filepath_extension(filepath: &impl AsRef<Path>) -> Result<Self> {
         let filepath = filepath.as_ref();
         match filepath.extension() {
             Some(extension) => {
@@ -146,32 +147,20 @@ impl BlenderExporter {
         }
     }
 
-    pub fn extension(&self) -> &str {
-        match self {
-            Self::Abc(exporter) => exporter.extension(),
-            Self::Dae(exporter) => exporter.extension(),
-            Self::Fbx(exporter) => exporter.extension(),
-            Self::Gltf(exporter) => exporter.extension(),
-            Self::Obj(exporter) => exporter.extension(),
-            Self::Ply(exporter) => exporter.extension(),
-            Self::Stl(exporter) => exporter.extension(),
-            Self::Usd(exporter) => exporter.extension(),
-            Self::X3d(exporter) => exporter.extension(),
-        }
+    enum_wrap_inner_fn! {
+        { pub fn extension(&self) -> &str }
+        for [
+            Self::Abc, Self::Dae, Self::Fbx, Self::Gltf, Self::Obj,
+            Self::Ply, Self::Stl, Self::Usd, Self::X3d,
+        ]
     }
 
-    pub fn export<T: AsRef<Path>>(&self, filepath: &T) -> Result<PathBuf> {
-        match self {
-            Self::Abc(exporter) => exporter.export(filepath),
-            Self::Dae(exporter) => exporter.export(filepath),
-            Self::Fbx(exporter) => exporter.export(filepath),
-            Self::Gltf(exporter) => exporter.export(filepath),
-            Self::Obj(exporter) => exporter.export(filepath),
-            Self::Ply(exporter) => exporter.export(filepath),
-            Self::Stl(exporter) => exporter.export(filepath),
-            Self::Usd(exporter) => exporter.export(filepath),
-            Self::X3d(exporter) => exporter.export(filepath),
-        }
+    enum_wrap_inner_fn! {
+        { pub fn export(&self, filepath: &impl AsRef<Path>) -> Result<PathBuf> }
+        for [
+            Self::Abc, Self::Dae, Self::Fbx, Self::Gltf, Self::Obj,
+            Self::Ply, Self::Stl, Self::Usd, Self::X3d,
+        ]
     }
 }
 
@@ -179,7 +168,6 @@ impl BlenderExporter {
 #[derive(Debug, Clone, Builder, IntoBuilder, ToPyDict)]
 #[builder(default, build_fn(error = "BlenderError"))]
 pub struct AbcExporter {
-    pub check_existing: bool,
     pub start: i32,
     pub end: i32,
     pub xsamples: u32,
@@ -217,7 +205,6 @@ pub struct AbcExporter {
 impl Default for AbcExporter {
     fn default() -> Self {
         Self {
-            check_existing: true,
             start: -2_147_483_648,
             end: -2_147_483_648,
             xsamples: 1,
@@ -268,7 +255,6 @@ impl BlenderExport for AbcExporter {
 #[derive(Debug, Clone, Builder, IntoBuilder, ToPyDict)]
 #[builder(default, build_fn(error = "BlenderError"))]
 pub struct DaeExporter {
-    pub check_existing: bool,
     #[builder(setter(into))]
     pub prop_bc_export_ui_section: String,
     pub apply_modifiers: bool,
@@ -313,7 +299,6 @@ pub struct DaeExporter {
 impl Default for DaeExporter {
     fn default() -> Self {
         Self {
-            check_existing: true,
             prop_bc_export_ui_section: "main".to_string(),
             apply_modifiers: true,
             export_mesh_type: 0,
@@ -363,11 +348,10 @@ impl BlenderExport for DaeExporter {
     }
 }
 
-/// <https://docs.blender.org/api/latest/bpy.ops.export_scene.html#bpy.ops.export_scene.fbxExporter>
+/// <https://docs.blender.org/api/latest/bpy.ops.export_scene.html#bpy.ops.export_scene.fbx>
 #[derive(Debug, Clone, Builder, IntoBuilder, ToPyDict)]
 #[builder(default, build_fn(error = "BlenderError"))]
 pub struct FbxExporter {
-    pub check_existing: bool,
     pub use_selection: bool,
     pub use_visible: bool,
     pub use_active_collection: bool,
@@ -422,7 +406,6 @@ pub struct FbxExporter {
 impl Default for FbxExporter {
     fn default() -> Self {
         Self {
-            check_existing: true,
             use_selection: false,
             use_visible: false,
             use_active_collection: false,
@@ -485,11 +468,10 @@ impl BlenderExport for FbxExporter {
     }
 }
 
-/// <https://docs.blender.org/api/latest/bpy.ops.export_scene.html#bpy.ops.export_scene.gltfExporter>
+/// <https://docs.blender.org/api/latest/bpy.ops.export_scene.html#bpy.ops.export_scene.gltf>
 #[derive(Debug, Clone, Builder, IntoBuilder, ToPyDict)]
 #[builder(default, build_fn(error = "BlenderError"))]
 pub struct GltfExporter {
-    pub check_existing: bool,
     #[builder(setter(into))]
     pub export_import_convert_lighting_mode: String,
     #[builder(setter(into))]
@@ -570,7 +552,6 @@ pub struct GltfExporter {
 impl Default for GltfExporter {
     fn default() -> Self {
         Self {
-            check_existing: true,
             export_import_convert_lighting_mode: "SPEC".to_string(),
             gltf_export_id: String::new(),
             export_format: "GLB".to_string(),
@@ -655,11 +636,10 @@ impl BlenderExport for GltfExporter {
     }
 }
 
-/// <https://docs.blender.org/api/latest/bpy.ops.export_scene.html#bpy.ops.export_scene.objExporter>
+/// <https://docs.blender.org/api/latest/bpy.ops.export_scene.html#bpy.ops.export_scene.obj>
 #[derive(Debug, Clone, Builder, IntoBuilder, ToPyDict)]
 #[builder(default, build_fn(error = "BlenderError"))]
 pub struct ObjExporter {
-    pub check_existing: bool,
     pub use_selection: bool,
     pub use_animation: bool,
     pub use_mesh_modifiers: bool,
@@ -688,7 +668,6 @@ pub struct ObjExporter {
 impl Default for ObjExporter {
     fn default() -> Self {
         Self {
-            check_existing: true,
             use_selection: false,
             use_animation: false,
             use_mesh_modifiers: true,
@@ -726,11 +705,10 @@ impl BlenderExport for ObjExporter {
     }
 }
 
-/// <https://docs.blender.org/api/latest/bpy.ops.export_mesh.html#bpy.ops.export_mesh.plyExporter>
+/// <https://docs.blender.org/api/latest/bpy.ops.export_mesh.html#bpy.ops.export_mesh.ply>
 #[derive(Debug, Clone, Builder, IntoBuilder, ToPyDict)]
 #[builder(default, build_fn(error = "BlenderError"))]
 pub struct PlyExporter {
-    pub check_existing: bool,
     pub use_ascii: bool,
     pub use_selection: bool,
     pub use_mesh_modifiers: bool,
@@ -747,7 +725,6 @@ pub struct PlyExporter {
 impl Default for PlyExporter {
     fn default() -> Self {
         Self {
-            check_existing: true,
             use_ascii: false,
             use_selection: false,
             use_mesh_modifiers: true,
@@ -774,11 +751,10 @@ impl BlenderExport for PlyExporter {
     }
 }
 
-/// <https://docs.blender.org/api/latest/bpy.ops.export_mesh.html#bpy.ops.export_mesh.stlExporter>
+/// <https://docs.blender.org/api/latest/bpy.ops.export_mesh.html#bpy.ops.export_mesh.stl>
 #[derive(Debug, Clone, Builder, IntoBuilder, ToPyDict)]
 #[builder(default, build_fn(error = "BlenderError"))]
 pub struct StlExporter {
-    pub check_existing: bool,
     pub use_selection: bool,
     pub global_scale: f32,
     pub use_scene_unit: bool,
@@ -796,7 +772,6 @@ pub struct StlExporter {
 impl Default for StlExporter {
     fn default() -> Self {
         Self {
-            check_existing: true,
             use_selection: false,
             global_scale: 1.0,
             use_scene_unit: false,
@@ -832,7 +807,6 @@ impl BlenderExport for StlExporter {
 #[derive(Debug, Clone, Builder, IntoBuilder, ToPyDict)]
 #[builder(default, build_fn(error = "BlenderError"))]
 pub struct UsdExporter {
-    pub check_existing: bool,
     pub selected_objects_only: bool,
     pub visible_objects_only: bool,
     pub export_animation: bool,
@@ -846,7 +820,6 @@ pub struct UsdExporter {
     pub generate_preview_surface: bool,
     pub export_textures: bool,
     pub overwrite_textures: bool,
-    pub relative_paths: bool,
     #[builder(setter(into))]
     pub root_prim_path: String,
 }
@@ -854,7 +827,6 @@ pub struct UsdExporter {
 impl Default for UsdExporter {
     fn default() -> Self {
         Self {
-            check_existing: true,
             selected_objects_only: false,
             visible_objects_only: true,
             export_animation: false,
@@ -867,7 +839,6 @@ impl Default for UsdExporter {
             generate_preview_surface: true,
             export_textures: true,
             overwrite_textures: false,
-            relative_paths: true,
             root_prim_path: String::new(),
         }
     }
@@ -875,10 +846,10 @@ impl Default for UsdExporter {
 
 impl BlenderExport for UsdExporter {
     type ConfigBuilder = UsdExporterBuilder;
-    const EXTENSIONS: &'static [&'static str] = &["usdc"];
+    const EXTENSIONS: &'static [&'static str] = &["usd", "usda", "usdc", "usdz"];
 
     fn extension(&self) -> &str {
-        Self::EXTENSIONS[0]
+        "usdc"
     }
 
     fn fn_export(py: Python) -> Result<&PyAny> {
@@ -886,11 +857,10 @@ impl BlenderExport for UsdExporter {
     }
 }
 
-/// <https://docs.blender.org/api/latest/bpy.ops.export_scene.html#bpy.ops.export_scene.x3dExporter>
+/// <https://docs.blender.org/api/latest/bpy.ops.export_scene.html#bpy.ops.export_scene.x3d>
 #[derive(Debug, Clone, Builder, IntoBuilder, ToPyDict)]
 #[builder(default, build_fn(error = "BlenderError"))]
 pub struct X3dExporter {
-    pub check_existing: bool,
     pub use_selection: bool,
     pub use_mesh_modifiers: bool,
     pub use_triangulate: bool,
@@ -911,7 +881,6 @@ pub struct X3dExporter {
 impl Default for X3dExporter {
     fn default() -> Self {
         Self {
-            check_existing: true,
             use_selection: false,
             use_mesh_modifiers: true,
             use_triangulate: false,

@@ -10,6 +10,8 @@ members = [
     "pyo3_macros_more",
     # # Core library
     # "simforge",
+    # # Simforge Assembly
+    # "simforge_assembly",
     # # Standard assets
     # "simforge_assets",
     # # CLI tool
