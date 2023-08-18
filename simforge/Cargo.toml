@@ -13,7 +13,7 @@ version.workspace = true
 
 [dependencies]
 bevy = { workspace = true, optional = true }
-blrs = { workspace = true, optional = true }
+blr = { workspace = true, optional = true }
 derive_builder = { workspace = true }
 derive_more = { workspace = true }
 figment = { workspace = true }
@@ -40,7 +40,7 @@ zenoh = { workspace = true, optional = true }
 default = ["blender"]
 
 bevy = ["dep:bevy"]
-blender = ["dep:blrs", "simforge_format/blend", "pyo3/abi3-py310"]
+blender = ["dep:blr", "simforge_format/blend", "pyo3/abi3-py310"]
 gazebo = ["simforge_format/sdf", "dep:gz"]
 isaac_sim = ["simforge_format/sdf", "pyo3/abi3-py37"]
 mujoco = ["simforge_format/mjcf", "dep:mujoco-rust"]

@@ -1,4 +1,4 @@
 use super::Resource;
-pub use blrs;
+pub use blr;
 
 pub trait BlenderResource: Resource {}

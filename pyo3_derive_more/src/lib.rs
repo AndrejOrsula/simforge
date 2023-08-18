@@ -4,10 +4,10 @@ use proc_macro::TokenStream;
 use quote::quote;
 use syn::{parse_macro_input, Data, DataStruct, DeriveInput, Fields};
 
-/// Derive macro `ToPyDict` and `From<T> for Py<PyDict>`.
+/// Derive macro `IntoPyDict` and `From<T> for Py<PyDict>` for struct with named fields.
 #[allow(non_snake_case)]
-#[proc_macro_derive(ToPyDict)]
-pub fn derive_ToPyDict(input: TokenStream) -> TokenStream {
+#[proc_macro_derive(StructIntoPyDict)]
+pub fn derive_IntoPyDict(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     let struct_ident = input.ident;
 
@@ -22,24 +22,24 @@ pub fn derive_ToPyDict(input: TokenStream) -> TokenStream {
 
     let expanded = quote! {
         #[automatically_derived]
-        impl ToPyDict for #struct_ident {
-            fn to_pydict<'py>(& self, py: Python<'py>) -> Result<&'py PyDict> {
-                let kwargs = PyDict::new(py);
+        impl pyo3::types::IntoPyDict for #struct_ident {
+            fn into_py_dict(self, py: pyo3::Python) -> &PyDict {
+                let kwargs = pyo3::types::PyDict::new(py);
                 #(
-                    kwargs.set_item(intern!(py, stringify!(#field_names)), &self.#field_names)?;
+                    kwargs.set_item(pyo3::intern!(py, stringify!(#field_names)), self.#field_names).expect(format!("Failed to convert field '{}' of struct '{}' into PyDict item", stringify!(#field_names), stringify!(#struct_ident)).as_str());
                 )*
-                Ok(kwargs)
+                kwargs
             }
         }
 
         #[automatically_derived]
-        impl From<#struct_ident> for Py<PyDict>
+        impl From<#struct_ident> for pyo3::Py<pyo3::types::PyDict>
         where
-            #struct_ident: ToPyDict,
+            #struct_ident: pyo3::types::IntoPyDict,
         {
             fn from(value: #struct_ident) -> Self {
-                Python::with_gil(|py| {
-                    value.to_pydict(py).unwrap().into()
+                pyo3::Python::with_gil(|py| {
+                    value.into_py_dict(py).into()
                 })
             }
         }

@@ -1,7 +1,7 @@
 [workspace]
 members = [
     # Rust interface for Blender
-    "blrs",
+    "blr",
     # More procedural macros for builder_dervice
     "builder_derive_more",
     # More procedural macros for PyO3
@@ -41,7 +41,7 @@ rust-version = "1.56"
 version = "0.1.0"
 
 [workspace.dependencies]
-blrs = { path = "blrs" }
+blr = { path = "blr" }
 builder_derive_more = { path = "builder_derive_more" }
 pyo3_derive_more = { path = "pyo3_derive_more" }
 pyo3_macros_more = { path = "pyo3_macros_more" }

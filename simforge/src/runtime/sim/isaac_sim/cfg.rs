@@ -1,13 +1,13 @@
 use crate::error::SimforgeError;
 use derive_builder::Builder;
 use pyo3::{intern, types::PyDict, Py, PyObject, Python, ToPyObject};
-use simforge_derive::IntoPyDict;
+use simforge_derive::StructIntoPyDict;
 use std::{
     convert::From,
     fmt::{self, Debug, Display},
 };
 
-#[derive(Clone, Debug, Builder, IntoPyDict)]
+#[derive(Clone, Debug, Builder, StructIntoPyDict)]
 #[builder(default, build_fn(error = "SimforgeError"))]
 pub struct IsaacSimConfig {
     pub headless: bool,
