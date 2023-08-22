@@ -2,6 +2,11 @@ ARG BASE_IMAGE_NAME=ubuntu
 ARG BASE_IMAGE_TAG=jammy
 
 ### Isaac Sim image <https://catalog.ngc.nvidia.com/orgs/nvidia/containers/isaac-sim>
+ARG ISAAC_SIM_IMAGE_NAME=nvcr.io/nvidia/omniverse/kit
+ARG ISAAC_SIM_IMAGE_TAG=104.0.0
+FROM ${ISAAC_SIM_IMAGE_NAME}:${ISAAC_SIM_IMAGE_TAG} AS omniverse_kit
+
+### Isaac Sim image <https://catalog.ngc.nvidia.com/orgs/nvidia/containers/isaac-sim>
 ARG ISAAC_SIM_IMAGE_NAME=nvcr.io/nvidia/isaac-sim
 ARG ISAAC_SIM_IMAGE_TAG=2022.2.1
 FROM ${ISAAC_SIM_IMAGE_NAME}:${ISAAC_SIM_IMAGE_TAG} AS isaac_sim
@@ -162,7 +167,7 @@ EXPOSE 47995-48012/tcp \
 ENV OMNI_SERVER "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/${ISAAC_SIM_IMAGE_TAG}"
 ENV PYTHONEXE "/usr/bin/python3.7"
 # Source the Python environment of Isaac Sim in the profile
-RUN echo "source \"${ISAAC_SIM_ROOT}/python.sh\" -c 'print(\"Python environment for Isaac Sim is now active.\")'\nset +e" >> "${HOME}/.profile"
+RUN echo -e "source \"${ISAAC_SIM_ROOT}/python.sh\" -c 'pass'\nset +e" >> "${HOME}/.bashrc"
 
 ### Determine the Python to use in PyO3
 ENV PYO3_PYTHON "/usr/bin/python3.7"
@@ -173,6 +178,10 @@ COPY . "${WORKSPACE}"
 ### Build the project
 # TODO: Disable debug build
 # hadolint ignore=DL3013,SC2102
-RUN cargo build && \
-    cargo build --release && \
-    python3 -m pip install --no-cache-dir "${WORKSPACE}"[test]
+# RUN cargo build && \
+#     cargo build --release
+# RUN python3 -m pip install --no-cache-dir "${WORKSPACE}"[test]
+
+# apt install llvm-dev libclang-dev clang
+# apt install libc++abi-dev libstdc++-12-dev
+# apt install libstdc++-dev # maybe

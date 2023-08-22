@@ -11,7 +11,7 @@ use builder_derive_more::IntoBuilder;
 use derive_builder::Builder;
 use pyo3::{
     intern,
-    types::{IntoPyDict, PyAny, PyDict},
+    types::{IntoPyDict, PyAny},
     Python,
 };
 use pyo3_derive_more::StructIntoPyDict;
@@ -21,8 +21,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub trait BlendExport: Into<Self::ConfigBuilder> + IntoPyDict {
-    type ConfigBuilder: Default;
+pub trait BlendExport: IntoPyDict + Sized {
     const EXTENSIONS: &'static [&'static str];
 
     fn extension(&self) -> &str;
@@ -69,14 +68,6 @@ pub trait BlendExport: Into<Self::ConfigBuilder> + IntoPyDict {
             }
             _ => Ok(filepath.with_extension(self.extension())),
         }
-    }
-
-    fn configure(self) -> Self::ConfigBuilder {
-        self.into()
-    }
-
-    fn builder() -> Self::ConfigBuilder {
-        Self::ConfigBuilder::default()
     }
 }
 
@@ -240,7 +231,6 @@ impl Default for AbcExporter {
 }
 
 impl BlendExport for AbcExporter {
-    type ConfigBuilder = AbcExporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["abc"];
 
     fn extension(&self) -> &str {
@@ -335,7 +325,6 @@ impl Default for DaeExporter {
 }
 
 impl BlendExport for DaeExporter {
-    type ConfigBuilder = DaeExporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["dae"];
 
     fn extension(&self) -> &str {
@@ -451,7 +440,6 @@ impl Default for FbxExporter {
 }
 
 impl BlendExport for FbxExporter {
-    type ConfigBuilder = FbxExporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["fbx"];
 
     fn extension(&self) -> &str {
@@ -616,7 +604,6 @@ impl Default for GltfExporter {
 }
 
 impl BlendExport for GltfExporter {
-    type ConfigBuilder = GltfExporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["gltf", "glb"];
 
     fn extension(&self) -> &str {
@@ -686,7 +673,6 @@ impl Default for ObjExporter {
 }
 
 impl BlendExport for ObjExporter {
-    type ConfigBuilder = ObjExporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["obj"];
 
     fn extension(&self) -> &str {
@@ -730,7 +716,6 @@ impl Default for PlyExporter {
 }
 
 impl BlendExport for PlyExporter {
-    type ConfigBuilder = PlyExporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["ply"];
 
     fn extension(&self) -> &str {
@@ -780,7 +765,6 @@ impl Default for StlExporter {
 }
 
 impl BlendExport for StlExporter {
-    type ConfigBuilder = StlExporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["stl"];
 
     fn extension(&self) -> &str {
@@ -834,7 +818,6 @@ impl Default for UsdExporter {
 }
 
 impl BlendExport for UsdExporter {
-    type ConfigBuilder = UsdExporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["usdc"];
 
     fn extension(&self) -> &str {
@@ -885,7 +868,6 @@ impl Default for X3dExporter {
 }
 
 impl BlendExport for X3dExporter {
-    type ConfigBuilder = X3dExporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["x3d"];
 
     fn extension(&self) -> &str {

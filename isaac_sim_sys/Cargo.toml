@@ -1,0 +1,30 @@
+[package]
+name = "isaac_sim_sys"
+authors.workspace = true
+categories.workspace = true
+description.workspace = true
+edition.workspace = true
+keywords.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+autocxx = { workspace = true }
+cxx = { workspace = true }
+
+[build-dependencies]
+bindgen = { workspace = true }
+autocxx-build = { workspace = true }
+miette = { workspace = true, features = ["fancy"] }
+
+
+[features]
+default = []
+
+[lib]
+name = "isaac_sim_sys"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]

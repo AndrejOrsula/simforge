@@ -11,17 +11,17 @@ pub fn bpy_version() -> Result<Version> {
     ))
 }
 
-/// Returns the version of the Python module of Blender (`bpy`).
+/// Returns the major version of the Python module of Blender (`bpy`).
 pub fn bpy_version_major() -> Result<u8> {
     Ok(bpy::app::version()?[0])
 }
 
-/// Returns the version of the Python module of Blender (`bpy`).
+/// Returns the minor version of the Python module of Blender (`bpy`).
 pub fn bpy_version_minor() -> Result<u8> {
     Ok(bpy::app::version()?[1])
 }
 
-/// Returns the version of the Python module of Blender (`bpy`).
+/// Returns the patch (version) of the Python module of Blender (`bpy`).
 pub fn bpy_version_patch() -> Result<u8> {
     Ok(bpy::app::version()?[2])
 }

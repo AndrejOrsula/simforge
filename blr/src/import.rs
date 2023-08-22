@@ -11,14 +11,13 @@ use builder_derive_more::IntoBuilder;
 use derive_builder::Builder;
 use pyo3::{
     intern,
-    types::{IntoPyDict, PyAny, PyDict},
+    types::{IntoPyDict, PyAny},
     Python,
 };
 use pyo3_derive_more::StructIntoPyDict;
 use std::{convert::From, fmt::Debug, path::Path};
 
-pub trait BlendImport: Into<Self::ConfigBuilder> + IntoPyDict {
-    type ConfigBuilder: Default;
+pub trait BlendImport: IntoPyDict + Sized {
     const EXTENSIONS: &'static [&'static str];
 
     fn fn_import(py: Python) -> Result<&PyAny>;
@@ -48,14 +47,6 @@ pub trait BlendImport: Into<Self::ConfigBuilder> + IntoPyDict {
         }
 
         Ok(())
-    }
-
-    fn configure(self) -> Self::ConfigBuilder {
-        self.into()
-    }
-
-    fn builder() -> Self::ConfigBuilder {
-        Self::ConfigBuilder::default()
     }
 }
 
@@ -156,7 +147,6 @@ impl Default for AbcImporter {
 }
 
 impl BlendImport for AbcImporter {
-    type ConfigBuilder = AbcImporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["abc"];
 
     fn fn_import(py: Python) -> Result<&PyAny> {
@@ -192,7 +182,6 @@ impl Default for DaeImporter {
 }
 
 impl BlendImport for DaeImporter {
-    type ConfigBuilder = DaeImporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["dae"];
 
     fn fn_import(py: Python) -> Result<&PyAny> {
@@ -257,7 +246,6 @@ impl Default for FbxImporter {
 }
 
 impl BlendImport for FbxImporter {
-    type ConfigBuilder = FbxImporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["fbx"];
 
     fn fn_import(py: Python) -> Result<&PyAny> {
@@ -294,7 +282,6 @@ impl Default for GltfImporter {
 }
 
 impl BlendImport for GltfImporter {
-    type ConfigBuilder = GltfImporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["gltf", "glb"];
 
     fn fn_import(py: Python) -> Result<&PyAny> {
@@ -332,7 +319,6 @@ impl Default for ObjImporter {
 }
 
 impl BlendImport for ObjImporter {
-    type ConfigBuilder = ObjImporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["obj", "mtl"];
 
     fn fn_import(py: Python) -> Result<&PyAny> {
@@ -346,7 +332,6 @@ impl BlendImport for ObjImporter {
 pub struct PlyImporter {}
 
 impl BlendImport for PlyImporter {
-    type ConfigBuilder = PlyImporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["ply"];
 
     fn fn_import(py: Python) -> Result<&PyAny> {
@@ -378,7 +363,6 @@ impl Default for StlImporter {
 }
 
 impl BlendImport for StlImporter {
-    type ConfigBuilder = StlImporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["stl"];
 
     fn fn_import(py: Python) -> Result<&PyAny> {
@@ -392,7 +376,6 @@ impl BlendImport for StlImporter {
 pub struct SvgImporter {}
 
 impl BlendImport for SvgImporter {
-    type ConfigBuilder = SvgImporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["svg"];
 
     fn fn_import(py: Python) -> Result<&PyAny> {
@@ -473,7 +456,6 @@ impl Default for UsdImporter {
 }
 
 impl BlendImport for UsdImporter {
-    type ConfigBuilder = UsdImporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["usd", "usda", "usdc", "usdz"];
 
     fn fn_import(py: Python) -> Result<&PyAny> {
@@ -499,7 +481,6 @@ impl Default for X3dImporter {
 }
 
 impl BlendImport for X3dImporter {
-    type ConfigBuilder = X3dImporterBuilder;
     const EXTENSIONS: &'static [&'static str] = &["x3d", "wrl"];
 
     fn fn_import(py: Python) -> Result<&PyAny> {

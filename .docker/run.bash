@@ -19,6 +19,15 @@ ENABLE_GUI="${ENABLE_GUI:-true}"
 # List of volumes to mount (can be updated by passing -v HOST_DIR:DOCKER_DIR:OPTIONS)
 CUSTOM_VOLUMES=(
     "/etc/localtime:/etc/localtime:ro"
+    # Isaac Sim
+    "${HOME}/.nvidia-omniverse/docker/cache/kit:/root/isaac_sim/cache/Kit:rw"
+    "${HOME}/.nvidia-omniverse/docker/cache/ov:/root/.cache/ov:rw"
+    "${HOME}/.nvidia-omniverse/docker/cache/pip:/root/.cache/pip:rw"
+    "${HOME}/.nvidia-omniverse/docker/cache/glcache:/root/.cache/nvidia/GLCache:rw"
+    "${HOME}/.nvidia-omniverse/docker/cache/computecache:/root/.nv/ComputeCache:rw"
+    "${HOME}/.nvidia-omniverse/docker/logs:/root/.nvidia-omniverse/logs:rw"
+    "${HOME}/.nvidia-omniverse/docker/data:/root/.local/share/ov/data:rw"
+    "${HOME}/.nvidia-omniverse/docker/documents:/root/Documents:rw"
 )
 # List of environment variables to set (can be updated by passing -e ENV=VALUE)
 CUSTOM_ENVS=(
@@ -66,12 +75,12 @@ DOCKER_RUN_OPTS="--name ${CONTAINER_NAME} ${DOCKER_RUN_OPTS}"
 ## Parse volumes and environment variables
 while getopts ":v:e:" opt; do
     case "${opt}" in
-        v) CUSTOM_VOLUMES+=("${OPTARG}") ;;
-        e) CUSTOM_ENVS+=("${OPTARG}") ;;
-        *)
-            echo >&2 "Usage: ${0} [-v HOST_DIR:DOCKER_DIR:OPTIONS] [-e ENV=VALUE] [TAG] [CMD]"
-            exit 2
-            ;;
+    v) CUSTOM_VOLUMES+=("${OPTARG}") ;;
+    e) CUSTOM_ENVS+=("${OPTARG}") ;;
+    *)
+        echo >&2 "Usage: ${0} [-v HOST_DIR:DOCKER_DIR:OPTIONS] [-e ENV=VALUE] [TAG] [CMD]"
+        exit 2
+        ;;
     esac
 done
 shift "$((OPTIND - 1))"

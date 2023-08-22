@@ -23,7 +23,7 @@ pub fn derive_IntoPyDict(input: TokenStream) -> TokenStream {
     let expanded = quote! {
         #[automatically_derived]
         impl pyo3::types::IntoPyDict for #struct_ident {
-            fn into_py_dict(self, py: pyo3::Python) -> &PyDict {
+            fn into_py_dict(self, py: pyo3::Python) -> &pyo3::types::PyDict {
                 let kwargs = pyo3::types::PyDict::new(py);
                 #(
                     kwargs.set_item(pyo3::intern!(py, stringify!(#field_names)), self.#field_names).expect(format!("Failed to convert field '{}' of struct '{}' into PyDict item", stringify!(#field_names), stringify!(#struct_ident)).as_str());
@@ -39,7 +39,7 @@ pub fn derive_IntoPyDict(input: TokenStream) -> TokenStream {
         {
             fn from(value: #struct_ident) -> Self {
                 pyo3::Python::with_gil(|py| {
-                    value.into_py_dict(py).into()
+                    pyo3::types::IntoPyDict::into_py_dict(value, py).into()
                 })
             }
         }

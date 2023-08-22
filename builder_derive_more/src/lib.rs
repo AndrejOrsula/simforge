@@ -32,6 +32,17 @@ pub fn derive_IntoBuilder(input: TokenStream) -> TokenStream {
                 }
             }
         }
+
+        #[automatically_derived]
+        impl #struct_ident {
+            pub fn configure(self) -> #struct_builder_ident {
+                self.into()
+            }
+
+            pub fn builder() -> #struct_builder_ident {
+                #struct_builder_ident::default()
+            }
+        }
     };
 
     TokenStream::from(expanded)
