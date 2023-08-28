@@ -2,16 +2,16 @@
 members = [
     # # Rust interface for Blender
     # "blr",
-    # More procedural macros for builder_dervice
-    "builder_derive_more",
-    # Unsafe Rust bindings for Isaac Sim
-    "isaac_sim_sys",
-    # Rust interface for Isaac Sim
-    "isaac_sim",
-    # More procedural macros for PyO3
-    "pyo3_derive_more",
-    # More declarative macros for PyO3
-    "pyo3_macros_more",
+    # # More procedural macros for builder_dervice
+    # "builder_derive_more",
+    # Unsafe Rust bindings for Carbonite/Omniverse
+    "omni-sys",
+    # # Rust interface for Isaac Sim
+    # "isaac_sim",
+    # # More procedural macros for PyO3
+    # "pyo3_derive_more",
+    # # More declarative macros for PyO3
+    # "pyo3_macros_more",
     # # Core library
     # "simforge",
     # # Simforge Assembly
@@ -48,7 +48,7 @@ version = "0.1.0"
 blr = { path = "blr" }
 builder_derive_more = { path = "builder_derive_more" }
 isaac_sim = { path = "isaac_sim" }
-isaac_sim_sys = { path = "isaac_sim_sys" }
+omni-sys = { path = "omni-sys" }
 pyo3_derive_more = { path = "pyo3_derive_more" }
 pyo3_macros_more = { path = "pyo3_macros_more" }
 simforge = { path = "simforge" }
@@ -65,10 +65,14 @@ bevy = { version = "0.11" }
 bindgen = { version = "0.66" }
 blend = { version = "0.8" }
 clap = { version = "4.3", features = ["derive"] }
+cpp = { version = "0.5" }
+cpp_build = { version = "0.5" }
 cxx = { version = "1.0" }
 cxx-build = { version = "1.0" }
 derive_builder = { version = "0.12" }
 derive_more = { version = "0.99" }
+sevenz-rust = { version = "0.5.2" }
+tokio = { version = "1.32" }
 figment = { version = "0.10", features = ["env"] }
 futures = { version = "0.3" }
 gltf = { version = "1.0" }
@@ -82,6 +86,7 @@ proc-macro2 = { version = "1" }
 pyo3 = { version = "0.19", features = ["anyhow", "auto-initialize"] }
 quote = { version = "1" }
 r2r = { version = "0.7" }
+reqwest = { version = "0.11" }
 rerun = { version = "0.8" }
 semver = { version = "1" }
 serde = { version = "1.0", features = ["derive"] }
@@ -92,6 +97,8 @@ urdf-rs = { version = "0.7" }
 usd = { version = "0.0.9" }
 which = { version = "4.4" }
 zenoh = { version = "0.7.2-rc" }
+zip = { version = "0.6" }
 
 [patch.crates-io]
-autocxx-engine = { path = "../autocxx/engine" }
+# Until https://github.com/google/autocxx/pull/1323 is merged
+autocxx-engine = { git = "https://github.com/google/autocxx", branch = "fix-1318" }

@@ -1,7 +1,7 @@
 use super::Model;
 
 pub mod heightmap;
+pub mod terrain;
 
 pub use heightmap::Heightmap;
-
-pub trait Terrain: Model {}
+pub use terrain::Terrain;

@@ -72,7 +72,7 @@ pub(crate) fn ensure_non_empty_argv() -> Result<()> {
 // ///    run_bpy_script(py, &"test.py").unwrap();
 // /// });
 // /// ```
-// pub fn run_bpy_script(py: Python, filepath: &impl AsRef<Path>) -> Result<()> {
+// pub fn run_bpy_script(py: Python, filepath: impl AsRef<Path>) -> Result<()> {
 //     let filepath = filepath.as_ref();
 //     if !filepath.is_file() {
 //         return Err(IsaacSimError::ValueError(format!(

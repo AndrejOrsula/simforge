@@ -1,4 +1,7 @@
 use super::Resource;
-pub use blr;
 
-pub trait BlenderResource: Resource {}
+pub mod blender;
+pub mod geometry_nodes;
+
+pub use blender::BlenderResource;
+pub use geometry_nodes::GeometryNodesResource;
