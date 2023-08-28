@@ -56,7 +56,7 @@ pub fn run_bpy_code(py: Python, code: &str) -> Result<()> {
 ///    run_bpy_script(py, &"test.py").unwrap();
 /// });
 /// ```
-pub fn run_bpy_script(py: Python, filepath: &impl AsRef<Path>) -> Result<()> {
+pub fn run_bpy_script(py: Python, filepath: impl AsRef<Path>) -> Result<()> {
     let filepath = filepath.as_ref();
     if !filepath.is_file() {
         return Err(BlError::ValueError(format!(

@@ -22,7 +22,7 @@ pub trait BlendImport: IntoPyDict + Sized {
 
     fn fn_import(py: Python) -> Result<&PyAny>;
 
-    fn import(self, filepath: &impl AsRef<Path>) -> Result<()> {
+    fn import(self, filepath: impl AsRef<Path>) -> Result<()> {
         let filepath = filepath.as_ref();
         self.check_import_filepath(&filepath)?;
 
@@ -37,7 +37,7 @@ pub trait BlendImport: IntoPyDict + Sized {
         Ok(())
     }
 
-    fn check_import_filepath(&self, filepath: &impl AsRef<Path>) -> Result<()> {
+    fn check_import_filepath(&self, filepath: impl AsRef<Path>) -> Result<()> {
         let filepath = filepath.as_ref();
         if !filepath.is_file() {
             return Err(BlError::ValueError(format!(
@@ -64,7 +64,7 @@ pub enum BlendImporter {
 }
 
 impl BlendImporter {
-    pub fn from_filepath_extension(filepath: &impl AsRef<Path>) -> Result<Self> {
+    pub fn from_filepath_extension(filepath: impl AsRef<Path>) -> Result<Self> {
         let filepath = filepath.as_ref();
         match filepath.extension() {
             Some(extension) => {
@@ -115,7 +115,7 @@ impl BlendImporter {
     }
 
     enum_wrap_inner_fn! {
-        { pub fn import(self, filepath: &impl AsRef<Path>) -> Result<()> }
+        { pub fn import(self, filepath: impl AsRef<Path>) -> Result<()> }
         for [
             Self::Abc, Self::Dae, Self::Fbx, Self::Gltf, Self::Obj,
             Self::Ply, Self::Stl, Self::Svg, Self::Usd, Self::X3d,

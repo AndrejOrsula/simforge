@@ -82,7 +82,7 @@ impl BlendProject {
     /// or if the singleton of this type is already instantiated in the current process.
     /// Error is also returned if the given `filepath` does not point to a valid file.
     /// Furthermore, exceptions from the Python API of Blender are propagated.
-    pub fn open(&self, filepath: &impl AsRef<Path>) -> Result<Self> {
+    pub fn open(&self, filepath: impl AsRef<Path>) -> Result<Self> {
         Self::ensure_thread_safety()?;
         verify_bpy_requirements()?;
 
@@ -111,7 +111,7 @@ impl BlendProject {
     ///
     /// Returns an error if the given `filepath` is not valid.
     /// Furthermore, exceptions from the Python API of Blender are propagated.
-    pub fn save(&self, filepath: &impl AsRef<Path>) -> Result<PathBuf> {
+    pub fn save(&self, filepath: impl AsRef<Path>) -> Result<PathBuf> {
         let filepath = Self::check_save_filepath(filepath)?;
 
         bpy::ops::wm::save_mainfile(filepath.as_ref())?;
@@ -130,7 +130,7 @@ impl BlendProject {
     ///
     /// Returns an error if the given `filepath` is not valid.
     /// Furthermore, exceptions from the Python API of Blender are propagated.
-    pub fn import<E: BlendImport>(&self, importer: E, filepath: &impl AsRef<Path>) -> Result<()> {
+    pub fn import<E: BlendImport>(&self, importer: E, filepath: impl AsRef<Path>) -> Result<()> {
         importer.import(filepath)
     }
 
@@ -146,7 +146,7 @@ impl BlendProject {
     /// Returns an error if the given `filepath` is not valid or if it cannot be mapped to a
     /// supported importer.
     /// Furthermore, exceptions from the Python API of Blender are propagated.
-    pub fn import_default(&self, filepath: &impl AsRef<Path>) -> Result<()> {
+    pub fn import_default(&self, filepath: impl AsRef<Path>) -> Result<()> {
         BlendImporter::from_filepath_extension(filepath)?.import(filepath)
     }
 
@@ -164,7 +164,7 @@ impl BlendProject {
     pub fn export<E: BlendExport>(
         &self,
         exporter: E,
-        filepath: &impl AsRef<Path>,
+        filepath: impl AsRef<Path>,
     ) -> Result<PathBuf> {
         exporter.export(filepath)
     }
@@ -181,11 +181,11 @@ impl BlendProject {
     /// Returns an error if the given `filepath` is not valid or if it cannot be mapped to a
     /// supported exporter.
     /// Furthermore, exceptions from the Python API of Blender are propagated.
-    pub fn export_default(&self, filepath: &impl AsRef<Path>) -> Result<PathBuf> {
+    pub fn export_default(&self, filepath: impl AsRef<Path>) -> Result<PathBuf> {
         BlendExporter::from_filepath_extension(filepath)?.export(filepath)
     }
 
-    fn check_save_filepath(filepath: &impl AsRef<Path>) -> Result<PathBuf> {
+    fn check_save_filepath(filepath: impl AsRef<Path>) -> Result<PathBuf> {
         let filepath = filepath.as_ref();
 
         if filepath.as_os_str().is_empty() {

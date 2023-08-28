@@ -28,7 +28,7 @@ pub trait BlendExport: IntoPyDict + Sized {
 
     fn fn_export(py: Python) -> Result<&PyAny>;
 
-    fn export(self, filepath: &impl AsRef<Path>) -> Result<PathBuf> {
+    fn export(self, filepath: impl AsRef<Path>) -> Result<PathBuf> {
         let filepath = self.check_export_filepath(filepath)?;
 
         Python::with_gil(|py| -> Result<()> {
@@ -42,7 +42,7 @@ pub trait BlendExport: IntoPyDict + Sized {
         Ok(filepath)
     }
 
-    fn check_export_filepath(&self, filepath: &impl AsRef<Path>) -> Result<PathBuf> {
+    fn check_export_filepath(&self, filepath: impl AsRef<Path>) -> Result<PathBuf> {
         let filepath = filepath.as_ref();
 
         if filepath.as_os_str().is_empty() {
@@ -84,7 +84,7 @@ pub enum BlendExporter {
 }
 
 impl BlendExporter {
-    pub fn from_filepath_extension(filepath: &impl AsRef<Path>) -> Result<Self> {
+    pub fn from_filepath_extension(filepath: impl AsRef<Path>) -> Result<Self> {
         let filepath = filepath.as_ref();
         match filepath.extension() {
             Some(extension) => {
@@ -148,7 +148,7 @@ impl BlendExporter {
     }
 
     enum_wrap_inner_fn! {
-        { pub fn export(self, filepath: &impl AsRef<Path>) -> Result<PathBuf> }
+        { pub fn export(self, filepath: impl AsRef<Path>) -> Result<PathBuf> }
         for [
             Self::Abc, Self::Dae, Self::Fbx, Self::Gltf, Self::Obj,
             Self::Ply, Self::Stl, Self::Usd, Self::X3d,
