@@ -1,15 +1,11 @@
 use std::{
     env,
-    ffi::OsStr,
-    fs::File,
-    io,
     path::{Path, PathBuf},
 };
 
 const DEFAULT_CARB_APP_DOWNLOAD_REMOTE: &str = "https://d4i3qtqj3r0z5.cloudfront.net";
 const DEFAULT_CARB_APP_DOWNLOAD_REMOTE_FILE: &str =
     "kit-sdk%40105.0.2%2Brelease.109459.e3a297f7.tc.linux-x86_64.release.7z";
-const CARB_APP_NAME: &str = "kit-sdk";
 
 fn main() -> anyhow::Result<()> {
     // Configure rebuild triggers based on file changes
@@ -28,32 +24,34 @@ fn main() -> anyhow::Result<()> {
         // Determine the URL to download from
         println!("cargo:rerun-if-env-changed=CARB_APP_DOWNLOAD_REMOTE");
         println!("cargo:rerun-if-env-changed=CARB_APP_DOWNLOAD_REMOTE");
-        let carb_app_download_remote = std::env::var("CARB_APP_DOWNLOAD_REMOTE")
+        let carb_app_download_remote = env::var("CARB_APP_DOWNLOAD_REMOTE")
             .unwrap_or_else(|_| DEFAULT_CARB_APP_DOWNLOAD_REMOTE.to_string());
-        let carb_app_download_remote_file = std::env::var("CARB_APP_DOWNLOAD_REMOTE_FILE")
+        let carb_app_download_remote_file = env::var("CARB_APP_DOWNLOAD_REMOTE_FILE")
             .unwrap_or_else(|_| DEFAULT_CARB_APP_DOWNLOAD_REMOTE_FILE.to_string());
         let url = format!("{carb_app_download_remote}/{carb_app_download_remote_file}");
 
-        // Download
-        let carb_app_path = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR must be defined"))
-            .join(CARB_APP_NAME);
+        // download
+        let carb_app_path =
+            PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR must be defined")).join("kit-sdk");
         download_and_decompress_sevenz(&url, &carb_app_path, force_download)?;
 
         carb_app_path
     } else {
         println!("cargo:rerun-if-env-changed=CARB_APP_PATH");
-        if let Some(carb_app_path) = std::env::var_os("CARB_APP_PATH") {
+        if let Some(carb_app_path) = env::var_os("CARB_APP_PATH") {
             PathBuf::from(carb_app_path)
         } else {
             panic!(
-                "Unable to find kit-sdk. Please set `CARB_APP_PATH` to the path of your `kit-sdk` \
-                 installation or enable download via `CARB_APP_DOWNLOAD=true`."
+                "Unable to locate kit-sdk. Please set `CARB_APP_PATH` to the path of your \"
+                kit-sdk installation. Alternatively, set `CARB_APP_DOWNLOAD` to automatically \
+                download the kit-sdk during the build process (this results in a long build)."
             );
         }
     };
     let carb_app_path = carb_app_path
         .to_str()
         .expect("CARB_APP_PATH must be a valid UTF-8 string.");
+    println!("cargo:rustc-env=LD_LIBRARY_PATH={}", carb_app_path);
 
     // Configure includes
     let include_paths = [
@@ -107,7 +105,8 @@ fn main() -> anyhow::Result<()> {
         .parse_callbacks(Box::new(bindgen::CargoCallbacks))
         .generate()?
         .write_to_file(
-            PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR must be defined")).join("bindgen.rs"),
+            PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR must be defined"))
+                .join("bindgen.rs"),
         )?;
 
     // Generate bindings with `autocxx`
@@ -161,9 +160,9 @@ fn download_and_decompress_sevenz(
         .join(url.split("/").last().unwrap_or_else(|| {
             output_path
                 .file_name()
-                .unwrap_or(OsStr::new("out"))
+                .unwrap_or(std::ffi::OsStr::new("out_compressed"))
                 .to_str()
-                .unwrap_or("out")
+                .unwrap_or("out_compressed")
         }))
         .with_extension("7z");
 
@@ -201,14 +200,14 @@ async fn download_binary_file(url: &str, output: impl AsRef<Path>) -> anyhow::Re
     let response = reqwest::get(url).await?;
     let mut reader = std::io::Cursor::new(response.bytes().await?);
 
-    let mut output_file = File::create(output.as_ref())?;
-    io::copy(&mut reader, &mut output_file)?;
+    let mut output_file = std::fs::File::create(output.as_ref())?;
+    std::io::copy(&mut reader, &mut output_file)?;
 
     Ok(())
 }
 
 fn parse_bool_env(name: &str) -> bool {
-    match std::env::var(name) {
+    match env::var(name) {
         Ok(val) => match val.to_lowercase().as_str() {
             "" | "0" | "false" | "f" | "no" | "n" | "off" => false,
             _ => true,
@@ -218,8 +217,6 @@ fn parse_bool_env(name: &str) -> bool {
 }
 
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.activity.ui/bin/libomni.activity.ui.bar.so"));
-// cpp_builder.object(format!("{carb_app_path}/exts/omni.appwindow/bin/libomni.appwindow.tests.so"));
-// cpp_builder.object(format!("{carb_app_path}/exts/omni.graph.exec/bin/libomni.graph.exec.tests.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.index.libs/bin/nvindex-libs/libdice.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.index.libs/bin/nvindex-libs/libnvindex.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.index.libs/bin/nvindex-libs/libnvindex_application_layer_application_layer.so"));
@@ -254,7 +251,6 @@ fn parse_bool_env(name: &str) -> bool {
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.iray.libs/bin/mdl-distiller/mdl_distiller.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.iray.libs/bin/mdl-distiller/mdl_lod_distiller.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.kit.debug.python/debugpy/_vendored/pydevd/pydevd_attach_to_process/attach_linux_amd64.so"));
-// cpp_builder.object(format!("{carb_app_path}/exts/omni.kit.exec.core/bin/libomni.kit.exec.core.tests.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.kit.pip_archive/pip_prebundle/numpy.libs/libopenblas64_p-r0-742d56dc.3.20.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.kit.renderer.imgui/bin/libimgui.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.kit.renderer.imgui/bin/libomni.kit.ui.so"));
@@ -270,7 +266,6 @@ fn parse_bool_env(name: &str) -> bool {
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.kit.telemetry/omni.telemetry.transmitter/libcarb.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.kit.widget.inspector/bin/libomni.kit.widget.inspector.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.kit.widget.opengl/bin/libomni.kit.widget.opengl.so"));
-// cpp_builder.object(format!("{carb_app_path}/exts/omni.kit.widget.opengl/bin/libomni.kit.widget.opengl.tests.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.kit.widget.text_editor/bin/libomni.kit.widget.text_editor.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.ui/bin/libomni.ui.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.ui.scene/bin/libomni.ui.scene.so"));
@@ -362,9 +357,7 @@ fn parse_bool_env(name: &str) -> bool {
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.usd.libs/pxr/UsdPhysics/_usdPhysics.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.usd.libs/pxr/UsdProc/_usdProc.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.usd.libs/pxr/UsdRender/_usdRender.so"));
-// cpp_builder.object(format!("{carb_app_path}/exts/omni.usd.libs/pxr/UsdResolverExample/_usdResolverExample.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.usd.libs/pxr/UsdRi/_usdRi.so"));
-// cpp_builder.object(format!("{carb_app_path}/exts/omni.usd.libs/pxr/UsdSchemaExamples/_usdSchemaExamples.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.usd.libs/pxr/UsdShade/_usdShade.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.usd.libs/pxr/UsdSkel/_usdSkel.so"));
 // cpp_builder.object(format!("{carb_app_path}/exts/omni.usd.libs/pxr/UsdUI/_usdUI.so"));

@@ -77,7 +77,7 @@ figment = { version = "0.10", features = ["env"] }
 futures = { version = "0.3" }
 gltf = { version = "1.0" }
 gz = { version = "0.4" }
-miette = { version = "5" }
+# miette = { version = "5" }
 mujoco-rust = { version = "0.0.6" }
 nalgebra = { version = "0.32" }
 num-traits = { version = "0.2" }
@@ -102,3 +102,10 @@ zip = { version = "0.6" }
 [patch.crates-io]
 # Until https://github.com/google/autocxx/pull/1323 is merged
 autocxx-engine = { git = "https://github.com/google/autocxx", branch = "fix-1318" }
+
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev]
+opt-level = 1

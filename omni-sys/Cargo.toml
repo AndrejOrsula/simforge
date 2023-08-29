@@ -10,7 +10,6 @@ readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true
-# TODO: verify this
 links = "carb"
 
 [dependencies]
@@ -23,7 +22,6 @@ thiserror = { workspace = true }
 bindgen = { workspace = true }
 cpp_build = { workspace = true }
 autocxx-build = { workspace = true }
-# miette = { workspace = true, features = ["fancy"] }
 anyhow = { workspace = true }
 # Only if downloading
 reqwest = { workspace = true, features = ["blocking"] }
