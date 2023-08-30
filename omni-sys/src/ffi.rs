@@ -18,6 +18,7 @@ cpp! {{
     CARB_BINDINGS("rust");
 }}
 
+#[allow(dead_code)]
 pub(crate) mod ffi_bindgen {
     include!(concat!(env!("OUT_DIR"), "/bindgen.rs"));
 

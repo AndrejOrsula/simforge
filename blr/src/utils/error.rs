@@ -28,7 +28,7 @@ impl From<BlError> for pyo3::PyErr {
                 pyo3::exceptions::PyValueError::new_err(e.to_string())
             }
             BlError::DependencyError(e) => pyo3::exceptions::PyImportError::new_err(e),
-            BlError::IoError(e) => pyo3::exceptions::PyIOError::new_err(e.to_string()),
+            BlError::IoError(e) => pyo3::exceptions::PyIOError::new_err(e),
             BlError::PyError(e) => e,
             BlError::TypeError(e) => pyo3::exceptions::PyTypeError::new_err(e),
             BlError::ValueError(e) => pyo3::exceptions::PyValueError::new_err(e),

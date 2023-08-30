@@ -19,6 +19,9 @@ pub enum IsaacSimError {
 
     #[error("Value error: {0}")]
     ValueError(String),
+
+    #[error(transparent)]
+    OmniError(#[from] omni_sys::error::OmniError),
 }
 
 impl From<IsaacSimError> for pyo3::PyErr {
@@ -28,10 +31,11 @@ impl From<IsaacSimError> for pyo3::PyErr {
                 pyo3::exceptions::PyValueError::new_err(e.to_string())
             }
             IsaacSimError::DependencyError(e) => pyo3::exceptions::PyImportError::new_err(e),
-            IsaacSimError::IoError(e) => pyo3::exceptions::PyIOError::new_err(e.to_string()),
+            IsaacSimError::IoError(e) => pyo3::exceptions::PyIOError::new_err(e),
             IsaacSimError::PyError(e) => e,
             IsaacSimError::TypeError(e) => pyo3::exceptions::PyTypeError::new_err(e),
             IsaacSimError::ValueError(e) => pyo3::exceptions::PyValueError::new_err(e),
+            IsaacSimError::OmniError(e) => pyo3::exceptions::PyRuntimeError::new_err(e.to_string()),
         }
     }
 }

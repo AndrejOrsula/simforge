@@ -17,20 +17,26 @@ autocxx = { workspace = true }
 cpp = { workspace = true }
 cxx = { workspace = true }
 thiserror = { workspace = true }
+builder_derive_more = { workspace = true }
+derive_builder = { workspace = true }
+derive_more = { workspace = true }
+once_cell = { workspace = true }
+semver = { workspace = true }
 
 [build-dependencies]
+anyhow = { workspace = true }
+autocxx-build = { workspace = true }
 bindgen = { workspace = true }
 cpp_build = { workspace = true }
-autocxx-build = { workspace = true }
-anyhow = { workspace = true }
-# Only if downloading
-reqwest = { workspace = true, features = ["blocking"] }
-# zip = { workspace = true }
-sevenz-rust = { workspace = true }
-tokio = { workspace = true }
+# Download
+compress-tools = { workspace = true, optional = true }
+dirs = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["rt-multi-thread"], optional = true }
 
 [features]
 default = []
+download_kit_sdk = ["reqwest", "tokio", "compress-tools", "dirs"]
 
 [lib]
 name = "omni_sys"

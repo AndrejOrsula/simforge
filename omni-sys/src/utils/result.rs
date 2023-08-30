@@ -1,5 +1,5 @@
-/// Result wrapper for `IsaacSimSysError`.
-pub type IsaacSimSysResult<T> = std::result::Result<T, crate::IsaacSimSysError>;
+/// Result wrapper for `OmniError`.
+pub type OmniResult<T> = std::result::Result<T, crate::OmniError>;
 
-/// Crate-local alias for `IsaacSimSysResult`.
-pub(crate) type Result<T> = IsaacSimSysResult<T>;
+/// Crate-local alias for `OmniResult`.
+pub(crate) type Result<T> = OmniResult<T>;

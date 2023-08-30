@@ -2,11 +2,6 @@ ARG BASE_IMAGE_NAME=ubuntu
 ARG BASE_IMAGE_TAG=jammy
 
 ### Isaac Sim image <https://catalog.ngc.nvidia.com/orgs/nvidia/containers/isaac-sim>
-ARG ISAAC_SIM_IMAGE_NAME=nvcr.io/nvidia/omniverse/kit
-ARG ISAAC_SIM_IMAGE_TAG=104.0.0
-FROM ${ISAAC_SIM_IMAGE_NAME}:${ISAAC_SIM_IMAGE_TAG} AS omniverse_kit
-
-### Isaac Sim image <https://catalog.ngc.nvidia.com/orgs/nvidia/containers/isaac-sim>
 ARG ISAAC_SIM_IMAGE_NAME=nvcr.io/nvidia/isaac-sim
 ARG ISAAC_SIM_IMAGE_TAG=2022.2.1
 FROM ${ISAAC_SIM_IMAGE_NAME}:${ISAAC_SIM_IMAGE_TAG} AS isaac_sim
@@ -136,13 +131,19 @@ COPY --from=isaac_sim /isaac-sim "${ISAAC_SIM_ROOT}"
 # Install dependencies, configure new folders and create symlinks
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
+    clang \
+    libc++abi-dev \
+    libclang-dev \
     libfontconfig1 \
     libfreetype-dev \
     libglu1-mesa \
     libsm6 \
+    libstdc++-12-dev \
     libxi6 \
     libxrandr2 \
     libxt6 \
+    llvm-dev \
+    libarchive-dev \
     vulkan-tools \
     wget && \
     rm -rf /var/lib/apt/lists/* && \
@@ -166,11 +167,11 @@ EXPOSE 47995-48012/tcp \
 # Configure Omniverse / Isaac Sim environment
 ENV OMNI_SERVER "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/${ISAAC_SIM_IMAGE_TAG}"
 ENV PYTHONEXE "/usr/bin/python3.7"
-# Source the Python environment of Isaac Sim in the profile
-RUN echo -e "source \"${ISAAC_SIM_ROOT}/python.sh\" -c 'pass'\nset +e" >> "${HOME}/.bashrc"
+# # Source the Python environment of Isaac Sim in the profile
+# RUN echo -e "source \"${ISAAC_SIM_ROOT}/python.sh\" -c 'pass'\nset +e" >> "${HOME}/.bashrc"
 
 ### Determine the Python to use in PyO3
-ENV PYO3_PYTHON "/usr/bin/python3.7"
+ENV PYO3_PYTHON "/usr/bin/python3.10"
 
 ### Copy the source
 COPY . "${WORKSPACE}"
@@ -182,6 +183,5 @@ COPY . "${WORKSPACE}"
 #     cargo build --release
 # RUN python3 -m pip install --no-cache-dir "${WORKSPACE}"[test]
 
-# apt install llvm-dev libclang-dev clang
-# apt install libc++abi-dev libstdc++-12-dev
-# apt install libstdc++-dev # maybe
+ENV CARB_APP_PATH="${HOME}/ws/target/release/build/omni-sys-82f547c769d86d87/out/kit-sdk"
+ENV LD_LIBRARY_PATH="${CARB_APP_PATH}:${CARB_APP_PATH}/extscore/omni.client/bin/deps${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
