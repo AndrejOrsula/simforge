@@ -12,11 +12,12 @@ rust-version.workspace = true
 version.workspace = true
 
 [dependencies]
+autocxx = { workspace = true }
 builder_derive_more = { workspace = true }
 derive_builder = { workspace = true }
 derive_more = { workspace = true }
 nalgebra = { workspace = true }
-omni-sys = { workspace = true }
+omni_sys = { workspace = true }
 pyo3 = { workspace = true }
 pyo3_derive_more = { workspace = true }
 pyo3_macros_more = { workspace = true }
@@ -24,6 +25,8 @@ semver = { workspace = true }
 thiserror = { workspace = true }
 which = { workspace = true }
 nix = { workspace = true }
+openusd = { workspace = true }
+cpp = { workspace = true }
 
 [features]
 default = []

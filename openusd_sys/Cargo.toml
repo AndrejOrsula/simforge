@@ -1,5 +1,5 @@
 [package]
-name = "omni-sys"
+name = "openusd_sys"
 authors.workspace = true
 categories.workspace = true
 description.workspace = true
@@ -10,7 +10,7 @@ readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true
-links = "carb"
+links = "usd_ms"
 
 [dependencies]
 autocxx = { workspace = true }
@@ -22,23 +22,22 @@ derive_builder = { workspace = true }
 derive_more = { workspace = true }
 once_cell = { workspace = true }
 semver = { workspace = true }
+half = { workspace = true }
+c_str_macro = { workspace = true }
 
 [build-dependencies]
 anyhow = { workspace = true }
 autocxx-build = { workspace = true }
 bindgen = { workspace = true }
+built_different = { workspace = true, optional = true }
 cpp_build = { workspace = true }
-# Download
-compress-tools = { workspace = true, optional = true }
-dirs = { workspace = true, optional = true }
-reqwest = { workspace = true, optional = true }
-tokio = { workspace = true, features = ["rt-multi-thread"], optional = true }
+walkdir = { workspace = true }
 
 [features]
-default = []
-download_kit_sdk = ["reqwest", "tokio", "compress-tools", "dirs"]
+default = ["download_openusd"]
+download_openusd = ["built_different"]
 
 [lib]
-name = "omni_sys"
+name = "openusd_sys"
 path = "src/lib.rs"
 crate-type = ["rlib", "cdylib"]

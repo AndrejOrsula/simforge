@@ -1,0 +1,50 @@
+[package]
+name = "omni_sys"
+authors.workspace = true
+categories.workspace = true
+description.workspace = true
+edition.workspace = true
+keywords.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+links = "carb"
+
+[dependencies]
+autocxx = { workspace = true }
+cpp = { workspace = true }
+cxx = { workspace = true }
+thiserror = { workspace = true }
+builder_derive_more = { workspace = true }
+derive_builder = { workspace = true }
+derive_more = { workspace = true }
+once_cell = { workspace = true }
+semver = { workspace = true }
+openusd = { workspace = true }
+
+[build-dependencies]
+anyhow = { workspace = true }
+autocxx-build = { workspace = true }
+bindgen = { workspace = true }
+built_different = { workspace = true, optional = true }
+cpp_build = { workspace = true }
+# Note: This ensures that `openusd_sys` is built first (prevent duplicate downloads)
+# TODO: Re-enable
+# openusd_sys = { workspace = true, optional = true }
+walkdir = { workspace = true }
+
+[features]
+default = ["download_carb_app", "download_openusd"]
+download_carb_app = ["built_different"]
+download_openusd = [
+    "built_different",
+    # "openusd_sys",
+    # "openusd_sys/download_openusd",
+]
+
+[lib]
+name = "omni_sys"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]

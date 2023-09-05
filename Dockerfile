@@ -183,5 +183,5 @@ COPY . "${WORKSPACE}"
 #     cargo build --release
 # RUN python3 -m pip install --no-cache-dir "${WORKSPACE}"[test]
 
-ENV CARB_APP_PATH="${HOME}/ws/target/release/build/omni-sys-82f547c769d86d87/out/kit-sdk"
-ENV LD_LIBRARY_PATH="${CARB_APP_PATH}:${CARB_APP_PATH}/extscore/omni.client/bin/deps${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+# ENV CARB_APP_PATH=
+# ENV LD_LIBRARY_PATH=

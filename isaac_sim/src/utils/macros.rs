@@ -1,1 +1,1 @@
-
+//! Place for future macros.

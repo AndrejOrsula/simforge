@@ -32,23 +32,41 @@ impl SimulationApp {
         // Start the application
         app.as_mut().startup(launch_config);
 
-        app.print_and_log("Starting simulation app from Rust!");
-
-        for _ in 0..10 {
-            app.print_and_log("[FIXME] UPDATING APP...");
+        // Wait until the application is ready
+        while app.as_mut().isRunning() {
+            if app.as_mut().isAppReady() {
+                break;
+            }
             app.update();
         }
 
-        // TODO: wait for viewport
+        // Create a new stage
 
         Ok(app)
     }
 
+    pub fn load() -> Result<Self> {
+        todo!()
+    }
+
+    #[inline(always)]
     pub fn update(&mut self) {
         self.as_mut().update()
     }
 
-    pub fn print_and_log(&mut self, message: &str) {
+    #[inline(always)]
+    pub fn run(&mut self) {
+        while self.is_running() {
+            self.update();
+        }
+    }
+
+    #[inline(always)]
+    pub fn is_running(&mut self) -> bool {
+        self.as_mut().isRunning()
+    }
+
+    pub fn log(&mut self, message: &str) {
         unsafe {
             self.as_mut()
                 .printAndLog(std::ffi::CString::new(message).unwrap().into_raw())
