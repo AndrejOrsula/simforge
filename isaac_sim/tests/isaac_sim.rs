@@ -3,23 +3,27 @@
 #[cfg(test)]
 mod tests {
     use autocxx::*;
-    use cpp::cpp;
     use isaac_sim::prelude::*;
     use omni_sys::structs::framework;
     use openusd::{
-        pxr::{sdf::Path, tf::Token, usd_geom::Mesh},
+        pxr::{sdf::Path, tf::Token, usd::references_desc::AddReference, usd_geom::Mesh},
         *,
     };
 
     #[test]
     fn sim_app() {
-        let carb_app_path = carb_app_path();
         let launch_config = omni::kit::AppDesc::builder()
-            .experience(carb_app_path.join("apps").join("omni.app.full.kit"))
-            .kit_args(omni::kit::AppDesc::kit_args_builder().build().unwrap())
+            .experience(std::path::Path::new(
+                "apps/omni.simforge.kit",
+            ))
+            .kit_args(
+                omni::kit::AppDesc::kit_args_builder()
+                    .headless(true)
+                    .build()
+                    .unwrap(),
+            )
             .build()
             .unwrap();
-
         let mut app = SimulationApp::new(&launch_config).unwrap();
 
         // let x = pxr::usd::StageCache::utils_get()
@@ -85,49 +89,45 @@ mod tests {
 
         // stage.save().unwrap();
 
-        {
-            let mut context =
-                std::mem::ManuallyDrop::new(omni::usd::UsdManager::get_context_named(""));
-            let mut stage = context.as_mut().get_stage();
-
-            let prim_path = pxr::sdf::Path::try_from("/World").unwrap();
-            let prim_type = pxr::tf::Token::try_from("Xform").unwrap();
-
-            stage.define_prim(&prim_path, &prim_type).unwrap();
-            // stage.save().unwrap();
-        }
-
         let mut x = 0;
         while app.is_running() {
             app.update();
-            x += 1;
+            // x += 1;
 
-            {
-                let mut context =
-                    std::mem::ManuallyDrop::new(omni::usd::UsdManager::get_context_named(""));
-                let mut stage = context.as_mut().get_stage();
+            // {
+            //     let mut context =
+            //         std::mem::ManuallyDrop::new(omni::usd::UsdManager::get_context_named(""));
+            //     let mut stage = context.as_mut().get_stage();
 
-                let prim_path =
-                    pxr::sdf::Path::try_from(format!("/World/example_prim_{}", x).as_str())
-                        .unwrap();
-                let prim_type = pxr::tf::Token::try_from("Cube").unwrap();
+            //     let prim_path = pxr::sdf::Path::try_from(format!("/World_{}", x).as_str()).unwrap();
+            //     let prim_type = pxr::tf::Token::try_from("Xform").unwrap();
 
-                stage.define_prim(&prim_path, &prim_type).unwrap();
-                // stage.save().unwrap();
-            }
+            //     let mut prim = stage.define_prim(&prim_path, &prim_type).unwrap();
 
-            {
-                let mut context =
-                    std::mem::ManuallyDrop::new(omni::usd::UsdManager::get_context_named(""));
-                let mut stage = context.as_mut().get_stage();
+            //     // prim.get_references()
+            //     //     .add_reference(AddReference {
+            //     //         identifier: "target/test.usdc".into(),
+            //     //         prim_path: Some(
+            //     //             &pxr::sdf::Path::try_from(format!("/World_{}", x).as_str()).unwrap(),
+            //     //         ),
+            //     //     })
+            //     //     .unwrap();
 
-                println!("\n\n");
-                for prim in stage.traverse().unwrap().iter() {
-                    // let prim_path = prim.get_path();
-                    let prim_type = prim.get_type_name();
-                    println!("Prim type: {:?}", prim_type.get_text());
-                }
-            }
+            //     // stage.save().unwrap();
+            // }
+
+            // {
+            //     let mut context =
+            //         std::mem::ManuallyDrop::new(omni::usd::UsdManager::get_context_named(""));
+            //     let mut stage = context.as_mut().get_stage();
+
+            //     println!("\n\n");
+            //     for prim in stage.traverse().unwrap().iter() {
+            //         // let prim_path = prim.get_path();
+            //         let prim_type = prim.get_type_name();
+            //         println!("Prim type: {:?}", prim_type.get_text());
+            //     }
+            // }
 
             // let x = pxr::usd::StageCache::utils_get()
             //     .unwrap()

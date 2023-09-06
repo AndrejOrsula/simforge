@@ -1,6 +1,0 @@
-{
-    "rust-analyzer.checkOnSave": false,
-    "files.associations": {
-        "cstdio": "cpp"
-    }
-}

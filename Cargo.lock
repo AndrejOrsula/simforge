@@ -891,7 +891,6 @@ version = "0.1.0"
 dependencies = [
  "autocxx",
  "builder_derive_more",
- "cpp",
  "derive_builder",
  "derive_more",
  "nalgebra",
