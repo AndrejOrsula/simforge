@@ -21,7 +21,7 @@ pub enum IsaacSimError {
     ValueError(String),
 
     #[error(transparent)]
-    OmniError(#[from] omni_sys::error::OmniError),
+    OmniError(#[from] omniverse::error::OmniError),
 }
 
 impl From<IsaacSimError> for pyo3::PyErr {

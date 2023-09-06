@@ -4,7 +4,7 @@
   <!-- TODO[doc]: Enable shield once Rust crate is published on https://crates.io -->
   <!-- <a href="https://crates.io/crates/simforge">                                     <img alt="crates.io" src="https://img.shields.io/crates/v/simforge.svg"></a> -->
   <!-- TODO[doc]: Enable shield once Python module is published on https://pypi.org -->
-  <!-- <a href="https://pypi.org/project/simforge/">                                    <img alt="PyPi"      src="https://img.shields.io/pypi/v/simforge.svg"></a> -->
+  <!-- <a href="https://pypi.org/project/simforge">                                     <img alt="PyPi"      src="https://img.shields.io/pypi/v/simforge.svg"></a> -->
   <a href="https://github.com/AndrejOrsula/simforge/actions/workflows/rust.yml">   <img alt="Rust"      src="https://github.com/AndrejOrsula/simforge/actions/workflows/rust.yml/badge.svg"></a>
   <a href="https://github.com/AndrejOrsula/simforge/actions/workflows/python.yml"> <img alt="Python"    src="https://github.com/AndrejOrsula/simforge/actions/workflows/python.yml/badge.svg"></a>
   <a href="https://github.com/AndrejOrsula/simforge/actions/workflows/docker.yml"> <img alt="Docker"    src="https://github.com/AndrejOrsula/simforge/actions/workflows/docker.yml/badge.svg"></a>

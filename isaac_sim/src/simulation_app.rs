@@ -1,6 +1,6 @@
 use crate::result::Result;
 use derive_more::{Deref, DerefMut};
-use omni_sys::{carb, omni, utils::carb_app_path};
+use omniverse::{carb, carb_app_path, omni};
 
 #[repr(transparent)]
 #[derive(Deref, DerefMut)]

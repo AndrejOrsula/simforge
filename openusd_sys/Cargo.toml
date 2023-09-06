@@ -29,13 +29,13 @@ c_str_macro = { workspace = true }
 anyhow = { workspace = true }
 autocxx-build = { workspace = true }
 bindgen = { workspace = true }
-built_different = { workspace = true, optional = true }
+built_different = { workspace = true }
 cpp_build = { workspace = true }
 walkdir = { workspace = true }
 
 [features]
 default = ["download_openusd"]
-download_openusd = ["built_different"]
+download_openusd = []
 
 [lib]
 name = "openusd_sys"

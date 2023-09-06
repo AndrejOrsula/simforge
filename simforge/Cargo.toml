@@ -34,7 +34,7 @@ simforge_derive = { workspace = true }
 simforge_format = { workspace = true }
 thiserror = { workspace = true }
 which = { workspace = true }
-zenoh = { workspace = true, optional = true }
+# zenoh = { workspace = true, optional = true }
 
 [features]
 default = ["blender"]
@@ -46,7 +46,7 @@ isaac_sim = ["simforge_format/sdf", "pyo3/abi3-py37"]
 mujoco = ["simforge_format/mjcf", "dep:mujoco-rust"]
 rerun = ["dep:rerun"]
 ros2 = ["dep:r2r"]
-zenoh = ["dep:zenoh"]
+# zenoh = ["dep:zenoh"]
 
 [dev-dependencies]
 tempfile = { workspace = true }

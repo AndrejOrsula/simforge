@@ -7,7 +7,7 @@ pub mod prelude {
     pub use crate::error::IsaacSimError;
     pub use crate::result::IsaacSimResult;
     pub use crate::simulation_app::SimulationApp;
-    pub use omni_sys::{
+    pub use omniverse::{
         carb, carb_app_path, carb_app_version_compiletime, carb_app_version_runtime, omni,
         OmniError,
     };

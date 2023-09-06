@@ -15,10 +15,7 @@ version.workspace = true
 builder_derive_more = { workspace = true }
 derive_builder = { workspace = true }
 derive_more = { workspace = true }
-nalgebra = { workspace = true }
-semver = { workspace = true }
 thiserror = { workspace = true }
-which = { workspace = true }
 openusd_sys = { workspace = true }
 
 [features]

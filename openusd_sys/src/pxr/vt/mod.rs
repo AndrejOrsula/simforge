@@ -17,7 +17,7 @@
 //!
 //! # vt_array Shared Arrays - VtArray
 //! The VtArray class represents an arbitrary length homogeneous container.  In
-//! the C++ API, the constructor lets you create an array of a specified size.  
+//! the C++ API, the constructor lets you create an array of a specified size.
 //! The VtArray interface on the Rust side is implemented as a set of typed
 //! array classes (for example, ArrayBool, ArrayString, ArrayVec4d).
 

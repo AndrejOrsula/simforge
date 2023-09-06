@@ -10,9 +10,24 @@ fn main() {
     println!("cargo:rerun-if-env-changed=OPENUSD_PATH");
 
     // Configure rebuild triggers based on file changes
-    println!("cargo:rerun-if-changed=src/lib.rs");
+    println!("cargo:rerun-if-changed=src/ffi/bindings.rs");
+    walkdir::WalkDir::new("src/pxr")
+        .into_iter()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .map(|entry| {
+                    entry.file_type().is_file()
+                        && entry.path().extension() == Some("rs".as_ref())
+                        && entry.path().file_name() != Some("mod.rs".as_ref())
+                })
+                .unwrap_or(false)
+        })
+        .for_each(|entry| {
+            println!("cargo:rerun-if-changed={}", entry.unwrap().path().display());
+        });
 
-    // Get path to the OpenUSD (from environment variable or downloaded)
+    // Locate OpenUSD (from environment variable or downloaded & compiled)
     let openusd_path = {
         if let Some(openusd_path) = std::env::var_os("OPENUSD_PATH") {
             let openusd_path = std::path::PathBuf::from(openusd_path);
@@ -32,12 +47,11 @@ fn main() {
                 build process, enable the `download_openusd` feature."
             );
 
-            // If the `download_openusd` feature is enabled, download and compile the OpenUSD
+            // If the `download_openusd` feature is enabled, download and compile OpenUSD
             #[cfg(feature = "download_openusd")]
             download_and_compile_openusd_source().unwrap()
         }
     };
-    // Convert the path to a string slice
     let openusd_path = openusd_path
         .to_str()
         .expect("Environment variable `OPENUSD_PATH` must be a valid UTF-8 string.");
@@ -56,7 +70,7 @@ fn main() {
         println!("cargo:rustc-link-search={path}");
     });
 
-    // Create a symbolic link of includes into the build directory
+    // Create a symbolic link from `./include` to `${OUT_DIR}/include`
     built_different::create_symlink(
         std::path::PathBuf::from(
             std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| unreachable!()),
@@ -68,7 +82,7 @@ fn main() {
     .unwrap();
 
     // Configure includes
-    let include_paths_custom = ["include"].into_iter().map(|path| {
+    let include_paths_local = ["include"].into_iter().map(|path| {
         format!(
             "{}/{path}",
             std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_else(|| unreachable!()))
@@ -78,7 +92,7 @@ fn main() {
     let include_paths_openusd = INCLUDE_PATHS
         .into_iter()
         .map(|path| format!("{openusd_path}/{path}"));
-    let include_paths = include_paths_custom
+    let include_paths = include_paths_local
         .chain(include_paths_openusd)
         .collect::<Vec<_>>();
 
@@ -96,12 +110,17 @@ mod bindings {
     // pub fn generate_bindgen(
     //     include_paths: impl IntoIterator<Item = impl AsRef<str>>,
     // ) -> anyhow::Result<()> {
-    //     println!("cargo:rerun-if-changed=src/ffi.rs");
     //     bindgen::Builder::default()
-    //         .header("include/openusd_sys/pxr.h")
-    //         .clang_arg("-x")
-    //         .clang_arg("c++")
-    //         .clang_arg("-std=c++17")
+    //         .header("include/omniverse_sys/omni.h")
+    //         .clang_args(&[
+    //             "-x",
+    //             "c++",
+    //             "-std=c++17",
+    //             "-stdlib=libstdc++",
+    //             "-pthread",
+    //             "-D_GLIBCXX_USE_CXX11_ABI=0",
+    //             "-Wno-everything",
+    //         ])
     //         .clang_args(
     //             include_paths
     //                 .into_iter()
@@ -125,19 +144,26 @@ mod bindings {
     // pub fn generate_autocxx(
     //     include_paths: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
     // ) -> anyhow::Result<()> {
-    //     println!("cargo:rerun-if-changed=src/ffi.rs");
-    //     autocxx_build::Builder::new("src/ffi.rs", include_paths.into_iter())
+    //     autocxx_build::Builder::new("src/ffi/bindings.rs", include_paths.into_iter())
+    //         .extra_clang_args(&[
+    //             "-x",
+    //             "c++",
+    //             "-std=c++17",
+    //             "-stdlib=libstdc++",
+    //             "-pthread",
+    //             "-D_GLIBCXX_USE_CXX11_ABI=0",
+    //             "-Wno-everything",
+    //         ])
     //         .build()?
     //         .compiler("clang")
     //         .flag("-x")
     //         .flag("c++")
     //         .flag("-std=c++17")
-    //         .flag("-Wno-deprecated-declarations")
-    //         .flag("-Wno-missing-field-initializers")
-    //         .flag("-Wno-unknown-warning-option")
-    //         .flag("-Wno-unused-parameter")
-    //         .flag("-Wno-delete-abstract-non-virtual-dtor")
-    //         .compile("openusd_sys_autocxx");
+    //         .cpp_set_stdlib(Some("stdc++"))
+    //         .flag("-pthread")
+    //         .define("_GLIBCXX_USE_CXX11_ABI", Some("0"))
+    //         .flag("-Wno-everything")
+    //         .compile("omniverse_sys_autocxx");
     //     Ok(())
     // }
 
@@ -146,18 +172,16 @@ mod bindings {
         link_paths: impl IntoIterator<Item = impl ToString>,
         link_libs: impl IntoIterator<Item = impl ToString> + Clone,
     ) -> anyhow::Result<()> {
-        for entry in walkdir::WalkDir::new("src/pxr") {
-            let entry = entry?;
-            if entry.file_type().is_file() {
-                println!("cargo:rerun-if-changed={}", entry.path().display());
-            }
-        }
         let mut cpp_builder = cpp_build::Config::new();
         let mut cpp_builder = cpp_builder
             .compiler("clang")
             .flag("-x")
             .flag("c++")
-            .flag("-std=c++17");
+            .flag("-std=c++17")
+            .cpp_set_stdlib(Some("stdc++"))
+            .define("_GLIBCXX_USE_CXX11_ABI", Some("0"))
+            .flag("-pthread")
+            .flag("-Wno-everything");
         for path in include_paths.into_iter() {
             cpp_builder = cpp_builder.include(path.to_string());
         }
@@ -179,7 +203,7 @@ mod bindings {
 pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBuf> {
     /// Default remote URL for downloading the OpenUSD
     const DEFAULT_DOWNLOAD_OPENUSD_REMOTE_SOURCE: &str =
-        "https://github.com/PixarAnimationStudios/OpenUSD/archive/refs/tags/";
+        "https://github.com/PixarAnimationStudios/OpenUSD/archive/refs/tags";
     /// Default remote file to download the OpenUSD
     const DEFAULT_DOWNLOAD_OPENUSD_REMOTE_FILE_SOURCE: &str = "v23.08.tar.gz";
 
@@ -188,18 +212,15 @@ pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBu
     println!("cargo:rerun-if-env-changed=OPENUSD_DOWNLOAD_REMOTE");
     println!("cargo:rerun-if-env-changed=OPENUSD_DOWNLOAD_REMOTE_FILE");
 
-    // Determine the URL to download from
-    let openusd_download_remote = std::env::var("OPENUSD_DOWNLOAD_REMOTE")
-        .unwrap_or_else(|_| DEFAULT_DOWNLOAD_OPENUSD_REMOTE_SOURCE.to_string());
-    let openusd_download_remote_file = std::env::var("OPENUSD_DOWNLOAD_REMOTE_FILE")
-        .unwrap_or_else(|_| DEFAULT_DOWNLOAD_OPENUSD_REMOTE_FILE_SOURCE.to_string());
-    let url = format!("{openusd_download_remote}/{openusd_download_remote_file}");
-
     // Determine the cache path
     let cache_path = built_different::cache_dir()
         .unwrap_or(std::path::PathBuf::from("/tmp"))
         .join("openusd-rs-sys")
         .join("openusd");
+    #[cfg(debug_assertions)]
+    let cache_path = cache_path.join("debug");
+    #[cfg(not(debug_assertions))]
+    let cache_path = cache_path.join("release");
 
     // Update OPENUSD_PATH environment variable
     println!(
@@ -212,6 +233,13 @@ pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBu
     if !force_download && built_different::is_symlink_valid(&cache_path) {
         return Ok(cache_path);
     }
+
+    // Determine the URL to download from
+    let openusd_download_remote = std::env::var("OPENUSD_DOWNLOAD_REMOTE")
+        .unwrap_or_else(|_| DEFAULT_DOWNLOAD_OPENUSD_REMOTE_SOURCE.to_string());
+    let openusd_download_remote_file = std::env::var("OPENUSD_DOWNLOAD_REMOTE_FILE")
+        .unwrap_or_else(|_| DEFAULT_DOWNLOAD_OPENUSD_REMOTE_FILE_SOURCE.to_string());
+    let url = format!("{openusd_download_remote}/{openusd_download_remote_file}");
 
     // Determine download path (uncompressed)
     let openusd_src_path =
@@ -238,27 +266,51 @@ pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBu
         .join(format!("OpenUSD-{openusd_version}"))
         .join("build_scripts")
         .join("build_usd.py");
+
+    // Determine the build variant (debug or release)
+    let mut extra_args: Vec<&str> = Vec::with_capacity(3);
+    #[cfg(debug_assertions)]
+    {
+        extra_args.push("--build-variant=debug"); // Alternative: --build-variant=relwithdebuginfo
+        extra_args.push("--prefer-safety-over-speed");
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        extra_args.push("--build-variant=release");
+        extra_args.push("--prefer-speed-over-safety");
+    }
+    #[cfg(target_family = "unix")]
+    {
+        extra_args.push("--use-cxx11-abi=0");
+    }
+
     let result = std::process::Command::new("python3")
         .arg(script_path)
-        .arg("--build-monolithic")
-        .arg("--no-tests")
-        .arg("--no-examples")
-        .arg("--no-tutorials")
-        .arg("--no-tools")
-        .arg("--no-docs")
-        .arg("--no-python")
-        .arg("--no-imaging")
-        .arg("--no-ptex")
-        .arg("--no-openvdb")
-        .arg("--no-usdview")
-        .arg("--no-embree")
-        .arg("--no-prman")
-        .arg("--no-openimageio")
-        .arg("--no-opencolorio")
-        .arg("--no-alembic")
-        .arg("--no-hdf5")
-        .arg("--no-draco")
-        .arg("--no-materialx")
+        .args([
+            "--build-monolithic",
+            "--no-tests",
+            "--no-examples",
+            "--no-tutorials",
+            "--no-tools",
+            "--no-docs",
+            "--no-python-docs",
+            "--no-python",
+            "--no-debug-python",
+            "--no-imaging",
+            "--no-ptex",
+            "--no-openvdb",
+            "--no-usdview",
+            "--no-embree",
+            "--no-prman",
+            "--no-openimageio",
+            "--no-opencolorio",
+            "--no-alembic",
+            "--no-hdf5",
+            "--no-draco",
+            "--no-materialx",
+            "--quiet",
+        ])
+        .args(extra_args)
         .arg(&openusd_path)
         .status()
         .unwrap();

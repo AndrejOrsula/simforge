@@ -18,7 +18,7 @@ derive_builder = { workspace = true }
 derive_more = { workspace = true }
 nalgebra = { workspace = true }
 nix = { workspace = true }
-omni_sys = { workspace = true }
+omniverse = { workspace = true }
 openusd = { workspace = true }
 pyo3 = { workspace = true }
 pyo3_derive_more = { workspace = true }

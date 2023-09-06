@@ -4,12 +4,14 @@ members = [
     # "blr",
     # More procedural macros for builder_dervice
     "builder_derive_more",
-    # TODO: docs
+    # Utilities for build scripts
     "built_different",
     # Rust interface for Isaac Sim
     "isaac_sim",
-    # Unsafe Rust bindings for Omniverse and Carbonite
-    "omni_sys",
+    # Rust interface for Omniverse
+    "omniverse",
+    # Unsafe Rust bindings for Omniverse
+    "omniverse_sys",
     # Rust interface for OpenUSD
     "openusd",
     # Unsafe Rust bindings for OpenUSD
@@ -55,7 +57,8 @@ blr = { path = "blr" }
 builder_derive_more = { path = "builder_derive_more" }
 built_different = { path = "built_different" }
 isaac_sim = { path = "isaac_sim" }
-omni_sys = { path = "omni_sys" }
+omniverse = { path = "omniverse" }
+omniverse_sys = { path = "omniverse_sys" }
 openusd = { path = "openusd" }
 openusd_sys = { path = "openusd_sys" }
 pyo3_derive_more = { path = "pyo3_derive_more" }
@@ -72,7 +75,7 @@ anyhow = { version = "1.0" }
 autocxx = { version = "0.26" }
 autocxx-build = { version = "0.26" }
 bevy = { version = "0.11" }
-bindgen = { version = "0.66" }
+bindgen = { version = "0.68" }
 blend = { version = "0.8" }
 c_str_macro = { version = "1.0" }
 clap = { version = "4.3", features = ["derive"] }
@@ -88,7 +91,7 @@ figment = { version = "0.10", features = ["env"] }
 futures = { version = "0.3" }
 gltf = { version = "1.0" }
 gz = { version = "0.4" }
-half = { version = "1.6" }
+half = { version = "2" }
 itertools = { version = "0.11" }
 mujoco-rust = { version = "0.0.6" }
 nalgebra = { version = "0.32" }
@@ -111,7 +114,7 @@ tokio = { version = "1.32" }
 urdf-rs = { version = "0.7" }
 walkdir = { version = "2" }
 which = { version = "4.4" }
-zenoh = { version = "0.7.2-rc" }
+# zenoh = { version = "0.7.2-rc" }
 zip = { version = "0.6" }
 
 [patch.crates-io]
