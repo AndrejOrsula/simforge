@@ -6,6 +6,7 @@
 use autocxx::prelude::*;
 pub use ffi_autocxx::*;
 
+// TODO: Try to use <https://docs.rs/ctor/0.2.4/ctor> instead
 cpp::cpp! {{
     #include "omniverse_sys/omni.h"
 
@@ -59,6 +60,16 @@ include_cpp! {
     extern_cpp_type!("omni::kit::AppDesc", crate::ffi_bindgen::omni::kit::AppDesc)
     extern_cpp_type!("omni::kit::PlatformInfo", crate::ffi_bindgen::omni::kit::PlatformInfo)
     extern_cpp_type!("omni::kit::RunLoop", crate::ffi_bindgen::omni::kit::RunLoop)
+
+    // Declate external types coming from other sys crates
+    // pxr from openusd_sys
+    // extern_cpp_type!("pxr::UsdStage", openusd_sys::pxr::UsdStage)
+    // extern_cpp_type!("pxr::UsdStageRefPtr", openusd_sys::pxr::UsdStageWeakPtr)
+    // extern_cpp_type!("pxr::UsdStageWeakPtr", openusd_sys::pxr::UsdStageWeakPtr)
+    // extern_cpp_type!("pxr::UsdStageCache", openusd_sys::pxr::UsdStageCache)
+    // extern_cpp_type!("pxr::TfToken", openusd_sys::pxr::TfToken)
+    // extern_cpp_type!("pxr::SdfPath", openusd_sys::pxr::SdfPath)
+
 
     // Generate cxx bindings
     // carb

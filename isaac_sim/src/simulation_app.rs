@@ -1,11 +1,13 @@
 use crate::result::Result;
+use autocxx::prelude::UniquePtr;
 use derive_more::{Deref, DerefMut};
-use omniverse::{carb, carb_app_path, omni};
+use omniverse::{carb, carb_app_path, omni, pxr};
+use std::pin::Pin;
 
 #[repr(transparent)]
 #[derive(Deref, DerefMut)]
 pub struct SimulationApp {
-    app: std::pin::Pin<Box<omni::kit::IApp>>,
+    app: Pin<Box<omni::kit::IApp>>,
 }
 
 impl SimulationApp {
@@ -43,6 +45,23 @@ impl SimulationApp {
         // Create a new stage
 
         Ok(app)
+    }
+
+    // // TODO: See how to use async to interface with USD
+    // pub async fn create_new_stage_async(&self) -> bool {
+    //     let mut context = omni::usd::UsdContext::get_context("");
+    //     context.as_mut().newStage()
+    // }
+
+    pub fn create_new_stage(&self) -> bool {
+        let mut context = omni::usd::UsdContext::get_context("");
+        context.as_mut().newStage1()
+    }
+
+    pub fn get_stage(&self) -> Pin<Box<pxr::UsdStageWeakPtr>> {
+        let context = omni::usd::UsdContext::get_context("");
+        let stage = context.getStage();
+        unsafe { Box::into_pin(Box::from_raw(std::mem::transmute(stage.into_raw()))) }
     }
 
     pub fn load() -> Result<Self> {

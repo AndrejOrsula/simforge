@@ -265,6 +265,7 @@ dependencies = [
  "dirs",
  "reqwest",
  "tokio",
+ "walkdir",
 ]
 
 [[package]]
@@ -903,10 +904,10 @@ dependencies = [
  "builder_derive_more",
  "derive_builder",
  "derive_more",
+ "moveit",
  "nalgebra",
  "nix",
  "omniverse",
- "openusd",
  "pyo3",
  "pyo3_derive_more",
  "pyo3_macros_more",

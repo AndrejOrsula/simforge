@@ -2,3 +2,4 @@
 //! or manually designed via `cpp` macros.
 
 pub mod bindings;
+pub mod pxr;

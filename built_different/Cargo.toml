@@ -17,6 +17,7 @@ compress-tools = { workspace = true }
 dirs = { workspace = true }
 reqwest = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread"] }
+walkdir = { workspace = true }
 
 [lib]
 name = "built_different"

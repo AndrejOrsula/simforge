@@ -115,32 +115,15 @@ fn main() {
         println!("cargo:rustc-link-search={path}");
     });
 
-    // Create a symbolic link from `./include` to `${OUT_DIR}/include`
-    built_different::create_symlink(
-        std::path::PathBuf::from(
-            std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| unreachable!()),
-        )
-        .join("include"),
-        std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_else(|| unreachable!()))
-            .join("include"),
-    )
-    .unwrap();
-
     // Configure includes
-    let include_paths_local = ["include"].into_iter().map(|path| {
-        format!(
-            "{}/{path}",
-            std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_else(|| unreachable!()))
-                .display()
-        )
-    });
+    let include_paths_carb_app_local = ["include"].into_iter().map(|path| format!("./{path}"));
     let include_paths_carb_app = INCLUDE_PATHS_CARB_APP
         .into_iter()
         .map(|path| format!("{carb_app_path}/{path}"));
     let include_paths_openusd = INCLUDE_PATHS_OPENUSD
         .into_iter()
         .map(|path| format!("{openusd_path}/{path}"));
-    let include_paths = include_paths_local
+    let include_paths = include_paths_carb_app_local
         .chain(include_paths_carb_app)
         .chain(include_paths_openusd)
         .collect::<Vec<_>>();
@@ -304,6 +287,7 @@ pub fn download_carb_app() -> anyhow::Result<std::path::PathBuf> {
 
     Ok(cache_path)
 }
+
 #[cfg(feature = "download_openusd")]
 pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBuf> {
     /// Default remote URL for downloading the OpenUSD
@@ -367,12 +351,20 @@ pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBu
         .filter(|s| s.parse::<u32>().is_ok())
         .collect::<Vec<_>>()
         .join(".");
-    let script_path = openusd_src_path
-        .join(format!("OpenUSD-{openusd_version}"))
-        .join("build_scripts")
-        .join("build_usd.py");
+    let openusd_src_path = openusd_src_path.join(format!("OpenUSD-{openusd_version}"));
+    let build_script_path = openusd_src_path.join("build_scripts").join("build_usd.py");
 
-    // Determine the build variant (debug or release)
+    // Remove the `__pxrReserved__` suffix from the internal namespace in `pxr.h.in`
+    let pxr_h_in_path = openusd_src_path.join("pxr").join("pxr.h.in");
+    let pxr_h_in = std::fs::read_to_string(&pxr_h_in_path)?;
+    let pxr_h_in = pxr_h_in.replace(
+        "#define PXR_INTERNAL_NS @PXR_INTERNAL_NAMESPACE@__pxrReserved__",
+        "#define PXR_INTERNAL_NS @PXR_INTERNAL_NAMESPACE@",
+    );
+    std::fs::write(&pxr_h_in_path, pxr_h_in)?;
+
+    // Determine extra build arguments
+    // - Select debug or release
     let mut extra_args: Vec<&str> = Vec::with_capacity(3);
     #[cfg(debug_assertions)]
     {
@@ -384,13 +376,14 @@ pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBu
         extra_args.push("--build-variant=release");
         extra_args.push("--prefer-speed-over-safety");
     }
+    // - Disable C++11 ABI on Linux
     #[cfg(target_family = "unix")]
     {
         extra_args.push("--use-cxx11-abi=0");
     }
 
     let result = std::process::Command::new("python3")
-        .arg(script_path)
+        .arg(build_script_path)
         .args([
             "--build-monolithic",
             "--no-tests",

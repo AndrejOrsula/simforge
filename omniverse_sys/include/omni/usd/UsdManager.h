@@ -8,6 +8,8 @@
 //
 #pragma once
 
+// Rust: IHydraEngineFactory is disabled in this version
+
 #include <carb/IObject.h>
 
 #include <omni/kit/KitTypes.h>

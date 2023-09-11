@@ -71,6 +71,7 @@ simforge_envs = { path = "simforge_envs" }
 simforge_format = { path = "simforge_format" }
 
 
+moveit = { version = "0.6" }
 anyhow = { version = "1.0" }
 autocxx = { version = "0.26" }
 autocxx-build = { version = "0.26" }

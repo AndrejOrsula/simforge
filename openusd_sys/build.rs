@@ -10,8 +10,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=OPENUSD_PATH");
 
     // Configure rebuild triggers based on file changes
-    println!("cargo:rerun-if-changed=src/ffi/bindings.rs");
-    walkdir::WalkDir::new("src/pxr")
+    walkdir::WalkDir::new("src/ffi")
         .into_iter()
         .filter(|entry| {
             entry
@@ -70,37 +69,32 @@ fn main() {
         println!("cargo:rustc-link-search={path}");
     });
 
-    // Create a symbolic link from `./include` to `${OUT_DIR}/include`
-    built_different::create_symlink(
-        std::path::PathBuf::from(
-            std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| unreachable!()),
-        )
-        .join("include"),
-        std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_else(|| unreachable!()))
-            .join("include"),
+    // Apply patches to the headers in a duplicate `include_patched` directory
+    built_different::apply_patches_in_duplicate_dir(
+        "patches/include",
+        std::path::PathBuf::from(openusd_path).join("include"),
+        std::path::PathBuf::from(openusd_path).join("include_patched"),
     )
     .unwrap();
 
-    // Configure includes
-    let include_paths_local = ["include"].into_iter().map(|path| {
-        format!(
-            "{}/{path}",
-            std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_else(|| unreachable!()))
-                .display()
-        )
-    });
+    // Configure includes (order matters here)
+    let include_paths_openusd_local = ["include"].into_iter().map(|path| format!("./{path}"));
+    let include_paths_openusd_patched = ["include_patched"]
+        .into_iter()
+        .map(|path| format!("{openusd_path}/{path}"));
     let include_paths_openusd = INCLUDE_PATHS
         .into_iter()
         .map(|path| format!("{openusd_path}/{path}"));
-    let include_paths = include_paths_local
+    let include_paths = include_paths_openusd_local
+        .chain(include_paths_openusd_patched)
         .chain(include_paths_openusd)
         .collect::<Vec<_>>();
 
     // // Generate bindings with `bindgen`
     // bindings::generate_bindgen(include_paths.clone()).unwrap();
 
-    // // Generate bindings with `autocxx`
-    // bindings::generate_autocxx(include_paths.clone()).unwrap();
+    // Generate bindings with `autocxx`
+    bindings::generate_autocxx(include_paths.clone()).unwrap();
 
     // Compile C++ code with `cpp`
     bindings::compile_cpp(include_paths, link_paths, LINK_LIBS).unwrap();
@@ -111,7 +105,7 @@ mod bindings {
     //     include_paths: impl IntoIterator<Item = impl AsRef<str>>,
     // ) -> anyhow::Result<()> {
     //     bindgen::Builder::default()
-    //         .header("include/omniverse_sys/omni.h")
+    //         .header("include/openusd_sys/pxr_bindgen.h")
     //         .clang_args(&[
     //             "-x",
     //             "c++",
@@ -129,7 +123,7 @@ mod bindings {
     //         )
     //         .dynamic_link_require_all(true)
     //         .enable_cxx_namespaces()
-    //         .allowlist_type(".*::UsdStageCache")
+    //         .allowlist_type(".*::UsdPrim")
     //         .parse_callbacks(Box::new(bindgen::CargoCallbacks))
     //         .generate()?
     //         .write_to_file(
@@ -141,31 +135,31 @@ mod bindings {
     //     Ok(())
     // }
 
-    // pub fn generate_autocxx(
-    //     include_paths: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
-    // ) -> anyhow::Result<()> {
-    //     autocxx_build::Builder::new("src/ffi/bindings.rs", include_paths.into_iter())
-    //         .extra_clang_args(&[
-    //             "-x",
-    //             "c++",
-    //             "-std=c++17",
-    //             "-stdlib=libstdc++",
-    //             "-pthread",
-    //             "-D_GLIBCXX_USE_CXX11_ABI=0",
-    //             "-Wno-everything",
-    //         ])
-    //         .build()?
-    //         .compiler("clang")
-    //         .flag("-x")
-    //         .flag("c++")
-    //         .flag("-std=c++17")
-    //         .cpp_set_stdlib(Some("stdc++"))
-    //         .flag("-pthread")
-    //         .define("_GLIBCXX_USE_CXX11_ABI", Some("0"))
-    //         .flag("-Wno-everything")
-    //         .compile("omniverse_sys_autocxx");
-    //     Ok(())
-    // }
+    pub fn generate_autocxx(
+        include_paths: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
+    ) -> anyhow::Result<()> {
+        autocxx_build::Builder::new("src/ffi/bindings.rs", include_paths.into_iter())
+            .extra_clang_args(&[
+                "-x",
+                "c++",
+                "-std=c++17",
+                "-stdlib=libstdc++",
+                "-pthread",
+                "-D_GLIBCXX_USE_CXX11_ABI=0",
+                "-Wno-everything",
+            ])
+            .build()?
+            .compiler("clang")
+            .flag("-x")
+            .flag("c++")
+            .flag("-std=c++17")
+            .cpp_set_stdlib(Some("stdc++"))
+            .flag("-pthread")
+            .define("_GLIBCXX_USE_CXX11_ABI", Some("0"))
+            .flag("-Wno-everything")
+            .compile("openusd_sys_autocxx");
+        Ok(())
+    }
 
     pub fn compile_cpp<'a>(
         include_paths: impl IntoIterator<Item = impl ToString>,
@@ -262,12 +256,14 @@ pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBu
         .filter(|s| s.parse::<u32>().is_ok())
         .collect::<Vec<_>>()
         .join(".");
-    let script_path = openusd_src_path
-        .join(format!("OpenUSD-{openusd_version}"))
-        .join("build_scripts")
-        .join("build_usd.py");
+    let openusd_src_path = openusd_src_path.join(format!("OpenUSD-{openusd_version}"));
+    let build_script_path = openusd_src_path.join("build_scripts").join("build_usd.py");
 
-    // Determine the build variant (debug or release)
+    // Apply compile-time patches
+    built_different::apply_patches("patches/src", &openusd_src_path)?;
+
+    // Determine extra build arguments
+    // - Select debug or release
     let mut extra_args: Vec<&str> = Vec::with_capacity(3);
     #[cfg(debug_assertions)]
     {
@@ -279,13 +275,14 @@ pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBu
         extra_args.push("--build-variant=release");
         extra_args.push("--prefer-speed-over-safety");
     }
+    // - Disable C++11 ABI on Linux
     #[cfg(target_family = "unix")]
     {
         extra_args.push("--use-cxx11-abi=0");
     }
 
     let result = std::process::Command::new("python3")
-        .arg(script_path)
+        .arg(build_script_path)
         .args([
             "--build-monolithic",
             "--no-tests",
