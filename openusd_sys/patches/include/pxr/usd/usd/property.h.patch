@@ -1,0 +1,32 @@
+--- a/pxr/usd/usd/property.h
++++ b/pxr/usd/usd/property.h
+@@ -64,29 +64,6 @@
+     /// @{
+ 
+     /// Returns a strength-ordered list of property specs that provide
+-    /// opinions for this property.
+-    ///
+-    /// If \p time is UsdTimeCode::Default(), *or* this property 
+-    /// is a UsdRelationship (which are never affected by clips), we will 
+-    /// not consider value clips for opinions. For any other \p time, for 
+-    /// a UsdAttribute, clips whose samples may contribute an opinion will 
+-    /// be included. These specs are ordered from strongest to weakest opinion, 
+-    /// although if \p time requires interpolation between two adjacent clips, 
+-    /// both clips will appear, sequentially.
+-    ///
+-    /// \note The results returned by this method are meant for debugging
+-    /// and diagnostic purposes.  It is **not** advisable to retain a 
+-    /// PropertyStack for the purposes of expedited value resolution for 
+-    /// properties, since the makeup of an attribute's PropertyStack may
+-    /// itself be time-varying.  To expedite repeated value resolution of
+-    /// attributes, you should instead retain a \c UsdAttributeQuery .
+-    ///
+-    /// \sa UsdClipsAPI
+-    USD_API
+-    SdfPropertySpecHandleVector GetPropertyStack(
+-        UsdTimeCode time = UsdTimeCode::Default()) const;
+-
+-    /// Returns a strength-ordered list of property specs that provide
+     /// opinions for this property paired with the cumulative layer offset from
+     /// the stage's root layer to the layer containing the property spec.
+     ///

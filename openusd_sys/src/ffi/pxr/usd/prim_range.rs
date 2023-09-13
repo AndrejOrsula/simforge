@@ -1,6 +1,23 @@
 use crate::pxr;
 use cpp::cpp;
 
+impl pxr::UsdPrimRange {
+    pub fn iter(&self) -> UsdPrimRangeIterator {
+        let begin = unsafe {
+            cpp!([self as "pxr::UsdPrimRange *"] -> pxr::UsdPrimRange_iterator as "pxr::UsdPrimRange::iterator" {
+                return self->begin();
+            })
+        };
+        let end = unsafe {
+            cpp!([self as "pxr::UsdPrimRange *"] -> pxr::UsdPrimRange_iterator as "pxr::UsdPrimRange::iterator" {
+                return self->end();
+            })
+        };
+
+        UsdPrimRangeIterator::new(begin, end)
+    }
+}
+
 impl pxr::UsdPrimRange_iterator {
     pub fn _increment(&mut self) {
         unsafe {
@@ -30,18 +47,18 @@ impl pxr::UsdPrimRange_iterator {
     }
 }
 
-pub struct PrimRangeIterator {
+pub struct UsdPrimRangeIterator {
     pub(crate) it: pxr::UsdPrimRange_iterator,
     pub(crate) end: pxr::UsdPrimRange_iterator,
 }
 
-impl PrimRangeIterator {
+impl UsdPrimRangeIterator {
     pub(crate) fn new(begin: pxr::UsdPrimRange_iterator, end: pxr::UsdPrimRange_iterator) -> Self {
         Self { it: begin, end }
     }
 }
 
-impl std::iter::Iterator for PrimRangeIterator {
+impl std::iter::Iterator for UsdPrimRangeIterator {
     type Item = pxr::UsdPrim;
     fn next(&mut self) -> Option<Self::Item> {
         if self.it.eq(&self.end) {
@@ -51,22 +68,5 @@ impl std::iter::Iterator for PrimRangeIterator {
             self.it._increment();
             Some(result)
         }
-    }
-}
-
-impl pxr::UsdPrimRange {
-    pub fn iter(&self) -> PrimRangeIterator {
-        let begin = unsafe {
-            cpp!([self as "pxr::UsdPrimRange *"] -> pxr::UsdPrimRange_iterator as "pxr::UsdPrimRange::iterator" {
-                return self->begin();
-            })
-        };
-        let end = unsafe {
-            cpp!([self as "pxr::UsdPrimRange *"] -> pxr::UsdPrimRange_iterator as "pxr::UsdPrimRange::iterator" {
-                return self->end();
-            })
-        };
-
-        PrimRangeIterator::new(begin, end)
     }
 }

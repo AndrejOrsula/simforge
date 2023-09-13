@@ -62,13 +62,13 @@ include_cpp! {
     extern_cpp_type!("omni::kit::RunLoop", crate::ffi_bindgen::omni::kit::RunLoop)
 
     // Declate external types coming from other sys crates
-    // pxr from openusd_sys
-    // extern_cpp_type!("pxr::UsdStage", openusd_sys::pxr::UsdStage)
-    // extern_cpp_type!("pxr::UsdStageRefPtr", openusd_sys::pxr::UsdStageWeakPtr)
-    // extern_cpp_type!("pxr::UsdStageWeakPtr", openusd_sys::pxr::UsdStageWeakPtr)
-    // extern_cpp_type!("pxr::UsdStageCache", openusd_sys::pxr::UsdStageCache)
-    // extern_cpp_type!("pxr::TfToken", openusd_sys::pxr::TfToken)
-    // extern_cpp_type!("pxr::SdfPath", openusd_sys::pxr::SdfPath)
+    // pxr from openusd
+    // extern_cpp_type!("pxrInternal_v0_23::UsdStage", openusd::pxr::UsdStage)
+    extern_cpp_type!("pxrInternal_v0_23::UsdStageRefPtr", openusd::pxr::UsdStageRefPtr)
+    extern_cpp_type!("pxrInternal_v0_23::UsdStageWeakPtr", openusd::pxr::UsdStageWeakPtr)
+    // extern_cpp_type!("pxrInternal_v0_23::UsdStageCache", openusd::pxr::UsdStageCache)
+    // extern_cpp_type!("pxrInternal_v0_23::TfToken", openusd::pxr::TfToken)
+    // extern_cpp_type!("pxrInternal_v0_23::SdfPath", openusd::pxr::SdfPath)
 
 
     // Generate cxx bindings

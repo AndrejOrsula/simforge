@@ -26,6 +26,7 @@ semver = { workspace = true }
 thiserror = { workspace = true }
 which = { workspace = true }
 moveit = { workspace = true }
+openusd_sys = { workspace = true }
 
 [features]
 default = []

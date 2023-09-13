@@ -84,17 +84,16 @@ fn main() {
             }
             openusd_path
         } else {
-            // Panic if the environment variable is unset and download is disabled
-            #[cfg(not(feature = "download_openusd"))]
-            panic!(
-                "Unable to locate OpenUSD installation. Please, specify the `OPENUSD_PATH` \
-                environment variable. If you wish to automatically download it during the \
-                build process, enable the `download_openusd` feature."
-            );
-
-            // If the `download_openusd` feature is enabled, download and compile OpenUSD
-            #[cfg(feature = "download_openusd")]
-            download_and_compile_openusd_source().unwrap()
+            if let Some(openusd_path) = locate_openusd_cache() {
+                openusd_path
+            } else {
+                // Panic if the environment variable is unset and cache does not exist
+                panic!(
+                    "Unable to locate OpenUSD installation. Please, specify the `OPENUSD_PATH` \
+                    environment variable. If you wish to automatically download it during the \
+                    build process, enable the `download_openusd` feature."
+                );
+            }
         }
     };
     let openusd_path = openusd_path
@@ -115,8 +114,19 @@ fn main() {
         println!("cargo:rustc-link-search={path}");
     });
 
+    // // Apply patches to the headers in a duplicate `include_patched` directory
+    // built_different::apply_patches_in_duplicate_dir(
+    //     "patches/include",
+    //     std::path::PathBuf::from(carb_app_path).join("include"),
+    //     std::path::PathBuf::from(carb_app_path).join("include_patched"),
+    // )
+    // .unwrap();
+
     // Configure includes
     let include_paths_carb_app_local = ["include"].into_iter().map(|path| format!("./{path}"));
+    // let include_paths_carb_app_patched = ["include_patched"]
+    //     .into_iter()
+    //     .map(|path| format!("{carb_app_path}/{path}"));
     let include_paths_carb_app = INCLUDE_PATHS_CARB_APP
         .into_iter()
         .map(|path| format!("{carb_app_path}/{path}"));
@@ -124,11 +134,13 @@ fn main() {
         .into_iter()
         .map(|path| format!("{openusd_path}/{path}"));
     let include_paths = include_paths_carb_app_local
+        // .chain(include_paths_carb_app_patched)
         .chain(include_paths_carb_app)
         .chain(include_paths_openusd)
         .collect::<Vec<_>>();
 
     // Generate bindings with `bindgen`
+    // TODO: Try to get rid of `bindgen`
     bindings::generate_bindgen(include_paths.clone()).unwrap();
 
     // Generate bindings with `autocxx`
@@ -288,19 +300,7 @@ pub fn download_carb_app() -> anyhow::Result<std::path::PathBuf> {
     Ok(cache_path)
 }
 
-#[cfg(feature = "download_openusd")]
-pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBuf> {
-    /// Default remote URL for downloading the OpenUSD
-    const DEFAULT_DOWNLOAD_OPENUSD_REMOTE_SOURCE: &str =
-        "https://github.com/PixarAnimationStudios/OpenUSD/archive/refs/tags";
-    /// Default remote file to download the OpenUSD
-    const DEFAULT_DOWNLOAD_OPENUSD_REMOTE_FILE_SOURCE: &str = "v23.08.tar.gz";
-
-    // Configure additional rebuild triggers based on environment variables
-    println!("cargo:rerun-if-env-changed=OPENUSD_DOWNLOAD_FORCE");
-    println!("cargo:rerun-if-env-changed=OPENUSD_DOWNLOAD_REMOTE");
-    println!("cargo:rerun-if-env-changed=OPENUSD_DOWNLOAD_REMOTE_FILE");
-
+pub fn locate_openusd_cache() -> Option<std::path::PathBuf> {
     // Determine the cache path
     let cache_path = built_different::cache_dir()
         .unwrap_or(std::path::PathBuf::from("/tmp"))
@@ -311,114 +311,15 @@ pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBu
     #[cfg(not(debug_assertions))]
     let cache_path = cache_path.join("release");
 
-    // Update OPENUSD_PATH environment variable
-    println!(
-        "cargo:rustc-env=OPENUSD_PATH={}",
-        cache_path.display().to_string()
-    );
-
     // Skip download if the cache is valid and download is not forced
-    let force_download = built_different::parse_bool_env("OPENUSD_DOWNLOAD_FORCE");
-    if !force_download && built_different::is_symlink_valid(&cache_path) {
-        return Ok(cache_path);
+    if built_different::is_symlink_valid(&cache_path) {
+        // Update OPENUSD_PATH environment variable
+        println!(
+            "cargo:rustc-env=OPENUSD_PATH={}",
+            cache_path.display().to_string()
+        );
+        Some(cache_path)
+    } else {
+        None
     }
-
-    // Determine the URL to download from
-    let openusd_download_remote = std::env::var("OPENUSD_DOWNLOAD_REMOTE")
-        .unwrap_or_else(|_| DEFAULT_DOWNLOAD_OPENUSD_REMOTE_SOURCE.to_string());
-    let openusd_download_remote_file = std::env::var("OPENUSD_DOWNLOAD_REMOTE_FILE")
-        .unwrap_or_else(|_| DEFAULT_DOWNLOAD_OPENUSD_REMOTE_FILE_SOURCE.to_string());
-    let url = format!("{openusd_download_remote}/{openusd_download_remote_file}");
-
-    // Determine download path (uncompressed)
-    let openusd_src_path =
-        std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_else(|| unreachable!()))
-            .join("openusd_src");
-
-    // Download
-    built_different::download_and_uncompress(&url, &openusd_src_path, force_download)?;
-
-    // Determine the installation path
-    let openusd_path =
-        std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_else(|| unreachable!()))
-            .join("openusd");
-
-    // Compile
-    let openusd_version = openusd_download_remote_file
-        .strip_prefix("v")
-        .unwrap_or_else(|| &openusd_download_remote_file)
-        .split(".")
-        .filter(|s| s.parse::<u32>().is_ok())
-        .collect::<Vec<_>>()
-        .join(".");
-    let openusd_src_path = openusd_src_path.join(format!("OpenUSD-{openusd_version}"));
-    let build_script_path = openusd_src_path.join("build_scripts").join("build_usd.py");
-
-    // Remove the `__pxrReserved__` suffix from the internal namespace in `pxr.h.in`
-    let pxr_h_in_path = openusd_src_path.join("pxr").join("pxr.h.in");
-    let pxr_h_in = std::fs::read_to_string(&pxr_h_in_path)?;
-    let pxr_h_in = pxr_h_in.replace(
-        "#define PXR_INTERNAL_NS @PXR_INTERNAL_NAMESPACE@__pxrReserved__",
-        "#define PXR_INTERNAL_NS @PXR_INTERNAL_NAMESPACE@",
-    );
-    std::fs::write(&pxr_h_in_path, pxr_h_in)?;
-
-    // Determine extra build arguments
-    // - Select debug or release
-    let mut extra_args: Vec<&str> = Vec::with_capacity(3);
-    #[cfg(debug_assertions)]
-    {
-        extra_args.push("--build-variant=debug"); // Alternative: --build-variant=relwithdebuginfo
-        extra_args.push("--prefer-safety-over-speed");
-    }
-    #[cfg(not(debug_assertions))]
-    {
-        extra_args.push("--build-variant=release");
-        extra_args.push("--prefer-speed-over-safety");
-    }
-    // - Disable C++11 ABI on Linux
-    #[cfg(target_family = "unix")]
-    {
-        extra_args.push("--use-cxx11-abi=0");
-    }
-
-    let result = std::process::Command::new("python3")
-        .arg(build_script_path)
-        .args([
-            "--build-monolithic",
-            "--no-tests",
-            "--no-examples",
-            "--no-tutorials",
-            "--no-tools",
-            "--no-docs",
-            "--no-python-docs",
-            "--no-python",
-            "--no-debug-python",
-            "--no-imaging",
-            "--no-ptex",
-            "--no-openvdb",
-            "--no-usdview",
-            "--no-embree",
-            "--no-prman",
-            "--no-openimageio",
-            "--no-opencolorio",
-            "--no-alembic",
-            "--no-hdf5",
-            "--no-draco",
-            "--no-materialx",
-            "--quiet",
-        ])
-        .args(extra_args)
-        .arg(&openusd_path)
-        .status()
-        .unwrap();
-    assert!(result.success());
-
-    // Remove the source
-    std::fs::remove_dir_all(&openusd_src_path)?;
-
-    // Create a symbolic link to the cache
-    built_different::create_symlink(&openusd_path, &cache_path)?;
-
-    Ok(cache_path)
 }

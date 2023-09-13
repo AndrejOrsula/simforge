@@ -11,4 +11,12 @@ impl omni::usd::UsdContext {
     //         })
     //     }
     // }
+
+    pub fn attach_stage(&self, stage_id: &pxr::UsdStageCache_Id) {
+        unsafe {
+            cpp!([self as "omni::usd::UsdContext *", stage_id as "const pxr::UsdStageCache::Id *"] {
+                return self->attachStage(stage_id->ToLongInt(), [](bool result, const char* err) { std::cout << err;  return; });
+            })
+        }
+    }
 }

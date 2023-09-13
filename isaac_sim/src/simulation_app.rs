@@ -1,5 +1,5 @@
 use crate::result::Result;
-use autocxx::prelude::UniquePtr;
+use autocxx::WithinBox;
 use derive_more::{Deref, DerefMut};
 use omniverse::{carb, carb_app_path, omni, pxr};
 use std::pin::Pin;
@@ -54,14 +54,13 @@ impl SimulationApp {
     // }
 
     pub fn create_new_stage(&self) -> bool {
-        let mut context = omni::usd::UsdContext::get_context("");
+        let mut context = omni::usd::UsdManager::create_context_default();
         context.as_mut().newStage1()
     }
 
     pub fn get_stage(&self) -> Pin<Box<pxr::UsdStageWeakPtr>> {
-        let context = omni::usd::UsdContext::get_context("");
-        let stage = context.getStage();
-        unsafe { Box::into_pin(Box::from_raw(std::mem::transmute(stage.into_raw()))) }
+        let context = omni::usd::UsdManager::create_context_default();
+        context.getStage().within_box()
     }
 
     pub fn load() -> Result<Self> {

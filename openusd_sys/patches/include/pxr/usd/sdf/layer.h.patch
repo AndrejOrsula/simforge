@@ -3,7 +3,7 @@
 @@ -112,9 +112,6 @@
      /// about the scene description that may be authored in this layer.
      SDF_API const SdfSchemaBase& GetSchema() const;
- 
+
 -    /// Returns the file format used by this layer.
 -    SDF_API const SdfFileFormatConstPtr& GetFileFormat() const;
 -
@@ -13,7 +13,7 @@
 @@ -759,21 +756,6 @@
                                    const TfToken& fieldName,
                                    const TfToken& keyPath);
- 
+
 -    /// \name Traversal
 -    /// @{
 -
@@ -31,11 +31,11 @@
 -
      /// \name Metadata
      /// @{
- 
+
 @@ -1063,20 +1045,6 @@
      /// \name Prims
      /// @{
- 
+
 -    // Type for root prims view.
 -    typedef SdfPrimSpecView RootPrimsView;
 -
@@ -44,8 +44,8 @@
 -    RootPrimsView GetRootPrims() const;
 -
 -    /// Sets a new vector of root prims.
--    /// You can re-order, insert and remove prims but cannot 
--    /// rename them this way.  If any of the listed prims have 
+-    /// You can re-order, insert and remove prims but cannot
+-    /// rename them this way.  If any of the listed prims have
 -    /// an existing owner, they will be reparented.
 -    SDF_API
 -    void SetRootPrims(const SdfPrimSpecHandleVector &rootPrims);
@@ -56,11 +56,11 @@
 @@ -1912,10 +1880,6 @@
                              const T& value,
                              bool useDelegate = true);
- 
+
 -    // Helper method for Traverse. Visits the children of \a path using the
 -    // specified \a ChildPolicy.
 -    template <typename ChildPolicy>
 -    void _TraverseChildren(const SdfPath &path, const TraversalFunction &func);
- 
+
  private:
      SdfLayerHandle _self;
