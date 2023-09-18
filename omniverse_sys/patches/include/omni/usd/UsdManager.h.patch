@@ -1,0 +1,28 @@
+--- a/omni/usd/UsdManager.h
++++ b/omni/usd/UsdManager.h
+@@ -48,9 +48,7 @@
+
+         namespace hydra
+         {
+-            class IHydraEngineFactory;
+             enum class EngineCreationFlags : uint32_t;
+-            using IHydraEngineFactoryPtr = carb::ObjectPtr<IHydraEngineFactory>;
+             struct OpaqueSharedHydraEngineContext;
+             typedef struct OpaqueSharedHydraEngineContext *OpaqueSharedHydraEngineContextPtr;
+
+@@ -102,15 +100,6 @@
+             OMNI_USD_API static UsdContext *getContext(const std::string &name = "");
+
+             /*
+-             * Use by IHydraEngines at load/unload to register their factory class
+-             *
+-             */
+-            OMNI_USD_API static void registerHydraEngineFactory(const char *name,
+-                                                                omni::usd::hydra::IHydraEngineFactoryPtr factory);
+-
+-            OMNI_USD_API static void unregisterHydraEngineFactory(const char *name);
+-
+-            /*
+              * Creates a new hydra engine instance using the registered factory and attaches
+              * it to the UsdContext. The hydra engine will have it's own unique syncScope
+              * and run in a separate rendering thread if asyncRendering is enabled

@@ -17,30 +17,30 @@ cpp_class!(
 
 impl_extern_type! {
     [Opaque]
-    UsdStageRefPtr = "pxrInternal_v0_23::UsdStageRefPtr"
-    UsdStageWeakPtr = "pxrInternal_v0_23::UsdStageWeakPtr"
+    pxr::UsdStageRefPtr = "pxrInternal_v0_23::UsdStageRefPtr"
+    pxr::UsdStageWeakPtr = "pxrInternal_v0_23::UsdStageWeakPtr"
 }
 
 impl_vector_element!(
     [Opaque]
     "pxrInternal_v0_23$UsdStageRefPtr",
     "UsdStageRefPtr",
-    UsdStageRefPtr
+    pxr::UsdStageRefPtr
 );
 
 impl_vector_element!(
     [Opaque]
     "pxrInternal_v0_23$UsdStageWeakPtr",
     "UsdStageWeakPtr",
-    UsdStageWeakPtr
+    pxr::UsdStageWeakPtr
 );
 
 impl_pinned_as_deref_mut![
     pxr::UsdStageRefPtr => pxr::UsdStage,
-    pxr::UsdStageWeakPtr => pxr::UsdStage
+    pxr::UsdStageWeakPtr => pxr::UsdStage,
 ];
 
-impl Deref for UsdStageRefPtr {
+impl Deref for pxr::UsdStageRefPtr {
     type Target = pxr::UsdStage;
 
     fn deref(&self) -> &Self::Target {
@@ -53,7 +53,7 @@ impl Deref for UsdStageRefPtr {
     }
 }
 
-impl DerefMut for UsdStageRefPtr {
+impl DerefMut for pxr::UsdStageRefPtr {
     fn deref_mut(&mut self) -> &mut Self::Target {
         let stage_ptr = unsafe {
             cpp!([self as "pxr::UsdStageRefPtr *"] -> *mut pxr::UsdStage as "pxr::UsdStageRefPtr" {

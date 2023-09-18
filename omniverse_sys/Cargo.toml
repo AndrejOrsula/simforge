@@ -35,7 +35,7 @@ openusd_sys = { workspace = true, optional = true }
 walkdir = { workspace = true }
 
 [features]
-# default = ["download_carb_app", "download_openusd"]
+default = ["download_carb_app", "download_openusd"]
 download_carb_app = []
 download_openusd = ["openusd_sys", "openusd_sys/download_openusd"]
 

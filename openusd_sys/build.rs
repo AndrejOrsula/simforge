@@ -1,5 +1,5 @@
 /// List of libraries to link against
-const LINK_LIBS: [&str; 2] = ["usd_ms", "tbb"];
+const LINK_LIBS: [&str; 2] = ["tbb", "usd_ms"];
 /// List of link paths (`-L`) relative to the OPENUSD_PATH
 const LINK_PATHS: [&str; 1] = ["lib"];
 /// List of include paths (`-I`) relative to the OPENUSD_PATH

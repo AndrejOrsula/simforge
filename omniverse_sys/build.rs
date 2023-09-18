@@ -114,28 +114,36 @@ fn main() {
         println!("cargo:rustc-link-search={path}");
     });
 
-    // // Apply patches to the headers in a duplicate `include_patched` directory
-    // built_different::apply_patches_in_duplicate_dir(
-    //     "patches/include",
-    //     std::path::PathBuf::from(carb_app_path).join("include"),
-    //     std::path::PathBuf::from(carb_app_path).join("include_patched"),
-    // )
-    // .unwrap();
+    // Apply patches to the headers in a duplicate `include_patched` directory
+    built_different::apply_patches_in_duplicate_dir(
+        "patches/include",
+        std::path::PathBuf::from(carb_app_path)
+            .join("dev")
+            .join("include"),
+        std::path::PathBuf::from(carb_app_path)
+            .join("dev")
+            .join("include_patched"),
+    )
+    .unwrap();
 
     // Configure includes
     let include_paths_carb_app_local = ["include"].into_iter().map(|path| format!("./{path}"));
-    // let include_paths_carb_app_patched = ["include_patched"]
-    //     .into_iter()
-    //     .map(|path| format!("{carb_app_path}/{path}"));
+    let include_paths_carb_app_patched = ["dev/include_patched"]
+        .into_iter()
+        .map(|path| format!("{carb_app_path}/{path}"));
     let include_paths_carb_app = INCLUDE_PATHS_CARB_APP
         .into_iter()
         .map(|path| format!("{carb_app_path}/{path}"));
+    let include_paths_openusd_patched = ["include_patched"]
+        .into_iter()
+        .map(|path| format!("{openusd_path}/{path}"));
     let include_paths_openusd = INCLUDE_PATHS_OPENUSD
         .into_iter()
         .map(|path| format!("{openusd_path}/{path}"));
     let include_paths = include_paths_carb_app_local
-        // .chain(include_paths_carb_app_patched)
+        .chain(include_paths_carb_app_patched)
         .chain(include_paths_carb_app)
+        .chain(include_paths_openusd_patched)
         .chain(include_paths_openusd)
         .collect::<Vec<_>>();
 

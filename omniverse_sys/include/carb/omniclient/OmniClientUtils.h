@@ -1,10 +1,3 @@
 #pragma once
 
-// Rust: This replaces a non-existing header.
-
-namespace carb
-{
-    namespace omniclient
-    {
-    }
-}
+// Note: This replaces a missing header.

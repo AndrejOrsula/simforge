@@ -35,3 +35,7 @@ default = []
 name = "isaac_sim"
 path = "src/lib.rs"
 crate-type = ["rlib"]
+
+[[example]]
+name = "isaac_sim_app"
+path = "examples/isaac_sim_app.rs"

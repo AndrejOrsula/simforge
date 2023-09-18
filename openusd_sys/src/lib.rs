@@ -1,5 +1,5 @@
 mod ffi;
-mod safe;
+mod impls;
 mod utils;
 
 // pub(crate) use ffi::bindings::ffi_bindgen;

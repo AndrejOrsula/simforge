@@ -149,7 +149,9 @@
 #include <pxr/base/tf/pointerAndBits.h>
 #include <pxr/base/tf/preprocessorUtils.h>
 #include <pxr/base/tf/preprocessorUtilsLite.h>
-#include <pxr/base/tf/pxrCLI11/CLI11.h>
+// NOTE: Disabled [irrelevant] -> C++11 parsing is not relevant
+// #include <pxr/base/tf/pxrCLI11/CLI11.h>
+// NOTE: Disabled [irrelevant] -> low-level expression parsing is not relevant
 // #include <pxr/base/tf/pxrPEGTL/pegtl.h>
 #include <pxr/base/tf/pxrTslRobinMap/robin_growth_policy.h>
 #include <pxr/base/tf/pxrTslRobinMap/robin_hash.h>
@@ -513,7 +515,8 @@
 #include <pxr/usd/usdPhysics/joint.h>
 #include <pxr/usd/usdPhysics/limitAPI.h>
 #include <pxr/usd/usdPhysics/massAPI.h>
-#include <pxr/usd/usdPhysics/massProperties.h>
+// NOTE: Disabled [causes issues] -> functions defined here might cause problems for downstream crates
+// #include <pxr/usd/usdPhysics/massProperties.h>
 #include <pxr/usd/usdPhysics/materialAPI.h>
 #include <pxr/usd/usdPhysics/meshCollisionAPI.h>
 #include <pxr/usd/usdPhysics/metrics.h>

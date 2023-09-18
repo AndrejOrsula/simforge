@@ -1,0 +1,12 @@
+--- a/omni/usd/UsdContextIncludes.h
++++ b/omni/usd/UsdContextIncludes.h
+@@ -17,9 +17,6 @@
+ // std::vsnprintf. By doing it here before everything else, we avoid this nonsense.
+ #include <cstdio>
+
+-// Python must be included first because it monkeys with macros that cause
+-// TBB to fail to compile in debug mode if TBB is included before Python
+-#include <boost/python/object.hpp>
+ #include <pxr/usd/usdGeom/bboxCache.h>
+ #include <pxr/usd/usdLux/cylinderLight.h>
+ #include <pxr/usd/usdLux/diskLight.h>

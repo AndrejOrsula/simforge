@@ -1,0 +1,12 @@
+--- a/omni/usd/UtilsIncludes.h
++++ b/omni/usd/UtilsIncludes.h
+@@ -18,9 +18,6 @@
+ // std::vsnprintf. By doing it here before everything else, we avoid this nonsense.
+ #include <cstdio>
+
+-// Python must be included first because it monkeys with macros that cause
+-// TBB to fail to compile in debug mode if TBB is included before Python
+-#include <boost/python/object.hpp>
+ #include <pxr/base/gf/rotation.h>
+ #include <pxr/base/tf/fileUtils.h>
+ #include <pxr/usd/kind/registry.h>

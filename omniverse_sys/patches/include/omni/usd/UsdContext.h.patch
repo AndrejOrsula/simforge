@@ -1,0 +1,11 @@
+--- a/omni/usd/UsdContext.h
++++ b/omni/usd/UsdContext.h
+@@ -47,7 +47,7 @@
+ {
+ namespace usd
+ {
+-typedef std::unordered_set<PXR_NS::SdfPath, PXR_NS::SdfPath::Hash> SdfPathUSet;
++typedef std::unordered_set<PXR_NS::SdfPath, PXR_NS::SdfPath> SdfPathUSet;
+
+ class Selection;
+ struct Layers;

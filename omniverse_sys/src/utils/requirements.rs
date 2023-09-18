@@ -8,7 +8,7 @@ pub fn verify_carb_app_requirements() -> Result<()> {
     let compiletime_version = carb_app_version_compiletime()?;
     let runtime_version = carb_app_version_runtime()?;
 
-    // Check if the compiletime and runtime versions are compatible
+    // Check if the compile time and runtime versions are compatible
     let req = VersionReq::parse(&format!(
         ">={}.{}",
         compiletime_version.major, compiletime_version.minor
@@ -16,7 +16,7 @@ pub fn verify_carb_app_requirements() -> Result<()> {
     .unwrap();
     if !req.matches(&runtime_version) {
         return Err(OmniError::DependencyError(format!(
-            "The compiletime version of the carb app is \"{}\" but the runtime version is \"{}\"",
+            "The compile time version of the carb app is \"{}\" but the runtime version is \"{}\"",
             compiletime_version, runtime_version
         )));
     }

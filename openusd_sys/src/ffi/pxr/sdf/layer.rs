@@ -17,30 +17,30 @@ cpp_class!(
 
 impl_extern_type! {
     [Opaque]
-    SdfLayerRefPtr = "pxrInternal_v0_23::SdfLayerRefPtr"
-    SdfLayerHandle = "pxrInternal_v0_23::SdfLayerHandle"
+    pxr::SdfLayerRefPtr = "pxrInternal_v0_23::SdfLayerRefPtr"
+    pxr::SdfLayerHandle = "pxrInternal_v0_23::SdfLayerHandle"
 }
 
 impl_vector_element!(
     [Opaque]
     "pxrInternal_v0_23$SdfLayerRefPtr",
     "SdfLayerRefPtr",
-    SdfLayerRefPtr
+    pxr::SdfLayerRefPtr
 );
 
 impl_vector_element!(
     [Opaque]
     "pxrInternal_v0_23$SdfLayerHandle",
     "SdfLayerHandle",
-    SdfLayerHandle
+    pxr::SdfLayerHandle
 );
 
 impl_pinned_as_deref_mut![
     pxr::SdfLayerRefPtr => pxr::SdfLayer,
-    pxr::SdfLayerHandle => pxr::SdfLayer
+    pxr::SdfLayerHandle => pxr::SdfLayer,
 ];
 
-impl Deref for SdfLayerRefPtr {
+impl Deref for pxr::SdfLayerRefPtr {
     type Target = pxr::SdfLayer;
 
     fn deref(&self) -> &Self::Target {
@@ -53,7 +53,7 @@ impl Deref for SdfLayerRefPtr {
     }
 }
 
-impl DerefMut for SdfLayerRefPtr {
+impl DerefMut for pxr::SdfLayerRefPtr {
     fn deref_mut(&mut self) -> &mut Self::Target {
         let layer_ptr = unsafe {
             cpp!([self as "pxr::SdfLayerRefPtr *"] -> *mut pxr::SdfLayer as "pxr::SdfLayerRefPtr" {

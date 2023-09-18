@@ -1,6 +1,6 @@
 #pragma once
 
-// Rust: This replaces a non-existing header.
+// Note: This replaces a missing header.
 
 namespace omni
 {

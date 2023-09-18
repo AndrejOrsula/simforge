@@ -3,9 +3,6 @@
 pub mod sdf;
 pub mod tf;
 pub mod usd;
-// pub mod usd_geom;
-// pub mod usd_shade;
-// pub mod vt;
 
 // Re-export everything the generated bindings
 pub use crate::ffi::bindings::pxrInternal_v0_23::*;
