@@ -39,6 +39,7 @@ members = [
     # # Python module
     # "simforge_py",
 ]
+resolver = "2"
 
 [workspace.package]
 authors = ["Andrej Orsula <orsula.andrej@gmail.com>"]
@@ -49,8 +50,10 @@ keywords = ["machine-learning", "robotics", "simulation", "space"]
 license = "MIT OR Apache-2.0"
 readme = "README.md"
 repository = "https://github.com/AndrejOrsula/simforge"
-rust-version = "1.56"
+rust-version = "1.70"
 version = "0.1.0"
+
+# TODO: consider using https://github.com/Amanieu/parking_lot synchronization primitives instead of std::sync primitives
 
 [workspace.dependencies]
 blr = { path = "blr" }

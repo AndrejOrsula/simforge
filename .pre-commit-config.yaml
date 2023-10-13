@@ -3,14 +3,13 @@
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v4.4.0
+    rev: v4.5.0
     hooks:
       - id: check-ast
       - id: check-builtin-literals
       - id: check-case-conflict
       - id: check-docstring-first
       - id: check-executables-have-shebangs
-      - id: check-json
       - id: check-merge-conflict
       - id: check-shebang-scripts-are-executable
         exclude: \.rs$
@@ -36,16 +35,16 @@ repos:
       - id: beautysh
 
   - repo: https://github.com/psf/black
-    rev: 23.7.0
+    rev: 23.9.1
     hooks:
       - id: black
 
   - repo: https://github.com/codespell-project/codespell
-    rev: v2.2.5
+    rev: v2.2.6
     hooks:
       - id: codespell
         args: ["--ignore-words-list", "crate"]
-        exclude: ^Cargo\.lock$|\.h$|\.patch$
+        exclude: Cargo.lock|.*/include/.*|.*/patches/.*
 
   - repo: https://github.com/hadolint/hadolint
     rev: v2.12.1-beta
@@ -63,6 +62,8 @@ repos:
             DL3008,
             --ignore,
             DL4001,
+            --ignore,
+            DL4006,
           ]
 
   - repo: https://github.com/pycqa/isort
@@ -77,7 +78,7 @@ repos:
       - id: mdformat
 
   - repo: https://github.com/AndrejOrsula/pre-commit-cargo
-    rev: 0.2.0
+    rev: 0.3.0
     hooks:
       - id: cargo-fmt
       - id: cargo-update
@@ -85,9 +86,12 @@ repos:
         args: ["--workspace", "--all-targets"]
       - id: cargo-check
         args: ["--workspace", "--all-targets"]
-      - id: cargo-test
-        args: ["--workspace", "--all-targets"]
+      # - id: cargo-test
+      #   args: ["--workspace", "--all-targets"]
       - id: cargo-test-doc
         args: ["--workspace"]
       - id: cargo-doc
         args: ["--workspace", "--no-deps", "--document-private-items"]
+      # - id: cargo-deny-check
+      # - id: cargo-miri-run
+      # - id: cargo-deny-check

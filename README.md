@@ -101,7 +101,7 @@ cargo bench
 
 ### <a href="#-docker"><img src="https://www.svgrepo.com/show/448221/docker.svg" width="16" height="16"></a> Docker
 
-> To install [Docker](https://docs.docker.com/get-docker) on your system, you can run [`install_docker.bash`](.docker/host/install_docker.bash) to configure Docker with NVIDIA GPU support (only for Debian-based distributions).
+> To install [Docker](https://docs.docker.com/get-docker) on your system, you can run [`.docker/host/install_docker.bash`](.docker/host/install_docker.bash) to configure Docker with NVIDIA GPU support.
 >
 > ```bash
 > .docker/host/install_docker.bash
@@ -109,7 +109,7 @@ cargo bench
 
 #### Build Image
 
-To build a new Docker image from [Dockerfile](Dockerfile), you can run [`build.bash`](.docker/build.bash) as shown below.
+To build a new Docker image from [`Dockerfile`](Dockerfile), you can run [`.docker/build.bash`](.docker/build.bash) as shown below.
 
 ```bash
 .docker/build.bash ${TAG:-latest} ${BUILD_ARGS}
@@ -117,7 +117,7 @@ To build a new Docker image from [Dockerfile](Dockerfile), you can run [`build.b
 
 #### Run Container
 
-To run the Docker container, you can use [`run.bash`](.docker/run.bash) as shown below.
+To run the Docker container, you can use [`.docker/run.bash`](.docker/run.bash) as shown below.
 
 ```bash
 .docker/run.bash ${TAG:-latest} ${CMD}
@@ -125,17 +125,21 @@ To run the Docker container, you can use [`run.bash`](.docker/run.bash) as shown
 
 #### Run Dev Container
 
-To run the Docker container in a development mode (source code mounted as a volume), you can use [`dev.bash`](.docker/dev.bash) as shown below.
+To run the Docker container in a development mode (source code mounted as a volume), you can use [`.docker/dev.bash`](.docker/dev.bash) as shown below.
 
 ```bash
 .docker/dev.bash ${TAG:-latest} ${CMD}
 ```
 
-As an alternative for VS Code users familiar with [Dev Containers](https://code.visualstudio.com/docs/devcontainers/containers), you can modify the included [`devcontainer.json`](.devcontainer/devcontainer.json) to your needs.
+As an alternative, VS Code users familiar with [Dev Containers](https://code.visualstudio.com/docs/devcontainers/containers) can modify the included [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json) to their needs. For convenience, [`.devcontainer/open.bash`](.devcontainer/open.bash) script is available to open this repository as a Dev Container in VS Code.
+
+```bash
+.devcontainer/open.bash
+```
 
 #### Join Container
 
-To join a running Docker container from another terminal, you can use [`join.bash`](.docker/join.bash) as shown below.
+To join a running Docker container from another terminal, you can use [`.docker/join.bash`](.docker/join.bash) as shown below.
 
 ```bash
 .docker/join.bash ${CMD:-bash}
