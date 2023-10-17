@@ -6,7 +6,6 @@
 use autocxx::prelude::*;
 pub use ffi_autocxx::*;
 
-// TODO: Try to use <https://docs.rs/ctor/0.2.4/ctor> instead
 cpp::cpp! {{
     #include "omniverse_sys/omni.h"
 
@@ -63,29 +62,29 @@ include_cpp! {
 
     // Declate external types coming from other sys crates
     // pxr from openusd
-    extern_cpp_type!("pxrInternal_v0_23::UsdStageRefPtr", openusd::pxr::UsdStageRefPtr)
-    extern_cpp_type!("pxrInternal_v0_23::UsdStageWeakPtr", openusd::pxr::UsdStageWeakPtr)
-    extern_cpp_type!("pxrInternal_v0_23::SdfLayerRefPtr", openusd::pxr::SdfLayerRefPtr)
-    extern_cpp_type!("pxrInternal_v0_23::SdfLayerHandle", openusd::pxr::SdfLayerHandle)
-    extern_cpp_type!("pxrInternal_v0_23::UsdStageCacheContext", openusd::pxr::UsdStageCacheContext)
-    extern_cpp_type!("pxrInternal_v0_23::SdfFileFormat", openusd::pxr::SdfFileFormat)
-    extern_cpp_type!("pxrInternal_v0_23::SdfLayer", openusd::pxr::SdfLayer)
-    extern_cpp_type!("pxrInternal_v0_23::SdfPath", openusd::pxr::SdfPath)
-    extern_cpp_type!("pxrInternal_v0_23::TfToken", openusd::pxr::TfToken)
-    extern_cpp_type!("pxrInternal_v0_23::UsdAttribute", openusd::pxr::UsdAttribute)
-    extern_cpp_type!("pxrInternal_v0_23::UsdGeomXform", openusd::pxr::UsdGeomXform)
-    extern_cpp_type!("pxrInternal_v0_23::UsdInherits", openusd::pxr::UsdInherits)
-    extern_cpp_type!("pxrInternal_v0_23::UsdPrim", openusd::pxr::UsdPrim)
-    extern_cpp_type!("pxrInternal_v0_23::UsdPrimRange_iterator", openusd::pxr::UsdPrimRange_iterator)
-    extern_cpp_type!("pxrInternal_v0_23::UsdPrimRange", openusd::pxr::UsdPrimRange)
-    extern_cpp_type!("pxrInternal_v0_23::Usd_PrimFlagsPredicate", openusd::pxr::Usd_PrimFlagsPredicate)
-    extern_cpp_type!("pxrInternal_v0_23::UsdProperty", openusd::pxr::UsdProperty)
-    extern_cpp_type!("pxrInternal_v0_23::UsdReferences", openusd::pxr::UsdReferences)
-    extern_cpp_type!("pxrInternal_v0_23::UsdRelationship", openusd::pxr::UsdRelationship)
-    extern_cpp_type!("pxrInternal_v0_23::UsdStage", openusd::pxr::UsdStage)
-    extern_cpp_type!("pxrInternal_v0_23::UsdStageCache", openusd::pxr::UsdStageCache)
-    extern_cpp_type!("pxrInternal_v0_23::UsdUtilsStageCache", openusd::pxr::UsdUtilsStageCache)
-    extern_cpp_type!("pxrInternal_v0_23::UsdVariantSets", openusd::pxr::UsdVariantSets)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStageRefPtr", openusd::pxr::UsdStageRefPtr)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStageWeakPtr", openusd::pxr::UsdStageWeakPtr)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfLayerRefPtr", openusd::pxr::SdfLayerRefPtr)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfLayerHandle", openusd::pxr::SdfLayerHandle)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStageCacheContext", openusd::pxr::UsdStageCacheContext)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfFileFormat", openusd::pxr::SdfFileFormat)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfLayer", openusd::pxr::SdfLayer)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfPath", openusd::pxr::SdfPath)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::TfToken", openusd::pxr::TfToken)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdAttribute", openusd::pxr::UsdAttribute)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomXform", openusd::pxr::UsdGeomXform)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdInherits", openusd::pxr::UsdInherits)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdPrim", openusd::pxr::UsdPrim)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdPrimRange_iterator", openusd::pxr::UsdPrimRange_iterator)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdPrimRange", openusd::pxr::UsdPrimRange)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::Usd_PrimFlagsPredicate", openusd::pxr::Usd_PrimFlagsPredicate)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdProperty", openusd::pxr::UsdProperty)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdReferences", openusd::pxr::UsdReferences)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdRelationship", openusd::pxr::UsdRelationship)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStage", openusd::pxr::UsdStage)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStageCache", openusd::pxr::UsdStageCache)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdUtilsStageCache", openusd::pxr::UsdUtilsStageCache)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdVariantSets", openusd::pxr::UsdVariantSets)
 
     // Generate cxx bindings
     // carb

@@ -1,0 +1,66 @@
+--- a/pxr/usd/sdf/layer.h
++++ b/pxr/usd/sdf/layer.h
+@@ -112,9 +112,6 @@
+     /// about the scene description that may be authored in this layer.
+     SDF_API const SdfSchemaBase& GetSchema() const;
+
+-    /// Returns the file format used by this layer.
+-    SDF_API const SdfFileFormatConstPtr& GetFileFormat() const;
+-
+     /// Type for specifying additional file format-specific arguments to
+     /// layer API.
+     typedef std::map<std::string, std::string> FileFormatArguments;
+@@ -759,21 +756,6 @@
+                                   const TfToken& fieldName,
+                                   const TfToken& keyPath);
+
+-    /// \name Traversal
+-    /// @{
+-
+-    /// Callback function for Traverse. This callback will be invoked with
+-    /// the path of each spec that is visited.
+-    /// \sa Traverse
+-    typedef std::function<void(const SdfPath&)> TraversalFunction;
+-
+-    // Traverse will perform a traversal of the scene description hierarchy
+-    // rooted at \a path, calling \a func on each spec that it finds.
+-    SDF_API
+-    void Traverse(const SdfPath& path, const TraversalFunction& func);
+-
+-    /// @}
+-
+     /// \name Metadata
+     /// @{
+
+@@ -1063,20 +1045,6 @@
+     /// \name Prims
+     /// @{
+
+-    // Type for root prims view.
+-    typedef SdfPrimSpecView RootPrimsView;
+-
+-    /// Returns a vector of the layer's root prims
+-    SDF_API
+-    RootPrimsView GetRootPrims() const;
+-
+-    /// Sets a new vector of root prims.
+-    /// You can re-order, insert and remove prims but cannot
+-    /// rename them this way.  If any of the listed prims have
+-    /// an existing owner, they will be reparented.
+-    SDF_API
+-    void SetRootPrims(const SdfPrimSpecHandleVector &rootPrims);
+-
+     /// Adds a new root prim at the given index.
+     /// If the index is -1, the prim is inserted at the end.
+     /// The layer will take ownership of the prim, via a TfRefPtr.
+@@ -1912,10 +1880,6 @@
+                             const T& value,
+                             bool useDelegate = true);
+
+-    // Helper method for Traverse. Visits the children of \a path using the
+-    // specified \a ChildPolicy.
+-    template <typename ChildPolicy>
+-    void _TraverseChildren(const SdfPath &path, const TraversalFunction &func);
+
+ private:
+     SdfLayerHandle _self;

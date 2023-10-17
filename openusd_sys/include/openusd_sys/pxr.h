@@ -105,7 +105,6 @@
 #include <pxr/base/tf/anyWeakPtr.h>
 #include <pxr/base/tf/api.h>
 #include <pxr/base/tf/atomicOfstreamWrapper.h>
-#include <pxr/base/tf/bigRWMutex.h>
 #include <pxr/base/tf/bitUtils.h>
 #include <pxr/base/tf/callContext.h>
 #include <pxr/base/tf/cxxCast.h>
@@ -130,7 +129,6 @@
 #include <pxr/base/tf/fastCompression.h>
 #include <pxr/base/tf/fileUtils.h>
 #include <pxr/base/tf/functionRef.h>
-#include <pxr/base/tf/functionTraits.h>
 #include <pxr/base/tf/getenv.h>
 #include <pxr/base/tf/hash.h>
 #include <pxr/base/tf/hashmap.h>
@@ -140,7 +138,7 @@
 #include <pxr/base/tf/instantiateType.h>
 #include <pxr/base/tf/iterator.h>
 #include <pxr/base/tf/mallocTag.h>
-#include <pxr/base/tf/meta.h>
+
 #include <pxr/base/tf/notice.h>
 #include <pxr/base/tf/nullPtr.h>
 #include <pxr/base/tf/ostreamMethods.h>
@@ -174,7 +172,6 @@
 #include <pxr/base/tf/singleton.h>
 #include <pxr/base/tf/smallVector.h>
 #include <pxr/base/tf/span.h>
-#include <pxr/base/tf/spinRWMutex.h>
 #include <pxr/base/tf/stackTrace.h>
 #include <pxr/base/tf/stacked.h>
 #include <pxr/base/tf/staticData.h>
@@ -291,9 +288,6 @@
 #include <pxr/usd/pcp/dynamicFileFormatDependencyData.h>
 #include <pxr/usd/pcp/dynamicFileFormatInterface.h>
 #include <pxr/usd/pcp/errors.h>
-#include <pxr/usd/pcp/expressionVariables.h>
-#include <pxr/usd/pcp/expressionVariablesDependencyData.h>
-#include <pxr/usd/pcp/expressionVariablesSource.h>
 #include <pxr/usd/pcp/instanceKey.h>
 #include <pxr/usd/pcp/iterator.h>
 #include <pxr/usd/pcp/layerStack.h>
@@ -343,18 +337,11 @@
 #include <pxr/usd/sdf/mapEditor.h>
 #include <pxr/usd/sdf/namespaceEdit.h>
 #include <pxr/usd/sdf/notice.h>
-#include <pxr/usd/sdf/opaqueValue.h>
 #include <pxr/usd/sdf/path.h>
-#include <pxr/usd/sdf/pathExpression.h>
-#include <pxr/usd/sdf/pathExpressionEval.h>
 #include <pxr/usd/sdf/pathNode.h>
 #include <pxr/usd/sdf/pathTable.h>
 #include <pxr/usd/sdf/payload.h>
 #include <pxr/usd/sdf/pool.h>
-#include <pxr/usd/sdf/predicateExpression.h>
-#include <pxr/usd/sdf/predicateExpressionParser.h>
-#include <pxr/usd/sdf/predicateLibrary.h>
-#include <pxr/usd/sdf/predicateProgram.h>
 #include <pxr/usd/sdf/primSpec.h>
 #include <pxr/usd/sdf/propertySpec.h>
 #include <pxr/usd/sdf/proxyPolicies.h>
@@ -374,7 +361,6 @@
 #include <pxr/usd/sdf/tokens.h>
 #include <pxr/usd/sdf/types.h>
 #include <pxr/usd/sdf/valueTypeName.h>
-#include <pxr/usd/sdf/variableExpression.h>
 #include <pxr/usd/sdf/variantSetSpec.h>
 #include <pxr/usd/sdf/variantSpec.h>
 #include <pxr/usd/sdr/api.h>
@@ -501,7 +487,6 @@
 #include <pxr/usd/usdLux/tokens.h>
 #include <pxr/usd/usdLux/volumeLightAPI.h>
 #include <pxr/usd/usdMedia/api.h>
-#include <pxr/usd/usdMedia/assetPreviewsAPI.h>
 #include <pxr/usd/usdMedia/spatialAudio.h>
 #include <pxr/usd/usdMedia/tokens.h>
 #include <pxr/usd/usdPhysics/api.h>
@@ -540,7 +525,6 @@
 #include <pxr/usd/usdRender/var.h>
 #include <pxr/usd/usdRi/api.h>
 #include <pxr/usd/usdRi/materialAPI.h>
-#include <pxr/usd/usdRi/renderPassAPI.h>
 #include <pxr/usd/usdRi/rmanUtilities.h>
 #include <pxr/usd/usdRi/splineAPI.h>
 #include <pxr/usd/usdRi/statementsAPI.h>
@@ -560,7 +544,6 @@
 #include <pxr/usd/usdShade/shaderDefUtils.h>
 #include <pxr/usd/usdShade/tokens.h>
 #include <pxr/usd/usdShade/types.h>
-#include <pxr/usd/usdShade/udimUtils.h>
 #include <pxr/usd/usdShade/utils.h>
 #include <pxr/usd/usdSkel/animMapper.h>
 #include <pxr/usd/usdSkel/animQuery.h>

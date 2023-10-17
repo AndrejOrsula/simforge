@@ -42,4 +42,4 @@ download_openusd = ["openusd_sys", "openusd_sys/download_openusd"]
 [lib]
 name = "omniverse_sys"
 path = "src/lib.rs"
-crate-type = ["rlib", "cdylib"]
+crate-type = ["rlib"]

@@ -1,9 +1,58 @@
 /// List of libraries to link against
+#[cfg(feature = "build_monolithic")]
 const LINK_LIBS: [&str; 2] = ["tbb", "usd_ms"];
+#[cfg(not(feature = "build_monolithic"))]
+const LINK_LIBS: [&str; 11] = [
+    "tbb",
+    "arch",
+    "gf",
+    "sdf",
+    "tf",
+    "usd",
+    "usdGeom",
+    "vt",
+    "usdUtils",
+    "boost_python310",
+    "boost_system", // "ar",
+                    // "arch",
+                    // "gf",
+                    // "js",
+                    // "kind",
+                    // "ndr",
+                    // "pcp",
+                    // "plug",
+                    // "sdf",
+                    // "sdr",
+                    // "tbb",
+                    // "tbb_debug",
+                    // "tbbmalloc",
+                    // "tbbmalloc_debug",
+                    // "tbbmalloc_proxy",
+                    // "tbbmalloc_proxy_debug",
+                    // "tf",
+                    // "trace",
+                    // "usd",
+                    // "usdGeom",
+                    // "usdHydra",
+                    // "usdLux",
+                    // "usdMedia",
+                    // "usdPhysics",
+                    // "usdProc",
+                    // "usdRender",
+                    // "usdRi",
+                    // "usdShade",
+                    // "usdSkel",
+                    // "usdUI",
+                    // "usdUtils",
+                    // "usdVol",
+                    // "vt",
+                    // "work",
+];
 /// List of link paths (`-L`) relative to the OPENUSD_PATH
 const LINK_PATHS: [&str; 1] = ["lib"];
+// const LINK_PATHS: [&str; 1] = ["target/bin"];
 /// List of include paths (`-I`) relative to the OPENUSD_PATH
-const INCLUDE_PATHS: [&str; 1] = ["include"];
+const INCLUDE_PATHS: [&str; 2] = ["include", "/usr/include/python3.10"];
 
 fn main() {
     // Configure rebuild triggers based on environment variables
@@ -63,7 +112,13 @@ fn main() {
     // Configure link paths
     let link_paths = LINK_PATHS
         .into_iter()
-        .map(|path| format!("{openusd_path}/{path}"))
+        .map(|path| {
+            if std::path::PathBuf::from(path).is_absolute() {
+                path.to_string()
+            } else {
+                format!("{openusd_path}/{path}")
+            }
+        })
         .collect::<Vec<_>>();
     link_paths.clone().into_iter().for_each(|path| {
         println!("cargo:rustc-link-search={path}");
@@ -78,14 +133,17 @@ fn main() {
     .unwrap();
 
     // Configure includes (order matters here)
-    let include_paths_openusd_local = ["include"].into_iter().map(|path| format!("./{path}"));
-    let include_paths_openusd_patched = ["include_patched"]
-        .into_iter()
-        .map(|path| format!("{openusd_path}/{path}"));
-    let include_paths_openusd = INCLUDE_PATHS
-        .into_iter()
-        .map(|path| format!("{openusd_path}/{path}"));
+    let include_paths_openusd_local = ["./include".to_string()];
+    let include_paths_openusd_patched = [format!("{openusd_path}/include_patched")];
+    let include_paths_openusd = INCLUDE_PATHS.into_iter().map(|path| {
+        if std::path::PathBuf::from(path).is_absolute() {
+            path.to_string()
+        } else {
+            format!("{openusd_path}/{path}")
+        }
+    });
     let include_paths = include_paths_openusd_local
+        .into_iter()
         .chain(include_paths_openusd_patched)
         .chain(include_paths_openusd)
         .collect::<Vec<_>>();
@@ -195,22 +253,26 @@ mod bindings {
 
 #[cfg(feature = "download_openusd")]
 pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBuf> {
+    use std::io::{Read, Write};
+
     /// Default remote URL for downloading the OpenUSD
-    const DEFAULT_DOWNLOAD_OPENUSD_REMOTE_SOURCE: &str =
-        "https://github.com/PixarAnimationStudios/OpenUSD/archive/refs/tags";
-    /// Default remote file to download the OpenUSD
-    const DEFAULT_DOWNLOAD_OPENUSD_REMOTE_FILE_SOURCE: &str = "v23.08.tar.gz";
+    const DEFAULT_OPENUSD_SRC_DOWNLOAD_URL: &str =
+        "https://github.com/PixarAnimationStudios/OpenUSD/archive/refs/tags/v22.11.tar.gz";
 
     // Configure additional rebuild triggers based on environment variables
-    println!("cargo:rerun-if-env-changed=OPENUSD_DOWNLOAD_FORCE");
-    println!("cargo:rerun-if-env-changed=OPENUSD_DOWNLOAD_REMOTE");
-    println!("cargo:rerun-if-env-changed=OPENUSD_DOWNLOAD_REMOTE_FILE");
+    println!("cargo:rerun-if-env-changed=OPENUSD_DOWNLOAD_SRC_FORCE");
+    println!("cargo:rerun-if-env-changed=OPENUSD_DOWNLOAD_SRC_URL");
 
     // Determine the cache path
     let cache_path = built_different::cache_dir()
         .unwrap_or(std::path::PathBuf::from("/tmp"))
-        .join("openusd-rs-sys")
-        .join("openusd");
+        .join("openusd-rs-sys");
+    // Use different path for standard/monolithic build
+    #[cfg(not(feature = "build_monolithic"))]
+    let cache_path = cache_path.join("openusd");
+    #[cfg(feature = "build_monolithic")]
+    let cache_path = cache_path.join("openusd_monolithic");
+    // Use different path for debug/release build
     #[cfg(debug_assertions)]
     let cache_path = cache_path.join("debug");
     #[cfg(not(debug_assertions))]
@@ -223,17 +285,14 @@ pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBu
     );
 
     // Skip download if the cache is valid and download is not forced
-    let force_download = built_different::parse_bool_env("OPENUSD_DOWNLOAD_FORCE");
+    let force_download = built_different::parse_bool_env("OPENUSD_DOWNLOAD_SRC_FORCE");
     if !force_download && built_different::is_symlink_valid(&cache_path) {
         return Ok(cache_path);
     }
 
     // Determine the URL to download from
-    let openusd_download_remote = std::env::var("OPENUSD_DOWNLOAD_REMOTE")
-        .unwrap_or_else(|_| DEFAULT_DOWNLOAD_OPENUSD_REMOTE_SOURCE.to_string());
-    let openusd_download_remote_file = std::env::var("OPENUSD_DOWNLOAD_REMOTE_FILE")
-        .unwrap_or_else(|_| DEFAULT_DOWNLOAD_OPENUSD_REMOTE_FILE_SOURCE.to_string());
-    let url = format!("{openusd_download_remote}/{openusd_download_remote_file}");
+    let url: String = std::env::var("OPENUSD_DOWNLOAD_SRC_URL")
+        .unwrap_or_else(|_| DEFAULT_OPENUSD_SRC_DOWNLOAD_URL.to_string());
 
     // Determine download path (uncompressed)
     let openusd_src_path =
@@ -249,9 +308,12 @@ pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBu
             .join("openusd");
 
     // Compile
-    let openusd_version = openusd_download_remote_file
+    let openusd_version = url
+        .split("/")
+        .last()
+        .unwrap()
         .strip_prefix("v")
-        .unwrap_or_else(|| &openusd_download_remote_file)
+        .unwrap()
         .split(".")
         .filter(|s| s.parse::<u32>().is_ok())
         .collect::<Vec<_>>()
@@ -259,8 +321,8 @@ pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBu
     let openusd_src_path = openusd_src_path.join(format!("OpenUSD-{openusd_version}"));
     let build_script_path = openusd_src_path.join("build_scripts").join("build_usd.py");
 
-    // Apply compile-time patches
-    built_different::apply_patches("patches/src", &openusd_src_path)?;
+    // // Apply compile-time patches
+    // built_different::apply_patches("patches/src", &openusd_src_path)?;
 
     // Determine extra build arguments
     // - Select debug or release
@@ -277,21 +339,38 @@ pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBu
     }
     // - Disable C++11 ABI on Linux
     #[cfg(target_family = "unix")]
+    extra_args.push("--use-cxx11-abi=0");
+    // - Enable monolithic build
+    #[cfg(feature = "build_monolithic")]
+    extra_args.push("--build-monolithic");
+    #[cfg(not(feature = "build_monolithic"))]
     {
-        extra_args.push("--use-cxx11-abi=0");
+        extra_args.push("--build-args=USD,\"-DPXR_LIB_PREFIX=lib\"");
     }
 
-    let result = std::process::Command::new("python3")
+    // Patch the build script
+    // TODO: Replace with a proper patch
+    let mut build_script = std::fs::File::open(&build_script_path)?;
+    let mut build_script_contents = String::new();
+    build_script.read_to_string(&mut build_script_contents)?;
+    let build_script_contents = build_script_contents.replace(
+        "BOOST_URL = \"https://boostorg.jfrog.io/artifactory/main/release/1.70.0/source/boost_1_70_0.tar.gz\"",
+        "BOOST_URL = \"https://boostorg.jfrog.io/artifactory/main/release/1.76.0/source/boost_1_76_0.tar.gz\"",
+    );
+    let mut build_script = std::fs::File::create(&build_script_path)?;
+    build_script.write_all(build_script_contents.as_bytes())?;
+
+    let output = std::process::Command::new("python3")
         .arg(build_script_path)
         .args([
-            "--build-monolithic",
             "--no-tests",
             "--no-examples",
             "--no-tutorials",
             "--no-tools",
             "--no-docs",
-            "--no-python-docs",
-            "--no-python",
+            // Note: Flag enabled it v23
+            // "--no-python-docs",
+            // "--no-python",
             "--no-debug-python",
             "--no-imaging",
             "--no-ptex",
@@ -305,13 +384,18 @@ pub fn download_and_compile_openusd_source() -> anyhow::Result<std::path::PathBu
             "--no-hdf5",
             "--no-draco",
             "--no-materialx",
-            "--quiet",
         ])
         .args(extra_args)
         .arg(&openusd_path)
-        .status()
-        .unwrap();
-    assert!(result.success());
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()?;
+    let status = output.status;
+    if !status.success() {
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        panic!("Failed to compile OpenUSD source!\n{status}\n{stdout}\n{stderr}");
+    }
 
     // Remove the source
     std::fs::remove_dir_all(&openusd_src_path)?;

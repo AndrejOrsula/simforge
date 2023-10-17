@@ -17,20 +17,20 @@ cpp_class!(
 
 impl_extern_type! {
     [Opaque]
-    pxr::SdfLayerRefPtr = "pxrInternal_v0_23::SdfLayerRefPtr"
-    pxr::SdfLayerHandle = "pxrInternal_v0_23::SdfLayerHandle"
+    pxr::SdfLayerRefPtr = "pxrInternal_v0_22__pxrReserved__::SdfLayerRefPtr"
+    pxr::SdfLayerHandle = "pxrInternal_v0_22__pxrReserved__::SdfLayerHandle"
 }
 
 impl_vector_element!(
     [Opaque]
-    "pxrInternal_v0_23$SdfLayerRefPtr",
+    "pxrInternal_v0_22__pxrReserved__$SdfLayerRefPtr",
     "SdfLayerRefPtr",
     pxr::SdfLayerRefPtr
 );
 
 impl_vector_element!(
     [Opaque]
-    "pxrInternal_v0_23$SdfLayerHandle",
+    "pxrInternal_v0_22__pxrReserved__$SdfLayerHandle",
     "SdfLayerHandle",
     pxr::SdfLayerHandle
 );

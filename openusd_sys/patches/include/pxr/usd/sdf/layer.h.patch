@@ -32,7 +32,7 @@
      /// \name Metadata
      /// @{
 
-@@ -1063,20 +1045,6 @@
+@@ -1047,20 +1029,6 @@
      /// \name Prims
      /// @{
 
@@ -53,7 +53,7 @@
      /// Adds a new root prim at the given index.
      /// If the index is -1, the prim is inserted at the end.
      /// The layer will take ownership of the prim, via a TfRefPtr.
-@@ -1912,10 +1880,6 @@
+@@ -1896,11 +1864,6 @@
                              const T& value,
                              bool useDelegate = true);
 
@@ -61,6 +61,6 @@
 -    // specified \a ChildPolicy.
 -    template <typename ChildPolicy>
 -    void _TraverseChildren(const SdfPath &path, const TraversalFunction &func);
-
+-
  private:
      SdfLayerHandle _self;

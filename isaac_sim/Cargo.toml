@@ -39,3 +39,7 @@ crate-type = ["rlib"]
 [[example]]
 name = "isaac_sim_app"
 path = "examples/isaac_sim_app.rs"
+
+[[example]]
+name = "isaac_sim_app_in_memory"
+path = "examples/isaac_sim_app_in_memory.rs"

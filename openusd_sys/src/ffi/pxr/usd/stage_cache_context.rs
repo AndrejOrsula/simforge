@@ -8,12 +8,12 @@ cpp_class!(
 
 crate::macros::impl_extern_type! {
     [Opaque]
-    UsdStageCacheContext = "pxrInternal_v0_23::UsdStageCacheContext"
+    UsdStageCacheContext = "pxrInternal_v0_22__pxrReserved__::UsdStageCacheContext"
 }
 
 crate::macros::impl_vector_element!(
     [Opaque]
-    "pxrInternal_v0_23$UsdStageCacheContext",
+    "pxrInternal_v0_22__pxrReserved__$UsdStageCacheContext",
     "UsdStageCacheContext",
     UsdStageCacheContext
 );

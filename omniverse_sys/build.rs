@@ -19,7 +19,7 @@ const INCLUDE_PATHS_CARB_APP: [&str; 4] = [
     "dev/ogn/include",
 ];
 /// List of include paths (`-I`) relative to the OPENUSD_PATH
-const INCLUDE_PATHS_OPENUSD: [&str; 1] = ["include"];
+const INCLUDE_PATHS_OPENUSD: [&str; 2] = ["include", "/usr/include/python3.10"];
 
 fn main() {
     // Configure rebuild triggers based on environment variables
@@ -127,20 +127,25 @@ fn main() {
     .unwrap();
 
     // Configure includes
-    let include_paths_carb_app_local = ["include"].into_iter().map(|path| format!("./{path}"));
-    let include_paths_carb_app_patched = ["dev/include_patched"]
-        .into_iter()
-        .map(|path| format!("{carb_app_path}/{path}"));
-    let include_paths_carb_app = INCLUDE_PATHS_CARB_APP
-        .into_iter()
-        .map(|path| format!("{carb_app_path}/{path}"));
-    let include_paths_openusd_patched = ["include_patched"]
-        .into_iter()
-        .map(|path| format!("{openusd_path}/{path}"));
-    let include_paths_openusd = INCLUDE_PATHS_OPENUSD
-        .into_iter()
-        .map(|path| format!("{openusd_path}/{path}"));
+    let include_paths_carb_app_local = ["./include".to_string()];
+    let include_paths_carb_app_patched = [format!("{carb_app_path}/dev/include_patched")];
+    let include_paths_carb_app = INCLUDE_PATHS_CARB_APP.into_iter().map(|path| {
+        if std::path::PathBuf::from(path).is_absolute() {
+            path.to_string()
+        } else {
+            format!("{carb_app_path}/{path}")
+        }
+    });
+    let include_paths_openusd_patched = [format!("{openusd_path}/include_patched")];
+    let include_paths_openusd = INCLUDE_PATHS_OPENUSD.into_iter().map(|path| {
+        if std::path::PathBuf::from(path).is_absolute() {
+            path.to_string()
+        } else {
+            format!("{openusd_path}/{path}")
+        }
+    });
     let include_paths = include_paths_carb_app_local
+        .into_iter()
         .chain(include_paths_carb_app_patched)
         .chain(include_paths_carb_app)
         .chain(include_paths_openusd_patched)

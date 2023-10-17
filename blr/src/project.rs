@@ -147,7 +147,7 @@ impl BlendProject {
     /// supported importer.
     /// Furthermore, exceptions from the Python API of Blender are propagated.
     pub fn import_default(&self, filepath: impl AsRef<Path>) -> Result<()> {
-        BlendImporter::from_filepath_extension(filepath)?.import(filepath)
+        BlendImporter::from_filepath_extension(&filepath)?.import(&filepath)
     }
 
     /// Exports the current Blender project to a given `filepath` using a given `exporter`.
@@ -182,7 +182,7 @@ impl BlendProject {
     /// supported exporter.
     /// Furthermore, exceptions from the Python API of Blender are propagated.
     pub fn export_default(&self, filepath: impl AsRef<Path>) -> Result<PathBuf> {
-        BlendExporter::from_filepath_extension(filepath)?.export(filepath)
+        BlendExporter::from_filepath_extension(&filepath)?.export(&filepath)
     }
 
     fn check_save_filepath(filepath: impl AsRef<Path>) -> Result<PathBuf> {

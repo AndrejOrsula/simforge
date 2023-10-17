@@ -17,20 +17,20 @@ cpp_class!(
 
 impl_extern_type! {
     [Opaque]
-    pxr::UsdStageRefPtr = "pxrInternal_v0_23::UsdStageRefPtr"
-    pxr::UsdStageWeakPtr = "pxrInternal_v0_23::UsdStageWeakPtr"
+    pxr::UsdStageRefPtr = "pxrInternal_v0_22__pxrReserved__::UsdStageRefPtr"
+    pxr::UsdStageWeakPtr = "pxrInternal_v0_22__pxrReserved__::UsdStageWeakPtr"
 }
 
 impl_vector_element!(
     [Opaque]
-    "pxrInternal_v0_23$UsdStageRefPtr",
+    "pxrInternal_v0_22__pxrReserved__$UsdStageRefPtr",
     "UsdStageRefPtr",
     pxr::UsdStageRefPtr
 );
 
 impl_vector_element!(
     [Opaque]
-    "pxrInternal_v0_23$UsdStageWeakPtr",
+    "pxrInternal_v0_22__pxrReserved__$UsdStageWeakPtr",
     "UsdStageWeakPtr",
     pxr::UsdStageWeakPtr
 );

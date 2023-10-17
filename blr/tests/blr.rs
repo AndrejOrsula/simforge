@@ -33,8 +33,14 @@ mod tests {
         let blend2 = BlendProject::empty();
 
         // Assert
-        assert!(blend1.is_ok());
-        assert!(blend2.is_ok());
+        match blend1 {
+            Ok(_) => assert!(true),
+            Err(e) => panic!("Failed to instantiate BlendProject: {}", e),
+        }
+        match blend2 {
+            Ok(_) => assert!(true),
+            Err(e) => panic!("Failed to instantiate BlendProject: {}", e),
+        }
         assert!(is_current_thread_bpy_safe());
 
         drop(blend1);

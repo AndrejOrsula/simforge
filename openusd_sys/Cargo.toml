@@ -10,7 +10,7 @@ readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true
-links = "usd_ms"
+# links = "usd_ms"
 
 [dependencies]
 autocxx = { workspace = true }
@@ -36,8 +36,9 @@ walkdir = { workspace = true }
 [features]
 default = ["download_openusd"]
 download_openusd = []
+build_monolithic = []
 
 [lib]
 name = "openusd_sys"
 path = "src/lib.rs"
-crate-type = ["rlib", "cdylib"]
+crate-type = ["rlib"]

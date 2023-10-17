@@ -284,8 +284,10 @@ mod tests {
 
             // let s= stage.as_mut();
 
-            // pxr::UsdStage::SetDefaultPrim(self: ::core::pin::Pin<&mut root::pxrInternal_v0_23::UsdStage>, prim);
-            // pxr::UsdStage::HasDefaultPrim(self: &root::pxrInternal_v0_23::UsdStage)
+            // pxr::UsdStage::SetDefaultPrim(self: ::core::pin::Pin<&mut root::pxrInternal_v0_22::UsdStage>, prim);
+            // pxr::UsdStage::HasDefaultPrim(self: &root::pxrInternal_v0_22::UsdStage)
+            // pxr::UsdStage::SetDefaultPrim(self: ::core::pin::Pin<&mut root::pxrInternal_v0_22__pxrReserved__::UsdStage>, prim);
+            // pxr::UsdStage::HasDefaultPrim(self: &root::pxrInternal_v0_22__pxrReserved__::UsdStage)
 
             // stage.save();
 
@@ -688,8 +690,10 @@ mod tests {
 
 //             // let s= stage.as_mut();
 
-//             // pxr::UsdStage::SetDefaultPrim(self: ::core::pin::Pin<&mut root::pxrInternal_v0_23::UsdStage>, prim);
-//             // pxr::UsdStage::HasDefaultPrim(self: &root::pxrInternal_v0_23::UsdStage)
+//             // pxr::UsdStage::SetDefaultPrim(self: ::core::pin::Pin<&mut root::pxrInternal_v0_22::UsdStage>, prim);
+//             // pxr::UsdStage::HasDefaultPrim(self: &root::pxrInternal_v0_22::UsdStage)
+//             // pxr::UsdStage::SetDefaultPrim(self: ::core::pin::Pin<&mut root::pxrInternal_v0_22__pxrReserved__::UsdStage>, prim);
+//             // pxr::UsdStage::HasDefaultPrim(self: &root::pxrInternal_v0_22__pxrReserved__::UsdStage)
 
 //             // stage.save();
 

@@ -126,9 +126,14 @@ zip = { version = "0.6" }
 
 [patch.crates-io]
 # Until new version of autocxx is released (>0.26)
-autocxx-engine = { git = "https://github.com/google/autocxx", branch = "main" }
+# autocxx-engine = { git = "https://github.com/google/autocxx", branch = "main" }
+autocxx-engine = { path = "../autocxx/engine" }
 # Includes https://github.com/rust-lang/rust-bindgen/pull/2423
 bindgen = { path = "../rust-bindgen/bindgen" }
 # Includes https://github.com/rust-lang/rust-bindgen/pull/2423
 autocxx-bindgen = { path = "../autocxx-bindgen/bindgen" }
+# Additional changes to cxx
 cxx = { path = "../cxx" }
+cxx-gen = { path = "../cxx/gen/lib" }
+cxx-build = { path = "../cxx/gen/build" }
+# cxxbridge-cmd = { path = "../cxx/gen/cmd" }
