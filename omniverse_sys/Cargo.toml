@@ -30,14 +30,12 @@ autocxx-build = { workspace = true }
 bindgen = { workspace = true }
 built_different = { workspace = true }
 cpp_build = { workspace = true }
-# Note: This ensures that `openusd_sys` is built first (prevent duplicate downloads)
-openusd_sys = { workspace = true, optional = true }
+openusd_sys = { workspace = true }
 walkdir = { workspace = true }
 
 [features]
-default = ["download_carb_app", "download_openusd"]
-download_carb_app = []
-download_openusd = ["openusd_sys", "openusd_sys/download_openusd"]
+default = ["vendored"]
+vendored = []
 
 [lib]
 name = "omniverse_sys"

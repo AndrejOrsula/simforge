@@ -10,7 +10,7 @@ readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true
-# links = "usd_ms"
+links = "usd"
 
 [dependencies]
 autocxx = { workspace = true }
@@ -34,9 +34,12 @@ cpp_build = { workspace = true }
 walkdir = { workspace = true }
 
 [features]
-default = ["download_openusd"]
-download_openusd = []
-build_monolithic = []
+# TODO: Consider removing "link_python" from default features
+default = ["link_python", "vendored"]
+link_python = []
+monolithic_lib = []
+use_cxx11_abi = []
+vendored = []
 
 [lib]
 name = "openusd_sys"

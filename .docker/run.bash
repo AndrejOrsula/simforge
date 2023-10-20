@@ -25,7 +25,7 @@ CUSTOM_VOLUMES=(
     # Isaac Sim
     "${HOME}/.nvidia-omniverse/docker/cache/computecache:/root/.nv/ComputeCache"
     "${HOME}/.nvidia-omniverse/docker/cache/glcache:/root/.cache/nvidia/GLCache"
-    "${HOME}/.nvidia-omniverse/docker/cache/kit:/root/isaac_sim/cache/Kit"
+    "${HOME}/.nvidia-omniverse/docker/cache/kit:/root/isaac_sim/kit/cache"
     "${HOME}/.nvidia-omniverse/docker/cache/ov:/root/.cache/ov"
     "${HOME}/.nvidia-omniverse/docker/cache/pip:/root/.cache/pip"
     "${HOME}/.nvidia-omniverse/docker/data:/root/.local/share/ov/data"
