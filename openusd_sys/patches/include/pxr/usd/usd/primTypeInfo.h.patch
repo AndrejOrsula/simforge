@@ -1,41 +1,36 @@
---- a/pxr/usd/usd/primTypeInfo.h
-+++ b/pxr/usd/usd/primTypeInfo.h
-@@ -79,17 +79,7 @@
-
-     /// Returns the prim definition associated with this prim type's schema
-     /// type and applied API schemas.
--    const UsdPrimDefinition &GetPrimDefinition() const {
--        // First check if we've already cached the prim definition pointer;
--        // we can just return it. Note that we use memory_order_acquire for
--        // the case wher _FindOrCreatePrimDefinition needs to build its own
--        // prim definition.
--        if (const UsdPrimDefinition *primDef =
+--- ./pxr/usd/usd/primTypeInfo.h
++++ ./pxr/usd/usd/primTypeInfo.h
+@@ -84,10 +84,10 @@
+         // we can just return it. Note that we use memory_order_acquire for
+         // the case wher _FindOrCreatePrimDefinition needs to build its own
+         // prim definition.
+-        if (const UsdPrimDefinition *primDef = 
 -                _primDefinition.load(std::memory_order_acquire)) {
 -            return *primDef;
 -        }
--        return *_FindOrCreatePrimDefinition();
--    }
-+    const UsdPrimDefinition &GetPrimDefinition() const;
++        // if (const UsdPrimDefinition *primDef = 
++        //         _primDefinition.load(std::memory_order_acquire)) {
++        //     return *primDef;
++        // }
+         return *_FindOrCreatePrimDefinition();
+     }
 
-     bool operator==(const UsdPrimTypeInfo &other) const {
-         // Only need to compare typeId as a typeId is expected to always produce
-@@ -168,9 +158,6 @@
-         }
+@@ -169,7 +169,8 @@
      };
 
--    // Default constructor. Empty type.
+     // Default constructor. Empty type.
 -    UsdPrimTypeInfo() : _primDefinition(nullptr) {}
--
++    // UsdPrimTypeInfo() : _primDefinition(nullptr) {}
++    UsdPrimTypeInfo() {}
+
      // Move constructor from a _TypeId.
      UsdPrimTypeInfo(_TypeId &&typeId);
-
-@@ -186,9 +173,6 @@
-     TfType _schemaType;
+@@ -187,7 +188,7 @@
      TfToken _schemaTypeName;
 
--    // Cached pointer to the prim definition.
+     // Cached pointer to the prim definition.
 -    mutable std::atomic<const UsdPrimDefinition *> _primDefinition;
--
++    // mutable std::atomic<const UsdPrimDefinition *> _primDefinition;
+
      // When there are applied API schemas, _FindOrCreatePrimDefinition will
      // build a custom prim definition that it will own for its lifetime. This
-     // is here to make sure it is explicit when the prim type info owns the

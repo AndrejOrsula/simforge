@@ -14,29 +14,31 @@ links = "usd"
 
 [dependencies]
 autocxx = { workspace = true }
+builder_derive_more = { workspace = true }
+c_str_macro = { workspace = true }
 cpp = { workspace = true }
 cxx = { workspace = true }
-thiserror = { workspace = true }
-builder_derive_more = { workspace = true }
 derive_builder = { workspace = true }
 derive_more = { workspace = true }
+half = { workspace = true }
+moveit = { workspace = true }
 once_cell = { workspace = true }
 semver = { workspace = true }
-half = { workspace = true }
-c_str_macro = { workspace = true }
+thiserror = { workspace = true }
 
 [build-dependencies]
 anyhow = { workspace = true }
 autocxx-build = { workspace = true }
-bindgen = { workspace = true }
 built_different = { workspace = true }
 cpp_build = { workspace = true }
+cxx-build = { workspace = true }
+python-config-rs = { workspace = true, optional = true }
 walkdir = { workspace = true }
 
 [features]
 # TODO: Consider removing "link_python" from default features
 default = ["link_python", "vendored"]
-link_python = []
+link_python = ["python-config-rs"]
 monolithic_lib = []
 use_cxx11_abi = []
 vendored = []

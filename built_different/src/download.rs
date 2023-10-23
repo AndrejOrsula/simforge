@@ -21,8 +21,8 @@ pub fn download_and_uncompress(
     // Skip download if not necessary
     let should_download = match (
         force_download,
-        output_path.exists(),
-        output_path_compressed.exists(),
+        output_path.try_exists()?,
+        output_path_compressed.try_exists()?,
     ) {
         // If force_download is true, always download
         (true, ..) => true,

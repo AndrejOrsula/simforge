@@ -1,27 +1,20 @@
---- a/omni/usd/UsdContext.h
-+++ b/omni/usd/UsdContext.h
-@@ -70,8 +70,6 @@
+--- ./omni/usd/UsdContext.h
++++ ./omni/usd/UsdContext.h
+@@ -70,7 +70,7 @@
 
  namespace usd
  {
 -typedef std::unordered_set<PXR_NS::SdfPath, PXR_NS::SdfPath::Hash> SdfPathUSet;
--
++// typedef std::unordered_set<PXR_NS::SdfPath, PXR_NS::SdfPath::Hash> SdfPathUSet;
+
  class Selection;
  struct Layers;
- class UsdManager;
-@@ -585,15 +583,6 @@
-     OMNI_USD_API void getStageLoadingStatus(std::string& message, int32_t& filesLoaded, int32_t& totalFiles);
+@@ -591,7 +591,7 @@
+      * @param primPath Prim path
+      * @param renderablePathSet An unordered output path set.
+      */
+-    OMNI_USD_API void getRenderablePaths(PXR_NS::SdfPath primPath, SdfPathUSet& unOrderedRenderablePathSet);
++    // OMNI_USD_API void getRenderablePaths(PXR_NS::SdfPath primPath, SdfPathUSet& unOrderedRenderablePathSet);
 
      /**
--     * Returns all renderable paths for given prim path and its descendatns.
--     * Renderable paths are prims of type instancer or geometry.
--     *
--     * @param primPath Prim path
--     * @param renderablePathSet An output path set.
--     */
--    OMNI_USD_API void getRenderablePaths(PXR_NS::SdfPath primPath, SdfPathUSet& renderablePathSet);
--
--    /**
-      * Sets the mouse pickable state of a prim.
-      *
-      * @param primPath The path of the prim to set pickable state.
+      * Returns all renderable paths for given prim path and its descendatns.

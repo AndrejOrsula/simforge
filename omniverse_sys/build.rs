@@ -11,9 +11,6 @@ const LINK_PATHS: [&str; 6] = [
     "extscore/omni.client/bin/deps",      // omniclient & omniverse_connection
 ];
 
-/// List of include paths (`-I`), either absolute or relative to the OPENUSD_PATH
-// TODO: Find a better alternative for finding Python headers (e.g. could be vendored)
-const INCLUDE_PATHS_OPENUSD: [&str; 2] = ["include", "/usr/include/python3.10"];
 /// List of include paths (`-I`), either absolute or relative to the CARB_APP_PATH
 const INCLUDE_PATHS_CARB_APP: [&str; 4] = [
     "dev/include",
@@ -21,6 +18,8 @@ const INCLUDE_PATHS_CARB_APP: [&str; 4] = [
     "dev/gsl/include",
     "dev/ogn/include",
 ];
+/// List of include paths (`-I`), either absolute or relative to the OPENUSD_PATH
+const INCLUDE_PATHS_OPENUSD: [&str; 1] = ["include"];
 
 fn main() {
     // Configure rebuild triggers based on environment variables
@@ -101,88 +100,77 @@ fn main() {
         println!("cargo:rustc-link-lib=dylib={lib}");
     });
 
-    // Configure link paths
-    let link_paths = LINK_PATHS
-        .into_iter()
-        .map(|path| {
-            if std::path::PathBuf::from(path).is_relative() {
-                format!("{}/{path}", carb_app_path.display())
-            } else {
-                path.to_string()
-            }
-        })
-        .collect::<Vec<_>>();
-    link_paths.clone().into_iter().for_each(|path| {
-        println!("cargo:rustc-link-search={path}");
-    });
-
-    // Create a symbolic link to the library in OUT_DIR to avoid manually setting the LD_LIBRARY_PATH during Cargo invocations
-    // This is because Cargo automatically adds link search paths to the dynamic library search path only if for paths within OUT_DIR
-    let carb_app_path_out_dir_symlink =
+    // Cargo automatically adds link search paths to the dynamic library search path only for paths within OUT_DIR
+    // Therefore, we create a symbolic link to the library within OUT_DIR instead if configuring link paths directly
+    // In this way, dynamic library search paths do not need to be set manually when executing binaries through Cargo
+    let carb_app_path_out_dir =
         std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_else(|| unreachable!()))
             .join("deps")
             .join("lib")
             .join(carb_app_path.file_name().unwrap());
-    built_different::create_symlink(&carb_app_path, &carb_app_path_out_dir_symlink).unwrap();
+    if !carb_app_path_out_dir.is_dir() {
+        built_different::create_symlink(&carb_app_path, &carb_app_path_out_dir, true).unwrap();
+    }
     LINK_PATHS.into_iter().for_each(|path| {
-        let path = std::path::PathBuf::from(path);
+        let mut path = std::path::PathBuf::from(path);
         if path.is_relative() {
-            println!(
-                "cargo:rustc-link-search={}",
-                carb_app_path_out_dir_symlink.join(path).display()
-            );
+            path = carb_app_path_out_dir.join(path);
         }
+        println!("cargo:rustc-link-search={}", path.display());
     });
 
-    // Apply patches to the headers in a duplicate `include_patched` directory
-    built_different::apply_patches_in_duplicate_dir(
+    // Apply patches to the headers in a duplicate `include_patched_rs` directory
+    built_different::apply_file_patches(
         "patches/include",
         carb_app_path.join("dev").join("include"),
-        carb_app_path.join("dev").join("include_patched"),
+        carb_app_path.join("dev").join("include_patched_rs"),
+        true,
     )
     .unwrap();
 
     // Configure includes
-    let include_paths_carb_app_local = ["./include".to_string()];
-    let include_paths_carb_app_patched =
-        [format!("{}/dev/include_patched", carb_app_path.display())];
+    let include_paths_carb_app_local = [std::path::PathBuf::from("./include")];
+    let include_paths_carb_app_patched = [carb_app_path.join("dev").join("include_patched_rs")];
     let include_paths_carb_app = INCLUDE_PATHS_CARB_APP.into_iter().map(|path| {
-        if std::path::PathBuf::from(path).is_relative() {
-            format!("{}/{path}", carb_app_path.display())
+        let path = std::path::PathBuf::from(path);
+        if path.is_relative() {
+            carb_app_path.join(path)
         } else {
-            path.to_string()
+            path
         }
     });
-    let include_paths_openusd_patched = [format!("{}/include_patched", openusd_path.display())];
+    let include_paths_openusd_patched = [openusd_path.join("include_patched_rs")];
     let include_paths_openusd = INCLUDE_PATHS_OPENUSD.into_iter().map(|path| {
-        if std::path::PathBuf::from(path).is_relative() {
-            format!("{}/{path}", openusd_path.display())
+        let path = std::path::PathBuf::from(path);
+        if path.is_relative() {
+            openusd_path.join(path)
         } else {
-            path.to_string()
+            path
         }
     });
+    let include_paths_python = python_config::PythonConfig::new().include_paths().unwrap();
     let include_paths = include_paths_carb_app_local
         .into_iter()
         .chain(include_paths_carb_app_patched)
         .chain(include_paths_carb_app)
         .chain(include_paths_openusd_patched)
         .chain(include_paths_openusd)
+        .chain(include_paths_python)
         .collect::<Vec<_>>();
 
     // Generate bindings with `bindgen`
-    // TODO: Try to get rid of `bindgen`
     bindings::generate_bindgen(include_paths.clone()).unwrap();
 
     // Generate bindings with `autocxx`
     bindings::generate_autocxx(include_paths.clone()).unwrap();
 
     // Compile C++ code with `cpp`
-    bindings::compile_cpp(include_paths, link_paths, LINK_LIBS).unwrap();
+    bindings::compile_cpp(include_paths).unwrap();
 }
 
 mod bindings {
     pub fn generate_bindgen(
-        include_paths: impl IntoIterator<Item = impl AsRef<str>>,
+        include_paths: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
     ) -> anyhow::Result<()> {
         bindgen::Builder::default()
             .header("include/omniverse_sys/omni.h")
@@ -198,7 +186,7 @@ mod bindings {
             .clang_args(
                 include_paths
                     .into_iter()
-                    .map(|path| format!("-I{}", path.as_ref()))
+                    .map(|path| format!("-I{}", path.as_ref().to_string_lossy()))
                     .collect::<Vec<_>>(),
             )
             .dynamic_link_require_all(true)
@@ -246,9 +234,7 @@ mod bindings {
     }
 
     pub fn compile_cpp<'a>(
-        include_paths: impl IntoIterator<Item = impl ToString>,
-        link_paths: impl IntoIterator<Item = impl ToString>,
-        link_libs: impl IntoIterator<Item = impl ToString> + Clone,
+        include_paths: impl IntoIterator<Item = impl AsRef<std::path::Path>>,
     ) -> anyhow::Result<()> {
         // Configure rebuild triggers based on file changes
         walkdir::WalkDir::new("src/ffi")
@@ -277,16 +263,7 @@ mod bindings {
             .flag("-pthread")
             .flag("-Wno-everything");
         for path in include_paths.into_iter() {
-            cpp_builder = cpp_builder.include(path.to_string());
-        }
-        for path in link_paths {
-            for lib in link_libs.clone() {
-                let object = std::path::Path::new(&path.to_string())
-                    .join(format!("lib{}.so", lib.to_string()));
-                if object.is_file() {
-                    cpp_builder = cpp_builder.object(object);
-                }
-            }
+            cpp_builder = cpp_builder.include(path);
         }
         cpp_builder.build("src/lib.rs");
         Ok(())
@@ -301,20 +278,27 @@ mod vendored {
         let force_download = built_different::parse_bool_env("CARB_APP_DOWNLOAD_FORCE", false);
 
         // ENV: Determine the version of Carbonite to download
-        const DEFAULT_CARB_APP_DOWNLOAD_VERSION: &str = "105.0.2";
+        const DEFAULT_CARB_APP_DOWNLOAD_VERSION: &str = "105.1";
         println!("cargo:rerun-if-env-changed=CARB_APP_DOWNLOAD_VERSION");
         let carb_app_version = std::env::var("CARB_APP_DOWNLOAD_VERSION")
             .unwrap_or_else(|_| DEFAULT_CARB_APP_DOWNLOAD_VERSION.to_string());
 
+        // ENV: Determine the version of Carbonite to download
+        const DEFAULT_CARB_APP_DOWNLOAD_BUILD_HASH: &str = "release.129498.98d86eae";
+        println!("cargo:rerun-if-env-changed=CARB_APP_DOWNLOAD_BUILD_HASH");
+        let carb_app_build_hash = std::env::var("CARB_APP_DOWNLOAD_BUILD_HASH")
+            .unwrap_or_else(|_| DEFAULT_CARB_APP_DOWNLOAD_BUILD_HASH.to_string());
+
         // ENV: Determine the URL from which download Carbonite
         // TODO: Find a better URL for Carbonite
         const DEFAULT_CARB_APP_DOWNLOAD_URL: &str =
-        "https://d4i3qtqj3r0z5.cloudfront.net/kit-sdk%40${{VERSION}}%2Brelease.109459.e3a297f7.tc.linux-x86_64.release.7z";
+        "https://d4i3qtqj3r0z5.cloudfront.net/kit-sdk%40${{VERSION}}%2B${{BUILD_HASH}}.tc.linux-x86_64.release.7z";
         println!("cargo:rerun-if-env-changed=CARB_APP_DOWNLOAD_URL");
         let download_url = std::env::var("CARB_APP_DOWNLOAD_URL")
             .unwrap_or_else(|_| DEFAULT_CARB_APP_DOWNLOAD_URL.to_string());
-        // Replace a potential version placeholder in the URL
+        // Replace a potential version and build hash placeholders in the URL
         let download_url = download_url.replace("${{VERSION}}", &carb_app_version);
+        let download_url = download_url.replace("${{BUILD_HASH}}", &carb_app_build_hash);
 
         // ENV: Determine whether to symlink or move the installation to the cache
         println!("cargo:rerun-if-env-changed=CARB_APP_DOWNLOAD_SYMLINK_CACHE");
@@ -331,7 +315,7 @@ mod vendored {
         );
 
         // Skip download if the cache is valid and download is not forced
-        if !force_download && built_different::is_symlink_valid(&cache_path) {
+        if !force_download && (std::fs::read_link(&cache_path).is_ok() || cache_path.is_dir()) {
             return Ok(cache_path);
         }
 
@@ -344,8 +328,8 @@ mod vendored {
         built_different::download_and_uncompress(&download_url, &carb_app_path, force_download)?;
 
         // Move Carbonite to the cache or create a symlink
-        if symlink_cache {
-            built_different::create_symlink(&carb_app_path, &cache_path)?;
+        if symlink_cache && cache_path.exists() {
+            built_different::create_symlink(&carb_app_path, &cache_path, true)?;
         } else {
             if let Some(parent) = cache_path.parent() {
                 std::fs::create_dir_all(parent)?;

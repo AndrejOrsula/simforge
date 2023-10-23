@@ -14,15 +14,16 @@ links = "carb"
 
 [dependencies]
 autocxx = { workspace = true }
+builder_derive_more = { workspace = true }
 cpp = { workspace = true }
 cxx = { workspace = true }
-thiserror = { workspace = true }
-builder_derive_more = { workspace = true }
 derive_builder = { workspace = true }
 derive_more = { workspace = true }
+moveit = { workspace = true }
 once_cell = { workspace = true }
-semver = { workspace = true }
 openusd = { workspace = true }
+semver = { workspace = true }
+thiserror = { workspace = true }
 
 [build-dependencies]
 anyhow = { workspace = true }
@@ -30,7 +31,9 @@ autocxx-build = { workspace = true }
 bindgen = { workspace = true }
 built_different = { workspace = true }
 cpp_build = { workspace = true }
+cxx-build = { workspace = true }
 openusd_sys = { workspace = true }
+python-config-rs = { workspace = true }
 walkdir = { workspace = true }
 
 [features]

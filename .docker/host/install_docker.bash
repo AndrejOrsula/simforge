@@ -30,10 +30,10 @@ check_nvidia_gpu() {
 }
 configure_nvidia_apt_repository() {
     curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey |
-    sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg &&
-    curl -sL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list |
-    sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' |
-    sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
+        sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg &&
+        curl -sL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list |
+        sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' |
+            sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
     sudo apt-get update
 }
 if check_nvidia_gpu; then
@@ -45,14 +45,14 @@ if check_nvidia_gpu; then
             while true; do
                 read -erp "Do you want to install NVIDIA Container Toolkit? [Y/n]: " INSTALL_NVIDIA_CONTAINER_TOOLKIT
                 case "${INSTALL_NVIDIA_CONTAINER_TOOLKIT,,}" in
-                    "" | y | yes)
-                        INSTALL_NVIDIA_CONTAINER_TOOLKIT=true
-                        break
-                        ;;
-                    n | no)
-                        INSTALL_NVIDIA_CONTAINER_TOOLKIT=false
-                        break
-                        ;;
+                "" | y | yes)
+                    INSTALL_NVIDIA_CONTAINER_TOOLKIT=true
+                    break
+                    ;;
+                n | no)
+                    INSTALL_NVIDIA_CONTAINER_TOOLKIT=false
+                    break
+                    ;;
                 esac
             done
             if [[ "${INSTALL_NVIDIA_CONTAINER_TOOLKIT}" = true ]]; then
@@ -61,7 +61,7 @@ if check_nvidia_gpu; then
                     sudo apt-get install -y nvidia-container-toolkit
                 elif command -v yum >/dev/null 2>&1; then
                     curl -s -L https://nvidia.github.io/libnvidia-container/stable/rpm/nvidia-container-toolkit.repo |
-                    sudo tee /etc/yum.repos.d/nvidia-container-toolkit.repo
+                        sudo tee /etc/yum.repos.d/nvidia-container-toolkit.repo
                     sudo yum install -y nvidia-container-toolkit
                 else
                     echo >&2 -e "\033[1;31mERROR: Supported package manager not found. Please install nvidia-container-toolkit manually.\033[0m"
@@ -76,14 +76,14 @@ if check_nvidia_gpu; then
             while true; do
                 read -erp "Do you want to install NVIDIA Docker [Y/n]: " INSTALL_NVIDIA_DOCKER
                 case "${INSTALL_NVIDIA_DOCKER,,}" in
-                    "" | y | yes)
-                        INSTALL_NVIDIA_DOCKER=true
-                        break
-                        ;;
-                    n | no)
-                        INSTALL_NVIDIA_DOCKER=false
-                        break
-                        ;;
+                "" | y | yes)
+                    INSTALL_NVIDIA_DOCKER=true
+                    break
+                    ;;
+                n | no)
+                    INSTALL_NVIDIA_DOCKER=false
+                    break
+                    ;;
                 esac
             done
             if [[ "${INSTALL_NVIDIA_DOCKER}" = true ]]; then
@@ -107,14 +107,14 @@ if [[ $(grep /etc/group -e "docker") != *"${USER}"* ]]; then
     while true; do
         read -erp "Do you want to add the current user ${USER} to the docker group? [Y/n]: " ADD_USER_TO_DOCKER_GROUP
         case "${ADD_USER_TO_DOCKER_GROUP,,}" in
-            "" | y | yes)
-                ADD_USER_TO_DOCKER_GROUP=true
-                break
-                ;;
-            n | no)
-                ADD_USER_TO_DOCKER_GROUP=false
-                break
-                ;;
+        "" | y | yes)
+            ADD_USER_TO_DOCKER_GROUP=true
+            break
+            ;;
+        n | no)
+            ADD_USER_TO_DOCKER_GROUP=false
+            break
+            ;;
         esac
     done
     if [[ "${ADD_USER_TO_DOCKER_GROUP}" = true ]]; then

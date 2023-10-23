@@ -1,0 +1,20 @@
+[package]
+name = "built_different_cli"
+authors.workspace = true
+categories.workspace = true
+description.workspace = true
+edition.workspace = true
+keywords.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+clap = { workspace = true }
+built_different = { workspace = true }
+
+[[bin]]
+name = "create_file_patches"
+path = "src/bin/create_file_patches.rs"

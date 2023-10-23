@@ -1,10 +1,9 @@
 /// List of libraries to link against (`-l`)
-#[cfg(all(feature = "monolithic_lib", not(feature = "link_python")))]
+#[cfg(feature = "monolithic_lib")]
 const LINK_LIBS: [&str; 2] = ["tbb", "usd_ms"];
-#[cfg(all(feature = "monolithic_lib", feature = "link_python"))]
-const LINK_LIBS: [&str; 3] = ["boost_python310", "tbb", "usd_ms"];
-#[cfg(all(not(feature = "monolithic_lib"), not(feature = "link_python")))]
+#[cfg(not(feature = "monolithic_lib"))]
 const LINK_LIBS: [&str; 53] = [
+    "tbb",
     "ar",
     "arch",
     "cameraUtil",
@@ -32,64 +31,6 @@ const LINK_LIBS: [&str; 53] = [
     "pxOsd",
     "sdf",
     "sdr",
-    "tbb",
-    "tf",
-    "trace",
-    "usd",
-    "usdAppUtils",
-    "usdGeom",
-    "usdHydra",
-    "usdImaging",
-    "usdImagingGL",
-    "usdLux",
-    "usdMedia",
-    "usdPhysics",
-    "usdProc",
-    "usdProcImaging",
-    "usdRender",
-    "usdRi",
-    "usdRiImaging",
-    "usdShade",
-    "usdSkel",
-    "usdSkelImaging",
-    "usdUI",
-    "usdUtils",
-    "usdVol",
-    "usdVolImaging",
-    "vt",
-    "work",
-];
-#[cfg(all(not(feature = "monolithic_lib"), feature = "link_python"))]
-const LINK_LIBS: [&str; 54] = [
-    "ar",
-    "arch",
-    "boost_python310",
-    "cameraUtil",
-    "garch",
-    "geomUtil",
-    "gf",
-    "glf",
-    "hd",
-    "hdGp",
-    "hdsi",
-    "hdSt",
-    "hdx",
-    "hf",
-    "hgi",
-    "hgiGL",
-    "hgiInterop",
-    "hio",
-    "js",
-    "kind",
-    "ndr",
-    "osdCPU",
-    "osdGPU",
-    "pcp",
-    "plug",
-    "pxOsd",
-    "sdf",
-    "sdr",
-    "tbb",
     "tf",
     "trace",
     "usd",
@@ -119,17 +60,13 @@ const LINK_LIBS: [&str; 54] = [
 
 /// List of libraries that are not USD libraries (not prefixed with OPENUSD_LIB_PREFIX)
 #[cfg(not(feature = "monolithic_lib"))]
-const NON_USD_LINK_LIBS: [&str; 2] = ["boost_python310", "tbb"];
+const NON_USD_LINK_LIBS: [&str; 1] = ["tbb"];
 
 /// List of link paths (`-L`), either absolute or relative to the OPENUSD_PATH
 const LINK_PATHS: [&str; 1] = ["lib"];
 
 /// List of include paths (`-I`), either absolute or relative to the OPENUSD_PATH
-#[cfg(not(feature = "link_python"))]
 const INCLUDE_PATHS: [&str; 1] = ["include"];
-#[cfg(feature = "link_python")]
-// TODO: Find a better alternative for finding Python headers (e.g. could be vendored)
-const INCLUDE_PATHS: [&str; 2] = ["include", "/usr/include/python3.10"];
 
 /// Flag to enable C++11 ABI
 #[cfg(not(feature = "use_cxx11_abi"))]
@@ -216,56 +153,62 @@ fn main() {
             }
         });
     }
+    #[cfg(feature = "link_python")]
+    {
+        link_python::link_libs()
+            .unwrap()
+            .into_iter()
+            .for_each(|lib| {
+                println!("cargo:rustc-link-lib=dylib={lib}");
+            });
+    }
 
-    // Configure link paths
-    let link_paths = LINK_PATHS
-        .into_iter()
-        .map(|path| {
-            if std::path::PathBuf::from(path).is_relative() {
-                format!("{}/{path}", openusd_path.display())
-            } else {
-                path.to_string()
-            }
-        })
-        .collect::<Vec<_>>();
-    link_paths.clone().into_iter().for_each(|path| {
-        println!("cargo:rustc-link-search={path}");
-    });
-
-    // Create a symbolic link to the library in OUT_DIR to avoid manually setting the LD_LIBRARY_PATH during Cargo invocations
-    // This is because Cargo automatically adds link search paths to the dynamic library search path only if for paths within OUT_DIR
-    let openusd_path_out_dir_symlink =
+    // Cargo automatically adds link search paths to the dynamic library search path only for paths within OUT_DIR
+    // Therefore, we create a symbolic link to the library within OUT_DIR instead if configuring link paths directly
+    // In this way, dynamic library search paths do not need to be set manually when executing binaries through Cargo
+    let openusd_path_out_dir =
         std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_else(|| unreachable!()))
             .join("deps")
             .join("lib")
             .join(openusd_path.file_name().unwrap());
-    built_different::create_symlink(&openusd_path, &openusd_path_out_dir_symlink).unwrap();
+    if !openusd_path_out_dir.is_dir() {
+        built_different::create_symlink(&openusd_path, &openusd_path_out_dir, true).unwrap();
+    }
     LINK_PATHS.into_iter().for_each(|path| {
-        let path = std::path::PathBuf::from(path);
+        let mut path = std::path::PathBuf::from(path);
         if path.is_relative() {
-            println!(
-                "cargo:rustc-link-search={}",
-                openusd_path_out_dir_symlink.join(path).display()
-            );
+            path = openusd_path_out_dir.join(path);
         }
+        println!("cargo:rustc-link-search={}", path.display());
     });
+    #[cfg(feature = "link_python")]
+    {
+        link_python::link_paths()
+            .unwrap()
+            .into_iter()
+            .for_each(|path| {
+                println!("cargo:rustc-link-search={}", path.display());
+            });
+    }
 
-    // Apply patches to the headers in a duplicate `include_patched` directory
-    built_different::apply_patches_in_duplicate_dir(
+    // Apply patches to the headers in a duplicate `include_patched_rs` directory
+    built_different::apply_file_patches(
         "patches/include",
         openusd_path.join("include"),
-        openusd_path.join("include_patched"),
+        openusd_path.join("include_patched_rs"),
+        true,
     )
     .unwrap();
 
     // Configure includes (the order matters here, i.e. local and patched headers should be included first)
-    let include_paths_openusd_local = ["./include".to_string()];
-    let include_paths_openusd_patched = [format!("{}/include_patched", openusd_path.display())];
+    let include_paths_openusd_local = [std::path::PathBuf::from("./include")];
+    let include_paths_openusd_patched = [openusd_path.join("include_patched_rs")];
     let include_paths_openusd = INCLUDE_PATHS.into_iter().map(|path| {
-        if std::path::PathBuf::from(path).is_relative() {
-            format!("{}/{path}", openusd_path.display())
+        let path = std::path::PathBuf::from(path);
+        if path.is_relative() {
+            openusd_path.join(path)
         } else {
-            path.to_string()
+            path
         }
     });
     let include_paths = include_paths_openusd_local
@@ -273,12 +216,17 @@ fn main() {
         .chain(include_paths_openusd_patched)
         .chain(include_paths_openusd)
         .collect::<Vec<_>>();
+    #[cfg(feature = "link_python")]
+    let include_paths = include_paths
+        .into_iter()
+        .chain(link_python::include_paths().unwrap())
+        .collect::<Vec<_>>();
 
     // Generate bindings with `autocxx`
     bindings::generate_autocxx(include_paths.clone()).unwrap();
 
     // Compile C++ code with `cpp`
-    bindings::compile_cpp(include_paths, link_paths, LINK_LIBS).unwrap();
+    bindings::compile_cpp(include_paths).unwrap();
 }
 
 /// Module that contains functions for generating bindings.
@@ -310,9 +258,7 @@ mod bindings {
     }
 
     pub fn compile_cpp<'a>(
-        include_paths: impl IntoIterator<Item = impl ToString>,
-        link_paths: impl IntoIterator<Item = impl ToString>,
-        link_libs: impl IntoIterator<Item = impl ToString> + Clone,
+        include_paths: impl IntoIterator<Item = impl AsRef<std::path::Path>>,
     ) -> anyhow::Result<()> {
         // Configure rebuild triggers based on file changes
         walkdir::WalkDir::new("src/ffi")
@@ -341,16 +287,7 @@ mod bindings {
             .flag("-pthread")
             .flag("-Wno-everything");
         for path in include_paths.into_iter() {
-            cpp_builder = cpp_builder.include(path.to_string());
-        }
-        for path in link_paths {
-            for lib in link_libs.clone() {
-                let object = std::path::Path::new(&path.to_string())
-                    .join(format!("lib{}.so", lib.to_string()));
-                if object.is_file() {
-                    cpp_builder = cpp_builder.object(object);
-                }
-            }
+            cpp_builder = cpp_builder.include(path);
         }
         cpp_builder.build("src/lib.rs");
         Ok(())
@@ -390,7 +327,8 @@ mod vendored {
         println!("cargo:rustc-env=OPENUSD_PATH={}", cache_path.display());
 
         // Skip download if the cache is valid and download is not forced
-        if !force_download && built_different::is_symlink_valid(&cache_path) {
+        if !force_download && cache_path.exists() {
+            eprintln!("EXIST");
             return Ok(cache_path);
         }
 
@@ -414,7 +352,7 @@ mod vendored {
         let openusd_src_path = openusd_extract_path.join(format!("OpenUSD-{openusd_version}"));
 
         // Apply compile-time patches
-        built_different::apply_patches("patches/src", &openusd_src_path)?;
+        built_different::apply_file_patches_in_place("patches/src", &openusd_src_path, true)?;
 
         // Locate the build script
         let build_script_path = openusd_src_path.join("build_scripts").join("build_usd.py");
@@ -470,12 +408,12 @@ mod vendored {
         }
 
         // Remove the source now that it is no longer needed
-        std::fs::remove_dir_all(&openusd_src_path)?;
+        std::fs::remove_dir_all(&openusd_extract_path)?;
         std::fs::remove_dir_all(&openusd_install_path.join("src"))?;
 
         // Move OpenUSD to the cache or create a symlink
-        if symlink_cache {
-            built_different::create_symlink(&openusd_install_path, &cache_path)?;
+        if symlink_cache && !cache_path.is_dir() {
+            built_different::create_symlink(&openusd_install_path, &cache_path, true).unwrap();
         } else {
             if let Some(parent) = cache_path.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -518,5 +456,66 @@ mod vendored {
         cache_root.join("openusd_rs").join(format!(
             "openusd{version}{BUILD_VARIANT}{WITH_CXX11_ABI}{IS_MONOLITHIC}{WITH_PYTHON}"
         ))
+    }
+}
+
+#[cfg(feature = "link_python")]
+mod link_python {
+
+    const LINK_LIBS_PYTHON_EXTRA: [&str; 1] =
+        ["boost_python${{PYTHON_VERSION_MAJOR}}${{PYTHON_VERSION_MINOR}}"];
+
+    pub fn link_libs() -> python_config::PyResult<Vec<String>> {
+        let python_cfg = python_config::PythonConfig::new();
+        let python_version = python_cfg.semantic_version()?;
+        Ok(python_cfg
+            .ldflags()
+            .unwrap()
+            .split_whitespace()
+            .into_iter()
+            .filter_map(|flag| {
+                if flag.starts_with("-l") {
+                    Some(flag.trim_start_matches("-l").to_string())
+                } else {
+                    None
+                }
+            })
+            .chain(LINK_LIBS_PYTHON_EXTRA.into_iter().map(|lib| {
+                lib.replace(
+                    "${{PYTHON_VERSION_MAJOR}}",
+                    &python_version.major.to_string(),
+                )
+                .replace(
+                    "${{PYTHON_VERSION_MINOR}}",
+                    &python_version.minor.to_string(),
+                )
+                .replace(
+                    "${{PYTHON_VERSION_PATCH}}",
+                    &python_version.patch.to_string(),
+                )
+            }))
+            .collect())
+    }
+
+    pub fn link_paths() -> python_config::PyResult<Vec<std::path::PathBuf>> {
+        let python_cfg = python_config::PythonConfig::new();
+        Ok(python_cfg
+            .ldflags()
+            .unwrap()
+            .split_whitespace()
+            .into_iter()
+            .filter_map(|flag| {
+                if flag.starts_with("-L") {
+                    Some(std::path::PathBuf::from(flag.trim_start_matches("-L")))
+                } else {
+                    None
+                }
+            })
+            .collect())
+    }
+
+    pub fn include_paths() -> python_config::PyResult<Vec<std::path::PathBuf>> {
+        let python_cfg = python_config::PythonConfig::new();
+        python_cfg.include_paths()
     }
 }

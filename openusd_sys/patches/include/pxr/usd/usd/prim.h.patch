@@ -1,183 +1,125 @@
---- a/pxr/usd/usd/prim.h
-+++ b/pxr/usd/usd/prim.h
-@@ -170,22 +170,6 @@
-     SdfSpecifier GetSpecifier() const { return _Prim()->GetSpecifier(); };
-
-     /// Return all the authored SdfPrimSpecs that may contain opinions for this
--    /// prim in order from strong to weak.
--    ///
--    /// This does not include all the places where contributing prim specs could
--    /// potentially be created; rather, it includes only those prim specs that
--    /// already exist.  To discover all the places that prim specs could be
--    /// authored that would contribute opinions, see
--    /// \ref "Composition Structure"
--    ///
--    /// \note Use this method for debugging and diagnostic purposes.  It is
--    /// **not** advisable to retain a PrimStack for expedited metadata value
--    /// resolution, since not all metadata resolves with simple "strongest
--    /// opinion wins" semantics.
+--- ./pxr/usd/usd/prim.h
++++ ./pxr/usd/usd/prim.h
+@@ -182,8 +182,8 @@
+     /// **not** advisable to retain a PrimStack for expedited metadata value
+     /// resolution, since not all metadata resolves with simple "strongest
+     /// opinion wins" semantics.
 -    USD_API
 -    SdfPrimSpecHandleVector GetPrimStack() const;
--
--    /// Return all the authored SdfPrimSpecs that may contain opinions for this
-     /// prim in order from strong to weak paired with the cumulative layer
-     /// offset from the stage's root layer to the layer containing the prim
-     /// spec.
-@@ -299,107 +283,6 @@
-     USD_API
-     TfTokenVector GetAppliedSchemas() const;
++    // USD_API
++    // SdfPrimSpecHandleVector GetPrimStack() const;
 
--    /// Alias for the "predicate" function parameter passed into the various
--    /// Get{Authored}{PropertyNames,Properties} methods.
--    using PropertyPredicateFunc =
+     /// Return all the authored SdfPrimSpecs that may contain opinions for this
+     /// prim in order from strong to weak paired with the cumulative layer 
+@@ -301,8 +301,8 @@
+
+     /// Alias for the "predicate" function parameter passed into the various
+     /// Get{Authored}{PropertyNames,Properties} methods.
+-    using PropertyPredicateFunc = 
 -        std::function<bool (const TfToken &propertyName)>;
--
--    /// Return all of this prim's property names (attributes and relationships),
--    /// including all builtin properties.
--    ///
--    /// If a valid \p predicate is passed in, then only properties whose names
--    /// pass the predicate are included in the result. This is useful if the
--    /// client is interested only in a subset of properties on the prim. For
--    /// example, only the ones in a given namespace or only the ones needed to
--    /// compute a value.
--    ///
--    /// \sa GetAuthoredPropertyNames()
--    /// \sa UsdProperty::IsAuthored()
++    // using PropertyPredicateFunc = 
++    //     std::function<bool (const TfToken &propertyName)>;
+
+     /// Return all of this prim's property names (attributes and relationships),
+     /// including all builtin properties.
+@@ -315,9 +315,9 @@
+     /// 
+     /// \sa GetAuthoredPropertyNames()
+     /// \sa UsdProperty::IsAuthored()
 -    USD_API
 -    TfTokenVector GetPropertyNames(
 -        const PropertyPredicateFunc &predicate={}) const;
--
--    /// Return this prim's property names (attributes and relationships) that
--    /// have authored scene description, ordered according to the strongest
--    /// propertyOrder statement in scene description if one exists, otherwise
--    /// ordered according to TfDictionaryLessThan.
--    ///
--    /// If a valid \p predicate is passed in, then only the authored properties
--    /// whose names pass the predicate are included in the result. This is
--    /// useful if the client is interested only in a subset of authored
--    /// properties on the prim. For example, only the ones in a given namespace
--    /// or only the ones needed to compute a value.
--    ///
--    /// \sa GetPropertyNames()
--    /// \sa UsdProperty::IsAuthored()
++    // USD_API
++    // TfTokenVector GetPropertyNames(
++    //     const PropertyPredicateFunc &predicate={}) const;
+
+     /// Return this prim's property names (attributes and relationships) that
+     /// have authored scene description, ordered according to the strongest
+@@ -332,9 +332,9 @@
+     ///
+     /// \sa GetPropertyNames()
+     /// \sa UsdProperty::IsAuthored() 
 -    USD_API
 -    TfTokenVector GetAuthoredPropertyNames(
 -        const PropertyPredicateFunc &predicate={}) const;
--
--    /// Return all of this prim's properties (attributes and relationships),
--    /// including all builtin properties, ordered by name according to the
--    /// strongest propertyOrder statement in scene description if one exists,
--    /// otherwise ordered according to TfDictionaryLessThan.
--    ///
--    /// If a valid \p predicate is passed in, then only properties whose names
--    /// pass the predicate are included in the result. This is useful if the
--    /// client is interested only in a subset of properties on the prim. For
--    /// example, only the ones in a given namespace or only the ones needed to
--    /// compute a value.
--    ///
--    /// To obtain only either attributes or relationships, use either
--    /// GetAttributes() or GetRelationships().
--    ///
--    /// To determine whether a property is either an attribute or a
--    /// relationship, use the UsdObject::As() and UsdObject::Is() methods in
--    /// C++:
--    ///
--    /// \code
--    /// // Use As<>() to obtain a subclass instance.
--    /// if (UsdAttribute attr = property.As<UsdAttribute>()) {
--    ///     // use attribute 'attr'.
--    /// else if (UsdRelationship rel = property.As<UsdRelationship>()) {
--    ///     // use relationship 'rel'.
--    /// }
--    ///
--    /// // Use Is<>() to discriminate only.
--    /// if (property.Is<UsdAttribute>()) {
--    ///     // property is an attribute.
--    /// }
--    /// \endcode
--    ///
--    /// In Python, use the standard isinstance() function:
--    ///
--    /// \code
--    /// if isinstance(property, Usd.Attribute):
--    ///     # property is a Usd.Attribute.
--    /// elif isinstance(property, Usd.Relationship):
--    ///     # property is a Usd.Relationship.
--    /// \endcode
--    ///
--    /// \sa GetAuthoredProperties()
--    /// \sa UsdProperty::IsAuthored()
++    // USD_API
++    // TfTokenVector GetAuthoredPropertyNames(
++    //     const PropertyPredicateFunc &predicate={}) const;
+
+     /// Return all of this prim's properties (attributes and relationships),
+     /// including all builtin properties, ordered by name according to the
+@@ -379,9 +379,9 @@
+     ///
+     /// \sa GetAuthoredProperties()
+     /// \sa UsdProperty::IsAuthored()
 -    USD_API
 -    std::vector<UsdProperty> GetProperties(
 -        const PropertyPredicateFunc &predicate={}) const;
--
--    /// Return this prim's properties (attributes and relationships) that have
--    /// authored scene description, ordered by name according to the strongest
--    /// propertyOrder statement in scene description if one exists, otherwise
--    /// ordered according to TfDictionaryLessThan.
--    ///
--    /// If a valid \p predicate is passed in, then only authored properties
--    /// whose names pass the predicate are included in the result. This is
--    /// useful if the client is interested only in a subset of authored
--    /// properties on the prim. For example, only the ones in a given namespace
--    /// or only the ones needed to compute a value.
--    ///
--    /// \sa GetProperties()
--    /// \sa UsdProperty::IsAuthored()
++    // USD_API
++    // std::vector<UsdProperty> GetProperties(
++    //     const PropertyPredicateFunc &predicate={}) const;
+
+     /// Return this prim's properties (attributes and relationships) that have
+     /// authored scene description, ordered by name according to the strongest
+@@ -396,9 +396,9 @@
+     ///
+     /// \sa GetProperties()
+     /// \sa UsdProperty::IsAuthored()
 -    USD_API
 -    std::vector<UsdProperty> GetAuthoredProperties(
 -        const PropertyPredicateFunc &predicate={}) const;
--
++    // USD_API
++    // std::vector<UsdProperty> GetAuthoredProperties(
++    //     const PropertyPredicateFunc &predicate={}) const;
+
      /// Return this prim's properties that are inside the given property
      /// namespace ordered according to the strongest propertyOrder statement in
-     /// scene description if one exists, otherwise ordered according to
-@@ -1283,17 +1166,6 @@
-     USD_API
-     bool HasAttribute(const TfToken& attrName) const;
-
--    /// Search the prim subtree rooted at this prim for attributes for which
--    /// \p predicate returns true, collect their connection source paths and
--    /// return them in an arbitrary order.  If \p recurseOnSources is true,
--    /// act as if this function was invoked on the connected prims and owning
--    /// prims of connected properties also and return the union.
+@@ -1288,11 +1288,11 @@
+     /// return them in an arbitrary order.  If \p recurseOnSources is true,
+     /// act as if this function was invoked on the connected prims and owning
+     /// prims of connected properties also and return the union.
 -    USD_API
 -    SdfPathVector
 -    FindAllAttributeConnectionPaths(
 -        std::function<bool (UsdAttribute const &)> const &pred = nullptr,
 -        bool recurseOnSources = false) const;
--
++    // USD_API
++    // SdfPathVector
++    // FindAllAttributeConnectionPaths(
++    //     std::function<bool (UsdAttribute const &)> const &pred = nullptr,
++    //     bool recurseOnSources = false) const;
+
      // --------------------------------------------------------------------- //
      /// \name Relationships
-     // --------------------------------------------------------------------- //
-@@ -1376,18 +1248,6 @@
-     USD_API
-     bool HasRelationship(const TfToken& relName) const;
-
--    /// Search the prim subtree rooted at this prim for relationships for which
--    /// \p predicate returns true, collect their target paths and return them in
--    /// an arbitrary order.  If \p recurseOnTargets is true, act as if this
--    /// function was invoked on the targeted prims and owning prims of targeted
--    /// properties also (but not of forwarding relationships) and return the
--    /// union.
+@@ -1382,11 +1382,11 @@
+     /// function was invoked on the targeted prims and owning prims of targeted
+     /// properties also (but not of forwarding relationships) and return the
+     /// union.
 -    USD_API
 -    SdfPathVector
 -    FindAllRelationshipTargetPaths(
 -        std::function<bool (UsdRelationship const &)> const &pred = nullptr,
 -        bool recurseOnTargets = false) const;
--
++    // USD_API
++    // SdfPathVector
++    // FindAllRelationshipTargetPaths(
++    //     std::function<bool (UsdRelationship const &)> const &pred = nullptr,
++    //     bool recurseOnTargets = false) const;
+
      // --------------------------------------------------------------------- //
-     /// \name Payload Authoring
-     /// \deprecated
-@@ -1735,12 +1595,6 @@
-     std::vector<UsdProperty>
+     /// \name Payload Authoring 
+@@ -1736,10 +1736,10 @@
      _MakeProperties(const TfTokenVector &names) const;
 
--    // Helper for Get{Authored}{PropertyNames,Properties}
+     // Helper for Get{Authored}{PropertyNames,Properties} 
 -    TfTokenVector _GetPropertyNames(
 -        bool onlyAuthored,
 -        bool applyOrder=true,
 -        const PropertyPredicateFunc &predicate={}) const;
--
++    // TfTokenVector _GetPropertyNames(
++    //     bool onlyAuthored,
++    //     bool applyOrder=true,
++    //     const PropertyPredicateFunc &predicate={}) const;
+
      // Helper for Get(Authored)PropertiesInNamespace.
      std::vector<UsdProperty>
-     _GetPropertiesInNamespace(const std::string &namespaces,

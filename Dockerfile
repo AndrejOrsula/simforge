@@ -10,7 +10,7 @@ FROM ${ISAAC_SIM_IMAGE_NAME}:${ISAAC_SIM_IMAGE_TAG} AS isaac_sim
 FROM ${BASE_IMAGE_NAME}:${BASE_IMAGE_TAG} AS base
 
 ### Use bash as the default shell
-SHELL ["/bin/bash", "-c"]
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 ### Configure the workspace
 ENV HOME="/root"
@@ -21,11 +21,19 @@ WORKDIR "${WORKSPACE}"
 RUN echo "#!/usr/bin/env bash" >> /entrypoint.bash && \
     chmod +x /entrypoint.bash
 
+### Select the preferred C/C++ compiler
+ARG CC="clang"
+ARG CXX="clang++"
+RUN echo -e "\n# Preferred C/C++ compiler" >> /entrypoint.bash && \
+    echo "export CC=\"${CC}\"" >> /entrypoint.bash && \
+    echo "export CXX=\"${CXX}\"" >> /entrypoint.bash
+
 ### Install essentials
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
     build-essential \
     ca-certificates \
+    clang \
     curl \
     git \
     gnupg \
@@ -70,7 +78,7 @@ RUN if [[ "${BUILD_PYTHON,,}" = true ]]; then \
     tar xf "${PYTHON_DL_PATH}" -C "${PYTHON_SRC_DIR}" --strip-components=1 && \
     rm "${PYTHON_DL_PATH}" && \
     cd "${PYTHON_SRC_DIR}" && \
-    CC=gcc "${PYTHON_SRC_DIR}/configure" --enable-shared --enable-optimizations --with-lto --prefix="/usr/local" && \
+    "${PYTHON_SRC_DIR}/configure" --enable-shared --enable-optimizations --with-lto --prefix="/usr/local" && \
     make -j "$(nproc)" && \
     make install && \
     cd - && \
@@ -93,7 +101,7 @@ ENV ISAAC_SIM_PATH="${HOME}/isaac_sim"
 COPY --from=isaac_sim /isaac-sim "${ISAAC_SIM_PATH}"
 COPY --from=isaac_sim /root/.nvidia-omniverse/config /root/.nvidia-omniverse/config
 COPY --from=isaac_sim /etc/vulkan/icd.d/nvidia_icd.json /etc/vulkan/icd.d/nvidia_icd.json
-RUN ISAAC_SIM_VERSION="$(cat "${ISAAC_SIM_PATH}/VERSION" | cut -d'-' -f1)" && \
+RUN ISAAC_SIM_VERSION="$(cut -d'-' -f1 < "${ISAAC_SIM_PATH}/VERSION")" && \
     echo -e "\n# Isaac Sim ${ISAAC_SIM_VERSION}" >> /entrypoint.bash && \
     echo "export ISAAC_SIM_PATH=\"${ISAAC_SIM_PATH}\"" >> /entrypoint.bash && \
     echo "export ISAAC_SIM_VERSION=\"${ISAAC_SIM_VERSION}\"" >> /entrypoint.bash && \
@@ -105,7 +113,7 @@ RUN ISAAC_SIM_VERSION="$(cat "${ISAAC_SIM_PATH}/VERSION" | cut -d'-' -f1)" && \
 ### (Optional) Build OpenUSD
 ARG BUILD_OPENUSD=true
 ARG OPENUSD_VERSION="22.11"
-COPY openusd_sys/patches/src/build_scripts/build_usd.py.patch /tmp/patches/openusd/build_usd.py.patch
+COPY ./openusd_sys/patches/src/build_scripts/build_usd.py.patch /tmp/build_usd.py.patch
 # hadolint ignore=SC2016
 RUN if [[ "${BUILD_OPENUSD,,}" = true ]]; then \
     OPENUSD_DL_PATH="/tmp/OpenUSD-${OPENUSD_VERSION}.tar.gz" && \
@@ -126,8 +134,10 @@ RUN if [[ "${BUILD_OPENUSD,,}" = true ]]; then \
     mkdir -p "${OPENUSD_SRC_DIR}" && \
     tar xf "${OPENUSD_DL_PATH}" -C "${OPENUSD_SRC_DIR}" --strip-components=1 && \
     rm "${OPENUSD_DL_PATH}" && \
-    patch --unified --strip=1 --batch --follow-symlinks --ignore-whitespace --input=/tmp/patches/openusd/build_usd.py.patch --directory="${OPENUSD_SRC_DIR}" && \
-    rm /tmp/patches/openusd/build_usd.py.patch && \
+    if [[ "${OPENUSD_VERSION}" = "22.11" ]]; then \
+    patch --unified --strip=1 --batch --follow-symlinks --ignore-whitespace --input=/tmp/build_usd.py.patch --directory="${OPENUSD_SRC_DIR}" ; \
+    fi && \
+    rm /tmp/build_usd.py.patch && \
     python "${OPENUSD_SRC_DIR}/build_scripts/build_usd.py" \
     --no-docs --no-tests --no-examples --no-tutorials --no-tools \
     --use-cxx11-abi=0 \
@@ -207,7 +217,7 @@ RUN if [[ "${INSTALL_GZ,,}" = true ]]; then \
     echo -e "\n# Gazebo ${GZ_VERSION^}" >> /entrypoint.bash && \
     echo "export GZ_VERSION=\"${GZ_VERSION}\"" >> /entrypoint.bash && \
     curl --proto "=https" --tlsv1.2 -sSfL "https://packages.osrfoundation.org/gazebo.gpg" -o /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg && \
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(. /etc/os-release && echo "${UBUNTU_CODENAME}") main" > /etc/apt/sources.list.d/gazebo-stable.list && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(source /etc/os-release && echo "${UBUNTU_CODENAME}") main" > /etc/apt/sources.list.d/gazebo-stable.list && \
     if [[ "${BUILD_GZ,,}" = true ]]; then \
     GZ_DIR="${HOME}/gz" && \
     GZ_SRC_DIR="${GZ_DIR}/src" && \
@@ -218,7 +228,7 @@ RUN if [[ "${INSTALL_GZ,,}" = true ]]; then \
     python -m pip install --no-cache-dir argcomplete==3.1.2 colcon-common-extensions==0.3.0 vcstool==0.3.0 && \
     vcs import --shallow --input "https://raw.githubusercontent.com/gazebo-tooling/gazebodistro/master/collection-${GZ_VERSION}.yaml" "${GZ_SRC_DIR}" && \
     apt-get update && \
-    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends $(sort -u $(find "${GZ_SRC_DIR}" -iname "packages-$(. /etc/os-release && echo "${UBUNTU_CODENAME}").apt" -o -iname "packages.apt" | grep -v "/\.git/") | sed "/gz\|sdf/d" | tr "\n" " ") && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends $(sort -u $(find "${GZ_SRC_DIR}" -iname "packages-$(source /etc/os-release && echo "${UBUNTU_CODENAME}").apt" -o -iname "packages.apt" | grep -v "/\.git/") | sed "/gz\|sdf/d" | tr "\n" " ") && \
     rm -rf /var/lib/apt/lists/* && \
     cd "${GZ_DIR}" && \
     colcon build --merge-install --symlink-install --cmake-args "-DCMAKE_BUILD_TYPE=Release" "-DBUILD_TESTING=OFF" && \
@@ -239,7 +249,7 @@ ARG ROS_DISTRO="humble"
 RUN if [[ "${INSTALL_ROS,,}" = true ]]; then \
     echo -e "\n# ROS ${ROS_DISTRO^}" >> /entrypoint.bash && \
     curl --proto "=https" --tlsv1.2 -sSfL "https://raw.githubusercontent.com/ros/rosdistro/master/ros.key" -o /usr/share/keyrings/ros-archive-keyring.gpg && \
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] http://packages.ros.org/ros2/ubuntu $(. /etc/os-release && echo "${UBUNTU_CODENAME}") main" > /etc/apt/sources.list.d/ros2.list && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] http://packages.ros.org/ros2/ubuntu $(source /etc/os-release && echo "${UBUNTU_CODENAME}") main" > /etc/apt/sources.list.d/ros2.list && \
     if [[ "${BUILD_ROS,,}" = true ]]; then \
     ROS_DIR="${HOME}/ros" && \
     ROS_SRC_DIR="${ROS_DIR}/src" && \
@@ -276,23 +286,31 @@ RUN curl --proto "=https" --tlsv1.2 -sSfL "https://sh.rustup.rs" | sh -s -- -y -
 
 ### Install Maturin
 ARG MATURIN_VERSION="^1.3"
-RUN source "${HOME}/.cargo/env" -- && \
+RUN source "/entrypoint.bash" -- && \
     cargo install maturin --locked --version "${MATURIN_VERSION}"
+
+### Install dependencies for the project
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
+    # Required by <https://github.com/OSSystems/compress-tools-rs>
+    libarchive-dev && \
+    rm -rf /var/lib/apt/lists/*
 
 ### Copy the source
 COPY . "${WORKSPACE}"
 
-# ### Build the project
-# RUN source "${HOME}/.cargo/env" -- && \
-#     cargo build && \
-#     cargo build --release
+### Build the project
+RUN source "/entrypoint.bash" -- && \
+    cargo build && \
+    cargo build --release
 # # hadolint ignore=DL3013,SC2102
 # RUN source "${HOME}/.cargo/env" -- && \
 #     python -m pip install --no-cache-dir "${WORKSPACE}"[test]
 
 ### Finalize the entrypoint
+# hadolint ignore=SC2016
 RUN echo -e "\n# Execute the command" >> /entrypoint.bash && \
-    echo -en 'exec "$@"\n' >> "/entrypoint.bash"
+    echo -en 'exec "${@}"\n' >> "/entrypoint.bash"
 ENTRYPOINT ["/entrypoint.bash"]
 ### Set the default command
 CMD ["bash"]

@@ -6,6 +6,8 @@ members = [
     "builder_derive_more",
     # Utilities for build scripts
     "built_different",
+    # CLI tools for using built_different
+    "built_different_cli",
     # Rust interface for Isaac Sim
     "isaac_sim",
     # Rust interface for Omniverse
@@ -53,87 +55,82 @@ repository = "https://github.com/AndrejOrsula/simforge"
 rust-version = "1.70"
 version = "0.1.0"
 
-# TODO: consider using https://github.com/Amanieu/parking_lot synchronization primitives instead of std::sync primitives
-
 [workspace.dependencies]
-blr = { path = "blr" }
-builder_derive_more = { path = "builder_derive_more" }
-built_different = { path = "built_different" }
-isaac_sim = { path = "isaac_sim" }
-omniverse = { path = "omniverse" }
-omniverse_sys = { path = "omniverse_sys" }
-openusd = { path = "openusd" }
-openusd_sys = { path = "openusd_sys" }
-pyo3_derive_more = { path = "pyo3_derive_more" }
-pyo3_macros_more = { path = "pyo3_macros_more" }
-simforge = { path = "simforge" }
-simforge_assembly = { path = "simforge_assembly" }
-simforge_assets = { path = "simforge_assets" }
-simforge_derive = { path = "simforge_derive" }
-simforge_envs = { path = "simforge_envs" }
-simforge_format = { path = "simforge_format" }
 
-
-moveit = { version = "0.6" }
 anyhow = { version = "1.0" }
 autocxx = { version = "0.26" }
 autocxx-build = { version = "0.26" }
 bevy = { version = "0.11" }
 bindgen = { version = "0.68" }
 blend = { version = "0.8" }
+blr = { path = "blr" }
+builder_derive_more = { path = "builder_derive_more" }
+built_different = { path = "built_different" }
 c_str_macro = { version = "1.0" }
 clap = { version = "4.3", features = ["derive"] }
 compress-tools = { version = "0.14" }
 cpp = { version = "0.5" }
 cpp_build = { version = "0.5" }
-cxx = { version = "1.0", no_default_features = true, features = [
-    "std",
-    "c++17",
-] }
+cxx = { version = "1.0", default_features = false, features = ["std", "c++17"] }
 cxx-build = { version = "1.0" }
 derive_builder = { version = "0.12" }
 derive_more = { version = "0.99" }
+diffy = { version = "0.3" }
 dirs = { version = "5" }
 figment = { version = "0.10", features = ["env"] }
 futures = { version = "0.3" }
 gltf = { version = "1.0" }
-gz = { version = "0.4" }
+gz = { version = "0.6" }
 half = { version = "2" }
+isaac_sim = { path = "isaac_sim" }
 itertools = { version = "0.11" }
+moveit = { version = "0.6" }
 mujoco-rust = { version = "0.0.6" }
 nalgebra = { version = "0.32" }
 nix = { version = "0.27" }
 num-traits = { version = "0.2" }
+omniverse = { path = "omniverse" }
+omniverse_sys = { path = "omniverse_sys" }
 once_cell = { version = "1.18.0" }
+openusd = { path = "openusd" }
+openusd_sys = { path = "openusd_sys" }
 proc-macro2 = { version = "1" }
-pyo3 = { version = "0.19", features = ["anyhow", "auto-initialize"] }
+pyo3 = { version = "0.20", features = ["anyhow", "auto-initialize"] }
+pyo3_derive_more = { path = "pyo3_derive_more" }
+pyo3_macros_more = { path = "pyo3_macros_more" }
+python-config-rs = { version = "0.1" }
 quote = { version = "1" }
-r2r = { version = "0.7" }
+r2r = { version = "0.8" }
 reqwest = { version = "0.11" }
-rerun = { version = "0.8" }
+rerun = { version = "0.9" }
 semver = { version = "1" }
 serde = { version = "1.0", features = ["derive"] }
 sevenz-rust = { version = "0.5.2" }
+simforge = { path = "simforge" }
+simforge_assembly = { path = "simforge_assembly" }
+simforge_assets = { path = "simforge_assets" }
+simforge_derive = { path = "simforge_derive" }
+simforge_envs = { path = "simforge_envs" }
+simforge_format = { path = "simforge_format" }
 syn = { version = "2" }
 tempfile = { version = "3.6" }
 thiserror = { version = "1.0" }
 tokio = { version = "1.32" }
 urdf-rs = { version = "0.7" }
 walkdir = { version = "2" }
-which = { version = "4.4" }
-# zenoh = { version = "0.7.2-rc" }
+which = { version = "5.0" }
+zenoh = { git = "https://github.com/eclipse-zenoh/zenoh" }
 zip = { version = "0.6" }
 
+
 [patch.crates-io]
-# Until new version of autocxx is released (>0.26)
-# autocxx-engine = { git = "https://github.com/google/autocxx", branch = "main" }
-autocxx-engine = { path = "../autocxx/engine" }
-# Includes https://github.com/rust-lang/rust-bindgen/pull/2423
-bindgen = { path = "../rust-bindgen/bindgen" }
-# Includes https://github.com/rust-lang/rust-bindgen/pull/2423
-autocxx-bindgen = { path = "../autocxx-bindgen/bindgen" }
-# Additional changes to cxx
-cxx = { path = "../cxx" }
-cxx-gen = { path = "../cxx/gen/lib" }
-cxx-build = { path = "../cxx/gen/build" }
-# cxxbridge-cmd = { path = "../cxx/gen/cmd" }
+# # Until https://github.com/rust-lang/rust-bindgen/pull/2423 is merged into rust-bindgen
+# bindgen = { git = "https://github.com/Danielmelody/rust-bindgen", branch = "main" }
+# Until https://github.com/rust-lang/rust-bindgen/pull/2423 is merged into autocxx-bindgen
+autocxx-bindgen = { git = "https://github.com/AndrejOrsula/autocxx_bindgen", branch = "fix_union_template" }
+# Adds `use_cxx11_abi` feature that allows enabling/disabling CXX11 ABI during compilation (for C++ std::string compatibility)
+cxx = { git = "https://github.com/AndrejOrsula/cxx", branch = "dev_pxr" }
+# (ugly hack) Includes hardcoded allowlist for double underscore identifiers - __pxrReserved__ namespace
+cxx-gen = { git = "https://github.com/AndrejOrsula/cxx", branch = "dev_pxr" }
+# (ugly hack) Includes hardcoded allowlist for double underscore identifiers - __pxrReserved__ namespace
+autocxx-engine = { git = "https://github.com/AndrejOrsula/autocxx", branch = "dev_pxr" }

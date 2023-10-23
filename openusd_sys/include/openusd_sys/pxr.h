@@ -1,5 +1,6 @@
 #pragma once
 
+#include <pxr/pxr.h>
 #include <pxr/base/arch/align.h>
 #include <pxr/base/arch/api.h>
 #include <pxr/base/arch/attributes.h>
@@ -138,7 +139,6 @@
 #include <pxr/base/tf/instantiateType.h>
 #include <pxr/base/tf/iterator.h>
 #include <pxr/base/tf/mallocTag.h>
-
 #include <pxr/base/tf/notice.h>
 #include <pxr/base/tf/nullPtr.h>
 #include <pxr/base/tf/ostreamMethods.h>
@@ -147,10 +147,6 @@
 #include <pxr/base/tf/pointerAndBits.h>
 #include <pxr/base/tf/preprocessorUtils.h>
 #include <pxr/base/tf/preprocessorUtilsLite.h>
-// NOTE: Disabled [irrelevant] -> C++11 parsing is not relevant
-// #include <pxr/base/tf/pxrCLI11/CLI11.h>
-// NOTE: Disabled [irrelevant] -> low-level expression parsing is not relevant
-// #include <pxr/base/tf/pxrPEGTL/pegtl.h>
 #include <pxr/base/tf/pxrTslRobinMap/robin_growth_policy.h>
 #include <pxr/base/tf/pxrTslRobinMap/robin_hash.h>
 #include <pxr/base/tf/pxrTslRobinMap/robin_map.h>
@@ -162,18 +158,18 @@
 #include <pxr/base/tf/refCount.h>
 #include <pxr/base/tf/refPtr.h>
 #include <pxr/base/tf/refPtrTracker.h>
-#include <pxr/base/tf/regTest.h>
 #include <pxr/base/tf/registryManager.h>
+#include <pxr/base/tf/regTest.h>
 #include <pxr/base/tf/safeOutputFile.h>
 #include <pxr/base/tf/safeTypeCompare.h>
-#include <pxr/base/tf/scopeDescription.h>
 #include <pxr/base/tf/scoped.h>
+#include <pxr/base/tf/scopeDescription.h>
 #include <pxr/base/tf/setenv.h>
 #include <pxr/base/tf/singleton.h>
 #include <pxr/base/tf/smallVector.h>
 #include <pxr/base/tf/span.h>
-#include <pxr/base/tf/stackTrace.h>
 #include <pxr/base/tf/stacked.h>
+#include <pxr/base/tf/stackTrace.h>
 #include <pxr/base/tf/staticData.h>
 #include <pxr/base/tf/staticTokens.h>
 #include <pxr/base/tf/status.h>
@@ -183,11 +179,11 @@
 #include <pxr/base/tf/templateString.h>
 #include <pxr/base/tf/tf.h>
 #include <pxr/base/tf/token.h>
+#include <pxr/base/tf/type_Impl.h>
 #include <pxr/base/tf/type.h>
 #include <pxr/base/tf/typeFunctions.h>
 #include <pxr/base/tf/typeInfoMap.h>
 #include <pxr/base/tf/typeNotice.h>
-#include <pxr/base/tf/type_Impl.h>
 #include <pxr/base/tf/warning.h>
 #include <pxr/base/tf/weakBase.h>
 #include <pxr/base/tf/weakPtr.h>
@@ -240,8 +236,6 @@
 #include <pxr/base/work/threadLimits.h>
 #include <pxr/base/work/utils.h>
 #include <pxr/base/work/withScopedParallelism.h>
-
-#include <pxr/pxr.h>
 #include <pxr/usd/ar/api.h>
 #include <pxr/usd/ar/ar.h>
 #include <pxr/usd/ar/asset.h>
@@ -333,8 +327,8 @@
 #include <pxr/usd/sdf/listEditorProxy.h>
 #include <pxr/usd/sdf/listOp.h>
 #include <pxr/usd/sdf/listProxy.h>
-#include <pxr/usd/sdf/mapEditProxy.h>
 #include <pxr/usd/sdf/mapEditor.h>
+#include <pxr/usd/sdf/mapEditProxy.h>
 #include <pxr/usd/sdf/namespaceEdit.h>
 #include <pxr/usd/sdf/notice.h>
 #include <pxr/usd/sdf/path.h>
@@ -402,8 +396,8 @@
 #include <pxr/usd/usd/references.h>
 #include <pxr/usd/usd/relationship.h>
 #include <pxr/usd/usd/resolveInfo.h>
-#include <pxr/usd/usd/resolveTarget.h>
 #include <pxr/usd/usd/resolver.h>
+#include <pxr/usd/usd/resolveTarget.h>
 #include <pxr/usd/usd/schemaBase.h>
 #include <pxr/usd/usd/schemaRegistry.h>
 #include <pxr/usd/usd/specializes.h>
@@ -415,9 +409,9 @@
 #include <pxr/usd/usd/timeCode.h>
 #include <pxr/usd/usd/tokens.h>
 #include <pxr/usd/usd/typed.h>
-#include <pxr/usd/usd/usdFileFormat.h>
 #include <pxr/usd/usd/usdaFileFormat.h>
 #include <pxr/usd/usd/usdcFileFormat.h>
+#include <pxr/usd/usd/usdFileFormat.h>
 #include <pxr/usd/usd/usdzFileFormat.h>
 #include <pxr/usd/usd/variantSets.h>
 #include <pxr/usd/usd/zipFile.h>
@@ -455,10 +449,10 @@
 #include <pxr/usd/usdGeom/tokens.h>
 #include <pxr/usd/usdGeom/visibilityAPI.h>
 #include <pxr/usd/usdGeom/xform.h>
+#include <pxr/usd/usdGeom/xformable.h>
 #include <pxr/usd/usdGeom/xformCache.h>
 #include <pxr/usd/usdGeom/xformCommonAPI.h>
 #include <pxr/usd/usdGeom/xformOp.h>
-#include <pxr/usd/usdGeom/xformable.h>
 #include <pxr/usd/usdHydra/api.h>
 #include <pxr/usd/usdHydra/discoveryPlugin.h>
 #include <pxr/usd/usdHydra/generativeProceduralAPI.h>
@@ -500,8 +494,6 @@
 #include <pxr/usd/usdPhysics/joint.h>
 #include <pxr/usd/usdPhysics/limitAPI.h>
 #include <pxr/usd/usdPhysics/massAPI.h>
-// NOTE: Disabled [causes issues] -> functions defined here might cause problems for downstream crates
-// #include <pxr/usd/usdPhysics/massProperties.h>
 #include <pxr/usd/usdPhysics/materialAPI.h>
 #include <pxr/usd/usdPhysics/meshCollisionAPI.h>
 #include <pxr/usd/usdPhysics/metrics.h>
@@ -545,9 +537,9 @@
 #include <pxr/usd/usdShade/tokens.h>
 #include <pxr/usd/usdShade/types.h>
 #include <pxr/usd/usdShade/utils.h>
+#include <pxr/usd/usdSkel/animation.h>
 #include <pxr/usd/usdSkel/animMapper.h>
 #include <pxr/usd/usdSkel/animQuery.h>
-#include <pxr/usd/usdSkel/animation.h>
 #include <pxr/usd/usdSkel/api.h>
 #include <pxr/usd/usdSkel/bakeSkinning.h>
 #include <pxr/usd/usdSkel/binding.h>

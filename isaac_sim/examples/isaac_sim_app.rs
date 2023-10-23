@@ -2,7 +2,6 @@
 
 use autocxx::{cxx::let_cxx_string, prelude::UniquePtr, WithinBox};
 use isaac_sim::prelude::*;
-use moveit::DerefMove;
 use omniverse::pxr::{self, UsdStage};
 use openusd_sys::{make_string, pxr::Usd_PrimFlagsPredicate, ToCppString};
 use std::{
