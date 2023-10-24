@@ -196,7 +196,7 @@ pub fn apply_file_patches(
         })
         .map(|entry| entry.unwrap().path().to_path_buf())
         .try_for_each(|patch| {
-            // Get relative path of the patched file (relative to either the original or target directory)
+            // Get relative path of the patched file
             let patched_file_relative = patch
                 .canonicalize()
                 .unwrap()
@@ -224,9 +224,74 @@ pub fn apply_file_patches(
 pub fn apply_file_patches_in_place(
     patch_dir: impl AsRef<std::path::Path>,
     target_dir: impl AsRef<std::path::Path>,
+    copy_original: bool,
     rerun_if_patch_changed: bool,
 ) -> Result<(), std::io::Error> {
-    apply_file_patches(patch_dir, &target_dir, &target_dir, rerun_if_patch_changed)
+    let patch_dir = patch_dir.as_ref();
+    let target_dir = target_dir.as_ref();
+    // Iterate over all patch files
+    walkdir::WalkDir::new(patch_dir)
+        .into_iter()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .map(|entry| {
+                    entry.file_type().is_file()
+                        && entry
+                            .path()
+                            .extension()
+                            .unwrap_or_default()
+                            .to_str()
+                            .unwrap_or_default()
+                            .ends_with("patch")
+                })
+                .unwrap_or(false)
+        })
+        .map(|entry| entry.unwrap().path().to_path_buf())
+        .try_for_each(|patch| {
+            // Get relative path of the patched file
+            let patched_file_relative = patch
+                .canonicalize()
+                .unwrap()
+                .strip_prefix(patch_dir.canonicalize().unwrap().as_os_str())
+                .unwrap()
+                .with_file_name(
+                    patch
+                        .file_name()
+                        .unwrap()
+                        .to_str()
+                        .unwrap()
+                        .strip_suffix(".patch")
+                        .unwrap(),
+                );
+
+            // Get the path to the target file
+            let target_file = target_dir.join(&patched_file_relative);
+
+            // Determine the path to the original file (either the target file or a copy of it)
+            let original_file = if copy_original {
+                // If requested, create a copy of the target file and treat it as the original file
+                let original_file = target_file.with_extension(
+                    target_file
+                        .extension()
+                        .unwrap_or_default()
+                        .to_str()
+                        .unwrap_or_default()
+                        .to_owned()
+                        + ".original",
+                );
+                if !original_file.is_file() {
+                    std::fs::copy(&target_file, &original_file).unwrap();
+                }
+                original_file
+            } else {
+                // Otherwise, use the target file as the original file
+                target_file.clone()
+            };
+
+            // Apply the patch
+            apply_file_patch(&patch, &original_file, &target_file, rerun_if_patch_changed)
+        })
 }
 
 pub fn is_file_patch_applied(

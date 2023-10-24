@@ -36,12 +36,33 @@ python-config-rs = { workspace = true, optional = true }
 walkdir = { workspace = true }
 
 [features]
-# TODO: Consider removing "link_python" from default features
-default = ["link_python", "vendored"]
-link_python = ["python-config-rs"]
-monolithic_lib = []
-use_cxx11_abi = []
+# TODO: Consider removing some default features like "link_python" and "alembic"
+default = [
+    "vendored",
+
+    "alembic",
+    "draco",
+    "link_python",
+    "materialx",
+    "openvdb",
+    "usd_imaging",
+]
 vendored = []
+use_cxx11_abi = []
+monolithic_lib = []
+
+alembic = []
+draco = []
+embree = []
+hdf5 = []
+link_python = ["python-config-rs"]
+materialx = []
+opencolorio = []
+openimageio = []
+openvdb = []
+prman = []
+ptex = []
+usd_imaging = []
 
 [lib]
 name = "openusd_sys"

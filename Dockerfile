@@ -34,10 +34,14 @@ RUN apt-get update && \
     build-essential \
     ca-certificates \
     clang \
+    cmake \
     curl \
     git \
     gnupg \
-    nano && \
+    libssl-dev \
+    mold \
+    nano \
+    pkg-config && \
     rm -rf /var/lib/apt/lists/*
 
 ### Install GL requirements
@@ -70,7 +74,6 @@ RUN if [[ "${BUILD_PYTHON,,}" = true ]]; then \
     libpcap-dev \
     libreadline-dev \
     libsqlite3-dev \
-    libssl-dev \
     libtk8.6 && \
     rm -rf /var/lib/apt/lists/* && \
     curl --proto "=https" --tlsv1.2 -sSfL "https://www.python.org/ftp/python/${PYTHON_VERSION}/Python-${PYTHON_VERSION}.tar.xz" -o "${PYTHON_DL_PATH}" && \
@@ -102,13 +105,16 @@ COPY --from=isaac_sim /isaac-sim "${ISAAC_SIM_PATH}"
 COPY --from=isaac_sim /root/.nvidia-omniverse/config /root/.nvidia-omniverse/config
 COPY --from=isaac_sim /etc/vulkan/icd.d/nvidia_icd.json /etc/vulkan/icd.d/nvidia_icd.json
 RUN ISAAC_SIM_VERSION="$(cut -d'-' -f1 < "${ISAAC_SIM_PATH}/VERSION")" && \
+    CARB_APP_PATH="${ISAAC_SIM_PATH}/kit" && \
     echo -e "\n# Isaac Sim ${ISAAC_SIM_VERSION}" >> /entrypoint.bash && \
-    echo "export ISAAC_SIM_PATH=\"${ISAAC_SIM_PATH}\"" >> /entrypoint.bash && \
     echo "export ISAAC_SIM_VERSION=\"${ISAAC_SIM_VERSION}\"" >> /entrypoint.bash && \
-    echo "export CARB_APP_PATH=\"${ISAAC_SIM_PATH}/kit\"" >> /entrypoint.bash && \
+    echo "export ISAAC_SIM_PATH=\"${ISAAC_SIM_PATH}\"" >> /entrypoint.bash && \
+    echo "export CARB_APP_PATH=\"${CARB_APP_PATH}\"" >> /entrypoint.bash && \
     echo "export OMNI_SERVER=\"http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/${ISAAC_SIM_VERSION}\"" >> /entrypoint.bash && \
     echo "export PYTHONEXE=\"$(which python3)\"" >> /entrypoint.bash && \
-    echo "source \"${ISAAC_SIM_PATH}/setup_python_env.sh\" --" >> /entrypoint.bash
+    echo "export OMNI_KIT_ALLOW_ROOT=\"1\"" >> /entrypoint.bash
+# echo "source \"${CARB_APP_PATH}/setup_python_env.sh\" --" >> /entrypoint.bash && \
+# echo "source \"${ISAAC_SIM_PATH}/setup_python_env.sh\" --" >> /entrypoint.bash
 
 ### (Optional) Build OpenUSD
 ARG BUILD_OPENUSD=true
@@ -126,8 +132,8 @@ RUN if [[ "${BUILD_OPENUSD,,}" = true ]]; then \
     echo 'export LD_LIBRARY_PATH="${OPENUSD_PATH}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"' >> /entrypoint.bash && \
     apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
-    cmake \
-    libglib2.0-dev && \
+    libglib2.0-dev \
+    libtbb2-dev && \
     rm -rf /var/lib/apt/lists/* && \
     python -m pip install --no-cache-dir PyOpenGL==3.1.7 pyside6==6.6.0 && \
     curl --proto "=https" --tlsv1.2 -sSfL "https://github.com/PixarAnimationStudios/OpenUSD/archive/refs/tags/v${OPENUSD_VERSION}.tar.gz" -o "${OPENUSD_DL_PATH}" && \
@@ -139,155 +145,171 @@ RUN if [[ "${BUILD_OPENUSD,,}" = true ]]; then \
     fi && \
     rm /tmp/build_usd.py.patch && \
     python "${OPENUSD_SRC_DIR}/build_scripts/build_usd.py" \
-    --no-docs --no-tests --no-examples --no-tutorials --no-tools \
-    --use-cxx11-abi=0 \
-    --build-args=USD,"-DPXR_LIB_PREFIX=lib" \
-    # --build-variant=debug --prefer-safety-over-speed \
+    --build-shared \
     --build-variant=release --prefer-speed-over-safety \
+    --use-cxx11-abi=0 \
+    --build-args USD,"-DPXR_LIB_PREFIX=lib" \
+    --no-tests --no-examples --no-tutorials --no-tools --no-docs \
+    --usdview \
+    --python --no-debug-python \
+    --usd-imaging \
+    --no-ptex \
+    --openvdb \
+    --no-embree \
+    --no-prman \
+    --no-openimageio \
+    --no-opencolorio \
+    --alembic \
+    --no-hdf5 \
+    --draco \
+    --materialx \
     "${OPENUSD_INSTALL_DIR}" && \
     rm -rf "${OPENUSD_SRC_DIR}" "${OPENUSD_INSTALL_DIR}/src" ; \
     fi
 
-### (Optional) Install Blender Python module
-ARG INSTALL_BPY=true
-ARG BPY_VERSION="3.6.0"
-RUN if [[ "${INSTALL_BPY,,}" = true ]]; then \
-    apt-get update && \
-    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
-    libdbus-1-dev \
-    libsm6 \
-    libxcursor-dev \
-    libxi-dev \
-    libxinerama-dev \
-    libxkbcommon-dev \
-    libxrandr-dev \
-    libxxf86vm-dev && \
-    rm -rf /var/lib/apt/lists/* && \
-    python -m pip install --no-cache-dir bpy=="${BPY_VERSION}" ; \
-    fi
+# ### (Optional) Install Blender Python module
+# ARG INSTALL_BPY=true
+# ARG BPY_VERSION="3.6.0"
+# RUN if [[ "${INSTALL_BPY,,}" = true ]]; then \
+#     apt-get update && \
+#     DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
+#     libdbus-1-dev \
+#     libsm6 \
+#     libxcursor-dev \
+#     libxi-dev \
+#     libxinerama-dev \
+#     libxkbcommon-dev \
+#     libxrandr-dev \
+#     libxxf86vm-dev && \
+#     rm -rf /var/lib/apt/lists/* && \
+#     python -m pip install --no-cache-dir bpy=="${BPY_VERSION}" ; \
+#     fi
 
-### (Optional) Install Blender application
-ARG INSTALL_BLENDER=true
-ARG BLENDER_VERSION="${BPY_VERSION}"
-# hadolint ignore=SC2016
-RUN if [[ "${INSTALL_BLENDER,,}" = true ]]; then \
-    BLENDER_DL_PATH="/tmp/blender-${BLENDER_VERSION}.tar.xz" && \
-    BLENDER_INSTALL_DIR="${HOME}/blender" && \
-    echo -e "\n# Blender ${BLENDER_VERSION}" >> /entrypoint.bash && \
-    echo "export BLENDER_PATH=\"${BLENDER_INSTALL_DIR}\"" >> /entrypoint.bash && \
-    echo 'export PATH="${BLENDER_PATH}${PATH:+:${PATH}}"' >> /entrypoint.bash && \
-    apt-get update && \
-    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
-    libdbus-1-dev \
-    libsm6 \
-    libxcursor-dev \
-    libxi-dev \
-    libxinerama-dev \
-    libxkbcommon-dev \
-    libxrandr-dev \
-    libxxf86vm-dev && \
-    rm -rf /var/lib/apt/lists/* && \
-    curl --proto "=https" --tlsv1.2 -sSfL "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/blender-${BLENDER_VERSION}-linux-x64.tar.xz" -o "${BLENDER_DL_PATH}" && \
-    mkdir -p "${BLENDER_INSTALL_DIR}" && \
-    tar xf "${BLENDER_DL_PATH}" -C "${BLENDER_INSTALL_DIR}" --strip-components=1 && \
-    rm "${BLENDER_DL_PATH}" ; \
-    fi
+# ### (Optional) Install Blender application
+# ARG INSTALL_BLENDER=true
+# ARG BLENDER_VERSION="${BPY_VERSION}"
+# # hadolint ignore=SC2016
+# RUN if [[ "${INSTALL_BLENDER,,}" = true ]]; then \
+#     BLENDER_DL_PATH="/tmp/blender-${BLENDER_VERSION}.tar.xz" && \
+#     BLENDER_INSTALL_DIR="${HOME}/blender" && \
+#     echo -e "\n# Blender ${BLENDER_VERSION}" >> /entrypoint.bash && \
+#     echo "export BLENDER_PATH=\"${BLENDER_INSTALL_DIR}\"" >> /entrypoint.bash && \
+#     echo 'export PATH="${BLENDER_PATH}${PATH:+:${PATH}}"' >> /entrypoint.bash && \
+#     apt-get update && \
+#     DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
+#     libdbus-1-dev \
+#     libsm6 \
+#     libxcursor-dev \
+#     libxi-dev \
+#     libxinerama-dev \
+#     libxkbcommon-dev \
+#     libxrandr-dev \
+#     libxxf86vm-dev && \
+#     rm -rf /var/lib/apt/lists/* && \
+#     curl --proto "=https" --tlsv1.2 -sSfL "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/blender-${BLENDER_VERSION}-linux-x64.tar.xz" -o "${BLENDER_DL_PATH}" && \
+#     mkdir -p "${BLENDER_INSTALL_DIR}" && \
+#     tar xf "${BLENDER_DL_PATH}" -C "${BLENDER_INSTALL_DIR}" --strip-components=1 && \
+#     rm "${BLENDER_DL_PATH}" ; \
+#     fi
 
-### (Optional) Install MuJoCo
-ARG INSTALL_MUJOCO=true
-ARG MUJOCO_VERSION="3.0.0"
-# hadolint ignore=SC2016
-RUN if [[ "${INSTALL_MUJOCO,,}" = true ]]; then \
-    MUJOCO_DL_PATH="/tmp/mujoco-${MUJOCO_VERSION}.tar.xz" && \
-    MUJOCO_INSTALL_DIR="${HOME}/mujoco" && \
-    echo -e "\n# MuJoCo ${MUJOCO_VERSION}" >> /entrypoint.bash && \
-    echo "export MUJOCO_PATH=\"${MUJOCO_INSTALL_DIR}\"" >> /entrypoint.bash && \
-    echo 'export LD_LIBRARY_PATH="${MUJOCO_PATH}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"' >> /entrypoint.bash && \
-    curl --proto "=https" --tlsv1.2 -sSfL "https://github.com/google-deepmind/mujoco/releases/download/${MUJOCO_VERSION}/mujoco-${MUJOCO_VERSION}-linux-x86_64.tar.gz" -o "${MUJOCO_DL_PATH}" && \
-    mkdir -p "${MUJOCO_INSTALL_DIR}" && \
-    tar xf "${MUJOCO_DL_PATH}" -C "${MUJOCO_INSTALL_DIR}" --strip-components=1 && \
-    rm "${MUJOCO_DL_PATH}" ; \
-    fi
+# ### (Optional) Install MuJoCo
+# ARG INSTALL_MUJOCO=true
+# ARG MUJOCO_VERSION="3.0.0"
+# # hadolint ignore=SC2016
+# RUN if [[ "${INSTALL_MUJOCO,,}" = true ]]; then \
+#     MUJOCO_DL_PATH="/tmp/mujoco-${MUJOCO_VERSION}.tar.xz" && \
+#     MUJOCO_INSTALL_DIR="${HOME}/mujoco" && \
+#     echo -e "\n# MuJoCo ${MUJOCO_VERSION}" >> /entrypoint.bash && \
+#     echo "export MUJOCO_PATH=\"${MUJOCO_INSTALL_DIR}\"" >> /entrypoint.bash && \
+#     echo 'export LD_LIBRARY_PATH="${MUJOCO_PATH}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"' >> /entrypoint.bash && \
+#     curl --proto "=https" --tlsv1.2 -sSfL "https://github.com/google-deepmind/mujoco/releases/download/${MUJOCO_VERSION}/mujoco-${MUJOCO_VERSION}-linux-x86_64.tar.gz" -o "${MUJOCO_DL_PATH}" && \
+#     mkdir -p "${MUJOCO_INSTALL_DIR}" && \
+#     tar xf "${MUJOCO_DL_PATH}" -C "${MUJOCO_INSTALL_DIR}" --strip-components=1 && \
+#     rm "${MUJOCO_DL_PATH}" ; \
+#     fi
 
-### (Optional) Install or build Gazebo
-ARG INSTALL_GZ=true
-ARG BUILD_GZ=false
-ARG GZ_VERSION="harmonic"
-RUN if [[ "${INSTALL_GZ,,}" = true ]]; then \
-    echo -e "\n# Gazebo ${GZ_VERSION^}" >> /entrypoint.bash && \
-    echo "export GZ_VERSION=\"${GZ_VERSION}\"" >> /entrypoint.bash && \
-    curl --proto "=https" --tlsv1.2 -sSfL "https://packages.osrfoundation.org/gazebo.gpg" -o /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg && \
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(source /etc/os-release && echo "${UBUNTU_CODENAME}") main" > /etc/apt/sources.list.d/gazebo-stable.list && \
-    if [[ "${BUILD_GZ,,}" = true ]]; then \
-    GZ_DIR="${HOME}/gz" && \
-    GZ_SRC_DIR="${GZ_DIR}/src" && \
-    GZ_INSTALL_DIR="${GZ_DIR}/install" && \
-    GZ_LOG_DIR="${GZ_DIR}/log" && \
-    mkdir -p "${GZ_SRC_DIR}" && \
-    python -m pip install --no-cache-dir setuptools==59.8.0 && \
-    python -m pip install --no-cache-dir argcomplete==3.1.2 colcon-common-extensions==0.3.0 vcstool==0.3.0 && \
-    vcs import --shallow --input "https://raw.githubusercontent.com/gazebo-tooling/gazebodistro/master/collection-${GZ_VERSION}.yaml" "${GZ_SRC_DIR}" && \
-    apt-get update && \
-    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends $(sort -u $(find "${GZ_SRC_DIR}" -iname "packages-$(source /etc/os-release && echo "${UBUNTU_CODENAME}").apt" -o -iname "packages.apt" | grep -v "/\.git/") | sed "/gz\|sdf/d" | tr "\n" " ") && \
-    rm -rf /var/lib/apt/lists/* && \
-    cd "${GZ_DIR}" && \
-    colcon build --merge-install --symlink-install --cmake-args "-DCMAKE_BUILD_TYPE=Release" "-DBUILD_TESTING=OFF" && \
-    cd - && \
-    rm -rf "${GZ_LOG_DIR}" && \
-    echo "source \"${GZ_INSTALL_DIR}/setup.bash\" --" >> /entrypoint.bash ; \
-    else \
-    apt-get update && \
-    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends "gz-${GZ_VERSION}" && \
-    rm -rf /var/lib/apt/lists/* ; \
-    fi ; \
-    fi
+# ### (Optional) Install or build Gazebo
+# ARG INSTALL_GZ=true
+# ARG BUILD_GZ=false
+# ARG GZ_VERSION="harmonic"
+# RUN if [[ "${INSTALL_GZ,,}" = true ]]; then \
+#     echo -e "\n# Gazebo ${GZ_VERSION^}" >> /entrypoint.bash && \
+#     echo "export GZ_VERSION=\"${GZ_VERSION}\"" >> /entrypoint.bash && \
+#     curl --proto "=https" --tlsv1.2 -sSfL "https://packages.osrfoundation.org/gazebo.gpg" -o /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg && \
+#     echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(source /etc/os-release && echo "${UBUNTU_CODENAME}") main" > /etc/apt/sources.list.d/gazebo-stable.list && \
+#     if [[ "${BUILD_GZ,,}" = true ]]; then \
+#     GZ_DIR="${HOME}/gz" && \
+#     GZ_SRC_DIR="${GZ_DIR}/src" && \
+#     GZ_INSTALL_DIR="${GZ_DIR}/install" && \
+#     GZ_LOG_DIR="${GZ_DIR}/log" && \
+#     mkdir -p "${GZ_SRC_DIR}" && \
+#     python -m pip install --no-cache-dir setuptools==59.8.0 && \
+#     python -m pip install --no-cache-dir argcomplete==3.1.2 colcon-common-extensions==0.3.0 vcstool==0.3.0 && \
+#     vcs import --shallow --input "https://raw.githubusercontent.com/gazebo-tooling/gazebodistro/master/collection-${GZ_VERSION}.yaml" "${GZ_SRC_DIR}" && \
+#     apt-get update && \
+#     DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends $(sort -u $(find "${GZ_SRC_DIR}" -iname "packages-$(source /etc/os-release && echo "${UBUNTU_CODENAME}").apt" -o -iname "packages.apt" | grep -v "/\.git/") | sed "/gz\|sdf/d" | tr "\n" " ") && \
+#     rm -rf /var/lib/apt/lists/* && \
+#     cd "${GZ_DIR}" && \
+#     colcon build --merge-install --symlink-install --cmake-args "-DCMAKE_BUILD_TYPE=Release" "-DBUILD_TESTING=OFF" && \
+#     cd - && \
+#     rm -rf "${GZ_LOG_DIR}" && \
+#     echo "source \"${GZ_INSTALL_DIR}/setup.bash\" --" >> /entrypoint.bash ; \
+#     else \
+#     apt-get update && \
+#     DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends "gz-${GZ_VERSION}" && \
+#     rm -rf /var/lib/apt/lists/* ; \
+#     fi ; \
+#     fi
 
-### (Optional) Install or build ROS
-ARG INSTALL_ROS=true
-ARG BUILD_ROS=false
-ARG ROS_DISTRO="humble"
-RUN if [[ "${INSTALL_ROS,,}" = true ]]; then \
-    echo -e "\n# ROS ${ROS_DISTRO^}" >> /entrypoint.bash && \
-    curl --proto "=https" --tlsv1.2 -sSfL "https://raw.githubusercontent.com/ros/rosdistro/master/ros.key" -o /usr/share/keyrings/ros-archive-keyring.gpg && \
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] http://packages.ros.org/ros2/ubuntu $(source /etc/os-release && echo "${UBUNTU_CODENAME}") main" > /etc/apt/sources.list.d/ros2.list && \
-    if [[ "${BUILD_ROS,,}" = true ]]; then \
-    ROS_DIR="${HOME}/ros" && \
-    ROS_SRC_DIR="${ROS_DIR}/src" && \
-    ROS_INSTALL_DIR="${ROS_DIR}/install" && \
-    ROS_LOG_DIR="${ROS_DIR}/log" && \
-    mkdir -p "${ROS_SRC_DIR}" && \
-    python -m pip install --no-cache-dir setuptools==59.8.0 && \
-    python -m pip install --no-cache-dir argcomplete==3.1.2 colcon-common-extensions==0.3.0 vcstool==0.3.0 rosdep==0.22.2 && \
-    vcs import --shallow --input "https://raw.githubusercontent.com/ros2/ros2/${ROS_DISTRO}/ros2.repos" "${ROS_SRC_DIR}" ; \
-    rosdep init && \
-    apt-get update && \
-    rosdep update --rosdistro="${ROS_DISTRO}" && \
-    DEBIAN_FRONTEND=noninteractive rosdep install -y -r -i --rosdistro "${ROS_DISTRO}" --from-paths "${ROS_SRC_DIR}" --skip-keys "fastcdr rti-connext-dds-6.0.1 urdfdom_headers" && \
-    rm -rf /var/lib/apt/lists/* && \
-    cd "${ROS_DIR}" && \
-    colcon build --merge-install --symlink-install --cmake-args "-DCMAKE_BUILD_TYPE=Release" "-DBUILD_TESTING=OFF" && \
-    cd - && \
-    rm -rf "${ROS_LOG_DIR}" && \
-    echo "source \"${ROS_INSTALL_DIR}/setup.bash\" --" >> /entrypoint.bash ; \
-    else \
-    apt-get update && \
-    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends "ros-${ROS_DISTRO}-desktop" && \
-    rm -rf /var/lib/apt/lists/* && \
-    echo "source \"/opt/ros/${ROS_DISTRO}/setup.bash\" --" >> /entrypoint.bash ; \
-    fi ; \
-    fi
+# ### (Optional) Install or build ROS
+# ARG INSTALL_ROS=true
+# ARG BUILD_ROS=false
+# ARG ROS_DISTRO="humble"
+# RUN if [[ "${INSTALL_ROS,,}" = true ]]; then \
+#     echo -e "\n# ROS ${ROS_DISTRO^}" >> /entrypoint.bash && \
+#     curl --proto "=https" --tlsv1.2 -sSfL "https://raw.githubusercontent.com/ros/rosdistro/master/ros.key" -o /usr/share/keyrings/ros-archive-keyring.gpg && \
+#     echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] http://packages.ros.org/ros2/ubuntu $(source /etc/os-release && echo "${UBUNTU_CODENAME}") main" > /etc/apt/sources.list.d/ros2.list && \
+#     if [[ "${BUILD_ROS,,}" = true ]]; then \
+#     ROS_DIR="${HOME}/ros" && \
+#     ROS_SRC_DIR="${ROS_DIR}/src" && \
+#     ROS_INSTALL_DIR="${ROS_DIR}/install" && \
+#     ROS_LOG_DIR="${ROS_DIR}/log" && \
+#     mkdir -p "${ROS_SRC_DIR}" && \
+#     python -m pip install --no-cache-dir setuptools==59.8.0 && \
+#     python -m pip install --no-cache-dir argcomplete==3.1.2 colcon-common-extensions==0.3.0 vcstool==0.3.0 rosdep==0.22.2 && \
+#     vcs import --shallow --input "https://raw.githubusercontent.com/ros2/ros2/${ROS_DISTRO}/ros2.repos" "${ROS_SRC_DIR}" ; \
+#     rosdep init && \
+#     apt-get update && \
+#     rosdep update --rosdistro="${ROS_DISTRO}" && \
+#     DEBIAN_FRONTEND=noninteractive rosdep install -y -r -i --rosdistro "${ROS_DISTRO}" --from-paths "${ROS_SRC_DIR}" --skip-keys "fastcdr rti-connext-dds-6.0.1 urdfdom_headers" && \
+#     rm -rf /var/lib/apt/lists/* && \
+#     cd "${ROS_DIR}" && \
+#     colcon build --merge-install --symlink-install --cmake-args "-DCMAKE_BUILD_TYPE=Release" "-DBUILD_TESTING=OFF" && \
+#     cd - && \
+#     rm -rf "${ROS_LOG_DIR}" && \
+#     echo "source \"${ROS_INSTALL_DIR}/setup.bash\" --" >> /entrypoint.bash ; \
+#     else \
+#     apt-get update && \
+#     DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends "ros-${ROS_DISTRO}-desktop" && \
+#     rm -rf /var/lib/apt/lists/* && \
+#     echo "source \"/opt/ros/${ROS_DISTRO}/setup.bash\" --" >> /entrypoint.bash ; \
+#     fi ; \
+#     fi
 
 ### Install Rust
-ARG RUST_VERSION="1.73"
+# TODO: Use mold linker
+ARG RUST_VERSION="1.71"
 ENV CARGO_TARGET_DIR="${HOME}/ws_target"
 RUN curl --proto "=https" --tlsv1.2 -sSfL "https://sh.rustup.rs" | sh -s -- -y --default-toolchain "${RUST_VERSION}" --profile default && \
     echo -e "\n# Rust" >> /entrypoint.bash && \
-    echo "source \"${HOME}/.cargo/env\" --" >> /entrypoint.bash
+    echo "source \"${HOME}/.cargo/env\" --" >> /entrypoint.bash && \
+    echo "export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=\"${CC}\"" >> /entrypoint.bash && \
+    echo "export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=\"-Clink-arg=-fuse-ld=mold -Ctarget-cpu=native\"" >> /entrypoint.bash
 
-### Install Maturin
-ARG MATURIN_VERSION="^1.3"
-RUN source "/entrypoint.bash" -- && \
-    cargo install maturin --locked --version "${MATURIN_VERSION}"
+# ### Install Maturin
+# ARG MATURIN_VERSION="^1.3"
+# RUN source "/entrypoint.bash" -- && \
+#     cargo install maturin --locked --version "${MATURIN_VERSION}"
 
 ### Install dependencies for the project
 RUN apt-get update && \
@@ -300,9 +322,9 @@ RUN apt-get update && \
 COPY . "${WORKSPACE}"
 
 ### Build the project
-RUN source "/entrypoint.bash" -- && \
-    cargo build && \
-    cargo build --release
+# RUN source "/entrypoint.bash" -- && \
+#     cargo build && \
+#     cargo build --release
 # # hadolint ignore=DL3013,SC2102
 # RUN source "${HOME}/.cargo/env" -- && \
 #     python -m pip install --no-cache-dir "${WORKSPACE}"[test]

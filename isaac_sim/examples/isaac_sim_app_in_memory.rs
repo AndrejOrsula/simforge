@@ -15,6 +15,7 @@ fn main() {
     // Launch the simulation app
     let launch_config = omni::kit::AppDesc::builder()
         .experience(std::path::Path::new(
+            // "/root/ws/apps/omni.simforge.kit",
             "apps/omni.simforge.kit",
             // &carb_app_path().join("apps").join("omni.app.full.kit"),
         ))

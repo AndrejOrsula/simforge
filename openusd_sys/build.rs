@@ -1,9 +1,76 @@
 /// List of libraries to link against (`-l`)
 #[cfg(feature = "monolithic_lib")]
-const LINK_LIBS: [&str; 2] = ["tbb", "usd_ms"];
-#[cfg(not(feature = "monolithic_lib"))]
-const LINK_LIBS: [&str; 53] = [
+const LINK_LIBS: &[&str] = &[
+    // Dependencies
     "tbb",
+    "tbb_debug",
+    #[cfg(feature = "alembic")]
+    "Alembic",
+    #[cfg(feature = "draco")]
+    "draco",
+    #[cfg(feature = "draco")]
+    "dracodec",
+    #[cfg(feature = "draco")]
+    "dracoenc",
+    #[cfg(feature = "materialx")]
+    "MaterialXCore",
+    #[cfg(feature = "materialx")]
+    "MaterialXFormat",
+    #[cfg(feature = "materialx")]
+    "MaterialXGenGlsl",
+    #[cfg(feature = "materialx")]
+    "MaterialXGenMdl",
+    #[cfg(feature = "materialx")]
+    "MaterialXGenOsl",
+    #[cfg(feature = "materialx")]
+    "MaterialXGenShader",
+    #[cfg(feature = "materialx")]
+    "MaterialXRender",
+    #[cfg(feature = "materialx")]
+    "MaterialXRenderGlsl",
+    #[cfg(feature = "materialx")]
+    "MaterialXRenderHw",
+    #[cfg(feature = "materialx")]
+    "MaterialXRenderOsl",
+    #[cfg(feature = "openvdb")]
+    "openvdb",
+    // USD library (monolithic)
+    "usd_ms",
+];
+#[cfg(not(feature = "monolithic_lib"))]
+const LINK_LIBS: &[&str] = &[
+    // Dependencies
+    "tbb",
+    "tbb_debug",
+    #[cfg(feature = "alembic")]
+    "Alembic",
+    #[cfg(feature = "draco")]
+    "draco",
+    #[cfg(feature = "draco")]
+    "dracodec",
+    #[cfg(feature = "draco")]
+    "dracoenc",
+    #[cfg(feature = "materialx")]
+    "MaterialXCore",
+    #[cfg(feature = "materialx")]
+    "MaterialXFormat",
+    #[cfg(feature = "materialx")]
+    "MaterialXGenGlsl",
+    #[cfg(feature = "materialx")]
+    "MaterialXGenMdl",
+    #[cfg(feature = "materialx")]
+    "MaterialXGenOsl",
+    #[cfg(feature = "materialx")]
+    "MaterialXGenShader",
+    #[cfg(feature = "materialx")]
+    "MaterialXRender",
+    #[cfg(feature = "materialx")]
+    "MaterialXRenderGlsl",
+    #[cfg(feature = "materialx")]
+    "MaterialXRenderHw",
+    #[cfg(feature = "materialx")]
+    "MaterialXRenderOsl",
+    // OpenUSD libraries
     "ar",
     "arch",
     "cameraUtil",
@@ -24,8 +91,6 @@ const LINK_LIBS: [&str; 53] = [
     "js",
     "kind",
     "ndr",
-    "osdCPU",
-    "osdGPU",
     "pcp",
     "plug",
     "pxOsd",
@@ -56,17 +121,26 @@ const LINK_LIBS: [&str; 53] = [
     "usdVolImaging",
     "vt",
     "work",
+    // Extra OpenUSD libraries
+    #[cfg(feature = "materialx")]
+    "hdMtlx",
+    #[cfg(feature = "materialx")]
+    "usdBakeMtlx",
+    #[cfg(feature = "materialx")]
+    "usdMtlx",
+    #[cfg(feature = "openvdb")]
+    "hioOpenVDB",
 ];
 
 /// List of libraries that are not USD libraries (not prefixed with OPENUSD_LIB_PREFIX)
 #[cfg(not(feature = "monolithic_lib"))]
-const NON_USD_LINK_LIBS: [&str; 1] = ["tbb"];
+const NON_USD_LINK_LIBS: &[&str] = &["tbb"];
 
 /// List of link paths (`-L`), either absolute or relative to the OPENUSD_PATH
-const LINK_PATHS: [&str; 1] = ["lib"];
+const LINK_PATHS: &[&str] = &["lib"];
 
 /// List of include paths (`-I`), either absolute or relative to the OPENUSD_PATH
-const INCLUDE_PATHS: [&str; 1] = ["include"];
+const INCLUDE_PATHS: &[&str] = &["include"];
 
 /// Flag to enable C++11 ABI
 #[cfg(not(feature = "use_cxx11_abi"))]
@@ -328,7 +402,6 @@ mod vendored {
 
         // Skip download if the cache is valid and download is not forced
         if !force_download && cache_path.exists() {
-            eprintln!("EXIST");
             return Ok(cache_path);
         }
 
@@ -352,48 +425,99 @@ mod vendored {
         let openusd_src_path = openusd_extract_path.join(format!("OpenUSD-{openusd_version}"));
 
         // Apply compile-time patches
-        built_different::apply_file_patches_in_place("patches/src", &openusd_src_path, true)?;
+        built_different::apply_file_patches_in_place("patches/src", &openusd_src_path, true, true)?;
 
         // Locate the build script
         let build_script_path = openusd_src_path.join("build_scripts").join("build_usd.py");
 
-        // Determine extra build arguments
-        let mut extra_args: Vec<&str> = Vec::new();
-        // - Select debug or release build variant
+        // Configure additional build arguments
+        let mut extra_args: Vec<String> = Vec::new();
+
+        // Configure the prefix of the libraries (the default seems to be "libusd" for some reason)
+        extra_args.push("--build-args".to_string());
+        extra_args.push("USD,\"-DPXR_LIB_PREFIX=lib\"".to_string());
+
+        // Build as individual shared libraries or as a single monolithic library
+        #[cfg(not(feature = "monolithic_lib"))]
+        extra_args.push("--build-shared".to_string());
+        #[cfg(feature = "monolithic_lib")]
+        extra_args.push("--build-monolithic".to_string());
+
+        // Select debug or release build variant
         #[cfg(debug_assertions)]
         {
-            extra_args.push("--build-variant=debug"); // Alternative: --build-variant=relwithdebuginfo
-            extra_args.push("--prefer-safety-over-speed");
+            extra_args.push("--build-variant=debug".to_string()); // Alternative: --build-variant=relwithdebuginfo
+            extra_args.push("--prefer-safety-over-speed".to_string());
         }
         #[cfg(not(debug_assertions))]
         {
-            extra_args.push("--build-variant=release");
-            extra_args.push("--prefer-speed-over-safety");
+            extra_args.push("--build-variant=release".to_string());
+            extra_args.push("--prefer-speed-over-safety".to_string());
         }
-        // - Disable C++11 ABI on Linux if requested
-        #[cfg(all(target_family = "unix", not(feature = "use_cxx11_abi")))]
-        extra_args.push("--use-cxx11-abi=0");
-        // - Enable monolithic build if requested
-        #[cfg(feature = "monolithic_lib")]
-        extra_args.push("--build-monolithic");
 
-        // Configure the prefix of the libraries (the default seems to be "libusd" for some reason)
-        extra_args.push("--build-args=USD,\"-DPXR_LIB_PREFIX=lib\"");
+        // Enable/disable C++11 ABI on Linux
+        #[cfg(target_family = "unix")]
+        extra_args.push(format!("--use-cxx11-abi={}", super::USE_CXX11_ABI));
 
         // Compile OpenUSD
         let output = std::process::Command::new("python3")
             .arg(build_script_path)
             .args([
-                "--no-docs",
                 "--no-tests",
                 "--no-examples",
                 "--no-tutorials",
                 "--no-tools",
+                "--no-docs",
                 "--no-usdview",
                 #[cfg(feature = "link_python")]
                 "--python",
                 #[cfg(not(feature = "link_python"))]
                 "--no-python",
+                "--no-debug-python",
+                #[cfg(feature = "usd_imaging")]
+                "--usd-imaging",
+                #[cfg(not(feature = "usd_imaging"))]
+                "--no-usd-imaging",
+                #[cfg(feature = "ptex")]
+                "--ptex",
+                #[cfg(not(feature = "ptex"))]
+                "--no-ptex",
+                #[cfg(feature = "openvdb")]
+                "--openvdb",
+                #[cfg(not(feature = "openvdb"))]
+                "--no-openvdb",
+                #[cfg(feature = "embree")]
+                "--embree",
+                #[cfg(not(feature = "embree"))]
+                "--no-embree",
+                #[cfg(feature = "prman")]
+                "--prman",
+                #[cfg(not(feature = "prman"))]
+                "--no-prman",
+                #[cfg(feature = "openimageio")]
+                "--openimageio",
+                #[cfg(not(feature = "openimageio"))]
+                "--no-openimageio",
+                #[cfg(feature = "opencolorio")]
+                "--opencolorio",
+                #[cfg(not(feature = "opencolorio"))]
+                "--no-opencolorio",
+                #[cfg(feature = "alembic")]
+                "--alembic",
+                #[cfg(not(feature = "alembic"))]
+                "--no-alembic",
+                #[cfg(feature = "hdf5")]
+                "--hdf5",
+                #[cfg(not(feature = "hdf5"))]
+                "--no-hdf5",
+                #[cfg(feature = "draco")]
+                "--draco",
+                #[cfg(not(feature = "draco"))]
+                "--no-draco",
+                #[cfg(feature = "materialx")]
+                "--materialx",
+                #[cfg(not(feature = "materialx"))]
+                "--no-materialx",
             ])
             .args(extra_args)
             .arg(&openusd_install_path)
@@ -461,9 +585,8 @@ mod vendored {
 
 #[cfg(feature = "link_python")]
 mod link_python {
-
-    const LINK_LIBS_PYTHON_EXTRA: [&str; 1] =
-        ["boost_python${{PYTHON_VERSION_MAJOR}}${{PYTHON_VERSION_MINOR}}"];
+    const LINK_LIBS_PYTHON_EXTRA: &[&str] =
+        &["boost_python${{PYTHON_VERSION_MAJOR}}${{PYTHON_VERSION_MINOR}}"];
 
     pub fn link_libs() -> python_config::PyResult<Vec<String>> {
         let python_cfg = python_config::PythonConfig::new();
