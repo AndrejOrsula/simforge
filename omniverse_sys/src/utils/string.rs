@@ -25,13 +25,13 @@ pub fn to_cstring_array(
     ))
 }
 
-#[inline(always)]
-pub unsafe fn from_cstring_array_raw(data: *mut *mut c_char, count: usize) -> Vec<CString> {
-    from_raw_parts(data, count)
-        .iter()
-        .map(|s| CStr::from_ptr(*s).to_owned())
-        .collect()
-}
+// #[inline(always)]
+// pub unsafe fn from_cstring_array_raw(data: *mut *mut c_char, count: usize) -> Vec<CString> {
+//     from_raw_parts(data, count)
+//         .iter()
+//         .map(|s| CStr::from_ptr(*s).to_owned())
+//         .collect()
+// }
 
 #[inline(always)]
 pub unsafe fn from_cstring_array(

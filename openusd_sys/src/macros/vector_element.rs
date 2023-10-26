@@ -1,20 +1,4 @@
-// Declare external types for `ffi_autocxx` module (for types that autocxx cannot generate as of now)
-macro_rules! impl_extern_type {
-    ($([$kind:ident] $($(#[$($attr:tt)*])* $ty:path = $cxxpath:literal)*)*) => {
-        $($(
-            $(#[$($attr)*])*
-            unsafe impl cxx::ExternType for $ty {
-                #[allow(unused_attributes)]
-                #[doc(hidden)]
-                type Id = cxx::type_id!($cxxpath);
-                type Kind = cxx::kind::$kind;
-            }
-        )*)*
-    };
-}
-pub(crate) use impl_extern_type;
-
-// Implement VectorElement for a type (this should be done automatically by autocxx but it doesn't work for certain types - no idea why)
+/// Implement VectorElement for a type (this should be done automatically by autocxx but it doesn't work for certain types - no idea why)
 macro_rules! impl_vector_element {
     ([$kind:ident] $segment:expr, $name:expr, $ty:ty) => {
         cxx::const_assert_eq!(0, std::mem::size_of::<cxx::CxxVector<$ty>>());
@@ -84,13 +68,11 @@ macro_rules! impl_vector_element {
                 }
                 unsafe { __unique_ptr_drop(&mut repr) }
             }
-            $crate::macros::vector_element_by_value_methods!([$kind] $segment, $ty);
+            $crate::macros::impl_vector_element!(@inner [$kind] $segment, $ty);
         }
     };
-}
-macro_rules! vector_element_by_value_methods {
-    ([Opaque] $segment:expr, $ty:ty) => {};
-    ([Trivial] $segment:expr, $ty:ty) => {
+    (@inner [Opaque] $segment:expr, $ty:ty) => {};
+    (@inner [Trivial] $segment:expr, $ty:ty) => {
         unsafe fn __push_back(
             v: std::pin::Pin<&mut cxx::CxxVector<$ty>>,
             value: &mut std::mem::ManuallyDrop<$ty>,
@@ -119,55 +101,4 @@ macro_rules! vector_element_by_value_methods {
         }
     };
 }
-pub(crate) use {impl_vector_element, vector_element_by_value_methods};
-
-// Implement `as_deref` and `as_deref_mut` for a type that is a C++ pointer to a known C++ type
-// The `source_type` must implement `Deref`/`DerefMut` to the `target_type`
-macro_rules! impl_pinned_as_deref {
-    ($source_type:ty => $target_type:ty) => {
-        #[automatically_derived]
-        impl $source_type {
-            #[inline(always)]
-            pub fn as_deref<'a>(
-                self: &'a ::std::pin::Pin<Box<Self>>,
-            ) -> ::std::pin::Pin<&'a $target_type> {
-                self.as_ref().map_deref()
-            }
-
-            #[inline(always)]
-            pub fn map_deref<'a>(
-                self: ::std::pin::Pin<&'a Self>,
-            ) -> ::std::pin::Pin<&'a $target_type> {
-                unsafe { self.map_unchecked(|x| x.deref()) }
-            }
-        }
-    };
-    [$($source_type:ty => $target_type:ty),* $(,)?] => {
-        $($crate::macros::impl_pinned_as_deref!($source_type => $target_type);)*
-    };
-}
-macro_rules! impl_pinned_as_deref_mut {
-    ($source_type:ty => $target_type:ty) => {
-        $crate::macros::impl_pinned_as_deref!($source_type => $target_type);
-        #[automatically_derived]
-        impl $source_type {
-            #[inline(always)]
-            pub fn as_deref_mut<'a>(
-                self: &'a mut ::std::pin::Pin<Box<Self>>,
-            ) -> ::std::pin::Pin<&'a mut $target_type> {
-                self.as_mut().map_deref_mut()
-            }
-
-            #[inline(always)]
-            pub fn map_deref_mut<'a>(
-                self: ::std::pin::Pin<&'a mut Self>,
-            ) -> ::std::pin::Pin<&'a mut $target_type> {
-                unsafe { self.map_unchecked_mut(|x| x.deref_mut()) }
-            }
-        }
-    };
-    [$($source_type:ty => $target_type:ty),* $(,)?] => {
-        $($crate::macros::impl_pinned_as_deref_mut!($source_type => $target_type);)*
-    };
-}
-pub(crate) use {impl_pinned_as_deref, impl_pinned_as_deref_mut};
+pub(crate) use impl_vector_element;

@@ -5,7 +5,6 @@ use crate::{
     export::{BlendExport, BlendExporter},
     import::{BlendImport, BlendImporter},
     result::Result,
-    utils::requirements::verify_bpy_requirements,
 };
 use std::path::{Path, PathBuf};
 
@@ -61,7 +60,6 @@ impl BlendProject {
     /// Furthermore, exceptions from the Python API of Blender are propagated.
     pub fn empty() -> Result<Self> {
         Self::ensure_thread_safety()?;
-        verify_bpy_requirements()?;
 
         bpy::ops::wm::read_factory_settings(true)?;
 
@@ -84,7 +82,6 @@ impl BlendProject {
     /// Furthermore, exceptions from the Python API of Blender are propagated.
     pub fn open(&self, filepath: impl AsRef<Path>) -> Result<Self> {
         Self::ensure_thread_safety()?;
-        verify_bpy_requirements()?;
 
         let filepath = filepath.as_ref();
         if !filepath.is_file() {
@@ -221,7 +218,6 @@ impl Default for BlendProject {
     /// Furthermore, exceptions from the Python API of Blender are propagated.
     fn default() -> Self {
         Self::ensure_thread_safety().unwrap();
-        verify_bpy_requirements().unwrap();
 
         bpy::ops::wm::read_factory_settings(false).unwrap();
 

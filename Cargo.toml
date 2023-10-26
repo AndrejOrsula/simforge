@@ -1,7 +1,7 @@
 [workspace]
 members = [
-    # # Rust interface for Blender
-    # "blr",
+    # Rust interface for Blender
+    "blr",
     # More procedural macros for builder_dervice
     "builder_derive_more",
     # Utilities for build scripts
@@ -24,8 +24,8 @@ members = [
     "pyo3_macros_more",
     # # Core library
     # "simforge",
-    # # Simforge Assembly
-    # "simforge_assembly",
+    # Simforge Assembly
+    "simforge_assembly",
     # # Standard assets
     # "simforge_assets",
     # # CLI tool
@@ -57,21 +57,36 @@ version = "0.1.0"
 
 [workspace.dependencies]
 
+blr = { path = "blr" }
+builder_derive_more = { path = "builder_derive_more" }
+built_different = { path = "built_different" }
+isaac_sim = { path = "isaac_sim" }
+omniverse = { path = "omniverse" }
+omniverse_sys = { path = "omniverse_sys" }
+openusd = { path = "openusd" }
+openusd_sys = { path = "openusd_sys" }
+pyo3_derive_more = { path = "pyo3_derive_more" }
+pyo3_macros_more = { path = "pyo3_macros_more" }
+simforge = { path = "simforge" }
+simforge_assembly = { path = "simforge_assembly" }
+simforge_assets = { path = "simforge_assets" }
+simforge_derive = { path = "simforge_derive" }
+simforge_envs = { path = "simforge_envs" }
+simforge_format = { path = "simforge_format" }
+
 anyhow = { version = "1.0" }
 autocxx = { version = "0.26" }
 autocxx-build = { version = "0.26" }
 bevy = { version = "0.11" }
 bindgen = { version = "0.68" }
 blend = { version = "0.8" }
-blr = { path = "blr" }
-builder_derive_more = { path = "builder_derive_more" }
-built_different = { path = "built_different" }
-c_str_macro = { version = "1.0" }
 clap = { version = "4.3", features = ["derive"] }
 compress-tools = { version = "0.14" }
 cpp = { version = "0.5" }
 cpp_build = { version = "0.5" }
+ctor = { version = "0.2" }
 cxx = { version = "1.0", default_features = false, features = ["std", "c++17"] }
+cxxbridge-flags = { version = "1.0", default_features = false }
 cxx-build = { version = "1.0" }
 derive_builder = { version = "0.12" }
 derive_more = { version = "0.99" }
@@ -82,22 +97,18 @@ futures = { version = "0.3" }
 gltf = { version = "1.0" }
 gz = { version = "0.6" }
 half = { version = "2" }
-isaac_sim = { path = "isaac_sim" }
 itertools = { version = "0.11" }
 moveit = { version = "0.6" }
 mujoco-rust = { version = "0.0.6" }
 nalgebra = { version = "0.32" }
-nix = { version = "0.27" }
 num-traits = { version = "0.2" }
-omniverse = { path = "omniverse" }
-omniverse_sys = { path = "omniverse_sys" }
 once_cell = { version = "1.18.0" }
-openusd = { path = "openusd" }
-openusd_sys = { path = "openusd_sys" }
 proc-macro2 = { version = "1" }
-pyo3 = { version = "0.20", features = ["anyhow", "auto-initialize"] }
-pyo3_derive_more = { path = "pyo3_derive_more" }
-pyo3_macros_more = { path = "pyo3_macros_more" }
+pyo3 = { version = "0.20", features = [
+    "abi3-py310",
+    "anyhow",
+    "auto-initialize",
+] }
 python-config-rs = { version = "0.1" }
 quote = { version = "1" }
 r2r = { version = "0.8" }
@@ -105,13 +116,6 @@ reqwest = { version = "0.11" }
 rerun = { version = "0.9" }
 semver = { version = "1" }
 serde = { version = "1.0", features = ["derive"] }
-sevenz-rust = { version = "0.5.2" }
-simforge = { path = "simforge" }
-simforge_assembly = { path = "simforge_assembly" }
-simforge_assets = { path = "simforge_assets" }
-simforge_derive = { path = "simforge_derive" }
-simforge_envs = { path = "simforge_envs" }
-simforge_format = { path = "simforge_format" }
 syn = { version = "2" }
 tempfile = { version = "3.6" }
 thiserror = { version = "1.0" }

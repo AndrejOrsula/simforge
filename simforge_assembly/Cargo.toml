@@ -12,10 +12,19 @@ rust-version.workspace = true
 version.workspace = true
 
 [dependencies]
-simforge = { workspace = true }
-simforge_assets = { workspace = true }
+# simforge = { workspace = true }
+# simforge_assets = { workspace = true }
+
+# autocxx = { workspace = true }
+blr = { workspace = true }
+# isaac_sim = { workspace = true }
+# omniverse = { workspace = true }
 
 [lib]
 name = "simforge_assembly"
 path = "src/lib.rs"
 crate-type = ["rlib"]
+
+[[example]]
+name = "isaac_sim_with_blender"
+path = "examples/isaac_sim_with_blender.rs"

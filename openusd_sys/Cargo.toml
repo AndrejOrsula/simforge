@@ -15,7 +15,6 @@ links = "usd"
 [dependencies]
 autocxx = { workspace = true }
 builder_derive_more = { workspace = true }
-c_str_macro = { workspace = true }
 cpp = { workspace = true }
 cxx = { workspace = true }
 derive_builder = { workspace = true }

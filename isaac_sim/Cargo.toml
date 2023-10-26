@@ -14,18 +14,17 @@ version.workspace = true
 [dependencies]
 autocxx = { workspace = true }
 builder_derive_more = { workspace = true }
+ctor = { workspace = true }
 derive_builder = { workspace = true }
 derive_more = { workspace = true }
-nalgebra = { workspace = true }
-nix = { workspace = true }
 omniverse = { workspace = true }
+openusd = { workspace = true }
 pyo3 = { workspace = true }
 pyo3_derive_more = { workspace = true }
 pyo3_macros_more = { workspace = true }
 semver = { workspace = true }
 thiserror = { workspace = true }
 which = { workspace = true }
-openusd_sys = { workspace = true }
 
 [features]
 default = []
@@ -34,3 +33,15 @@ default = []
 name = "isaac_sim"
 path = "src/lib.rs"
 crate-type = ["rlib"]
+
+[[example]]
+name = "isaac_sim"
+path = "examples/isaac_sim.rs"
+
+[[example]]
+name = "isaac_sim_in_memory"
+path = "examples/isaac_sim_in_memory.rs"
+
+[[example]]
+name = "isaac_sim_new"
+path = "examples/isaac_sim_new.rs"

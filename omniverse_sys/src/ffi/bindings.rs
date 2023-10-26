@@ -23,20 +23,7 @@ pub(crate) mod ffi_bindgen {
     pub use root::*;
 
     // Declare external types for `ffi_autocxx` module (autocxx cannot generate these as of now)
-    macro_rules! impl_extern_type {
-        ($([$kind:ident] $($(#[$($attr:tt)*])* $ty:path = $cxxpath:literal)*)*) => {
-            $($(
-                $(#[$($attr)*])*
-                unsafe impl cxx::ExternType for $ty {
-                    #[allow(unused_attributes)]
-                    #[doc(hidden)]
-                    type Id = cxx::type_id!($cxxpath);
-                    type Kind = cxx::kind::$kind;
-                }
-            )*)*
-        };
-    }
-    impl_extern_type! {
+    crate::macros::impl_extern_type! {
         [Trivial]
         carb::PluginLoadingDesc = "carb::PluginLoadingDesc"
         omni::kit::AppDesc = "omni::kit::AppDesc"
@@ -54,35 +41,56 @@ include_cpp! {
 
     // Declare external types from `ffi_bindgen` module (autocxx cannot generate these as of now)
     // carb
-    extern_cpp_type!("carb::PluginLoadingDesc", crate::ffi_bindgen::carb::PluginLoadingDesc)
+    extern_cpp_type!("carb::PluginLoadingDesc", crate::ffi::bindings::ffi_bindgen::carb::PluginLoadingDesc)
     // omni::kit
-    extern_cpp_type!("omni::kit::AppDesc", crate::ffi_bindgen::omni::kit::AppDesc)
-    extern_cpp_type!("omni::kit::PlatformInfo", crate::ffi_bindgen::omni::kit::PlatformInfo)
-    extern_cpp_type!("omni::kit::RunLoop", crate::ffi_bindgen::omni::kit::RunLoop)
+    extern_cpp_type!("omni::kit::AppDesc", crate::ffi::bindings::ffi_bindgen::omni::kit::AppDesc)
+    extern_cpp_type!("omni::kit::PlatformInfo", crate::ffi::bindings::ffi_bindgen::omni::kit::PlatformInfo)
+    extern_cpp_type!("omni::kit::RunLoop", crate::ffi::bindings::ffi_bindgen::omni::kit::RunLoop)
 
     // Declate external types coming from other sys crates
-    // pxr from openusd
-    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStageRefPtr", openusd::pxr::UsdStageRefPtr)
-    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStageWeakPtr", openusd::pxr::UsdStageWeakPtr)
-    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfLayerRefPtr", openusd::pxr::SdfLayerRefPtr)
-    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfLayerHandle", openusd::pxr::SdfLayerHandle)
-    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStageCacheContext", openusd::pxr::UsdStageCacheContext)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfAttributeSpec", openusd::pxr::SdfAttributeSpec)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfFileFormat", openusd::pxr::SdfFileFormat)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfLayer", openusd::pxr::SdfLayer)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfLayerHandle", openusd::pxr::SdfLayerHandle)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfLayerRefPtr", openusd::pxr::SdfLayerRefPtr)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfPath", openusd::pxr::SdfPath)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfPropertySpec", openusd::pxr::SdfPropertySpec)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfRelationshipSpec", openusd::pxr::SdfRelationshipSpec)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::TfToken", openusd::pxr::TfToken)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::Usd_PrimFlagsPredicate", openusd::pxr::Usd_PrimFlagsPredicate)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdAttribute", openusd::pxr::UsdAttribute)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomBasisCurves", openusd::pxr::UsdGeomBasisCurves)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomCamera", openusd::pxr::UsdGeomCamera)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomCapsule", openusd::pxr::UsdGeomCapsule)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomCone", openusd::pxr::UsdGeomCone)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomCube", openusd::pxr::UsdGeomCube)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomCylinder", openusd::pxr::UsdGeomCylinder)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomGprim", openusd::pxr::UsdGeomGprim)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomImageable", openusd::pxr::UsdGeomImageable)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomMesh", openusd::pxr::UsdGeomMesh)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomNurbsCurves", openusd::pxr::UsdGeomNurbsCurves)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomNurbsPatch", openusd::pxr::UsdGeomNurbsPatch)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomPointInstancer", openusd::pxr::UsdGeomPointInstancer)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomPoints", openusd::pxr::UsdGeomPoints)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomSphere", openusd::pxr::UsdGeomSphere)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomXform", openusd::pxr::UsdGeomXform)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdGeomXformable", openusd::pxr::UsdGeomXformable)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdInherits", openusd::pxr::UsdInherits)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdNotice", openusd::pxr::UsdNotice)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdObject", openusd::pxr::UsdObject)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdPrim", openusd::pxr::UsdPrim)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdPrimRange_iterator", openusd::pxr::UsdPrimRange_iterator)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdPrimRange", openusd::pxr::UsdPrimRange)
-    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::Usd_PrimFlagsPredicate", openusd::pxr::Usd_PrimFlagsPredicate)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdProperty", openusd::pxr::UsdProperty)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdReferences", openusd::pxr::UsdReferences)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdRelationship", openusd::pxr::UsdRelationship)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdRelationship", openusd::pxr::UsdRelationship)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdSchemaBase", openusd::pxr::UsdSchemaBase)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStage", openusd::pxr::UsdStage)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStageCache", openusd::pxr::UsdStageCache)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStageCacheContext", openusd::pxr::UsdStageCacheContext)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStageRefPtr", openusd::pxr::UsdStageRefPtr)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStageWeakPtr", openusd::pxr::UsdStageWeakPtr)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdUtilsStageCache", openusd::pxr::UsdUtilsStageCache)
     extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdVariantSets", openusd::pxr::UsdVariantSets)
 

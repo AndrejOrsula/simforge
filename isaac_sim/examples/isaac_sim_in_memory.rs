@@ -1,9 +1,9 @@
 //! Run isaac_sim app.
 
 use autocxx::{cxx::let_cxx_string, prelude::UniquePtr, WithinBox};
-use isaac_sim::prelude::*;
+use isaac_sim::*;
 use omniverse::pxr::{self, UsdStage};
-use openusd_sys::{make_string, pxr::Usd_PrimFlagsPredicate, ToCppString};
+use openusd::{make_string, pxr::Usd_PrimFlagsPredicate, ToCppString};
 use std::{
     mem::{transmute, ManuallyDrop},
     ops::{Deref, DerefMut},
@@ -15,9 +15,9 @@ fn main() {
     // Launch the simulation app
     let launch_config = omni::kit::AppDesc::builder()
         .experience(std::path::Path::new(
-            // "/root/ws/apps/omni.simforge.kit",
-            "apps/omni.simforge.kit",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/apps/omni.simforge.kit"),
             // &carb_app_path().join("apps").join("omni.app.full.kit"),
+            // &isaac_sim_path().join("apps").join("omni.isaac.sim.kit"),
         ))
         .kit_args(
             omni::kit::AppDesc::kit_args_builder()
@@ -28,20 +28,15 @@ fn main() {
         .build()
         .unwrap();
     let mut app = SimulationApp::new(&launch_config).unwrap();
-
-    // // Load into cache
-    // let mut cache = pxr::UsdUtilsStageCache::get();
-
-    // let mut stages = cache.as_mut().GetAllStages();
-
     let mut context = omni::usd::UsdManager::create_context_default();
+
+    // Create a new stage
     let is_success = context.as_mut().newStage1();
     assert!(is_success);
-
     let mut stage = context.as_mut().getStage().within_box();
 
+    // Create World Xform
     context.as_mut().enableUsdLocking();
-
     let prim_path = std::mem::ManuallyDrop::new(pxr::SdfPath::try_from("/World").unwrap());
     let type_name = std::mem::ManuallyDrop::new(pxr::TfToken::try_from("Xform").unwrap());
     let prim = stage
@@ -50,20 +45,13 @@ fn main() {
         .within_box();
     stage.as_deref_mut().SetDefaultPrim(&prim);
     stage.as_deref_mut().Save();
-
     context.as_mut().disableUsdLocking();
 
     let mut counter: usize = 1;
     while app.is_running() {
         app.update();
 
-        // context.as_mut().saveStage1();
-
         context.as_mut().enableUsdLocking();
-
-        // let mut stage = cache.Find(&id).within_box();
-        // let mut stage = app.get_stage();
-
         if counter % 20 == 0 {
             let prim_path = std::mem::ManuallyDrop::new(
                 pxr::SdfPath::try_from(format!("/World/cube{counter}").as_str()).unwrap(),
@@ -77,19 +65,8 @@ fn main() {
             stage.as_deref_mut().Save();
         }
 
-        // let mut layer = stage.GetRootLayer();
-
         // Print all prims in the stage
         {
-            // let stage = app.get_stage();
-            // let stage: Pin<Box<pxr::UsdStageWeakPtr>> = stage.as_ref().deref().into();
-
-            // let mut primrange = pxr::UsdPrimRange::Stage(
-            //     unsafe { std::mem::transmute(&*stage) },
-            //     &pxr::Usd_PrimFlagsPredicate::new().within_box(),
-            // )
-            // .within_box();
-
             let mut primrange = pxr::UsdPrimRange::AllPrims(
                 &stage
                     .as_deref_mut()

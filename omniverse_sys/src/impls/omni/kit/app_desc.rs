@@ -1,4 +1,4 @@
-use crate::{omni, result::Result, utils::carb_app_path, OmniError};
+use crate::{carb_app_path, omni, result::Result, OmniverseSysError};
 use builder_derive_more::IntoBuilder;
 use derive_builder::Builder;
 use once_cell::sync::Lazy;
@@ -99,13 +99,13 @@ static DEFAULT_OPTIONS: Lazy<HashMap<String, String>> = Lazy::new(|| {
 impl AppDescBuilder {
     pub fn build(&self) -> Result<omni::kit::AppDesc> {
         if !self.carb_app_path.is_dir() {
-            return Err(OmniError::ValueError(format!(
-                "Carb app path is not a valid directory: {}",
+            return Err(OmniverseSysError::ValueError(format!(
+                "Carbonite path is not a valid directory: {}",
                 self.carb_app_path.display()
             )));
         }
         if !self.experience.is_file() {
-            return Err(OmniError::ValueError(format!(
+            return Err(OmniverseSysError::ValueError(format!(
                 "Experience path is not a valid file: {}",
                 self.experience.display()
             )));
@@ -196,7 +196,7 @@ impl AppDescBuilder {
 }
 
 #[derive(Debug, Clone, Builder, IntoBuilder)]
-#[builder(default, build_fn(error = "OmniError"))]
+#[builder(default, build_fn(error = "OmniverseSysError"))]
 pub struct KitArgs {
     allow_root: bool,
     clear_cache: bool,
@@ -224,7 +224,16 @@ impl Default for KitArgs {
             clear_data: false,
             disable_ext_startup: false,
             enable_exts: Vec::default(),
-            ext_folders: vec![carb_app_path.join("exts"), carb_app_path.join("apps")],
+            // ext_folders: vec![carb_app_path.join("exts"), carb_app_path.join("apps")],
+            ext_folders: vec![
+                // For Carbonite
+                carb_app_path.join("exts"),
+                carb_app_path.join("apps"),
+                // For Isaac Sim
+                // TODO: move to isaac_sim crate
+                carb_app_path.parent().unwrap().join("exts"),
+                carb_app_path.parent().unwrap().join("apps"),
+            ],
             ext_paths: Vec::default(),
             headless: false,
             merge_config: Vec::default(),

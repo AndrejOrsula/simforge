@@ -299,6 +299,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "327762f6e5a765692301e5bb513e0d9fef63be86bbc14528052b1cd3e6f03e07"
 
 [[package]]
+name = "blr"
+version = "0.1.0"
+dependencies = [
+ "builder_derive_more",
+ "ctor",
+ "derive_builder",
+ "derive_more",
+ "nalgebra",
+ "pyo3",
+ "pyo3_derive_more",
+ "pyo3_macros_more",
+ "semver 1.0.20",
+ "tempfile",
+ "thiserror",
+ "which 5.0.0",
+]
+
+[[package]]
 name = "builder_derive_more"
 version = "0.1.0"
 dependencies = [
@@ -353,12 +371,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2bd12c1caf447e69cd4528f47f94d203fd2582878ecb9e9465484c4148a8223"
 
 [[package]]
-name = "c_str_macro"
-version = "1.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6d44951c469019e225e7667d799052f67fb8ea358d086878f3582b39f0de5e5"
-
-[[package]]
 name = "cc"
 version = "1.0.83"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -395,9 +407,9 @@ dependencies = [
 
 [[package]]
 name = "clap"
-version = "4.4.6"
+version = "4.4.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d04704f56c2cde07f43e8e2c154b43f216dc5c92fc98ada720177362f953b956"
+checksum = "ac495e00dcec98c83465d5ad66c5c4fabd652fd6686e7c6269b117e729a6f17b"
 dependencies = [
  "clap_builder",
  "clap_derive",
@@ -405,9 +417,9 @@ dependencies = [
 
 [[package]]
 name = "clap_builder"
-version = "4.4.6"
+version = "4.4.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0e231faeaca65ebd1ea3c737966bf858971cd38c3849107aa3ea7de90a804e45"
+checksum = "c77ed9a32a62e6ca27175d00d29d05ca32e396ea1eb5fb01d8256b669cec7663"
 dependencies = [
  "anstream",
  "anstyle",
@@ -417,9 +429,9 @@ dependencies = [
 
 [[package]]
 name = "clap_derive"
-version = "4.4.2"
+version = "4.4.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0862016ff20d69b84ef8247369fabf5c008a7417002411897d40ee1f4532b873"
+checksum = "cf9804afaaf59a91e75b022a30fb7229a7901f60c755489cc61c9b423b836442"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -429,9 +441,9 @@ dependencies = [
 
 [[package]]
 name = "clap_lex"
-version = "0.5.1"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd7cc57abe963c6d3b9d8be5b06ba7c8957a930305ca90304f24ef040aa6f961"
+checksum = "702fc72eb24e5a1e48ce58027a675bc24edd52096d5397d4aea7c6dd9eca0bd1"
 
 [[package]]
 name = "codespan-reporting"
@@ -540,9 +552,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7a81dae078cea95a014a339291cec439d2f232ebe854a9d672b796c6afafa9b7"
 
 [[package]]
+name = "ctor"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37e366bff8cd32dd8754b0991fb66b279dc48f598c3a18914852a6673deef583"
+dependencies = [
+ "quote",
+ "syn 2.0.38",
+]
+
+[[package]]
 name = "cxx"
 version = "1.0.109"
-source = "git+https://github.com/AndrejOrsula/cxx?branch=dev_pxr#5fa07b3ca8d8223a372b4e453f262ab57223bd09"
+source = "git+https://github.com/AndrejOrsula/cxx?branch=dev_pxr#27ab96a2949bfca2eef0ba12a126d9898b75c181"
 dependencies = [
  "cc",
  "cxxbridge-flags",
@@ -568,7 +590,7 @@ dependencies = [
 [[package]]
 name = "cxx-gen"
 version = "0.7.109"
-source = "git+https://github.com/AndrejOrsula/cxx?branch=dev_pxr#5fa07b3ca8d8223a372b4e453f262ab57223bd09"
+source = "git+https://github.com/AndrejOrsula/cxx?branch=dev_pxr#27ab96a2949bfca2eef0ba12a126d9898b75c181"
 dependencies = [
  "codespan-reporting",
  "proc-macro2",
@@ -579,12 +601,12 @@ dependencies = [
 [[package]]
 name = "cxxbridge-flags"
 version = "1.0.109"
-source = "git+https://github.com/AndrejOrsula/cxx?branch=dev_pxr#5fa07b3ca8d8223a372b4e453f262ab57223bd09"
+source = "git+https://github.com/AndrejOrsula/cxx?branch=dev_pxr#27ab96a2949bfca2eef0ba12a126d9898b75c181"
 
 [[package]]
 name = "cxxbridge-macro"
 version = "1.0.109"
-source = "git+https://github.com/AndrejOrsula/cxx?branch=dev_pxr#5fa07b3ca8d8223a372b4e453f262ab57223bd09"
+source = "git+https://github.com/AndrejOrsula/cxx?branch=dev_pxr#27ab96a2949bfca2eef0ba12a126d9898b75c181"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -776,36 +798,36 @@ dependencies = [
 
 [[package]]
 name = "futures-channel"
-version = "0.3.28"
+version = "0.3.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "955518d47e09b25bbebc7a18df10b81f0c766eaf4c4f1cccef2fca5f2a4fb5f2"
+checksum = "ff4dd66668b557604244583e3e1e1eada8c5c2e96a6d0d6653ede395b78bbacb"
 dependencies = [
  "futures-core",
 ]
 
 [[package]]
 name = "futures-core"
-version = "0.3.28"
+version = "0.3.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4bca583b7e26f571124fe5b7561d49cb2868d79116cfa0eefce955557c6fee8c"
+checksum = "eb1d22c66e66d9d72e1758f0bd7d4fd0bee04cad842ee34587d68c07e45d088c"
 
 [[package]]
 name = "futures-sink"
-version = "0.3.28"
+version = "0.3.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f43be4fe21a13b9781a69afa4985b0f6ee0e1afab2c6f454a8cf30e2b2237b6e"
+checksum = "e36d3378ee38c2a36ad710c5d30c2911d752cb941c00c72dbabfb786a7970817"
 
 [[package]]
 name = "futures-task"
-version = "0.3.28"
+version = "0.3.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "76d3d132be6c0e6aa1534069c705a74a5997a356c0dc2f86a47765e5617c5b65"
+checksum = "efd193069b0ddadc69c46389b740bbccdd97203899b48d09c5f7969591d6bae2"
 
 [[package]]
 name = "futures-util"
-version = "0.3.28"
+version = "0.3.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "26b01e40b772d54cf6c6d721c1d1abd0647a0106a12ecaa1c186273392a69533"
+checksum = "a19526d624e703a3179b3d322efec918b6246ea0fa51d41124525f00f1cc8104"
 dependencies = [
  "futures-core",
  "futures-task",
@@ -1029,12 +1051,11 @@ version = "0.1.0"
 dependencies = [
  "autocxx",
  "builder_derive_more",
+ "ctor",
  "derive_builder",
  "derive_more",
- "nalgebra",
- "nix",
  "omniverse",
- "openusd_sys",
+ "openusd",
  "pyo3",
  "pyo3_derive_more",
  "pyo3_macros_more",
@@ -1270,17 +1291,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nix"
-version = "0.27.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2eb04e9c688eff1c89d72b407f168cf79bb9e867a9d3323ed6c01519eb9cc053"
-dependencies = [
- "bitflags 2.4.1",
- "cfg-if",
- "libc",
-]
-
-[[package]]
 name = "nom"
 version = "7.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1362,10 +1372,9 @@ dependencies = [
 name = "omniverse"
 version = "0.1.0"
 dependencies = [
- "builder_derive_more",
- "derive_builder",
- "derive_more",
+ "ctor",
  "omniverse_sys",
+ "semver 1.0.20",
  "thiserror",
 ]
 
@@ -1390,7 +1399,6 @@ dependencies = [
  "openusd",
  "openusd_sys",
  "python-config-rs",
- "semver 1.0.20",
  "thiserror",
  "walkdir",
 ]
@@ -1449,9 +1457,6 @@ dependencies = [
 name = "openusd"
 version = "0.1.0"
 dependencies = [
- "builder_derive_more",
- "derive_builder",
- "derive_more",
  "openusd_sys",
  "thiserror",
 ]
@@ -1465,7 +1470,6 @@ dependencies = [
  "autocxx-build",
  "builder_derive_more",
  "built_different",
- "c_str_macro",
  "cpp",
  "cpp_build",
  "cxx",
@@ -1930,18 +1934,18 @@ checksum = "388a1df253eca08550bef6c72392cfe7c30914bf41df5269b68cbd6ff8f570a3"
 
 [[package]]
 name = "serde"
-version = "1.0.189"
+version = "1.0.190"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8e422a44e74ad4001bdc8eede9a4570ab52f71190e9c076d14369f38b9200537"
+checksum = "91d3c334ca1ee894a2c6f6ad698fe8c435b76d504b13d436f0685d648d6d96f7"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.189"
+version = "1.0.190"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e48d1f918009ce3145511378cf68d613e3b3d9137d67272562080d68a2b32d5"
+checksum = "67c5609f394e5c2bd7fc51efda478004ea80ef42fee983d5c67a65e34f32c0e3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1988,6 +1992,13 @@ dependencies = [
  "num-traits",
  "paste",
  "wide",
+]
+
+[[package]]
+name = "simforge_assembly"
+version = "0.1.0"
+dependencies = [
+ "blr",
 ]
 
 [[package]]
@@ -2165,9 +2176,9 @@ dependencies = [
 
 [[package]]
 name = "tokio-util"
-version = "0.7.9"
+version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d68074620f57a0b21594d9735eb2e98ab38b17f80d3fcb189fca266771ca60d"
+checksum = "5419f34732d9eb6ee4c3578b7989078579b7f039cbbb9ca2c4da015749371e15"
 dependencies = [
  "bytes",
  "futures-core",

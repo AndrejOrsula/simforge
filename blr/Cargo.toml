@@ -13,6 +13,7 @@ version.workspace = true
 
 [dependencies]
 builder_derive_more = { workspace = true }
+ctor = { workspace = true }
 derive_builder = { workspace = true }
 derive_more = { workspace = true }
 nalgebra = { workspace = true }

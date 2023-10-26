@@ -22,7 +22,6 @@ derive_more = { workspace = true }
 moveit = { workspace = true }
 once_cell = { workspace = true }
 openusd = { workspace = true }
-semver = { workspace = true }
 thiserror = { workspace = true }
 
 [build-dependencies]

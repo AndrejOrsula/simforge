@@ -29,3 +29,9 @@ pub use utils::{
     result::{self, BlResult},
     thread_safety, version,
 };
+
+// TODO: Re-enable
+// #[ctor::ctor]
+// fn verify_requirements() {
+//     utils::requirements::verify_bpy_requirements().unwrap();
+// }

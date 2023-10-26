@@ -1,14 +1,14 @@
 mod ffi;
 mod impls;
-mod utils;
+mod macros;
+pub mod utils;
 
-pub(crate) use ffi::bindings::ffi_bindgen;
-pub use ffi::bindings::{carb, gpu, omni, rtx};
 pub use openusd::pxr;
+
+pub use ffi::bindings::{carb, gpu, omni, rtx};
+pub use ffi::bindings::{make_string, ToCppString};
 pub use utils::{
-    carb_app_path,
-    error::{self, OmniError},
-    requirements::verify_carb_app_requirements,
-    result::{self, OmniResult},
-    version::{carb_app_version_compiletime, carb_app_version_runtime},
+    error::{self, OmniverseSysError},
+    path::carb_app_path,
+    result::{self, OmniverseSysResult},
 };

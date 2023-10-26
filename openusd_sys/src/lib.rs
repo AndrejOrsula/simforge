@@ -1,13 +1,9 @@
 mod ffi;
-mod impls;
-mod utils;
+mod macros;
+pub mod utils;
 
-// pub(crate) use ffi::bindings::ffi_bindgen;
-pub use ffi::bindings::{make_string, ToCppString};
-pub use ffi::pxr;
-pub(crate) use utils::macros;
-pub use utils::{
-    error::{self, UsdError},
-    openusd_path,
-    result::{self, UsdResult},
+pub use ffi::{
+    bindings::{make_string, ToCppString},
+    pxr,
 };
+pub use utils::path::openusd_path;

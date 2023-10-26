@@ -1,5 +1,5 @@
 use crate::{
-    macros::{impl_extern_type, impl_pinned_as_deref_mut, impl_vector_element},
+    macros::{impl_extern_type, impl_pinned_deref_mut, impl_vector_element},
     pxr,
 };
 use cpp::{cpp, cpp_class};
@@ -9,10 +9,10 @@ use std::{
 };
 
 cpp_class!(
-    pub unsafe struct SdfLayerRefPtr as "pxr::SdfLayerRefPtr"
+    pub unsafe struct SdfLayerRefPtr as "pxrInternal_v0_22__pxrReserved__::SdfLayerRefPtr"
 );
 cpp_class!(
-    pub unsafe struct SdfLayerHandle as "pxr::SdfLayerHandle"
+    pub unsafe struct SdfLayerHandle as "pxrInternal_v0_22__pxrReserved__::SdfLayerHandle"
 );
 
 impl_extern_type! {
@@ -35,7 +35,7 @@ impl_vector_element!(
     pxr::SdfLayerHandle
 );
 
-impl_pinned_as_deref_mut![
+impl_pinned_deref_mut![
     pxr::SdfLayerRefPtr => pxr::SdfLayer,
     pxr::SdfLayerHandle => pxr::SdfLayer,
 ];
@@ -45,7 +45,7 @@ impl Deref for pxr::SdfLayerRefPtr {
 
     fn deref(&self) -> &Self::Target {
         let layer_ptr = unsafe {
-            cpp!([self as "const pxr::SdfLayerRefPtr *"] -> *const pxr::SdfLayer as "const pxr::SdfLayerRefPtr" {
+            cpp!([self as "const pxrInternal_v0_22__pxrReserved__::SdfLayerRefPtr *"] -> *const pxr::SdfLayer as "const pxrInternal_v0_22__pxrReserved__::SdfLayerRefPtr" {
                 return *self;
             })
         };
@@ -56,7 +56,7 @@ impl Deref for pxr::SdfLayerRefPtr {
 impl DerefMut for pxr::SdfLayerRefPtr {
     fn deref_mut(&mut self) -> &mut Self::Target {
         let layer_ptr = unsafe {
-            cpp!([self as "pxr::SdfLayerRefPtr *"] -> *mut pxr::SdfLayer as "pxr::SdfLayerRefPtr" {
+            cpp!([self as "pxrInternal_v0_22__pxrReserved__::SdfLayerRefPtr *"] -> *mut pxr::SdfLayer as "pxrInternal_v0_22__pxrReserved__::SdfLayerRefPtr" {
                 return *self;
             })
         };
@@ -70,7 +70,7 @@ impl Deref for pxr::SdfLayerHandle {
 
     fn deref(&self) -> &Self::Target {
         let layer_ptr = unsafe {
-            cpp!([self as "const pxr::SdfLayerHandle *"] -> *const pxr::SdfLayer as "const pxr::SdfLayerRefPtr" {
+            cpp!([self as "const pxrInternal_v0_22__pxrReserved__::SdfLayerHandle *"] -> *const pxr::SdfLayer as "const pxrInternal_v0_22__pxrReserved__::SdfLayerRefPtr" {
                 return *self;
             })
         };
@@ -81,7 +81,7 @@ impl Deref for pxr::SdfLayerHandle {
 impl DerefMut for pxr::SdfLayerHandle {
     fn deref_mut(&mut self) -> &mut Self::Target {
         let layer_ptr = unsafe {
-            cpp!([self as "pxr::SdfLayerHandle *"] -> *mut pxr::SdfLayer as "pxr::SdfLayerRefPtr" {
+            cpp!([self as "pxrInternal_v0_22__pxrReserved__::SdfLayerHandle *"] -> *mut pxr::SdfLayer as "pxrInternal_v0_22__pxrReserved__::SdfLayerRefPtr" {
                 return *self;
             })
         };
@@ -92,7 +92,7 @@ impl DerefMut for pxr::SdfLayerHandle {
 impl From<&pxr::SdfLayerHandle> for Pin<Box<pxr::SdfLayerRefPtr>> {
     fn from(value: &pxr::SdfLayerHandle) -> Self {
         let layer_ptr = unsafe {
-            cpp!([value as "const pxr::SdfLayerHandle *"] -> pxr::SdfLayerRefPtr as "pxr::SdfLayerRefPtr" {
+            cpp!([value as "const pxrInternal_v0_22__pxrReserved__::SdfLayerHandle *"] -> pxr::SdfLayerRefPtr as "pxrInternal_v0_22__pxrReserved__::SdfLayerRefPtr" {
                 return pxr::SdfLayerRefPtr(*value);
             })
         };
@@ -103,7 +103,7 @@ impl From<&pxr::SdfLayerHandle> for Pin<Box<pxr::SdfLayerRefPtr>> {
 impl From<&pxr::SdfLayerRefPtr> for Pin<Box<pxr::SdfLayerHandle>> {
     fn from(value: &pxr::SdfLayerRefPtr) -> Self {
         let layer_ptr = unsafe {
-            cpp!([value as "const pxr::SdfLayerRefPtr *"] -> pxr::SdfLayerHandle as "pxr::SdfLayerHandle" {
+            cpp!([value as "const pxrInternal_v0_22__pxrReserved__::SdfLayerRefPtr *"] -> pxr::SdfLayerHandle as "pxrInternal_v0_22__pxrReserved__::SdfLayerHandle" {
                 return pxr::SdfLayerHandle(*value);
             })
         };

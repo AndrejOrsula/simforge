@@ -3,7 +3,7 @@ use cpp::{cpp, cpp_class};
 use std::pin::Pin;
 
 cpp_class!(
-    pub unsafe struct UsdStageCacheContext as "pxr::UsdStageCacheContext"
+    pub unsafe struct UsdStageCacheContext as "pxrInternal_v0_22__pxrReserved__::UsdStageCacheContext"
 );
 
 crate::macros::impl_extern_type! {
@@ -21,7 +21,7 @@ crate::macros::impl_vector_element!(
 impl UsdStageCacheContext {
     pub fn new(cache: &pxr::UsdStageCache) -> Pin<Box<UsdStageCacheContext>> {
         let stage_cache_context = unsafe {
-            cpp!([cache as "pxr::UsdStageCache *"] -> UsdStageCacheContext as "pxr::UsdStageCacheContext" {
+            cpp!([cache as "pxrInternal_v0_22__pxrReserved__::UsdStageCache *"] -> UsdStageCacheContext as "pxrInternal_v0_22__pxrReserved__::UsdStageCacheContext" {
                 return pxr::UsdStageCacheContext(*cache);
             })
         };

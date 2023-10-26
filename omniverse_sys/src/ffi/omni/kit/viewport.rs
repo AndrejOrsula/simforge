@@ -1,4 +1,4 @@
-use crate::{omni, result::Result, OmniError};
+use crate::{omni, result::Result, OmniverseSysError};
 use cpp::cpp;
 use std::pin::Pin;
 
@@ -10,7 +10,7 @@ impl omni::kit::IViewport {
             })
         };
         if app_ptr.is_null() {
-            return Err(OmniError::InitializationError(
+            return Err(OmniverseSysError::InitializationError(
                 "Failed to acquire IViewport interface. Is the relevant plugin loaded?".to_string(),
             ));
         }

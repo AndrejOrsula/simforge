@@ -1,5 +1,5 @@
-/// Result wrapper for `OmniError`.
-pub type OmniResult<T> = std::result::Result<T, crate::OmniError>;
+/// Result wrapper for `OmniverseSysError`.
+pub type OmniverseSysResult<T> = std::result::Result<T, crate::OmniverseSysError>;
 
-/// Crate-local alias for `OmniResult`.
-pub(crate) type Result<T> = OmniResult<T>;
+/// Crate-local alias for `OmniverseSysResult`.
+pub(crate) type Result<T> = OmniverseSysResult<T>;

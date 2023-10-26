@@ -1,16 +1,14 @@
-use crate::{pxr, UsdError};
+use crate::pxr;
 use cpp::cpp;
 
-impl std::convert::TryFrom<&str> for pxr::SdfPath {
-    type Error = UsdError;
-
-    fn try_from(value: &str) -> std::result::Result<Self, Self::Error> {
+impl std::convert::From<&str> for pxr::SdfPath {
+    fn from(value: &str) -> Self {
         let value_str = std::ffi::CString::new(value).unwrap().into_raw() as *const _;
-        Ok(unsafe {
-            cpp!([value_str as "const char *"] -> pxr::SdfPath as "pxr::SdfPath" {
+        unsafe {
+            cpp!([value_str as "const char *"] -> pxr::SdfPath as "pxrInternal_v0_22__pxrReserved__::SdfPath" {
                 return pxr::SdfPath(std::string(value_str));
             })
-        })
+        }
     }
 }
 

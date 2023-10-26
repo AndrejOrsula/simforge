@@ -47,12 +47,6 @@ impl SimulationApp {
         Ok(app)
     }
 
-    // // TODO: See how to use async to interface with USD
-    // pub async fn create_new_stage_async(&self) -> bool {
-    //     let mut context = omni::usd::UsdContext::get_context("");
-    //     context.as_mut().newStage()
-    // }
-
     pub fn create_new_stage(&self) -> bool {
         let mut context = omni::usd::UsdManager::create_context_default();
         context.as_mut().newStage1()

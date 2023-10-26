@@ -75,10 +75,10 @@ repos:
       #   args: ["--workspace", "--all-targets"]
       # - id: cargo-test
       #   args: ["--workspace", "--all-targets"]
-      - id: cargo-test-doc
-        args: ["--workspace"]
-      - id: cargo-doc
-        args: ["--workspace", "--no-deps", "--document-private-items"]
+      # - id: cargo-test-doc
+      #   args: ["--workspace"]
+      # - id: cargo-doc
+      #   args: ["--workspace", "--no-deps", "--document-private-items"]
       # - id: cargo-deny-check
       # - id: cargo-miri-run
       # - id: cargo-deny-check

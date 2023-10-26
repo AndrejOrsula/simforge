@@ -1,4 +1,4 @@
-use crate::{omni, result::Result, OmniError};
+use crate::{omni, result::Result, OmniverseSysError};
 use cpp::cpp;
 use std::pin::Pin;
 
@@ -10,7 +10,7 @@ impl omni::kit::IApp {
             })
         };
         if app_ptr.is_null() {
-            return Err(OmniError::InitializationError(
+            return Err(OmniverseSysError::InitializationError(
                 "Failed to acquire IApp interface. Is `omni.kit.app.plugin` loaded?".to_string(),
             ));
         }
@@ -24,7 +24,7 @@ impl omni::kit::IApp {
             })
         };
         if app_ptr.is_null() {
-            return Err(OmniError::InitializationError(
+            return Err(OmniverseSysError::InitializationError(
                 "Failed to acquire an existing IApp interface. Remember to call `omni::kit::IApp::acquire_interface()` first.".to_string(),
             ));
         }

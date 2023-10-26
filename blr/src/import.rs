@@ -1,12 +1,6 @@
 //! Utilities for importing models and scenes.
 
-use crate::{
-    bpy,
-    enums::DirectionXYZ,
-    error::BlError,
-    macros::{enum_expand_inner_match, enum_wrap_inner_fn},
-    result::Result,
-};
+use crate::{bpy, enums::DirectionXYZ, error::BlError, macros::enum_wrap_inner_fn, result::Result};
 use builder_derive_more::IntoBuilder;
 use derive_builder::Builder;
 use pyo3::{

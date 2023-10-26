@@ -1,10 +1,6 @@
 use super::*;
 use crate::{
-    enums::ModifierType,
-    error::BlError,
-    macros::{enum_expand_inner_match, enum_wrap_inner_fn},
-    result::Result,
-    types::Object,
+    enums::ModifierType, error::BlError, macros::enum_wrap_inner_fn, result::Result, types::Object,
 };
 use derive_more::Display;
 use pyo3::{intern, PyResult, Python};
