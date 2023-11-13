@@ -25,6 +25,7 @@ pyo3_macros_more = { workspace = true }
 semver = { workspace = true }
 thiserror = { workspace = true }
 which = { workspace = true }
+rand = { workspace = true }
 
 [features]
 default = []

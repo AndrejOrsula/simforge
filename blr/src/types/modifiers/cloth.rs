@@ -1,4 +1,4 @@
-use super::ModifierImpl;
+use super::{ModifierImpl, ModifierType};
 use crate::types::BpyStruct;
 use derive_more::{Deref, DerefMut, Display};
 use pyo3::PyObject;
@@ -10,7 +10,9 @@ use pyo3_macros_more::bind_python;
 pub struct ClothModifier(PyObject);
 
 impl BpyStruct for ClothModifier {}
-impl ModifierImpl for ClothModifier {}
+impl ModifierImpl for ClothModifier {
+    const MODIFIER_TYPE: ModifierType = ModifierType::Cloth;
+}
 
 impl ClothModifier {
     bind_python! {}

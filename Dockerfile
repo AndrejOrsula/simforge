@@ -1,7 +1,7 @@
 ARG BASE_IMAGE_NAME="ubuntu"
 ARG BASE_IMAGE_TAG="jammy"
 ARG ISAAC_SIM_IMAGE_NAME="nvcr.io/nvidia/isaac-sim"
-ARG ISAAC_SIM_IMAGE_TAG="2023.1.0"
+ARG ISAAC_SIM_IMAGE_TAG="2023.1.0-hotfix.1"
 
 ### Isaac Sim image <https://catalog.ngc.nvidia.com/orgs/nvidia/containers/isaac-sim>
 FROM ${ISAAC_SIM_IMAGE_NAME}:${ISAAC_SIM_IMAGE_TAG} AS isaac_sim

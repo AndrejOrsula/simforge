@@ -34,3 +34,7 @@ tempfile = { workspace = true }
 name = "blr"
 path = "src/lib.rs"
 crate-type = ["rlib"]
+
+[[example]]
+name = "generate_peg_in_hole_modules"
+path = "examples/generate_peg_in_hole_modules.rs"

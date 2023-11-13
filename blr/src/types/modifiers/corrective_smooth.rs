@@ -1,4 +1,4 @@
-use super::ModifierImpl;
+use super::{ModifierImpl, ModifierType};
 use crate::types::BpyStruct;
 use derive_more::{Deref, DerefMut, Display};
 use pyo3::PyObject;
@@ -10,7 +10,9 @@ use pyo3_macros_more::bind_python;
 pub struct CorrectiveSmoothModifier(PyObject);
 
 impl BpyStruct for CorrectiveSmoothModifier {}
-impl ModifierImpl for CorrectiveSmoothModifier {}
+impl ModifierImpl for CorrectiveSmoothModifier {
+    const MODIFIER_TYPE: ModifierType = ModifierType::CorrectiveSmooth;
+}
 
 impl CorrectiveSmoothModifier {
     bind_python! {}

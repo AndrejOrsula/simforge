@@ -1,4 +1,4 @@
-use super::ModifierImpl;
+use super::{ModifierImpl, ModifierType};
 use crate::types::BpyStruct;
 use derive_more::{Deref, DerefMut, Display};
 use pyo3::PyObject;
@@ -10,7 +10,9 @@ use pyo3_macros_more::bind_python;
 pub struct BuildModifier(PyObject);
 
 impl BpyStruct for BuildModifier {}
-impl ModifierImpl for BuildModifier {}
+impl ModifierImpl for BuildModifier {
+    const MODIFIER_TYPE: ModifierType = ModifierType::Build;
+}
 
 impl BuildModifier {
     bind_python! {}

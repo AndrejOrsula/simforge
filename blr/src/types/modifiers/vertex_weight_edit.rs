@@ -1,4 +1,4 @@
-use super::ModifierImpl;
+use super::{ModifierImpl, ModifierType};
 use crate::types::BpyStruct;
 use derive_more::{Deref, DerefMut, Display};
 use pyo3::PyObject;
@@ -10,7 +10,9 @@ use pyo3_macros_more::bind_python;
 pub struct VertexWeightEditModifier(PyObject);
 
 impl BpyStruct for VertexWeightEditModifier {}
-impl ModifierImpl for VertexWeightEditModifier {}
+impl ModifierImpl for VertexWeightEditModifier {
+    const MODIFIER_TYPE: ModifierType = ModifierType::VertexWeightEdit;
+}
 
 impl VertexWeightEditModifier {
     bind_python! {}

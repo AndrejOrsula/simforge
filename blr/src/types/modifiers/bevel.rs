@@ -1,4 +1,4 @@
-use super::ModifierImpl;
+use super::{ModifierImpl, ModifierType};
 use crate::types::BpyStruct;
 use derive_more::{Deref, DerefMut, Display};
 use pyo3::PyObject;
@@ -10,7 +10,9 @@ use pyo3_macros_more::bind_python;
 pub struct BevelModifier(PyObject);
 
 impl BpyStruct for BevelModifier {}
-impl ModifierImpl for BevelModifier {}
+impl ModifierImpl for BevelModifier {
+    const MODIFIER_TYPE: ModifierType = ModifierType::Bevel;
+}
 
 impl BevelModifier {
     bind_python! {}

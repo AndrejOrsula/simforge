@@ -68,11 +68,11 @@ pub enum Modifier {
 }
 
 impl Modifier {
-    pub fn new(py: Python, object: Object, name: &str, r#type: ModifierType) -> Result<Self> {
+    pub fn new(py: Python, object: &Object, name: &str, r#type: ModifierType) -> Result<Self> {
         Ok(object.modifiers(py)?.new(py, name, r#type)?)
     }
 
-    pub fn remove(self, py: Python, object: Object) -> Result<()> {
+    pub fn remove(self, py: Python, object: &Object) -> Result<()> {
         Ok(object.modifiers(py)?.remove(py, self)?)
     }
 

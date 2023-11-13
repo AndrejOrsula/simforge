@@ -53,6 +53,21 @@ macro_rules! impl_try_from_object_for {
                 })
             }
         }
+
+        impl TryFrom<&Object> for $object_type {
+            type Error = BlError;
+
+            fn try_from(value: &Object) -> Result<Self> {
+                pyo3::Python::with_gil(|py| match value.object_type(py)? {
+                    $enum_variant => Ok(value.data(py)?.into()),
+                    incorrect_type => Err(BlError::TypeError(format!(
+                        "Blender object {name} is of type {incorrect_type}, but {correct_type} is expected",
+                        name = value.name(py)?,
+                        correct_type = $enum_variant,
+                    ))),
+                })
+            }
+        }
     };
 }
 impl_try_from_object_for!(ObjectType::Armature, Armature);

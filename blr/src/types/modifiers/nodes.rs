@@ -1,4 +1,4 @@
-use super::ModifierImpl;
+use super::{ModifierImpl, ModifierType};
 use crate::{
     bpy,
     enums::Dtype,
@@ -15,7 +15,9 @@ use pyo3_macros_more::bind_python;
 pub struct NodesModifier(PyObject);
 
 impl BpyStruct for NodesModifier {}
-impl ModifierImpl for NodesModifier {}
+impl ModifierImpl for NodesModifier {
+    const MODIFIER_TYPE: ModifierType = ModifierType::Nodes;
+}
 
 impl NodesModifier {
     pub fn set_node_group_to(&mut self, py: Python, node_tree: &str) -> Result<()> {

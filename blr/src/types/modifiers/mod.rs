@@ -127,11 +127,16 @@ pub trait ModifierImpl:
 where
     Modifier: TryInto<Self, Error = BlError>,
 {
-    fn new(py: Python, object: Object, name: &str, r#type: ModifierType) -> Result<Self> {
-        object.modifiers(py)?.new(py, name, r#type)?.try_into()
+    const MODIFIER_TYPE: ModifierType;
+
+    fn new(py: Python, object: &Object, name: &str) -> Result<Self> {
+        object
+            .modifiers(py)?
+            .new(py, name, Self::MODIFIER_TYPE)?
+            .try_into()
     }
 
-    fn remove(self, py: Python, object: Object) -> Result<()> {
+    fn remove(self, py: Python, object: &Object) -> Result<()> {
         Ok(object.modifiers(py)?.remove(py, self.into())?)
     }
 

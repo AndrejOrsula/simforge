@@ -122,6 +122,7 @@ thiserror = { version = "1.0" }
 tokio = { version = "1.32" }
 urdf-rs = { version = "0.7" }
 walkdir = { version = "2" }
+rand = { version = "0.8" }
 which = { version = "5.0" }
 zenoh = { git = "https://github.com/eclipse-zenoh/zenoh" }
 zip = { version = "0.6" }

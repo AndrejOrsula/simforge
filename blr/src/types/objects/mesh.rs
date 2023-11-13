@@ -17,7 +17,7 @@ pub struct Mesh(PyObject);
 impl BpyID for Mesh {}
 
 impl Mesh {
-    pub fn from_name(name: &str) -> Result<Self> {
+    pub fn try_from_name(name: &str) -> Result<Self> {
         Python::with_gil(|py| Ok(bpy::data::with_gil::meshes(py)?.get(py, name)?.into()))
     }
 

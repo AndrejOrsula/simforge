@@ -401,6 +401,32 @@ macro_rules! bind_python_self_callable {
     };
 }
 
+/// Write a test for the existence of Python getter.
+#[macro_export]
+macro_rules! test_bind_python_getter {
+    // Getter `mod.**.attr`
+    { $(#[$meta:meta])* $module:ident$(.$attr:ident)+ } => {
+        $crate::test_bind_python_getter! {
+            $(#[$meta])*
+            [$module]$(.$attr)+
+        }
+    };
+    // [deep import] Getter `[mod.submod.**].**.attr`
+    { $(#[$meta:meta])* [$module:expr]$(.$attr:ident)+ } => {
+        $(#[$meta])*
+        #[cfg(test)]
+        fn test_$fn_name() {
+            ::pyo3::Python::with_gil(|py| {
+                let mod_or_attr: &::pyo3::PyAny = ::pyo3::types::PyModule::import(py, ::pyo3::intern!(py, stringify!($module))).unwrap();
+                $(
+                assert!(mod_or_attr.hasattr(::pyo3::intern!(py, stringify!($attr))).unwrap())
+                let mod_or_attr = mod_or_attr.getattr(::pyo3::intern!(py, stringify!($attr))).unwrap();
+                )+
+            });
+        }
+    };
+}
+
 /// Bind a Python getter to a Rust function.
 #[macro_export]
 macro_rules! bind_python_getter {

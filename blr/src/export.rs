@@ -51,15 +51,18 @@ pub trait BlendExport: IntoPyDict + Sized {
         }
 
         match filepath.extension() {
-            Some(invalid_ext)
-                if invalid_ext.to_ascii_lowercase() != self.extension().to_lowercase().as_str() =>
+            Some(valid_extr)
+                if Self::EXTENSIONS
+                    .iter()
+                    .any(|ext| ext.eq_ignore_ascii_case(valid_extr.to_str().unwrap())) =>
             {
-                Err(BlError::ValueError(format!(
-                    "Invalid file extension (expected: '{expected_ext}', actual: '{invalid_ext}')",
-                    expected_ext = self.extension(),
-                    invalid_ext = invalid_ext.to_str().unwrap()
-                )))
+                Ok(filepath.into())
             }
+            Some(invalid_ext) => Err(BlError::ValueError(format!(
+                "Invalid file extension (expected: '{expected_ext}', actual: '{invalid_ext}')",
+                expected_ext = self.extension(),
+                invalid_ext = invalid_ext.to_str().unwrap()
+            ))),
             _ => Ok(filepath.with_extension(self.extension())),
         }
     }
@@ -812,7 +815,7 @@ impl Default for UsdExporter {
 }
 
 impl BlendExport for UsdExporter {
-    const EXTENSIONS: &'static [&'static str] = &["usdc"];
+    const EXTENSIONS: &'static [&'static str] = &["usd", "usda", "usdc", "usdz"];
 
     fn extension(&self) -> &str {
         Self::EXTENSIONS[0]

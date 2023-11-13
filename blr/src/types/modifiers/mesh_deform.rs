@@ -1,4 +1,4 @@
-use super::ModifierImpl;
+use super::{ModifierImpl, ModifierType};
 use crate::types::BpyStruct;
 use derive_more::{Deref, DerefMut, Display};
 use pyo3::PyObject;
@@ -10,7 +10,9 @@ use pyo3_macros_more::bind_python;
 pub struct MeshDeformModifier(PyObject);
 
 impl BpyStruct for MeshDeformModifier {}
-impl ModifierImpl for MeshDeformModifier {}
+impl ModifierImpl for MeshDeformModifier {
+    const MODIFIER_TYPE: ModifierType = ModifierType::MeshDeform;
+}
 
 impl MeshDeformModifier {
     bind_python! {}
