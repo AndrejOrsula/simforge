@@ -163,6 +163,7 @@ const INCLUDE_PATHS_CARB_APP: &[&str] = &[
     "dev/fabric/include",
     "dev/gsl/include",
     "dev/ogn/include",
+    "exts/usdrt.scenegraph/include",
 ];
 /// List of include paths (`-I`), either absolute or relative to the OPENUSD_PATH
 const INCLUDE_PATHS_OPENUSD: &[&str] = &["include"];
@@ -305,13 +306,13 @@ fn main() {
         .collect::<Vec<_>>();
 
     // Generate bindings with `bindgen`
-    bindings::generate_bindgen(include_paths.clone()).unwrap();
+    bindings::generate_bindgen(&include_paths).unwrap();
 
     // Generate bindings with `autocxx`
-    bindings::generate_autocxx(include_paths.clone()).unwrap();
+    bindings::generate_autocxx(&include_paths).unwrap();
 
     // Compile C++ code with `cpp`
-    bindings::compile_cpp(include_paths).unwrap();
+    bindings::compile_cpp(&include_paths).unwrap();
 }
 
 mod bindings {
@@ -424,27 +425,34 @@ mod vendored {
         let force_download = built_different::parse_bool_env("CARB_APP_DOWNLOAD_FORCE", false);
 
         // ENV: Determine the version of Carbonite to download
-        const DEFAULT_CARB_APP_DOWNLOAD_VERSION: &str = "105.1";
+        const DEFAULT_CARB_APP_DOWNLOAD_VERSION: &str =
+            "105.1+release.130815.04872a84.tc.linux-x86_64.release";
         println!("cargo:rerun-if-env-changed=CARB_APP_DOWNLOAD_VERSION");
-        let carb_app_version = std::env::var("CARB_APP_DOWNLOAD_VERSION")
+        let carb_app_version_full = std::env::var("CARB_APP_DOWNLOAD_VERSION")
             .unwrap_or_else(|_| DEFAULT_CARB_APP_DOWNLOAD_VERSION.to_string());
-
-        // ENV: Determine the version of Carbonite to download
-        const DEFAULT_CARB_APP_DOWNLOAD_BUILD_HASH: &str = "release.129498.98d86eae";
-        println!("cargo:rerun-if-env-changed=CARB_APP_DOWNLOAD_BUILD_HASH");
-        let carb_app_build_hash = std::env::var("CARB_APP_DOWNLOAD_BUILD_HASH")
-            .unwrap_or_else(|_| DEFAULT_CARB_APP_DOWNLOAD_BUILD_HASH.to_string());
+        let carb_app_version_short = format!(
+            "{}_{}",
+            carb_app_version_full
+                .split("+")
+                .next()
+                .unwrap_or(&carb_app_version_full),
+            if carb_app_version_full.contains("release") {
+                "release"
+            } else {
+                "debug"
+            }
+        );
 
         // ENV: Determine the URL from which download Carbonite
         // TODO: Find a better URL for downloading Carbonite
         const DEFAULT_CARB_APP_DOWNLOAD_URL: &str =
-        "https://d4i3qtqj3r0z5.cloudfront.net/kit-sdk%40${{VERSION}}%2B${{BUILD_HASH}}.tc.linux-x86_64.release.7z";
+            "https://d4i3qtqj3r0z5.cloudfront.net/kit-sdk%40${{VERSION}}.7z";
         println!("cargo:rerun-if-env-changed=CARB_APP_DOWNLOAD_URL");
         let download_url = std::env::var("CARB_APP_DOWNLOAD_URL")
             .unwrap_or_else(|_| DEFAULT_CARB_APP_DOWNLOAD_URL.to_string());
-        // Replace a potential version and build hash placeholders in the URL
-        let download_url = download_url.replace("${{VERSION}}", &carb_app_version);
-        let download_url = download_url.replace("${{BUILD_HASH}}", &carb_app_build_hash);
+        // Replace a potential version placeholder in the URL
+        let download_url =
+            download_url.replace("${{VERSION}}", &urlencoding::encode(&carb_app_version_full));
 
         // ENV: Determine whether to symlink or move the installation to the cache
         println!("cargo:rerun-if-env-changed=CARB_APP_DOWNLOAD_SYMLINK_CACHE");
@@ -452,7 +460,7 @@ mod vendored {
             built_different::parse_bool_env("CARB_APP_DOWNLOAD_SYMLINK_CACHE", true);
 
         // Determine the cache path based on the version of Carbonite
-        let cache_path = determine_cache_path_carb_app(&carb_app_version);
+        let cache_path = determine_cache_path_carb_app(&carb_app_version_short);
 
         // Make CARB_APP_PATH environment variable point to the cache (used for default location of Carbonite if CARB_APP_PATH is not set during runtime)
         println!(
@@ -468,7 +476,7 @@ mod vendored {
         // Determine the path where the Carbonite will be extracted
         let carb_app_path =
             std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_else(|| unreachable!()))
-                .join(format!("kit-sdk{carb_app_version}"));
+                .join(format!("kit-sdk{carb_app_version_short}"));
 
         // Download and uncompress
         built_different::download_and_uncompress(&download_url, &carb_app_path, force_download)?;

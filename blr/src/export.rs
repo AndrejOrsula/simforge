@@ -100,12 +100,8 @@ impl BlendExporter {
                     ext if GltfExporter::EXTENSIONS.contains(&ext) => Ok(Self::Gltf(match ext {
                         "gltf" => GltfExporter::builder()
                             .export_format("GLTF_EMBEDDED")
-                            .build()
-                            .unwrap(),
-                        "glb" => GltfExporter::builder()
-                            .export_format("GLB")
-                            .build()
-                            .unwrap(),
+                            .build(),
+                        "glb" => GltfExporter::builder().export_format("GLB").build(),
                         _ => unreachable!(),
                     })),
                     ext if ObjExporter::EXTENSIONS.contains(&ext) => {
@@ -155,7 +151,7 @@ impl BlendExporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.wm.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct AbcExporter {
     pub start: i32,
     pub end: i32,
@@ -189,6 +185,12 @@ pub struct AbcExporter {
     #[builder(setter(into))]
     pub evaluation_mode: String,
     pub init_scene_frame_range: bool,
+}
+
+impl AbcExporterBuilder {
+    pub fn build(&self) -> AbcExporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for AbcExporter {
@@ -241,7 +243,7 @@ impl BlendExport for AbcExporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.wm.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct DaeExporter {
     #[builder(setter(into))]
     pub prop_bc_export_ui_section: String,
@@ -280,6 +282,12 @@ pub struct DaeExporter {
     pub open_sim: bool,
     pub limit_precision: bool,
     pub keep_bind_info: bool,
+}
+
+impl DaeExporterBuilder {
+    pub fn build(&self) -> DaeExporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for DaeExporter {
@@ -335,7 +343,7 @@ impl BlendExport for DaeExporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.export_scene.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct FbxExporter {
     pub use_selection: bool,
     pub use_visible: bool,
@@ -382,6 +390,12 @@ pub struct FbxExporter {
     pub use_metadata: bool,
     pub axis_forward: DirectionXYZ,
     pub axis_up: DirectionXYZ,
+}
+
+impl FbxExporterBuilder {
+    pub fn build(&self) -> FbxExporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for FbxExporter {
@@ -450,7 +464,7 @@ impl BlendExport for FbxExporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.export_scene.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct GltfExporter {
     #[builder(setter(into))]
     pub export_import_convert_lighting_mode: String,
@@ -527,6 +541,12 @@ pub struct GltfExporter {
     pub export_lights: bool,
     pub export_nla_strips: bool,
     pub will_save_settings: bool,
+}
+
+impl GltfExporterBuilder {
+    pub fn build(&self) -> GltfExporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for GltfExporter {
@@ -617,7 +637,7 @@ impl BlendExport for GltfExporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.export_scene.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct ObjExporter {
     pub use_selection: bool,
     pub use_animation: bool,
@@ -640,6 +660,12 @@ pub struct ObjExporter {
     pub path_mode: String,
     pub axis_forward: DirectionXYZ,
     pub axis_up: DirectionXYZ,
+}
+
+impl ObjExporterBuilder {
+    pub fn build(&self) -> ObjExporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for ObjExporter {
@@ -683,7 +709,7 @@ impl BlendExport for ObjExporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.export_mesh.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct PlyExporter {
     pub use_ascii: bool,
     pub use_selection: bool,
@@ -694,6 +720,12 @@ pub struct PlyExporter {
     pub global_scale: f32,
     pub axis_forward: DirectionXYZ,
     pub axis_up: DirectionXYZ,
+}
+
+impl PlyExporterBuilder {
+    pub fn build(&self) -> PlyExporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for PlyExporter {
@@ -726,7 +758,7 @@ impl BlendExport for PlyExporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.export_mesh.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct StlExporter {
     pub use_selection: bool,
     pub global_scale: f32,
@@ -738,6 +770,12 @@ pub struct StlExporter {
     pub global_space: [[f32; 4]; 4],
     pub axis_forward: DirectionXYZ,
     pub axis_up: DirectionXYZ,
+}
+
+impl StlExporterBuilder {
+    pub fn build(&self) -> StlExporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for StlExporter {
@@ -775,7 +813,7 @@ impl BlendExport for StlExporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.wm.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct UsdExporter {
     pub selected_objects_only: bool,
     pub visible_objects_only: bool,
@@ -792,6 +830,12 @@ pub struct UsdExporter {
     pub overwrite_textures: bool,
     #[builder(setter(into))]
     pub root_prim_path: String,
+}
+
+impl UsdExporterBuilder {
+    pub fn build(&self) -> UsdExporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for UsdExporter {
@@ -828,7 +872,7 @@ impl BlendExport for UsdExporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.export_scene.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct X3dExporter {
     pub use_selection: bool,
     pub use_mesh_modifiers: bool,
@@ -843,6 +887,12 @@ pub struct X3dExporter {
     pub path_mode: String,
     pub axis_forward: DirectionXYZ,
     pub axis_up: DirectionXYZ,
+}
+
+impl X3dExporterBuilder {
+    pub fn build(&self) -> X3dExporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for X3dExporter {

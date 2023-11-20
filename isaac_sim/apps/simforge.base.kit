@@ -1,0 +1,177 @@
+[package]
+title = "SimForge App"
+description = "Base SimForge application"
+version = "0.1.0"
+keywords = ["experience", "app", "usd"]
+
+[dependencies]
+# The Main UI App
+"omni.kit.uiapp" = {}
+
+# PhysX
+"omni.physx.bundle" = {}
+# "omni.physx.tensors" = {}
+# "omni.physx.flatcache" = {}
+"omni.physx.zerogravity" = {}
+
+# Menus
+"omni.kit.menu.aov" = {}
+"omni.kit.menu.common" = {}
+"omni.kit.menu.create" = {}
+"omni.kit.menu.edit" = {}
+"omni.kit.menu.file" = {}
+"omni.kit.menu.utils" = {}
+
+# Windows
+"omni.kit.window.cursor" = {}
+"omni.kit.window.extensions" = {}
+"omni.kit.window.file" = {}
+"omni.kit.widget.live" = {}
+"omni.kit.window.property" = {}
+"omni.kit.window.stage" = {}
+"omni.kit.window.status_bar" = {}
+"omni.kit.window.title" = {}
+"omni.kit.window.toolbar" = {}
+
+# Dev windows
+"omni.kit.window.about" = {}
+"omni.kit.window.console" = {}
+"omni.kit.window.preferences" = {}
+"omni.kit.window.privacy" = {}
+"omni.kit.window.script_editor" = {}
+"omni.kit.window.stats" = {}
+"omni.kit.window.tests" = {}
+
+# Tools
+"omni.kit.tool.collect" = {}
+
+# Properties
+"omni.kit.property.bundle" = {}
+"omni.kit.property.tagging" = {}
+
+# Stage Templates
+"omni.kit.stage_templates" = {}
+
+# Viewport and Renderer
+"omni.kit.viewport.bundle" = {}
+"omni.kit.viewport.pxr" = {}
+"omni.kit.viewport.rtx" = {}
+
+# Rendering: Pixar Storm
+"omni.hydra.pxr" = {}
+"omni.hydra.pxr.settings" = {}
+
+# Rendering: RTX
+"omni.rtx.settings.core" = {}
+
+# Resource monitor
+"omni.resourcemonitor" = {}
+
+[settings]
+app.asyncRendering = false
+app.asyncRenderingLowLatency = false
+app.content.emptyStageOnStart = false
+app.extensions.registryEnabled = true
+app.extensions.skipPublishVerification = false
+app.fastShutdown = true
+app.file.ignoreUnsavedOnExit = true
+app.file.recentFiles = []
+app.hydra.aperture.conform = 4
+app.menu.compatibility_mode = false
+app.menu.legacy_mode = false
+app.name = "SimForge_OmniverseApp"
+app.omniverse.content_browser.options_menu.show_details = true
+app.omniverse.filepicker.options_menu.show_details = true
+app.primCreation.DefaultXformOpOrder = "xformOp:translate, xformOp:orient, xformOp:scale"
+app.primCreation.DefaultXformOpType = "Scale, Orient, Translate"
+app.primCreation.typedDefaults.camera.clippingRange = [0.01, 10000000.0]
+app.renderer.resolution.height = 720
+app.renderer.resolution.width = 1280
+app.renderer.skipWhileMinimized = false
+app.renderer.sleepMsOnFocus = 0
+app.renderer.sleepMsOutOfFocus = 0
+app.runLoops.main.rateLimitEnabled = true
+app.runLoops.main.rateLimitFrequency = 30
+app.runLoops.main.rateLimitUseBusyLoop = false
+app.runLoops.rendering_0.fillResolution = true
+app.settings.dev_build = false
+app.settings.flatCacheStageFrameHistoryCount = 3
+app.settings.persistent = true
+app.stage.instanceableOnCreatingReference = false
+app.stage.materialStrength = "weakerThanDescendants"
+app.stage.movePrimInPlace = false
+app.stage.upAxis = "Z"
+app.transform.gizmoUseSRT = true
+app.version = "0.1.0"
+app.viewport.camMoveVelocity = 0.05
+app.viewport.defaultCamPos.x = 5
+app.viewport.defaultCamPos.y = 5
+app.viewport.defaultCamPos.z = 5
+app.viewport.displayOptions = 31951
+app.viewport.gizmo.scale = 0.01
+app.viewport.grid.scale = 1.0
+app.viewport.pickingMode = "models"
+app.viewport.previewOnPeek = false
+app.viewport.snapToSurface = false
+app.window.title = "SimForge - Omniverse App"
+app.window.uiStyle = "NvidiaDark"
+crashreporter.data.experience = "simforge_omniverse"
+ngx.enabled = true
+omnigraph.disablePrimNodes = true
+omnigraph.updateToUsd = false
+omnigraph.useSchemaPrims = true
+physics.updateToUsd = true
+physics.updateVelocitiesToUsd = true
+physics.useFastCache = false
+physics.visualizationDisplayJoints = false
+renderer.active="pxr"
+renderer.enabled="iray,pxr,rtx"
+renderer.multiGpu.autoEnable = false
+renderer.multiGpu.enabled = false
+simulation.defaultMetersPerUnit = 1.0
+simulation.minFrameRate = 15
+
+exts."omni.kit.window.extensions".featuredExts = []
+exts."omni.kit.browser.asset".visible_after_startup = false
+exts."omni.kit.browser.material".enabled = false
+exts."omni.kit.menu.utils".logDeprecated = false
+exts."omni.kit.renderer.core".imgui.enableMips = true
+exts."omni.kit.tool.asset_importer".useNewFilePicker = true
+exts."omni.kit.tool.collect".useNewFilePicker = true
+exts."omni.kit.viewport.menubar.camera".expand = true
+exts."omni.kit.viewport.window".startup.windowName = "Viewport"
+exts."omni.kit.widget.cloud_share".require_access_code = false
+exts."omni.kit.widget.layers".useNewFilePicker = true
+exts."omni.kit.window.extensions".hideNonToggleableExts = true
+exts."omni.kit.window.extensions".showFeatureOnly = false
+exts."omni.kit.window.file".useNewFilePicker = true
+exts."omni.kit.window.material".load_after_startup = true
+exts."omni.kit.window.viewport".blockingGetViewportDrawable = false
+# exts."omni.kit.usd.layers".auto_reload_sublayers = true
+# exts."omni.kit.widget.stage".auto_reload_non_sublayers = true
+
+exts."omni.kit.browser.asset".folders = [
+    "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation",
+    "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/ArchVis/Commercial",
+    "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/ArchVis/Industrial",
+    "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/ArchVis/Residential",
+    "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/DigitalTwin/Assets/Warehouse/Equipment",
+    "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/DigitalTwin/Assets/Warehouse/Safety",
+    "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/DigitalTwin/Assets/Warehouse/Shipping",
+    "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/DigitalTwin/Assets/Warehouse/Storage",
+]
+exts."omni.kit.browser.material".folders = [
+    "Base::http://omniverse-content-production.s3-us-west-2.amazonaws.com/Materials/Base",
+    "vMaterials::http://omniverse-content-production.s3.us-west-2.amazonaws.com/Materials/vMaterials_2",
+    "Twinbru Fabrics::https://twinbru.s3.eu-west-1.amazonaws.com/omniverse/Twinbru Fabrics",
+]
+exts."omni.kit.browser.sample".folders = [
+    "http://omniverse-content-production.s3-us-west-2.amazonaws.com//Samples",
+]
+exts."omni.kit.browser.texture".folders = [
+    "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Vegetation",
+]
+exts."omni.kit.window.environment".folders = [
+    "https://omniverse-content-production.s3.us-west-2.amazonaws.com/Assets/Skies/2022_1/Skies",
+    "http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Scenes/Templates",
+]

@@ -1,9 +1,8 @@
-use crate::pxr;
 use cpp::{cpp, cpp_class};
 use std::pin::Pin;
 
 cpp_class!(
-    pub unsafe struct VtDictionary as "pxrInternal_v0_22__pxrReserved__::VtDictionary"
+    pub unsafe struct VtDictionary as "pxr::VtDictionary"
 );
 
 crate::macros::impl_extern_type! {
@@ -21,7 +20,7 @@ crate::macros::impl_vector_element!(
 impl VtDictionary {
     pub fn new() -> Pin<Box<VtDictionary>> {
         let stage_cache_context = unsafe {
-            cpp!([] -> VtDictionary as "pxrInternal_v0_22__pxrReserved__::VtDictionary" {
+            cpp!([] -> VtDictionary as "pxr::VtDictionary" {
                 return pxr::VtDictionary();
             })
         };
@@ -30,7 +29,7 @@ impl VtDictionary {
 
     pub fn with_capacity(capacity: usize) -> Pin<Box<VtDictionary>> {
         let stage_cache_context = unsafe {
-            cpp!([capacity as "size_t"] -> VtDictionary as "pxrInternal_v0_22__pxrReserved__::VtDictionary" {
+            cpp!([capacity as "size_t"] -> VtDictionary as "pxr::VtDictionary" {
                 return pxr::VtDictionary(capacity);
             })
         };

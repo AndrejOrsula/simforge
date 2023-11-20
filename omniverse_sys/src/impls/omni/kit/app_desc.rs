@@ -2,12 +2,7 @@ use crate::{carb_app_path, omni, result::Result, OmniverseSysError};
 use builder_derive_more::IntoBuilder;
 use derive_builder::Builder;
 use once_cell::sync::Lazy;
-use std::{
-    collections::HashMap,
-    env,
-    ffi::CString,
-    path::{Path, PathBuf},
-};
+use std::{collections::HashMap, env, ffi::CString, path::PathBuf};
 
 impl omni::kit::AppDesc {
     pub fn builder() -> AppDescBuilder {
@@ -19,16 +14,25 @@ impl omni::kit::AppDesc {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct AppDescBuilder {
+#[derive(Debug, Clone, Builder)]
+#[builder(
+    default,
+    name = "AppDescBuilder",
+    build_fn(private, name = "intermediate_build", error = "OmniverseSysError")
+)]
+pub struct AppDescBuilderInternal {
+    #[builder(setter(into))]
     carb_app_name: String,
+    #[builder(setter(into))]
     carb_app_path: PathBuf,
+    #[builder(setter(into))]
     experience: PathBuf,
     kit_args: KitArgs,
-    config: HashMap<String, String>,
+    #[builder(setter(each(name = "option", into)))]
+    options: HashMap<String, String>,
 }
 
-impl Default for AppDescBuilder {
+impl Default for AppDescBuilderInternal {
     fn default() -> Self {
         let carb_app_path = carb_app_path();
         Self {
@@ -42,7 +46,7 @@ impl Default for AppDescBuilder {
             carb_app_path: carb_app_path.clone(),
             experience: carb_app_path.join("apps").join("omni.app.full.kit"),
             kit_args: KitArgs::default(),
-            config: DEFAULT_OPTIONS.clone(),
+            options: DEFAULT_OPTIONS.clone(),
         }
     }
 }
@@ -98,35 +102,39 @@ static DEFAULT_OPTIONS: Lazy<HashMap<String, String>> = Lazy::new(|| {
 
 impl AppDescBuilder {
     pub fn build(&self) -> Result<omni::kit::AppDesc> {
-        if !self.carb_app_path.is_dir() {
+        let app_desc = self.intermediate_build().unwrap_or_else(|_| unreachable!());
+
+        if !app_desc.carb_app_path.is_dir() {
             return Err(OmniverseSysError::ValueError(format!(
                 "Carbonite path is not a valid directory: {}",
-                self.carb_app_path.display()
+                app_desc.carb_app_path.display()
             )));
         }
-        if !self.experience.is_file() {
+        if !app_desc.experience.is_file() {
             return Err(OmniverseSysError::ValueError(format!(
                 "Experience path is not a valid file: {}",
-                self.experience.display()
+                app_desc.experience.display()
             )));
         }
 
-        let carb_app_name_ptr = CString::new(self.carb_app_name.clone()).unwrap().into_raw();
-        let carb_app_path_ptr = CString::new(self.carb_app_path.to_str().unwrap())
+        let carb_app_name_ptr = CString::new(app_desc.carb_app_name.clone())
+            .unwrap()
+            .into_raw();
+        let carb_app_path_ptr = CString::new(app_desc.carb_app_path.to_str().unwrap())
             .unwrap()
             .into_raw();
 
         // let current_exe = env::current_exe().unwrap_or_default().display().to_string();
-        let experience = self.experience.display().to_string();
+        let experience = app_desc.experience.display().to_string();
 
         // Construct args
         let args1 = vec![
-            self.carb_app_path.join("kit").display().to_string(),
+            app_desc.carb_app_path.join("kit").display().to_string(),
             experience,
         ];
-        let args2 = self.kit_args.clone().into_args();
-        let args3 = self
-            .config
+        let args2 = app_desc.kit_args.clone().into_args();
+        let args3 = app_desc
+            .options
             .clone()
             .into_iter()
             .map(|(k, v)| format!("--{}={}", k, v))
@@ -158,60 +166,38 @@ impl AppDescBuilder {
             argv: argv_ptr,
         })
     }
-
-    pub fn carb_app_name(&mut self, carb_app_name: &str) -> &mut Self {
-        self.carb_app_name = carb_app_name.to_string();
-        self
-    }
-
-    pub fn carb_app_path(&mut self, carb_app_path: impl AsRef<Path>) -> &mut Self {
-        self.carb_app_path = carb_app_path.as_ref().to_path_buf();
-        self
-    }
-
-    pub fn experience(&mut self, experience: impl AsRef<Path>) -> &mut Self {
-        self.experience = experience.as_ref().to_path_buf();
-        self
-    }
-
-    pub fn kit_args(&mut self, kit_args: KitArgs) -> &mut Self {
-        self.kit_args = kit_args;
-        self
-    }
-
-    pub fn insert_option(&mut self, key: &str, value: &str) -> &mut Self {
-        self.config.insert(key.to_string(), value.to_string());
-        self
-    }
-
-    pub fn clear_options(&mut self) -> &mut Self {
-        self.config.clear();
-        self
-    }
-
-    pub fn default_options(&mut self) -> &mut Self {
-        self.config = DEFAULT_OPTIONS.clone();
-        self
-    }
 }
 
 #[derive(Debug, Clone, Builder, IntoBuilder)]
-#[builder(default, build_fn(error = "OmniverseSysError"))]
+#[builder(
+    default,
+    build_fn(private, name = "fallible_build", error = "OmniverseSysError")
+)]
 pub struct KitArgs {
     allow_root: bool,
     clear_cache: bool,
     clear_data: bool,
     disable_ext_startup: bool,
+    #[builder(setter(each(name = "enable_ext", into)))]
     enable_exts: Vec<String>,
+    #[builder(setter(each(name = "ext_folder", into)))]
     ext_folders: Vec<PathBuf>,
+    #[builder(setter(each(name = "ext_path", into)))]
     ext_paths: Vec<PathBuf>,
     headless: bool,
+    #[builder(setter(each(name = "merge_config_append", into)))]
     merge_config: Vec<PathBuf>,
     portable_root: Option<PathBuf>,
     portable: bool,
     reset_user: bool,
     verbose: bool,
     wait_debugger: bool,
+}
+
+impl KitArgsBuilder {
+    pub fn build(&self) -> KitArgs {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for KitArgs {
@@ -224,16 +210,7 @@ impl Default for KitArgs {
             clear_data: false,
             disable_ext_startup: false,
             enable_exts: Vec::default(),
-            // ext_folders: vec![carb_app_path.join("exts"), carb_app_path.join("apps")],
-            ext_folders: vec![
-                // For Carbonite
-                carb_app_path.join("exts"),
-                carb_app_path.join("apps"),
-                // For Isaac Sim
-                // TODO: move to isaac_sim crate
-                carb_app_path.parent().unwrap().join("exts"),
-                carb_app_path.parent().unwrap().join("apps"),
-            ],
+            ext_folders: vec![carb_app_path.join("apps"), carb_app_path.join("exts")],
             ext_paths: Vec::default(),
             headless: false,
             merge_config: Vec::default(),

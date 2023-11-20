@@ -21,8 +21,7 @@ fn main() {
         .kit_args(
             omni::kit::AppDesc::kit_args_builder()
                 .headless(false)
-                .build()
-                .unwrap(),
+                .build(),
         )
         .build()
         .unwrap();
@@ -180,11 +179,6 @@ fn main() {
 
         // let s= stage.as_mut();
 
-        // pxr::UsdStage::SetDefaultPrim(self: ::core::pin::Pin<&mut root::pxrInternal_v0_22::UsdStage>, prim);
-        // pxr::UsdStage::HasDefaultPrim(self: &root::pxrInternal_v0_22::UsdStage)
-        // pxr::UsdStage::SetDefaultPrim(self: ::core::pin::Pin<&mut root::pxrInternal_v0_22__pxrReserved__::UsdStage>, prim);
-        // pxr::UsdStage::HasDefaultPrim(self: &root::pxrInternal_v0_22__pxrReserved__::UsdStage)
-
         // stage.save();
 
         // pxr::UsdStage::define_prim3(
@@ -269,7 +263,7 @@ fn main() {
 
             let mut primrange = pxr::UsdPrimRange::Stage(
                 // unsafe { (std::mem::transmute(&*stage)) },
-                stage.deref().into(),
+                AsRef::as_ref(&stage),
                 &Usd_PrimFlagsPredicate::new().within_box(),
             )
             .within_box();
@@ -569,11 +563,6 @@ fn sim_app() {
         stage.as_deref_mut().Save();
 
         // let s= stage.as_mut();
-
-        // pxr::UsdStage::SetDefaultPrim(self: ::core::pin::Pin<&mut root::pxrInternal_v0_22::UsdStage>, prim);
-        // pxr::UsdStage::HasDefaultPrim(self: &root::pxrInternal_v0_22::UsdStage)
-        // pxr::UsdStage::SetDefaultPrim(self: ::core::pin::Pin<&mut root::pxrInternal_v0_22__pxrReserved__::UsdStage>, prim);
-        // pxr::UsdStage::HasDefaultPrim(self: &root::pxrInternal_v0_22__pxrReserved__::UsdStage)
 
         // stage.save();
 

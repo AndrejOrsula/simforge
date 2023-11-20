@@ -1,7 +1,7 @@
 // Re-export FFI bindings
 pub use openusd_sys::*;
 
-mod utils;
+pub mod utils;
 
 pub use utils::{
     error::{self, UsdError},

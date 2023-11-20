@@ -31,6 +31,7 @@ autocxx-build = { workspace = true }
 built_different = { workspace = true }
 cpp_build = { workspace = true }
 cxx-build = { workspace = true }
+openusd_build = { workspace = true }
 python-config-rs = { workspace = true, optional = true }
 walkdir = { workspace = true }
 

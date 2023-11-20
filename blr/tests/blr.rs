@@ -170,7 +170,7 @@ mod tests {
             macro_rules! test_with {
                 ($exporter:ty) => {
                     // Arrange
-                    let exporter = <$exporter>::builder().build()?;
+                    let exporter = <$exporter>::builder().build();
                     let ext = exporter.extension().to_string();
 
                     // Act

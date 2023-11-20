@@ -296,11 +296,14 @@ fn main() {
         .chain(link_python::include_paths().unwrap())
         .collect::<Vec<_>>();
 
-    // Generate bindings with `autocxx`
-    bindings::generate_autocxx(include_paths.clone()).unwrap();
+    // Expand macros to generate Rust code with `cpp` macros (workaround | `cpp!` macros cannot be nested)
+    bindings::expand_macros_cpp().unwrap();
 
     // Compile C++ code with `cpp`
-    bindings::compile_cpp(include_paths).unwrap();
+    bindings::compile_cpp(&include_paths).unwrap();
+
+    // Generate bindings with `autocxx`
+    bindings::generate_autocxx(&include_paths).unwrap();
 }
 
 /// Module that contains functions for generating bindings.
@@ -328,6 +331,17 @@ mod bindings {
             .define("_GLIBCXX_USE_CXX11_ABI", Some(super::USE_CXX11_ABI))
             .flag("-Wno-everything")
             .compile("openusd_sys_autocxx");
+        Ok(())
+    }
+
+    pub fn expand_macros_cpp() -> anyhow::Result<()> {
+        openusd_build::codegen::codegen_vt_value(
+            std::path::PathBuf::from("src")
+                .join("ffi")
+                .join("pxr")
+                .join("vt")
+                .join("value.rs"),
+        )?;
         Ok(())
     }
 

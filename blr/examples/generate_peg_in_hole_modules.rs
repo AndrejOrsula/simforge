@@ -30,7 +30,7 @@ fn main() {
             .set_input_attribute(py, "profile_p_circle", 0.25)
             .unwrap();
         modifier_module_peg
-            .set_input_attribute(py, "profile_n_vertices_circle", 12)
+            .set_input_attribute(py, "profile_n_vertices_circle", 16)
             .unwrap();
         modifier_module_peg
             .set_input_attribute(py, "radius_min", 0.025)
@@ -100,28 +100,28 @@ fn main() {
         modifier_module_hole
             .set_input_attribute(py, "hole_depth_factor_max", 0.8)
             .unwrap();
-        modifier_module_hole
-            .set_input_attribute(py, "hole_position_offset_min", [-0.025, -0.025, -0.025])
-            .unwrap();
-        modifier_module_hole
-            .set_input_attribute(py, "hole_position_offset_max", [0.025, 0.025, 0.025])
-            .unwrap();
-        modifier_module_hole
-            .set_input_attribute(
-                py,
-                "hole_orientation_offset_min",
-                [-PI / 6.0, -PI / 6.0, -PI],
-            )
-            .unwrap();
-        modifier_module_hole
-            .set_input_attribute(py, "hole_orientation_offset_max", [PI / 6.0, PI / 6.0, PI])
-            .unwrap();
-        modifier_module_hole
-            .set_input_attribute(py, "hole_insertion_angle_min", -PI)
-            .unwrap();
-        modifier_module_hole
-            .set_input_attribute(py, "hole_insertion_angle_max", PI)
-            .unwrap();
+        // modifier_module_hole
+        //     .set_input_attribute(py, "hole_position_offset_min", [-0.025, -0.025, -0.025])
+        //     .unwrap();
+        // modifier_module_hole
+        //     .set_input_attribute(py, "hole_position_offset_max", [0.025, 0.025, 0.025])
+        //     .unwrap();
+        // modifier_module_hole
+        //     .set_input_attribute(
+        //         py,
+        //         "hole_orientation_offset_min",
+        //         [-PI / 6.0, -PI / 6.0, -PI],
+        //     )
+        //     .unwrap();
+        // modifier_module_hole
+        //     .set_input_attribute(py, "hole_orientation_offset_max", [PI / 6.0, PI / 6.0, PI])
+        //     .unwrap();
+        // modifier_module_hole
+        //     .set_input_attribute(py, "hole_insertion_angle_min", -PI)
+        //     .unwrap();
+        // modifier_module_hole
+        //     .set_input_attribute(py, "hole_insertion_angle_max", PI)
+        //     .unwrap();
         modifier_module_hole
             .set_input_attribute(py, "hole_size_tolerance", 0.002)
             .unwrap();
@@ -160,8 +160,7 @@ fn main() {
                     blr::export::UsdExporterBuilder::default()
                         .selected_objects_only(false)
                         .root_prim_path("/module")
-                        .build()
-                        .unwrap(),
+                        .build(),
                     &mesh_path,
                 )
                 .unwrap();

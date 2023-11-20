@@ -1,0 +1,23 @@
+[package]
+name = "openusd_build"
+authors.workspace = true
+categories.workspace = true
+description.workspace = true
+edition.workspace = true
+keywords.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+anyhow = { workspace = true }
+regex = { workspace = true }
+which = { workspace = true }
+
+[lib]
+name = "openusd_build"
+path = "src/lib.rs"
+crate-type = ["rlib"]

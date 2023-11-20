@@ -173,9 +173,6 @@ fn main() {
 
 //         // let s= stage.as_mut();
 
-//         // pxr::UsdStage::SetDefaultPrim(self: ::core::pin::Pin<&mut root::pxrInternal_v0_22__pxrReserved__::UsdStage>, prim);
-//         // pxr::UsdStage::HasDefaultPrim(self: &root::pxrInternal_v0_22__pxrReserved__::UsdStage)
-
 //         // stage.save();
 
 //         // pxr::UsdStage::define_prim3(
@@ -560,9 +557,6 @@ fn main() {
 //         stage.as_deref_mut().Save();
 
 //         // let s= stage.as_mut();
-
-//         // pxr::UsdStage::SetDefaultPrim(self: ::core::pin::Pin<&mut root::pxrInternal_v0_22__pxrReserved__::UsdStage>, prim);
-//         // pxr::UsdStage::HasDefaultPrim(self: &root::pxrInternal_v0_22__pxrReserved__::UsdStage)
 
 //         // stage.save();
 

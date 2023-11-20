@@ -5,7 +5,7 @@ impl std::convert::From<&str> for pxr::SdfPath {
     fn from(value: &str) -> Self {
         let value_str = std::ffi::CString::new(value).unwrap().into_raw() as *const _;
         unsafe {
-            cpp!([value_str as "const char *"] -> pxr::SdfPath as "pxrInternal_v0_22__pxrReserved__::SdfPath" {
+            cpp!([value_str as "const char *"] -> pxr::SdfPath as "pxr::SdfPath" {
                 return pxr::SdfPath(std::string(value_str));
             })
         }

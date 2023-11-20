@@ -12,8 +12,7 @@ pub use utils::{
     result::{self, IsaacSimResult},
 };
 
-// TODO: Re-enable
-// #[ctor::ctor]
-// fn verify_requirements() {
-//     utils::requirements::verify_isaac_sim_requirements().unwrap();
-// }
+#[ctor::ctor]
+fn verify_requirements() {
+    utils::requirements::verify_isaac_sim_requirements().unwrap();
+}

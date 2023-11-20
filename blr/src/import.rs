@@ -119,13 +119,19 @@ impl BlendImporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.wm.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct AbcImporter {
     pub scale: f32,
     pub set_frame_range: bool,
     pub validate_meshes: bool,
     pub always_add_cache_reader: bool,
     pub is_sequence: bool,
+}
+
+impl AbcImporterBuilder {
+    pub fn build(&self) -> AbcImporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for AbcImporter {
@@ -150,7 +156,7 @@ impl BlendImport for AbcImporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.wm.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct DaeImporter {
     pub import_units: bool,
     pub custom_normals: bool,
@@ -159,6 +165,12 @@ pub struct DaeImporter {
     pub auto_connect: bool,
     pub min_chain_length: u32,
     pub keep_bind_info: bool,
+}
+
+impl DaeImporterBuilder {
+    pub fn build(&self) -> DaeImporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for DaeImporter {
@@ -185,7 +197,7 @@ impl BlendImport for DaeImporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.import_scene.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct FbxImporter {
     pub use_manual_orientation: bool,
     pub global_scale: f32,
@@ -209,6 +221,12 @@ pub struct FbxImporter {
     pub use_prepost_rot: bool,
     pub axis_forward: DirectionXYZ,
     pub axis_up: DirectionXYZ,
+}
+
+impl FbxImporterBuilder {
+    pub fn build(&self) -> FbxImporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for FbxImporter {
@@ -249,7 +267,7 @@ impl BlendImport for FbxImporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.import_scene.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct GltfImporter {
     #[builder(setter(into))]
     pub export_import_convert_lighting_mode: String,
@@ -260,6 +278,12 @@ pub struct GltfImporter {
     #[builder(setter(into))]
     pub bone_heuristic: String,
     pub guess_original_bind_pose: bool,
+}
+
+impl GltfImporterBuilder {
+    pub fn build(&self) -> GltfImporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for GltfImporter {
@@ -285,7 +309,7 @@ impl BlendImport for GltfImporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.import_scene.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct ObjImporter {
     pub global_scale: f32,
     pub clamp_size: f32,
@@ -295,6 +319,12 @@ pub struct ObjImporter {
     pub use_split_groups: bool,
     pub import_vertex_groups: bool,
     pub validate_meshes: bool,
+}
+
+impl ObjImporterBuilder {
+    pub fn build(&self) -> ObjImporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for ObjImporter {
@@ -322,7 +352,7 @@ impl BlendImport for ObjImporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.import_mesh.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict, Default)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct PlyImporter {}
 
 impl BlendImport for PlyImporter {
@@ -335,13 +365,19 @@ impl BlendImport for PlyImporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.import_mesh.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct StlImporter {
     pub global_scale: f32,
     pub use_scene_unit: bool,
     pub use_facet_normal: bool,
     pub axis_forward: DirectionXYZ,
     pub axis_up: DirectionXYZ,
+}
+
+impl StlImporterBuilder {
+    pub fn build(&self) -> StlImporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for StlImporter {
@@ -366,7 +402,7 @@ impl BlendImport for StlImporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.import_curve.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict, Default)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct SvgImporter {}
 
 impl BlendImport for SvgImporter {
@@ -379,7 +415,7 @@ impl BlendImport for SvgImporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.wm.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct UsdImporter {
     pub scale: f32,
     pub set_frame_range: bool,
@@ -413,6 +449,12 @@ pub struct UsdImporter {
     pub import_textures_dir: String,
     #[builder(setter(into))]
     pub tex_name_collision_mode: String,
+}
+
+impl UsdImporterBuilder {
+    pub fn build(&self) -> UsdImporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for UsdImporter {
@@ -459,10 +501,16 @@ impl BlendImport for UsdImporter {
 
 /// <https://docs.blender.org/api/latest/bpy.ops.import_scene.html>
 #[derive(Debug, Clone, Builder, IntoBuilder, StructIntoPyDict)]
-#[builder(default, build_fn(error = "BlError"))]
+#[builder(default, build_fn(private, name = "fallible_build", error = "BlError"))]
 pub struct X3dImporter {
     pub axis_forward: DirectionXYZ,
     pub axis_up: DirectionXYZ,
+}
+
+impl X3dImporterBuilder {
+    pub fn build(&self) -> X3dImporter {
+        self.fallible_build().unwrap_or_else(|_| unreachable!())
+    }
 }
 
 impl Default for X3dImporter {

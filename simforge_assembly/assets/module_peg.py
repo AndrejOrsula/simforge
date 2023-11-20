@@ -1,0 +1,843 @@
+# initialize assemblymodulepeg node group
+def assemblymodulepeg_node_group():
+    assemblymodulepeg = bpy.data.node_groups.new(
+        type="GeometryNodeTree", name="AssemblyModulePeg"
+    )
+
+    # initialize assemblymodulepeg nodes
+    # node Frame.001
+    frame_001 = assemblymodulepeg.nodes.new("NodeFrame")
+    frame_001.label = "Peg Profile (N-Gon/Circle)"
+
+    # node Frame.003
+    frame_003 = assemblymodulepeg.nodes.new("NodeFrame")
+    frame_003.label = "Base geometry"
+
+    # node Frame.005
+    frame_005 = assemblymodulepeg.nodes.new("NodeFrame")
+    frame_005.label = "Refine Shape (Aspect Ratio)"
+
+    # node Frame.004
+    frame_004 = assemblymodulepeg.nodes.new("NodeFrame")
+    frame_004.label = "Peg Height"
+
+    # node Frame.002
+    frame_002 = assemblymodulepeg.nodes.new("NodeFrame")
+    frame_002.label = "Peg Radius: top"
+
+    # node Frame
+    frame = assemblymodulepeg.nodes.new("NodeFrame")
+    frame.label = "Peg Radius: bottom (tapering)"
+
+    # node Reroute
+    reroute = assemblymodulepeg.nodes.new("NodeReroute")
+    reroute.label = "Vertices"
+    # node Reroute.004
+    reroute_004 = assemblymodulepeg.nodes.new("NodeReroute")
+    reroute_004.label = "is_circle"
+    # node Switch
+    switch = assemblymodulepeg.nodes.new("GeometryNodeSwitch")
+    switch.input_type = "INT"
+    # Switch_001
+    switch.inputs[1].default_value = False
+    # False
+    switch.inputs[2].default_value = 0.0
+    # True
+    switch.inputs[3].default_value = 0.0
+    # False_002
+    switch.inputs[6].default_value = False
+    # True_002
+    switch.inputs[7].default_value = True
+    # False_003
+    switch.inputs[8].default_value = (0.0, 0.0, 0.0)
+    # True_003
+    switch.inputs[9].default_value = (0.0, 0.0, 0.0)
+    # False_004
+    switch.inputs[10].default_value = (
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        1.0,
+    )
+    # True_004
+    switch.inputs[11].default_value = (
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        1.0,
+    )
+    # False_005
+    switch.inputs[12].default_value = ""
+    # True_005
+    switch.inputs[13].default_value = ""
+
+    # node Cone
+    cone = assemblymodulepeg.nodes.new("GeometryNodeMeshCone")
+    cone.fill_type = "NGON"
+    # Side Segments
+    cone.inputs[1].default_value = 1
+    # Fill Segments
+    cone.inputs[2].default_value = 1
+
+    # node Transform Geometry
+    transform_geometry = assemblymodulepeg.nodes.new("GeometryNodeTransform")
+    transform_geometry.inputs[2].hide = True
+    transform_geometry.inputs[3].hide = True
+    # Rotation
+    transform_geometry.inputs[2].default_value = (0.0, 0.0, 0.0)
+    # Scale
+    transform_geometry.inputs[3].default_value = (1.0, 1.0, 1.0)
+
+    # node Math.002
+    math_002 = assemblymodulepeg.nodes.new("ShaderNodeMath")
+    math_002.operation = "MULTIPLY"
+    math_002.inputs[0].hide = True
+    math_002.inputs[2].hide = True
+    # Value
+    math_002.inputs[0].default_value = -0.5
+    # Value_002
+    math_002.inputs[2].default_value = 0.5
+
+    # node Combine XYZ
+    combine_xyz = assemblymodulepeg.nodes.new("ShaderNodeCombineXYZ")
+    combine_xyz.inputs[0].hide = True
+    combine_xyz.inputs[1].hide = True
+    # X
+    combine_xyz.inputs[0].default_value = 0.0
+    # Y
+    combine_xyz.inputs[1].default_value = 0.0
+
+    # assemblymodulepeg inputs
+    # input random_seed
+    assemblymodulepeg.inputs.new("NodeSocketInt", "random_seed")
+    assemblymodulepeg.inputs[0].default_value = 0
+    assemblymodulepeg.inputs[0].min_value = 0
+    assemblymodulepeg.inputs[0].max_value = 2147483647
+    assemblymodulepeg.inputs[0].attribute_domain = "POINT"
+
+    # input profile_p_circle
+    assemblymodulepeg.inputs.new("NodeSocketFloatFactor", "profile_p_circle")
+    assemblymodulepeg.inputs[1].default_value = 0.25
+    assemblymodulepeg.inputs[1].min_value = 0.0
+    assemblymodulepeg.inputs[1].max_value = 1.0
+    assemblymodulepeg.inputs[1].attribute_domain = "POINT"
+
+    # input profile_n_vertices_circle
+    assemblymodulepeg.inputs.new("NodeSocketInt", "profile_n_vertices_circle")
+    assemblymodulepeg.inputs[2].default_value = 16
+    assemblymodulepeg.inputs[2].min_value = 3
+    assemblymodulepeg.inputs[2].max_value = 2147483647
+    assemblymodulepeg.inputs[2].attribute_domain = "POINT"
+
+    # input profile_n_vertices_ngon_min
+    assemblymodulepeg.inputs.new("NodeSocketInt", "profile_n_vertices_ngon_min")
+    assemblymodulepeg.inputs[3].default_value = 3
+    assemblymodulepeg.inputs[3].min_value = 3
+    assemblymodulepeg.inputs[3].max_value = 2147483647
+    assemblymodulepeg.inputs[3].attribute_domain = "POINT"
+
+    # input profile_n_vertices_ngon_max
+    assemblymodulepeg.inputs.new("NodeSocketInt", "profile_n_vertices_ngon_max")
+    assemblymodulepeg.inputs[4].default_value = 8
+    assemblymodulepeg.inputs[4].min_value = 3
+    assemblymodulepeg.inputs[4].max_value = 2147483647
+    assemblymodulepeg.inputs[4].attribute_domain = "POINT"
+
+    # input radius_min
+    assemblymodulepeg.inputs.new("NodeSocketFloatDistance", "radius_min")
+    assemblymodulepeg.inputs[5].default_value = 0.009999999776482582
+    assemblymodulepeg.inputs[5].min_value = 0.0
+    assemblymodulepeg.inputs[5].max_value = 3.4028234663852886e38
+    assemblymodulepeg.inputs[5].attribute_domain = "POINT"
+
+    # input radius_max
+    assemblymodulepeg.inputs.new("NodeSocketFloatDistance", "radius_max")
+    assemblymodulepeg.inputs[6].default_value = 0.02500000037252903
+    assemblymodulepeg.inputs[6].min_value = 0.0
+    assemblymodulepeg.inputs[6].max_value = 3.4028234663852886e38
+    assemblymodulepeg.inputs[6].attribute_domain = "POINT"
+
+    # input height_min
+    assemblymodulepeg.inputs.new("NodeSocketFloatDistance", "height_min")
+    assemblymodulepeg.inputs[7].default_value = 0.03999999910593033
+    assemblymodulepeg.inputs[7].min_value = 0.0
+    assemblymodulepeg.inputs[7].max_value = 3.4028234663852886e38
+    assemblymodulepeg.inputs[7].attribute_domain = "POINT"
+
+    # input height_max
+    assemblymodulepeg.inputs.new("NodeSocketFloatDistance", "height_max")
+    assemblymodulepeg.inputs[8].default_value = 0.07999999821186066
+    assemblymodulepeg.inputs[8].min_value = 0.0
+    assemblymodulepeg.inputs[8].max_value = 3.4028234663852886e38
+    assemblymodulepeg.inputs[8].attribute_domain = "POINT"
+
+    # input aspect_ratio_min
+    assemblymodulepeg.inputs.new("NodeSocketFloatFactor", "aspect_ratio_min")
+    assemblymodulepeg.inputs[9].default_value = 1.0
+    assemblymodulepeg.inputs[9].min_value = 0.0
+    assemblymodulepeg.inputs[9].max_value = 1.0
+    assemblymodulepeg.inputs[9].attribute_domain = "POINT"
+
+    # input aspect_ratio_max
+    assemblymodulepeg.inputs.new("NodeSocketFloatFactor", "aspect_ratio_max")
+    assemblymodulepeg.inputs[10].default_value = 1.0
+    assemblymodulepeg.inputs[10].min_value = 0.0
+    assemblymodulepeg.inputs[10].max_value = 1.0
+    assemblymodulepeg.inputs[10].attribute_domain = "POINT"
+
+    # input taper_factor_min
+    assemblymodulepeg.inputs.new("NodeSocketFloatFactor", "taper_factor_min")
+    assemblymodulepeg.inputs[11].default_value = 0.0
+    assemblymodulepeg.inputs[11].min_value = 0.0
+    assemblymodulepeg.inputs[11].max_value = 0.9990000128746033
+    assemblymodulepeg.inputs[11].attribute_domain = "POINT"
+
+    # input taper_factor_max
+    assemblymodulepeg.inputs.new("NodeSocketFloatFactor", "taper_factor_max")
+    assemblymodulepeg.inputs[12].default_value = 0.0
+    assemblymodulepeg.inputs[12].min_value = 0.0
+    assemblymodulepeg.inputs[12].max_value = 0.9990000128746033
+    assemblymodulepeg.inputs[12].attribute_domain = "POINT"
+
+    # node Group Input.001
+    group_input_001 = assemblymodulepeg.nodes.new("NodeGroupInput")
+    group_input_001.outputs[1].hide = True
+    group_input_001.outputs[2].hide = True
+    group_input_001.outputs[3].hide = True
+    group_input_001.outputs[4].hide = True
+    group_input_001.outputs[5].hide = True
+    group_input_001.outputs[6].hide = True
+    group_input_001.outputs[7].hide = True
+    group_input_001.outputs[8].hide = True
+    group_input_001.outputs[9].hide = True
+    group_input_001.outputs[10].hide = True
+    group_input_001.outputs[11].hide = True
+    group_input_001.outputs[12].hide = True
+    group_input_001.outputs[13].hide = True
+
+    # node Integer
+    integer = assemblymodulepeg.nodes.new("FunctionNodeInputInt")
+
+    # node Group Input.002
+    group_input_002 = assemblymodulepeg.nodes.new("NodeGroupInput")
+    group_input_002.outputs[0].hide = True
+    group_input_002.outputs[2].hide = True
+    group_input_002.outputs[3].hide = True
+    group_input_002.outputs[4].hide = True
+    group_input_002.outputs[5].hide = True
+    group_input_002.outputs[6].hide = True
+    group_input_002.outputs[7].hide = True
+    group_input_002.outputs[8].hide = True
+    group_input_002.outputs[9].hide = True
+    group_input_002.outputs[10].hide = True
+    group_input_002.outputs[11].hide = True
+    group_input_002.outputs[12].hide = True
+    group_input_002.outputs[13].hide = True
+
+    # node Random Value.001
+    random_value_001 = assemblymodulepeg.nodes.new("FunctionNodeRandomValue")
+    random_value_001.data_type = "BOOLEAN"
+    # Min
+    random_value_001.inputs[0].default_value = (0.0, 0.0, 0.0)
+    # Max
+    random_value_001.inputs[1].default_value = (1.0, 1.0, 1.0)
+    # Min_001
+    random_value_001.inputs[2].default_value = 0.0
+    # Max_001
+    random_value_001.inputs[3].default_value = 1.0
+    # Min_002
+    random_value_001.inputs[4].default_value = 0
+    # Max_002
+    random_value_001.inputs[5].default_value = 100
+
+    # node Group Input.003
+    group_input_003 = assemblymodulepeg.nodes.new("NodeGroupInput")
+    group_input_003.outputs[0].hide = True
+    group_input_003.outputs[1].hide = True
+    group_input_003.outputs[3].hide = True
+    group_input_003.outputs[4].hide = True
+    group_input_003.outputs[5].hide = True
+    group_input_003.outputs[6].hide = True
+    group_input_003.outputs[7].hide = True
+    group_input_003.outputs[8].hide = True
+    group_input_003.outputs[9].hide = True
+    group_input_003.outputs[10].hide = True
+    group_input_003.outputs[11].hide = True
+    group_input_003.outputs[12].hide = True
+    group_input_003.outputs[13].hide = True
+
+    # node Random Value.002
+    random_value_002 = assemblymodulepeg.nodes.new("FunctionNodeRandomValue")
+    random_value_002.data_type = "INT"
+    # Min
+    random_value_002.inputs[0].default_value = (0.0, 0.0, 0.0)
+    # Max
+    random_value_002.inputs[1].default_value = (1.0, 1.0, 1.0)
+    # Min_001
+    random_value_002.inputs[2].default_value = 0.0
+    # Max_001
+    random_value_002.inputs[3].default_value = 1.0
+    # Probability
+    random_value_002.inputs[6].default_value = 0.5
+
+    # node Group Input.004
+    group_input_004 = assemblymodulepeg.nodes.new("NodeGroupInput")
+    group_input_004.outputs[1].hide = True
+    group_input_004.outputs[2].hide = True
+    group_input_004.outputs[3].hide = True
+    group_input_004.outputs[4].hide = True
+    group_input_004.outputs[5].hide = True
+    group_input_004.outputs[6].hide = True
+    group_input_004.outputs[7].hide = True
+    group_input_004.outputs[8].hide = True
+    group_input_004.outputs[9].hide = True
+    group_input_004.outputs[10].hide = True
+    group_input_004.outputs[11].hide = True
+    group_input_004.outputs[12].hide = True
+    group_input_004.outputs[13].hide = True
+
+    # node Integer.001
+    integer_001 = assemblymodulepeg.nodes.new("FunctionNodeInputInt")
+    integer_001.integer = 1
+
+    # node Group Input.005
+    group_input_005 = assemblymodulepeg.nodes.new("NodeGroupInput")
+    group_input_005.outputs[0].hide = True
+    group_input_005.outputs[1].hide = True
+    group_input_005.outputs[2].hide = True
+    group_input_005.outputs[5].hide = True
+    group_input_005.outputs[6].hide = True
+    group_input_005.outputs[7].hide = True
+    group_input_005.outputs[8].hide = True
+    group_input_005.outputs[9].hide = True
+    group_input_005.outputs[10].hide = True
+    group_input_005.outputs[11].hide = True
+    group_input_005.outputs[12].hide = True
+    group_input_005.outputs[13].hide = True
+
+    # node Scale Elements
+    scale_elements = assemblymodulepeg.nodes.new("GeometryNodeScaleElements")
+    scale_elements.domain = "FACE"
+    scale_elements.scale_mode = "SINGLE_AXIS"
+    # Selection
+    scale_elements.inputs[1].default_value = True
+    # Center
+    scale_elements.inputs[3].default_value = (0.0, 0.0, 0.0)
+
+    # node Integer.004
+    integer_004 = assemblymodulepeg.nodes.new("FunctionNodeInputInt")
+    integer_004.integer = 5
+
+    # node Group Input.010
+    group_input_010 = assemblymodulepeg.nodes.new("NodeGroupInput")
+    group_input_010.outputs[1].hide = True
+    group_input_010.outputs[2].hide = True
+    group_input_010.outputs[3].hide = True
+    group_input_010.outputs[4].hide = True
+    group_input_010.outputs[5].hide = True
+    group_input_010.outputs[6].hide = True
+    group_input_010.outputs[7].hide = True
+    group_input_010.outputs[8].hide = True
+    group_input_010.outputs[9].hide = True
+    group_input_010.outputs[10].hide = True
+    group_input_010.outputs[11].hide = True
+    group_input_010.outputs[12].hide = True
+    group_input_010.outputs[13].hide = True
+
+    # node Random Value.004
+    random_value_004 = assemblymodulepeg.nodes.new("FunctionNodeRandomValue")
+    random_value_004.data_type = "FLOAT"
+    # Min
+    random_value_004.inputs[0].default_value = (0.0, 0.0, 0.0)
+    # Max
+    random_value_004.inputs[1].default_value = (1.0, 1.0, 1.0)
+    # Min_002
+    random_value_004.inputs[4].default_value = 3
+    # Max_002
+    random_value_004.inputs[5].default_value = 10
+    # Probability
+    random_value_004.inputs[6].default_value = 0.5
+
+    # node Group Input.011
+    group_input_011 = assemblymodulepeg.nodes.new("NodeGroupInput")
+    group_input_011.outputs[1].hide = True
+    group_input_011.outputs[2].hide = True
+    group_input_011.outputs[3].hide = True
+    group_input_011.outputs[4].hide = True
+    group_input_011.outputs[5].hide = True
+    group_input_011.outputs[6].hide = True
+    group_input_011.outputs[7].hide = True
+    group_input_011.outputs[8].hide = True
+    group_input_011.outputs[9].hide = True
+    group_input_011.outputs[10].hide = True
+    group_input_011.outputs[11].hide = True
+    group_input_011.outputs[12].hide = True
+    group_input_011.outputs[13].hide = True
+
+    # node Random Value.005
+    random_value_005 = assemblymodulepeg.nodes.new("FunctionNodeRandomValue")
+    random_value_005.data_type = "FLOAT_VECTOR"
+    # Min
+    random_value_005.inputs[0].default_value = (-1.0, -1.0, 0.0)
+    # Max
+    random_value_005.inputs[1].default_value = (1.0, 1.0, 0.0)
+    # Min_001
+    random_value_005.inputs[2].default_value = 0.0
+    # Max_001
+    random_value_005.inputs[3].default_value = 1.0
+    # Min_002
+    random_value_005.inputs[4].default_value = 3
+    # Max_002
+    random_value_005.inputs[5].default_value = 10
+    # Probability
+    random_value_005.inputs[6].default_value = 0.5
+
+    # node Group Input.012
+    group_input_012 = assemblymodulepeg.nodes.new("NodeGroupInput")
+    group_input_012.outputs[0].hide = True
+    group_input_012.outputs[1].hide = True
+    group_input_012.outputs[2].hide = True
+    group_input_012.outputs[3].hide = True
+    group_input_012.outputs[4].hide = True
+    group_input_012.outputs[5].hide = True
+    group_input_012.outputs[6].hide = True
+    group_input_012.outputs[7].hide = True
+    group_input_012.outputs[8].hide = True
+    group_input_012.outputs[11].hide = True
+    group_input_012.outputs[12].hide = True
+    group_input_012.outputs[13].hide = True
+
+    # assemblymodulepeg outputs
+    # output Geometry
+    assemblymodulepeg.outputs.new("NodeSocketGeometry", "Geometry")
+    assemblymodulepeg.outputs[0].attribute_domain = "POINT"
+
+    # node Group Output
+    group_output = assemblymodulepeg.nodes.new("NodeGroupOutput")
+    group_output.inputs[1].hide = True
+
+    # node Set Shade Smooth
+    set_shade_smooth = assemblymodulepeg.nodes.new("GeometryNodeSetShadeSmooth")
+
+    # node Integer.005
+    integer_005 = assemblymodulepeg.nodes.new("FunctionNodeInputInt")
+    integer_005.integer = 6
+
+    # node Group Input.009
+    group_input_009 = assemblymodulepeg.nodes.new("NodeGroupInput")
+    group_input_009.outputs[0].hide = True
+    group_input_009.outputs[1].hide = True
+    group_input_009.outputs[2].hide = True
+    group_input_009.outputs[3].hide = True
+    group_input_009.outputs[4].hide = True
+    group_input_009.outputs[5].hide = True
+    group_input_009.outputs[6].hide = True
+    group_input_009.outputs[9].hide = True
+    group_input_009.outputs[10].hide = True
+    group_input_009.outputs[11].hide = True
+    group_input_009.outputs[12].hide = True
+    group_input_009.outputs[13].hide = True
+
+    # node Integer.003
+    integer_003 = assemblymodulepeg.nodes.new("FunctionNodeInputInt")
+    integer_003.integer = 3
+
+    # node Group Input.008
+    group_input_008 = assemblymodulepeg.nodes.new("NodeGroupInput")
+    group_input_008.outputs[1].hide = True
+    group_input_008.outputs[2].hide = True
+    group_input_008.outputs[3].hide = True
+    group_input_008.outputs[4].hide = True
+    group_input_008.outputs[5].hide = True
+    group_input_008.outputs[6].hide = True
+    group_input_008.outputs[7].hide = True
+    group_input_008.outputs[8].hide = True
+    group_input_008.outputs[9].hide = True
+    group_input_008.outputs[10].hide = True
+    group_input_008.outputs[11].hide = True
+    group_input_008.outputs[12].hide = True
+    group_input_008.outputs[13].hide = True
+
+    # node Random Value.003
+    random_value_003 = assemblymodulepeg.nodes.new("FunctionNodeRandomValue")
+    random_value_003.data_type = "FLOAT"
+    # Min
+    random_value_003.inputs[0].default_value = (0.0, 0.0, 0.0)
+    # Max
+    random_value_003.inputs[1].default_value = (1.0, 1.0, 1.0)
+    # Min_002
+    random_value_003.inputs[4].default_value = 3
+    # Max_002
+    random_value_003.inputs[5].default_value = 10
+    # Probability
+    random_value_003.inputs[6].default_value = 0.5
+
+    # node Reroute.001
+    reroute_001 = assemblymodulepeg.nodes.new("NodeReroute")
+    reroute_001.label = "Height"
+    # node Reroute.003
+    reroute_003 = assemblymodulepeg.nodes.new("NodeReroute")
+    # node Reroute.002
+    reroute_002 = assemblymodulepeg.nodes.new("NodeReroute")
+    reroute_002.label = "Radius"
+    # node Random Value
+    random_value = assemblymodulepeg.nodes.new("FunctionNodeRandomValue")
+    random_value.data_type = "FLOAT"
+    # Min
+    random_value.inputs[0].default_value = (0.0, 0.0, 0.0)
+    # Max
+    random_value.inputs[1].default_value = (1.0, 1.0, 1.0)
+    # Min_002
+    random_value.inputs[4].default_value = 3
+    # Max_002
+    random_value.inputs[5].default_value = 10
+    # Probability
+    random_value.inputs[6].default_value = 0.5
+
+    # node Group Input.006
+    group_input_006 = assemblymodulepeg.nodes.new("NodeGroupInput")
+    group_input_006.outputs[1].hide = True
+    group_input_006.outputs[2].hide = True
+    group_input_006.outputs[3].hide = True
+    group_input_006.outputs[4].hide = True
+    group_input_006.outputs[5].hide = True
+    group_input_006.outputs[6].hide = True
+    group_input_006.outputs[7].hide = True
+    group_input_006.outputs[8].hide = True
+    group_input_006.outputs[9].hide = True
+    group_input_006.outputs[10].hide = True
+    group_input_006.outputs[11].hide = True
+    group_input_006.outputs[12].hide = True
+    group_input_006.outputs[13].hide = True
+
+    # node Integer.002
+    integer_002 = assemblymodulepeg.nodes.new("FunctionNodeInputInt")
+    integer_002.integer = 2
+
+    # node Group Input.007
+    group_input_007 = assemblymodulepeg.nodes.new("NodeGroupInput")
+    group_input_007.outputs[0].hide = True
+    group_input_007.outputs[1].hide = True
+    group_input_007.outputs[2].hide = True
+    group_input_007.outputs[3].hide = True
+    group_input_007.outputs[4].hide = True
+    group_input_007.outputs[7].hide = True
+    group_input_007.outputs[8].hide = True
+    group_input_007.outputs[9].hide = True
+    group_input_007.outputs[10].hide = True
+    group_input_007.outputs[11].hide = True
+    group_input_007.outputs[12].hide = True
+    group_input_007.outputs[13].hide = True
+
+    # node Random Value.006
+    random_value_006 = assemblymodulepeg.nodes.new("FunctionNodeRandomValue")
+    random_value_006.data_type = "FLOAT"
+    # Min
+    random_value_006.inputs[0].default_value = (0.0, 0.0, 0.0)
+    # Max
+    random_value_006.inputs[1].default_value = (1.0, 1.0, 1.0)
+    # Min_002
+    random_value_006.inputs[4].default_value = 3
+    # Max_002
+    random_value_006.inputs[5].default_value = 10
+    # Probability
+    random_value_006.inputs[6].default_value = 0.5
+
+    # node Math.001
+    math_001 = assemblymodulepeg.nodes.new("ShaderNodeMath")
+    math_001.operation = "SUBTRACT"
+    # Value
+    math_001.inputs[0].default_value = 1.0
+    # Value_002
+    math_001.inputs[2].default_value = 0.5
+
+    # node Math
+    math = assemblymodulepeg.nodes.new("ShaderNodeMath")
+    math.operation = "MULTIPLY"
+    # Value_002
+    math.inputs[2].default_value = 0.5
+
+    # node Group Input.013
+    group_input_013 = assemblymodulepeg.nodes.new("NodeGroupInput")
+    group_input_013.outputs[0].hide = True
+    group_input_013.outputs[1].hide = True
+    group_input_013.outputs[2].hide = True
+    group_input_013.outputs[3].hide = True
+    group_input_013.outputs[4].hide = True
+    group_input_013.outputs[5].hide = True
+    group_input_013.outputs[6].hide = True
+    group_input_013.outputs[7].hide = True
+    group_input_013.outputs[8].hide = True
+    group_input_013.outputs[9].hide = True
+    group_input_013.outputs[10].hide = True
+    group_input_013.outputs[13].hide = True
+
+    # node Integer.006
+    integer_006 = assemblymodulepeg.nodes.new("FunctionNodeInputInt")
+    integer_006.integer = 4
+
+    # node Group Input.014
+    group_input_014 = assemblymodulepeg.nodes.new("NodeGroupInput")
+    group_input_014.outputs[1].hide = True
+    group_input_014.outputs[2].hide = True
+    group_input_014.outputs[3].hide = True
+    group_input_014.outputs[4].hide = True
+    group_input_014.outputs[5].hide = True
+    group_input_014.outputs[6].hide = True
+    group_input_014.outputs[7].hide = True
+    group_input_014.outputs[8].hide = True
+    group_input_014.outputs[9].hide = True
+    group_input_014.outputs[10].hide = True
+    group_input_014.outputs[11].hide = True
+    group_input_014.outputs[12].hide = True
+    group_input_014.outputs[13].hide = True
+
+    # Set parents
+    switch.parent = frame_001
+    cone.parent = frame_003
+    transform_geometry.parent = frame_003
+    math_002.parent = frame_003
+    combine_xyz.parent = frame_003
+    group_input_001.parent = frame_001
+    integer.parent = frame_001
+    group_input_002.parent = frame_001
+    random_value_001.parent = frame_001
+    group_input_003.parent = frame_001
+    random_value_002.parent = frame_001
+    group_input_004.parent = frame_001
+    integer_001.parent = frame_001
+    group_input_005.parent = frame_001
+    scale_elements.parent = frame_005
+    integer_004.parent = frame_005
+    group_input_010.parent = frame_005
+    random_value_004.parent = frame_005
+    group_input_011.parent = frame_005
+    random_value_005.parent = frame_005
+    group_input_012.parent = frame_005
+    integer_005.parent = frame_005
+    group_input_009.parent = frame_004
+    integer_003.parent = frame_004
+    group_input_008.parent = frame_004
+    random_value_003.parent = frame_004
+    random_value.parent = frame_002
+    group_input_006.parent = frame_002
+    integer_002.parent = frame_002
+    group_input_007.parent = frame_002
+    random_value_006.parent = frame
+    math_001.parent = frame
+    math.parent = frame
+    group_input_013.parent = frame
+    integer_006.parent = frame
+    group_input_014.parent = frame
+
+    # Set locations
+    frame_001.location = (-2364.13134765625, 475.01434326171875)
+    frame_003.location = (104.908447265625, 359.275146484375)
+    frame_005.location = (535.1678466796875, 284.1412353515625)
+    frame_004.location = (-1168.475830078125, -154.63189697265625)
+    frame_002.location = (-1952.744873046875, 7.9747314453125)
+    frame.location = (-558.811279296875, 260.04473876953125)
+    reroute.location = (-2331.50537109375, 606.7763671875)
+    reroute_004.location = (-854.648681640625, 723.4322509765625)
+    switch.location = (-237.70013427734375, 166.01531982421875)
+    cone.location = (-1400.453125, -39.529327392578125)
+    transform_geometry.location = (-1027.566650390625, -12.72100830078125)
+    math_002.location = (-1397.6171875, -383.7940673828125)
+    combine_xyz.location = (-1219.19677734375, -358.5167236328125)
+    group_input_001.location = (-723.4949340820312, 200.67462158203125)
+    integer.location = (-723.4949340820312, 295.67462158203125)
+    group_input_002.location = (-723.4949340820312, 362.67462158203125)
+    random_value_001.location = (-477.853759765625, 293.44110107421875)
+    group_input_003.location = (-477.853759765625, -99.47715759277344)
+    random_value_002.location = (-477.853759765625, 88.5228271484375)
+    group_input_004.location = (-723.4949340820312, -93.69970703125)
+    integer_001.location = (-723.4949340820312, 1.30029296875)
+    group_input_005.location = (-723.4949340820312, 90.30029296875)
+    scale_elements.location = (-426.781494140625, 45.8795166015625)
+    integer_004.location = (-891.415771484375, -128.57574462890625)
+    group_input_010.location = (-891.415771484375, -223.57574462890625)
+    random_value_004.location = (-645.774658203125, -79.97119140625)
+    group_input_011.location = (-891.415771484375, -528.1066284179688)
+    random_value_005.location = (-645.774658203125, -292.082275390625)
+    group_input_012.location = (-891.415771484375, -39.57568359375)
+    group_output.location = (446.0599670410156, 331.6226806640625)
+    set_shade_smooth.location = (-611.615234375, 308.8958740234375)
+    integer_005.location = (-891.415771484375, -433.10662841796875)
+    group_input_009.location = (-891.415771484375, -175.932861328125)
+    integer_003.location = (-891.415771484375, -264.932861328125)
+    group_input_008.location = (-891.415771484375, -359.932861328125)
+    random_value_003.location = (-645.7745971679688, -216.32830810546875)
+    reroute_001.location = (-1545.947265625, -407.68914794921875)
+    reroute_003.location = (-1711.3824462890625, 78.94078826904297)
+    reroute_002.location = (-2331.50537109375, 78.94078826904297)
+    random_value.location = (-651.063720703125, 105.62535095214844)
+    group_input_006.location = (-896.7049560546875, -34.74586486816406)
+    integer_002.location = (-896.7049560546875, 60.25413513183594)
+    group_input_007.location = (-896.7049560546875, 149.25413513183594)
+    random_value_006.location = (-1479.693603515625, -280.1707763671875)
+    math_001.location = (-1289.693603515625, -289.6707763671875)
+    math.location = (-1059.5533447265625, -268.74444580078125)
+    group_input_013.location = (-1669.693603515625, -242.329833984375)
+    integer_006.location = (-1669.693603515625, -331.329833984375)
+    group_input_014.location = (-1669.693603515625, -426.329833984375)
+
+    # Set dimensions
+    frame_001.width, frame_001.height = 686.0, 584.0
+    frame_003.width, frame_003.height = 573.0, 574.0
+    frame_005.width, frame_005.height = 664.0, 701.0
+    frame_004.width, frame_004.height = 446.0, 306.0
+    frame_002.width, frame_002.height = 445.0, 306.0
+    frame.width, frame.height = 811.0, 306.0
+    reroute.width, reroute.height = 16.0, 100.0
+    reroute_004.width, reroute_004.height = 16.0, 100.0
+    switch.width, switch.height = 140.0, 100.0
+    cone.width, cone.height = 140.0, 100.0
+    transform_geometry.width, transform_geometry.height = 140.0, 100.0
+    math_002.width, math_002.height = 140.0, 100.0
+    combine_xyz.width, combine_xyz.height = 140.0, 100.0
+    group_input_001.width, group_input_001.height = 140.0, 100.0
+    integer.width, integer.height = 140.0, 100.0
+    group_input_002.width, group_input_002.height = 140.0, 100.0
+    random_value_001.width, random_value_001.height = 140.0, 100.0
+    group_input_003.width, group_input_003.height = 140.0, 100.0
+    random_value_002.width, random_value_002.height = 140.0, 100.0
+    group_input_004.width, group_input_004.height = 140.0, 100.0
+    integer_001.width, integer_001.height = 140.0, 100.0
+    group_input_005.width, group_input_005.height = 140.0, 100.0
+    scale_elements.width, scale_elements.height = 140.0, 100.0
+    integer_004.width, integer_004.height = 140.0, 100.0
+    group_input_010.width, group_input_010.height = 140.0, 100.0
+    random_value_004.width, random_value_004.height = 140.0, 100.0
+    group_input_011.width, group_input_011.height = 140.0, 100.0
+    random_value_005.width, random_value_005.height = 140.0, 100.0
+    group_input_012.width, group_input_012.height = 140.0, 100.0
+    group_output.width, group_output.height = 140.0, 100.0
+    set_shade_smooth.width, set_shade_smooth.height = 140.0, 100.0
+    integer_005.width, integer_005.height = 140.0, 100.0
+    group_input_009.width, group_input_009.height = 140.0, 100.0
+    integer_003.width, integer_003.height = 140.0, 100.0
+    group_input_008.width, group_input_008.height = 140.0, 100.0
+    random_value_003.width, random_value_003.height = 140.0, 100.0
+    reroute_001.width, reroute_001.height = 16.0, 100.0
+    reroute_003.width, reroute_003.height = 16.0, 100.0
+    reroute_002.width, reroute_002.height = 16.0, 100.0
+    random_value.width, random_value.height = 140.0, 100.0
+    group_input_006.width, group_input_006.height = 140.0, 100.0
+    integer_002.width, integer_002.height = 140.0, 100.0
+    group_input_007.width, group_input_007.height = 140.0, 100.0
+    random_value_006.width, random_value_006.height = 140.0, 100.0
+    math_001.width, math_001.height = 140.0, 100.0
+    math.width, math.height = 140.0, 100.0
+    group_input_013.width, group_input_013.height = 140.0, 100.0
+    integer_006.width, integer_006.height = 140.0, 100.0
+    group_input_014.width, group_input_014.height = 140.0, 100.0
+
+    # initialize assemblymodulepeg links
+    # group_input_004.random_seed -> random_value_002.Seed
+    assemblymodulepeg.links.new(group_input_004.outputs[0], random_value_002.inputs[8])
+    # integer_001.Integer -> random_value_002.ID
+    assemblymodulepeg.links.new(integer_001.outputs[0], random_value_002.inputs[7])
+    # group_input_001.random_seed -> random_value_001.Seed
+    assemblymodulepeg.links.new(group_input_001.outputs[0], random_value_001.inputs[8])
+    # integer.Integer -> random_value_001.ID
+    assemblymodulepeg.links.new(integer.outputs[0], random_value_001.inputs[7])
+    # random_value_002.Value -> switch.False
+    assemblymodulepeg.links.new(random_value_002.outputs[2], switch.inputs[4])
+    # random_value_001.Value -> switch.Switch
+    assemblymodulepeg.links.new(random_value_001.outputs[3], switch.inputs[0])
+    # integer_002.Integer -> random_value.ID
+    assemblymodulepeg.links.new(integer_002.outputs[0], random_value.inputs[7])
+    # group_input_006.random_seed -> random_value.Seed
+    assemblymodulepeg.links.new(group_input_006.outputs[0], random_value.inputs[8])
+    # integer_003.Integer -> random_value_003.ID
+    assemblymodulepeg.links.new(integer_003.outputs[0], random_value_003.inputs[7])
+    # group_input_008.random_seed -> random_value_003.Seed
+    assemblymodulepeg.links.new(group_input_008.outputs[0], random_value_003.inputs[8])
+    # group_input_007.radius_min -> random_value.Min
+    assemblymodulepeg.links.new(group_input_007.outputs[5], random_value.inputs[2])
+    # group_input_009.height_min -> random_value_003.Min
+    assemblymodulepeg.links.new(group_input_009.outputs[7], random_value_003.inputs[2])
+    # group_input_003.profile_n_vertices_circle -> switch.True
+    assemblymodulepeg.links.new(group_input_003.outputs[2], switch.inputs[5])
+    # group_input_002.profile_p_circle -> random_value_001.Probability
+    assemblymodulepeg.links.new(group_input_002.outputs[1], random_value_001.inputs[6])
+    # group_input_005.profile_n_vertices_ngon_min -> random_value_002.Min
+    assemblymodulepeg.links.new(group_input_005.outputs[3], random_value_002.inputs[4])
+    # random_value_001.Value -> reroute_004.Input
+    assemblymodulepeg.links.new(random_value_001.outputs[3], reroute_004.inputs[0])
+    # reroute_004.Output -> set_shade_smooth.Shade Smooth
+    assemblymodulepeg.links.new(reroute_004.outputs[0], set_shade_smooth.inputs[2])
+    # transform_geometry.Geometry -> set_shade_smooth.Geometry
+    assemblymodulepeg.links.new(
+        transform_geometry.outputs[0], set_shade_smooth.inputs[0]
+    )
+    # math_001.Value -> math.Value
+    assemblymodulepeg.links.new(math_001.outputs[0], math.inputs[1])
+    # math.Value -> cone.Radius Bottom
+    assemblymodulepeg.links.new(math.outputs[0], cone.inputs[4])
+    # cone.Side -> set_shade_smooth.Selection
+    assemblymodulepeg.links.new(cone.outputs[3], set_shade_smooth.inputs[1])
+    # cone.Mesh -> transform_geometry.Geometry
+    assemblymodulepeg.links.new(cone.outputs[0], transform_geometry.inputs[0])
+    # combine_xyz.Vector -> transform_geometry.Translation
+    assemblymodulepeg.links.new(combine_xyz.outputs[0], transform_geometry.inputs[1])
+    # math_002.Value -> combine_xyz.Z
+    assemblymodulepeg.links.new(math_002.outputs[0], combine_xyz.inputs[2])
+    # random_value_003.Value -> reroute_001.Input
+    assemblymodulepeg.links.new(random_value_003.outputs[1], reroute_001.inputs[0])
+    # reroute_001.Output -> math_002.Value
+    assemblymodulepeg.links.new(reroute_001.outputs[0], math_002.inputs[1])
+    # reroute_001.Output -> cone.Depth
+    assemblymodulepeg.links.new(reroute_001.outputs[0], cone.inputs[5])
+    # reroute_003.Output -> cone.Radius Top
+    assemblymodulepeg.links.new(reroute_003.outputs[0], cone.inputs[3])
+    # random_value.Value -> reroute_002.Input
+    assemblymodulepeg.links.new(random_value.outputs[1], reroute_002.inputs[0])
+    # switch.Output -> reroute.Input
+    assemblymodulepeg.links.new(switch.outputs[1], reroute.inputs[0])
+    # reroute.Output -> cone.Vertices
+    assemblymodulepeg.links.new(reroute.outputs[0], cone.inputs[0])
+    # reroute_003.Output -> math.Value
+    assemblymodulepeg.links.new(reroute_003.outputs[0], math.inputs[0])
+    # scale_elements.Geometry -> group_output.Geometry
+    assemblymodulepeg.links.new(scale_elements.outputs[0], group_output.inputs[0])
+    # integer_004.Integer -> random_value_004.ID
+    assemblymodulepeg.links.new(integer_004.outputs[0], random_value_004.inputs[7])
+    # group_input_010.random_seed -> random_value_004.Seed
+    assemblymodulepeg.links.new(group_input_010.outputs[0], random_value_004.inputs[8])
+    # group_input_012.aspect_ratio_min -> random_value_004.Min
+    assemblymodulepeg.links.new(group_input_012.outputs[9], random_value_004.inputs[2])
+    # group_input_012.aspect_ratio_max -> random_value_004.Max
+    assemblymodulepeg.links.new(group_input_012.outputs[10], random_value_004.inputs[3])
+    # group_input_009.height_max -> random_value_003.Max
+    assemblymodulepeg.links.new(group_input_009.outputs[8], random_value_003.inputs[3])
+    # group_input_007.radius_max -> random_value.Max
+    assemblymodulepeg.links.new(group_input_007.outputs[6], random_value.inputs[3])
+    # group_input_005.profile_n_vertices_ngon_max -> random_value_002.Max
+    assemblymodulepeg.links.new(group_input_005.outputs[4], random_value_002.inputs[5])
+    # set_shade_smooth.Geometry -> scale_elements.Geometry
+    assemblymodulepeg.links.new(set_shade_smooth.outputs[0], scale_elements.inputs[0])
+    # random_value_004.Value -> scale_elements.Scale
+    assemblymodulepeg.links.new(random_value_004.outputs[1], scale_elements.inputs[2])
+    # integer_005.Integer -> random_value_005.ID
+    assemblymodulepeg.links.new(integer_005.outputs[0], random_value_005.inputs[7])
+    # group_input_011.random_seed -> random_value_005.Seed
+    assemblymodulepeg.links.new(group_input_011.outputs[0], random_value_005.inputs[8])
+    # random_value_005.Value -> scale_elements.Axis
+    assemblymodulepeg.links.new(random_value_005.outputs[0], scale_elements.inputs[4])
+    # integer_006.Integer -> random_value_006.ID
+    assemblymodulepeg.links.new(integer_006.outputs[0], random_value_006.inputs[7])
+    # group_input_014.random_seed -> random_value_006.Seed
+    assemblymodulepeg.links.new(group_input_014.outputs[0], random_value_006.inputs[8])
+    # group_input_013.taper_factor_min -> random_value_006.Min
+    assemblymodulepeg.links.new(group_input_013.outputs[11], random_value_006.inputs[2])
+    # group_input_013.taper_factor_max -> random_value_006.Max
+    assemblymodulepeg.links.new(group_input_013.outputs[12], random_value_006.inputs[3])
+    # random_value_006.Value -> math_001.Value
+    assemblymodulepeg.links.new(random_value_006.outputs[1], math_001.inputs[1])
+    # reroute_002.Output -> reroute_003.Input
+    assemblymodulepeg.links.new(reroute_002.outputs[0], reroute_003.inputs[0])
+    return assemblymodulepeg
+
+
+assemblymodulepeg = assemblymodulepeg_node_group()

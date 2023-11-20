@@ -8,8 +8,7 @@ pub use utils::{
     result::{self, OmniverseResult},
 };
 
-// TODO: Re-enable
-// #[ctor::ctor]
-// fn verify_requirements() {
-//     utils::requirements::verify_carb_app_requirements().unwrap();
-// }
+#[ctor::ctor]
+fn verify_requirements() {
+    utils::requirements::verify_carb_app_requirements().unwrap();
+}

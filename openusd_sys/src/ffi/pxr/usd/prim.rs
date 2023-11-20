@@ -1,5 +1,4 @@
 use crate::pxr;
-use cpp::cpp;
 use std::ops::{Deref, DerefMut};
 
 crate::macros::impl_vector_element!(

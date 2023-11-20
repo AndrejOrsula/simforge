@@ -4,8 +4,8 @@ use cpp::cpp;
 impl std::cmp::PartialEq for pxr::TfToken {
     fn eq(&self, other: &Self) -> bool {
         unsafe {
-            cpp!([self as "const pxrInternal_v0_22__pxrReserved__::TfToken *",
-                  other as "const pxrInternal_v0_22__pxrReserved__::TfToken *"]
+            cpp!([self as "const pxr::TfToken *",
+                  other as "const pxr::TfToken *"]
                     -> bool as "bool" {
                 return (*self) == (*other);
             })
@@ -17,7 +17,7 @@ impl std::convert::From<&str> for pxr::TfToken {
     fn from(value: &str) -> Self {
         let value_str = std::ffi::CString::new(value).unwrap().into_raw() as *const _;
         unsafe {
-            cpp!([value_str as "const char *"] -> pxr::TfToken as "pxrInternal_v0_22__pxrReserved__::TfToken" {
+            cpp!([value_str as "const char *"] -> pxr::TfToken as "pxr::TfToken" {
                 return pxr::TfToken(value_str);
             })
         }

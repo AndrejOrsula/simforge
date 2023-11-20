@@ -1,165 +1,122 @@
-use crate::{
-    macros::{impl_extern_type, impl_pinned_deref_mut, impl_vector_element},
-    pxr,
-};
-use cpp::{cpp, cpp_class};
+use crate::pxr;
+use cpp::cpp_class;
 use std::{
+    mem::transmute,
     ops::{Deref, DerefMut},
     pin::Pin,
 };
 
 cpp_class!(
-    pub unsafe struct UsdStageRefPtr as "pxrInternal_v0_22__pxrReserved__::UsdStageRefPtr"
-);
-cpp_class!(
-    pub unsafe struct UsdStageWeakPtr as "pxrInternal_v0_22__pxrReserved__::UsdStageWeakPtr"
+    pub unsafe struct UsdStageWeakPtr as "pxr::UsdStageWeakPtr"
 );
 
-impl_extern_type! {
+crate::macros::impl_extern_type! {
     [Opaque]
-    pxr::UsdStageRefPtr = "pxrInternal_v0_22__pxrReserved__::UsdStageRefPtr"
     pxr::UsdStageWeakPtr = "pxrInternal_v0_22__pxrReserved__::UsdStageWeakPtr"
 }
 
-impl_vector_element!(
-    [Opaque]
-    "pxrInternal_v0_22__pxrReserved__$UsdStageRefPtr",
-    "UsdStageRefPtr",
-    pxr::UsdStageRefPtr
-);
-
-impl_vector_element!(
+crate::macros::impl_vector_element!(
     [Opaque]
     "pxrInternal_v0_22__pxrReserved__$UsdStageWeakPtr",
     "UsdStageWeakPtr",
     pxr::UsdStageWeakPtr
 );
 
-impl_pinned_deref_mut![
+crate::macros::impl_pinned_deref_mut![
     pxr::UsdStageRefPtr => pxr::UsdStage,
     pxr::UsdStageWeakPtr => pxr::UsdStage,
 ];
 
+// UsdStageRefPtr as UsdStage
 impl Deref for pxr::UsdStageRefPtr {
     type Target = pxr::UsdStage;
-
     fn deref(&self) -> &Self::Target {
-        let stage_ptr = unsafe {
-            cpp!([self as "const pxrInternal_v0_22__pxrReserved__::UsdStageRefPtr *"] -> *const pxr::UsdStage as "const pxrInternal_v0_22__pxrReserved__::UsdStageRefPtr" {
-                return *self;
-            })
-        };
-        unsafe { &*stage_ptr }
+        unsafe { transmute(*(self as *const pxr::UsdStageRefPtr as *const *const pxr::UsdStage)) }
     }
 }
-
 impl DerefMut for pxr::UsdStageRefPtr {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        let stage_ptr = unsafe {
-            cpp!([self as "pxrInternal_v0_22__pxrReserved__::UsdStageRefPtr *"] -> *mut pxr::UsdStage as "pxrInternal_v0_22__pxrReserved__::UsdStageRefPtr" {
-                return *self;
-            })
-        };
-        unsafe { &mut *stage_ptr }
+        unsafe { transmute(*(self as *mut pxr::UsdStageRefPtr as *mut *mut pxr::UsdStage)) }
     }
 }
 
-// TODO: TfRefPtr is wrong here, it should be TfWeakPtr but it causes C++ errors (most likely the difference in size of raw pointer and fat pointer)
+// UsdStageWeakPtr as UsdStage
 impl Deref for pxr::UsdStageWeakPtr {
     type Target = pxr::UsdStage;
-
     fn deref(&self) -> &Self::Target {
-        let stage_ptr = unsafe {
-            cpp!([self as "const pxrInternal_v0_22__pxrReserved__::UsdStageWeakPtr *"] -> *const pxr::UsdStage as "const pxrInternal_v0_22__pxrReserved__::UsdStageRefPtr" {
-                return *self;
-            })
-        };
-        unsafe { &*stage_ptr }
+        unsafe { transmute(*(self as *const pxr::UsdStageWeakPtr as *const *const pxr::UsdStage)) }
     }
 }
-
 impl DerefMut for pxr::UsdStageWeakPtr {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        let stage_ptr = unsafe {
-            cpp!([self as "pxrInternal_v0_22__pxrReserved__::UsdStageWeakPtr *"] -> *mut pxr::UsdStage as "pxrInternal_v0_22__pxrReserved__::UsdStageRefPtr" {
-                return *self;
-            })
-        };
-        unsafe { &mut *stage_ptr }
+        unsafe { transmute(*(self as *mut pxr::UsdStageWeakPtr as *mut *mut pxr::UsdStage)) }
     }
 }
 
-impl From<&pxr::UsdStageWeakPtr> for Pin<Box<pxr::UsdStageRefPtr>> {
-    fn from(value: &pxr::UsdStageWeakPtr) -> Self {
-        let stage_ptr = unsafe {
-            cpp!([value as "const pxrInternal_v0_22__pxrReserved__::UsdStageWeakPtr *"] -> pxr::UsdStageRefPtr as "pxrInternal_v0_22__pxrReserved__::UsdStageRefPtr" {
-                return pxr::UsdStageRefPtr(*value);
-            })
-        };
-        Box::pin(stage_ptr)
+// UsdStageRefPtr -> UsdStageWeakPtr
+impl AsRef<pxr::UsdStageWeakPtr> for pxr::UsdStageRefPtr {
+    fn as_ref(&self) -> &pxr::UsdStageWeakPtr {
+        unsafe { transmute(self) }
+    }
+}
+impl AsMut<pxr::UsdStageWeakPtr> for pxr::UsdStageRefPtr {
+    fn as_mut(&mut self) -> &mut pxr::UsdStageWeakPtr {
+        unsafe { transmute(self) }
+    }
+}
+impl AsRef<pxr::UsdStageWeakPtr> for Pin<Box<pxr::UsdStageRefPtr>> {
+    fn as_ref(&self) -> &pxr::UsdStageWeakPtr {
+        self.deref().as_ref()
     }
 }
 
-impl From<&pxr::UsdStageRefPtr> for Pin<Box<pxr::UsdStageWeakPtr>> {
-    fn from(value: &pxr::UsdStageRefPtr) -> Self {
-        let stage_ptr = unsafe {
-            cpp!([value as "const pxrInternal_v0_22__pxrReserved__::UsdStageRefPtr *"] -> pxr::UsdStageWeakPtr as "pxrInternal_v0_22__pxrReserved__::UsdStageWeakPtr" {
-                return pxr::UsdStageWeakPtr(*value);
-            })
-        };
-        Box::pin(stage_ptr)
+// UsdStageWeakPtr -> UsdStageRefPtr
+impl AsRef<pxr::UsdStageRefPtr> for pxr::UsdStageWeakPtr {
+    fn as_ref(&self) -> &pxr::UsdStageRefPtr {
+        unsafe { transmute(self) }
+    }
+}
+impl AsMut<pxr::UsdStageRefPtr> for pxr::UsdStageWeakPtr {
+    fn as_mut(&mut self) -> &mut pxr::UsdStageRefPtr {
+        unsafe { transmute(self) }
+    }
+}
+impl AsRef<pxr::UsdStageRefPtr> for Pin<Box<pxr::UsdStageWeakPtr>> {
+    fn as_ref(&self) -> &pxr::UsdStageRefPtr {
+        self.deref().as_ref()
     }
 }
 
-/// Conversions between `pxr::UsdStageWeakPtr` and `pxr::UsdStageWeakPtr_AutocxxConcrete` (exactly the same type)
-mod autocxx_conversions {
-    use crate::pxr;
-
-    impl From<pxr::UsdStageWeakPtr> for pxr::UsdStageWeakPtr_AutocxxConcrete {
-        fn from(value: pxr::UsdStageWeakPtr) -> Self {
-            unsafe { *std::mem::transmute::<_, Box<Self>>(Box::new(value)) }
-        }
+// UsdStageRefPtr -> UsdStageHandle (pxr::TfWeakPtr<pxr::UsdStage>)
+impl AsRef<pxr::UsdStageHandle> for pxr::UsdStageRefPtr {
+    fn as_ref(&self) -> &pxr::UsdStageHandle {
+        unsafe { transmute(self) }
     }
-
-    impl From<pxr::UsdStageWeakPtr_AutocxxConcrete> for pxr::UsdStageWeakPtr {
-        fn from(value: pxr::UsdStageWeakPtr_AutocxxConcrete) -> Self {
-            unsafe { *std::mem::transmute::<_, Box<Self>>(Box::new(value)) }
-        }
+}
+impl AsMut<pxr::UsdStageHandle> for pxr::UsdStageRefPtr {
+    fn as_mut(&mut self) -> &mut pxr::UsdStageHandle {
+        unsafe { transmute(self) }
     }
-
-    impl From<&pxr::UsdStageWeakPtr> for &pxr::UsdStageWeakPtr_AutocxxConcrete {
-        fn from(value: &pxr::UsdStageWeakPtr) -> Self {
-            unsafe { std::mem::transmute(value) }
-        }
+}
+impl AsRef<pxr::UsdStageHandle> for Pin<Box<pxr::UsdStageRefPtr>> {
+    fn as_ref(&self) -> &pxr::UsdStageHandle {
+        self.deref().as_ref()
     }
+}
 
-    impl From<&mut pxr::UsdStageWeakPtr> for &mut pxr::UsdStageWeakPtr_AutocxxConcrete {
-        fn from(value: &mut pxr::UsdStageWeakPtr) -> Self {
-            unsafe { std::mem::transmute(value) }
-        }
+// UsdStageWeakPtr -> UsdStageHandle (pxr::TfWeakPtr<pxr::UsdStage>)
+impl AsRef<pxr::UsdStageHandle> for pxr::UsdStageWeakPtr {
+    fn as_ref(&self) -> &pxr::UsdStageHandle {
+        unsafe { transmute(self) }
     }
-
-    impl From<&mut pxr::UsdStageWeakPtr> for &pxr::UsdStageWeakPtr_AutocxxConcrete {
-        fn from(value: &mut pxr::UsdStageWeakPtr) -> Self {
-            unsafe { std::mem::transmute(value) }
-        }
+}
+impl AsMut<pxr::UsdStageHandle> for pxr::UsdStageWeakPtr {
+    fn as_mut(&mut self) -> &mut pxr::UsdStageHandle {
+        unsafe { transmute(self) }
     }
-
-    impl From<&pxr::UsdStageWeakPtr_AutocxxConcrete> for &pxr::UsdStageWeakPtr {
-        fn from(value: &pxr::UsdStageWeakPtr_AutocxxConcrete) -> Self {
-            unsafe { std::mem::transmute(value) }
-        }
-    }
-
-    impl From<&mut pxr::UsdStageWeakPtr_AutocxxConcrete> for &mut pxr::UsdStageWeakPtr {
-        fn from(value: &mut pxr::UsdStageWeakPtr_AutocxxConcrete) -> Self {
-            unsafe { std::mem::transmute(value) }
-        }
-    }
-
-    impl From<&mut pxr::UsdStageWeakPtr_AutocxxConcrete> for &pxr::UsdStageWeakPtr {
-        fn from(value: &mut pxr::UsdStageWeakPtr_AutocxxConcrete) -> Self {
-            unsafe { std::mem::transmute(value) }
-        }
+}
+impl AsRef<pxr::UsdStageHandle> for Pin<Box<pxr::UsdStageWeakPtr>> {
+    fn as_ref(&self) -> &pxr::UsdStageHandle {
+        self.deref().as_ref()
     }
 }

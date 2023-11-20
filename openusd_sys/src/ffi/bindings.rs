@@ -1,8 +1,4 @@
 //! Raw FFI bindings from `bindgen` and `autocxx`.
-#![allow(non_upper_case_globals)]
-#![allow(non_camel_case_types)]
-#![allow(non_snake_case)]
-
 use autocxx::prelude::*;
 pub use ffi_autocxx::*;
 
@@ -17,17 +13,14 @@ include_cpp! {
     name!(ffi_autocxx)
     safety!(unsafe)
 
-    // Declare external types from `ffi_bindgen` module (autocxx cannot generate these as of now)
-    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfLayerHandle", crate::ffi::pxr::sdf::layer::SdfLayerHandle)
-    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfLayerRefPtr", crate::ffi::pxr::sdf::layer::SdfLayerRefPtr)
-    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStageRefPtr", crate::ffi::pxr::usd::stage::UsdStageRefPtr)
-    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStageWeakPtr", crate::ffi::pxr::usd::stage::UsdStageWeakPtr)
-
-    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStageCacheContext", crate::ffi::pxr::usd::stage_cache_context::UsdStageCacheContext)
-    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::VtDictionary", crate::ffi::pxr::vt::dictionary::VtDictionary)
-
     // Specify & rename concrete types
-    concrete!("pxrInternal_v0_22__pxrReserved__::TfWeakPtr<pxrInternal_v0_22__pxrReserved__::UsdStage>", UsdStageWeakPtr_AutocxxConcrete)
+    concrete!("pxrInternal_v0_22__pxrReserved__::TfWeakPtr<pxrInternal_v0_22__pxrReserved__::UsdStage>", UsdStageHandle)
+
+    // Declare external types from manual bindings
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::SdfCleanupEnabler", crate::ffi::pxr::SdfCleanupEnabler)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStageCacheContext", crate::ffi::pxr::UsdStageCacheContext)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::UsdStageWeakPtr", crate::ffi::pxr::UsdStageWeakPtr)
+    extern_cpp_type!("pxrInternal_v0_22__pxrReserved__::VtDictionary", crate::ffi::pxr::VtDictionary)
 
     // Generate cxx bindings
     generate!("pxrInternal_v0_22__pxrReserved__::GfBBox3d")
@@ -47,7 +40,6 @@ include_cpp! {
     generate!("pxrInternal_v0_22__pxrReserved__::GfMatrix3f")
     generate!("pxrInternal_v0_22__pxrReserved__::GfMatrix4d")
     generate!("pxrInternal_v0_22__pxrReserved__::GfMatrix4f")
-    // generate!("pxrInternal_v0_22__pxrReserved__::GfMultiInterval")
     generate!("pxrInternal_v0_22__pxrReserved__::GfPlane")
     generate!("pxrInternal_v0_22__pxrReserved__::GfQuatd")
     generate!("pxrInternal_v0_22__pxrReserved__::GfQuaternion")
@@ -77,21 +69,26 @@ include_cpp! {
     generate!("pxrInternal_v0_22__pxrReserved__::GfVec4f")
     generate!("pxrInternal_v0_22__pxrReserved__::GfVec4h")
     generate!("pxrInternal_v0_22__pxrReserved__::GfVec4i")
+    // generate!("pxrInternal_v0_22__pxrReserved__::GfMultiInterval")
 
-    // generate!("pxrInternal_v0_22__pxrReserved__::SdfAssetPath")
     generate!("pxrInternal_v0_22__pxrReserved__::SdfAttributeSpec")
     generate!("pxrInternal_v0_22__pxrReserved__::SdfFileFormat")
     generate!("pxrInternal_v0_22__pxrReserved__::SdfLayer")
+    generate!("pxrInternal_v0_22__pxrReserved__::SdfLayerHandle")
     generate!("pxrInternal_v0_22__pxrReserved__::SdfLayerOffset")
+    generate!("pxrInternal_v0_22__pxrReserved__::SdfLayerRefPtr")
     generate!("pxrInternal_v0_22__pxrReserved__::SdfPath")
-    // generate!("pxrInternal_v0_22__pxrReserved__::SdfPrimSpec")
     generate!("pxrInternal_v0_22__pxrReserved__::SdfPropertySpec")
     generate!("pxrInternal_v0_22__pxrReserved__::SdfReference")
     generate!("pxrInternal_v0_22__pxrReserved__::SdfRelationshipSpec")
     generate!("pxrInternal_v0_22__pxrReserved__::SdfSite")
     generate!("pxrInternal_v0_22__pxrReserved__::SdfSpec")
-    // generate!("pxrInternal_v0_22__pxrReserved__::SdfVariantSetSpec")
+    generate!("pxrInternal_v0_22__pxrReserved__::SdfTimeCode")
+    generate!("pxrInternal_v0_22__pxrReserved__::SdfValueTypeName")
     generate!("pxrInternal_v0_22__pxrReserved__::SdfVariantSpec")
+    // generate!("pxrInternal_v0_22__pxrReserved__::SdfAssetPath")
+    // generate!("pxrInternal_v0_22__pxrReserved__::SdfPrimSpec")
+    // generate!("pxrInternal_v0_22__pxrReserved__::SdfVariantSetSpec")
 
     generate!("pxrInternal_v0_22__pxrReserved__::TfEnum")
     generate!("pxrInternal_v0_22__pxrReserved__::TfSingleton")
@@ -99,13 +96,14 @@ include_cpp! {
     generate!("pxrInternal_v0_22__pxrReserved__::TfType")
     generate!("pxrInternal_v0_22__pxrReserved__::TfTypeInfoMap")
 
+    generate_pod!("pxrInternal_v0_22__pxrReserved__::Usd_PrimFlagsPredicate")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdAPISchemaBase")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdAttribute")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdCollectionAPI")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdInherits")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdNotice")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdObject")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdPayloads")
-    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsMassUnits")
-    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsTokensType")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdPrim")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdPrimCompositionQuery")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdPrimCompositionQueryArc")
@@ -125,11 +123,12 @@ include_cpp! {
     generate!("pxrInternal_v0_22__pxrReserved__::UsdSchemaBase")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdStage")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdStageCache")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdStageRefPtr")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdTimeCode")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdTyped")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdVariantSet")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdVariantSets")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdZipFile")
-    generate_pod!("pxrInternal_v0_22__pxrReserved__::Usd_PrimFlagsPredicate")
-
 
     generate!("pxrInternal_v0_22__pxrReserved__::UsdGeomBasisCurves")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdGeomBBoxCache")
@@ -155,6 +154,22 @@ include_cpp! {
     generate!("pxrInternal_v0_22__pxrReserved__::UsdGeomXformOp")
 
     generate!("pxrInternal_v0_22__pxrReserved__::UsdHydraTokensType")
+
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsArticulationRootAPI")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsCollisionAPI")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsCollisionGroup")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsDriveAPI")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsFilteredPairsAPI")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsLimitAPI")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsMassAPI")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsMassUnits")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsMaterialAPI")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsMeshCollisionAPI")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsRigidBodyAPI")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsScene")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsTokens")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsTokensType")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsTokensType")
 
     generate!("pxrInternal_v0_22__pxrReserved__::UsdUtilsRegisteredVariantSet")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdUtilsSparseAttrValueWriter")

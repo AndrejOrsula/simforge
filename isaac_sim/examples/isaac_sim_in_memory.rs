@@ -22,8 +22,7 @@ fn main() {
         .kit_args(
             omni::kit::AppDesc::kit_args_builder()
                 .headless(false)
-                .build()
-                .unwrap(),
+                .build(),
         )
         .build()
         .unwrap();

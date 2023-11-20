@@ -12,7 +12,7 @@ crate::macros::impl_vector_element!(
 impl pxr::UsdGeomXformOp {
     pub fn set_vec3f(self: Pin<&mut Self>, value: &pxr::GfVec3f) -> bool {
         unsafe {
-            cpp!([self as "pxrInternal_v0_22__pxrReserved__::UsdGeomXformOp *", value as "const pxrInternal_v0_22__pxrReserved__::GfVec3f *"] -> bool as "bool" {
+            cpp!([self as "pxr::UsdGeomXformOp *", value as "const pxr::GfVec3f *"] -> bool as "bool" {
                 return self->Set(*value);
             })
         }

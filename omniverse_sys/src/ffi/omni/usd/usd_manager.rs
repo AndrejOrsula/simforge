@@ -38,7 +38,7 @@ impl omni::usd::UsdManager {
         stage_id: &pxr::UsdStageCache_Id,
     ) -> ManuallyDrop<Pin<Box<omni::usd::UsdContext>>> {
         let context = unsafe {
-            cpp!([stage_id as "const pxrInternal_v0_22__pxrReserved__::UsdStageCache::Id *"] -> *mut omni::usd::UsdContext as "omni::usd::UsdContext *" {
+            cpp!([stage_id as "const pxr::UsdStageCache::Id *"] -> *mut omni::usd::UsdContext as "omni::usd::UsdContext *" {
                 return omni::usd::UsdManager::getContextFromStageId(stage_id->ToLongInt());
             })
         };
