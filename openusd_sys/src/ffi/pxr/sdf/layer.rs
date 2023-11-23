@@ -13,7 +13,6 @@ crate::macros::impl_pinned_deref_mut![
 // SdfLayerRefPtr as SdfLayer
 impl Deref for pxr::SdfLayerRefPtr {
     type Target = pxr::SdfLayer;
-
     fn deref(&self) -> &Self::Target {
         unsafe { transmute(*(self as *const Self as *const *const Self::Target)) }
     }
@@ -27,7 +26,6 @@ impl DerefMut for pxr::SdfLayerRefPtr {
 // SdfLayerHandle as SdfLayer
 impl Deref for pxr::SdfLayerHandle {
     type Target = pxr::SdfLayer;
-
     fn deref(&self) -> &Self::Target {
         unsafe { transmute(*(self as *const Self as *const *const Self::Target)) }
     }

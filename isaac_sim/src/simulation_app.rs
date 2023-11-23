@@ -2,6 +2,7 @@ use crate::result::Result;
 use autocxx::WithinBox;
 use derive_more::{Deref, DerefMut};
 use omniverse::{carb, carb_app_path, omni, pxr};
+use openusd::ToCppString;
 use std::pin::Pin;
 
 #[repr(transparent)]
@@ -22,10 +23,10 @@ impl SimulationApp {
         );
 
         // Acquire the application interface
-        let app = if let Ok(app) = omni::kit::IApp::acquire_existing_interface() {
+        let app = if let Ok(app) = omni::kit::IApp::tryAcquireExistingInterface() {
             app
         } else {
-            omni::kit::IApp::acquire_interface()?
+            omni::kit::IApp::tryAcquireInterface()?
         };
 
         // Shadow as a safe wrapper
@@ -48,12 +49,20 @@ impl SimulationApp {
     }
 
     pub fn create_new_stage(&self) -> bool {
-        let mut context = omni::usd::UsdManager::create_context_default();
+        let mut context = unsafe {
+            Box::into_pin(Box::from_raw(omni::usd::UsdManager::createContext(
+                &"".into_cpp(),
+            )))
+        };
         context.as_mut().newStage1()
     }
 
     pub fn get_stage(&self) -> Pin<Box<pxr::UsdStageWeakPtr>> {
-        let context = omni::usd::UsdManager::create_context_default();
+        let context = unsafe {
+            Box::into_pin(Box::from_raw(omni::usd::UsdManager::createContext(
+                &"".into_cpp(),
+            )))
+        };
         context.getStage().within_box()
     }
 

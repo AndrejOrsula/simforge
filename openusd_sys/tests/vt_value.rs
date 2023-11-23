@@ -36,7 +36,7 @@ fn test_vt_value() {
         0.5_f64 => f64 [assert],
         pxr::SdfTimeCode::new(0.2).within_box().deref() => pxr::SdfTimeCode,
         "test_string" => &str [assert],
-        pxr::TfToken::from("test_token") => pxr::TfToken,
+        pxr::TfToken::new3(&"test_token".into_cpp()).within_box().deref() => pxr::TfToken,
         // todo!() => pxr::SdfAssetPath,
         pxr::GfMatrix2d::new1(0.0, 1.0, 2.0, 3.0).within_box().deref() => pxr::GfMatrix2d,
         pxr::GfMatrix3d::new1(0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0).within_box().deref() => pxr::GfMatrix3d,

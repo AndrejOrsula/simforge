@@ -1,6 +1,6 @@
 #pragma once
 
-// Carb
+// carb
 #include "carb/BindingsUtils.h"
 #include "carb/CarbWindows.h"
 #include "carb/ClientUtils.h"
@@ -166,7 +166,7 @@
 // #include "carb/windowing/IGLContext.h"
 // #include "carb/windowing/IWindowing.h"
 
-// Omni
+// omni
 // #include "omni/Function.h"
 // #include "omni/Span.h"
 // #include "omni/String.h"
@@ -563,7 +563,10 @@
 // #include "omni/usdrthydra/ISceneDelegate.h"
 // #include "omni/videoencoding/IVideoEncoding.h"
 
-// Fabric
+// omni::physics
+#include "omni/physx/placeholder.h"
+
+// omni::fabric
 #include "omni/fabric/AttrNameAndType.h"
 #include "omni/fabric/Enums.h"
 #include "omni/fabric/FabricTypes.h"
@@ -590,7 +593,7 @@
 // #include "omni/gpucompute/D3dContext.h"
 #include "omni/gpucompute/GpuCompute.h"
 
-// usdrt - physxSchema
+// usdrt::scenegraph::usd::physxSchema
 #include "usdrt/scenegraph/usd/physxSchema/jointStateAPI.h"
 #include "usdrt/scenegraph/usd/physxSchema/physxArticulationAPI.h"
 #include "usdrt/scenegraph/usd/physxSchema/physxArticulationForceSensorAPI.h"

@@ -9,6 +9,7 @@ crate::macros::impl_vector_element!(
     pxr::UsdGeomXformOp
 );
 
+// TODO: Make generic
 impl pxr::UsdGeomXformOp {
     pub fn set_vec3f(self: Pin<&mut Self>, value: &pxr::GfVec3f) -> bool {
         unsafe {

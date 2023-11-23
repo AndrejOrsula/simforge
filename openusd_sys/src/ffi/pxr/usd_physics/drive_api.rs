@@ -11,7 +11,6 @@ crate::macros::impl_vector_element!(
 // Emulate inheritance via Deref and DerefMut
 impl Deref for pxr::UsdPhysicsDriveAPI {
     type Target = pxr::UsdAPISchemaBase;
-
     fn deref(&self) -> &Self::Target {
         unsafe { std::mem::transmute(self) }
     }

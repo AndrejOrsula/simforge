@@ -3,7 +3,7 @@ use cpp::cpp;
 use std::pin::Pin;
 
 impl pxr::UsdUtilsStageCache {
-    pub fn get() -> Pin<Box<pxr::UsdStageCache>> {
+    pub fn Get1() -> Pin<Box<pxr::UsdStageCache>> {
         let stage_cache = unsafe {
             cpp!([]
                 -> pxr::UsdStageCache as "pxr::UsdStageCache" {

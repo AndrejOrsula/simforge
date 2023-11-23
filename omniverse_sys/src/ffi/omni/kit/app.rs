@@ -3,9 +3,9 @@ use cpp::cpp;
 use std::pin::Pin;
 
 impl omni::kit::IApp {
-    pub fn acquire_interface() -> Result<Pin<Box<Self>>> {
+    pub fn tryAcquireInterface() -> Result<Pin<Box<Self>>> {
         let app_ptr = unsafe {
-            cpp!( [] -> *mut omni::kit::IApp as "omni::kit::IApp*" {
+            cpp!([] -> *mut omni::kit::IApp as "omni::kit::IApp *" {
                 return carb::getFramework()->tryAcquireInterface<omni::kit::IApp>();
             })
         };
@@ -17,9 +17,9 @@ impl omni::kit::IApp {
         Ok(Box::into_pin(unsafe { Box::from_raw(app_ptr) }))
     }
 
-    pub fn acquire_existing_interface() -> Result<Pin<Box<Self>>> {
+    pub fn tryAcquireExistingInterface() -> Result<Pin<Box<Self>>> {
         let app_ptr = unsafe {
-            cpp!( [] -> *mut omni::kit::IApp as "omni::kit::IApp*" {
+            cpp!([] -> *mut omni::kit::IApp as "omni::kit::IApp *" {
                 return carb::getFramework()->tryAcquireExistingInterface<omni::kit::IApp>();
             })
         };
