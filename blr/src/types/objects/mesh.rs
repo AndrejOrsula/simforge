@@ -3,10 +3,10 @@ use crate::{
     enums::{AxisXYZ, MeshSelectMode, ObjectMode, ObjectType, TransformOrientation},
     error::BlError,
     result::Result,
-    types::{BpyID, Collection, CollectionImpl, Object},
+    types::{BpyID, Collection, CollectionImpl, IdMaterials, Object},
 };
 use derive_more::{Deref, DerefMut, Display};
-use pyo3::{PyAny, PyObject, Python};
+use pyo3::{PyAny, PyObject, Python, ToPyObject};
 use pyo3_macros_more::bind_python;
 
 /// Wrapper for <https://docs.blender.org/api/latest/bpy.types.Mesh.html>
@@ -53,7 +53,7 @@ impl Mesh {
                 match object.object_type(py) {
                     Ok(ObjectType::Mesh) => match object.name_full(py) {
                         Ok(name) => {
-                            if name == mesh_name {
+                            if mesh_name.contains(&name) {
                                 Some(Ok(object))
                             } else {
                                 None
@@ -67,6 +67,7 @@ impl Mesh {
             .collect()
     }
 
+    /// Note: Works only if the mesh has the same name as the parent object
     pub fn find_parent_object(&self, py: Python) -> Result<Option<Object>> {
         let mesh_name = self.name_full(py)?;
         bpy::data::objects()?
@@ -76,7 +77,7 @@ impl Mesh {
                 match object.object_type(py) {
                     Ok(ObjectType::Mesh) => match object.name_full(py) {
                         Ok(name) => {
-                            if name == mesh_name {
+                            if mesh_name.contains(&name) {
                                 Some(Ok(object))
                             } else {
                                 None
@@ -172,6 +173,26 @@ impl Mesh {
         )?)
     }
 
+    pub fn get_output_attribute_data(&self, py: Python, key: &str) -> Result<PyObject> {
+        let parent_object = self.find_parent_object(py)?.unwrap();
+
+        let evaluated_object: Object = parent_object
+            .evaluated_get(
+                py,
+                &bpy::context::with_gil::evaluated_depsgraph_get(py)
+                    .unwrap()
+                    .call0()
+                    .unwrap(),
+            )?
+            .extract()?;
+        let evaluated_mesh: Mesh = evaluated_object.try_into()?;
+
+        let attributes = evaluated_mesh.attributes(py)?;
+        let attribute_data: Collection = attributes.get(py, key)?.getattr("data")?.extract()?;
+        let vector_data = attribute_data.values(py)?[0].getattr("vector")?;
+        Ok(vector_data.to_object(py))
+    }
+
     bind_python! { self.animation_data => pub fn animation_data<'py>(&'py self, py: Python<'py>) -> Result<&'py PyAny> }
     bind_python! { self.attributes => pub fn attributes(&self, py: Python) -> Result<Collection> }
     bind_python! { self.auto_smooth_angle => pub fn auto_smooth_angle(&self, py: Python) -> Result<f32> }
@@ -193,7 +214,7 @@ impl Mesh {
     bind_python! { self.loop_triangle_polygons => pub fn loop_triangle_polygons(&self, py: Python) -> Result<Collection> }
     bind_python! { self.loop_triangles => pub fn loop_triangles(&self, py: Python) -> Result<Collection> }
     bind_python! { self.loops => pub fn loops(&self, py: Python) -> Result<Collection> }
-    bind_python! { self.materials => pub fn materials(&self, py: Python) -> Result<Collection> }
+    bind_python! { self.materials => pub fn materials(&self, py: Python) -> Result<IdMaterials> }
     bind_python! { self.polygon_layers_float => pub fn polygon_layers_float(&self, py: Python) -> Result<Collection> }
     bind_python! { self.polygon_layers_int => pub fn polygon_layers_int(&self, py: Python) -> Result<Collection> }
     bind_python! { self.polygon_layers_string => pub fn polygon_layers_string(&self, py: Python) -> Result<Collection> }

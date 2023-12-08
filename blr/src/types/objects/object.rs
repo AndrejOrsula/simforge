@@ -212,7 +212,7 @@ impl Object {
         Ok(())
     }
 
-    bind_python! { self.active_material => pub fn active_material<'py>(&'py self, py: Python<'py>) -> Result<Material<'py>> }
+    bind_python! { self.active_material => pub fn active_material(&self, py: Python) -> Result<Material> }
     bind_python! { self.active_material = pub fn set_active_material(&mut self, py: Python, value: &Material) }
     bind_python! { self.active_material_index => pub fn active_material_index(&self, py: Python) -> Result<usize> }
     bind_python! { self.active_material_index = pub fn set_active_material_index(&mut self, py: Python, value: usize) }
@@ -307,7 +307,7 @@ impl Object {
     bind_python! { self.modifiers => pub fn modifiers(&self, py: Python) -> Result<ObjectModifiers> }
     bind_python! { self.motion_path => pub fn motion_path<'py>(&'py self, py: Python<'py>) -> Result<&'py PyAny> }
     bind_python! { self.parent => pub fn parent(&self, py: Python) -> Result<Self> }
-    // bind_python! { self.parent = pub fn set_parent(&mut self, py: Python, value: &PyAny) }
+    bind_python! { self.parent = pub fn set_parent(&mut self, py: Python, value: &Self) }
     bind_python! { self.parent_bone => pub fn parent_bone(&self, py: Python) -> Result<String> }
     bind_python! { self.parent_bone = pub fn set_parent_bone(&mut self, py: Python, value: &str) }
     bind_python! { self.parent_type => pub fn parent_type(&self, py: Python) -> Result<ObjectType> }

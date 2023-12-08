@@ -22,7 +22,7 @@ bind_python! {
     { with_gil::lights as pub lights() -> Result<Collection> }
     { with_gil::linestyles as pub linestyles() -> Result<Collection> }
     { with_gil::masks as pub masks() -> Result<Collection> }
-    { with_gil::materials as pub materials() -> Result<Collection> }
+    { with_gil::materials as pub materials() -> Result<Materials> }
     { with_gil::meshes as pub meshes() -> Result<Collection> }
     { with_gil::metaballs as pub metaballs() -> Result<Collection> }
     { with_gil::movieclips as pub movieclips() -> Result<Collection> }
@@ -73,7 +73,7 @@ pub mod with_gil {
     bind_python! { bpy.data.lights => pub fn lights(py: Python) -> Result<Collection> }
     bind_python! { bpy.data.linestyles => pub fn linestyles(py: Python) -> Result<Collection> }
     bind_python! { bpy.data.masks => pub fn masks(py: Python) -> Result<Collection> }
-    bind_python! { bpy.data.materials => pub fn materials(py: Python) -> Result<Collection> }
+    bind_python! { bpy.data.materials => pub fn materials(py: Python) -> Result<Materials> }
     bind_python! { bpy.data.meshes => pub fn meshes(py: Python) -> Result<Collection> }
     bind_python! { bpy.data.metaballs => pub fn metaballs(py: Python) -> Result<Collection> }
     bind_python! { bpy.data.movieclips => pub fn movieclips(py: Python) -> Result<Collection> }

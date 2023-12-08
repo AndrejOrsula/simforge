@@ -13,10 +13,10 @@ pub mod temp_override;
 pub use bpy_id::BpyID;
 pub use bpy_struct::BpyStruct;
 pub use collections::{
-    Collection, CollectionImpl, NodeLinks, NodeTreeInputs, NodeTreeOutputs, NodeTrees, Nodes,
-    ObjectCollection, ObjectModifiers,
+    Collection, CollectionImpl, Materials, NodeLinks, NodeTreeInputs, NodeTreeOutputs, NodeTrees,
+    Nodes, ObjectCollection, ObjectModifiers,
 };
-pub use materials::Material;
+pub use materials::{IdMaterials, Material};
 pub use modifiers::{Modifier, ModifierImpl};
 pub use nodes::{Node, NodeLink, NodeSocket, NodeSocketInterface, NodeTree};
 pub use objects::{

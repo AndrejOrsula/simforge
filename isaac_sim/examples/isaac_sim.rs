@@ -16,7 +16,7 @@ use omniverse::{carb, omni, pxr, ToCppString};
 use openusd::pxr::{TfToken, UsdPhysicsTokensType, VtValue};
 use rand::seq::SliceRandom;
 
-const MAX_ENVS: usize = 1_usize.pow(2);
+const MAX_ENVS: usize = 2_usize.pow(2);
 const RENEW_ENVS: bool = false;
 
 fn main() {
@@ -402,7 +402,7 @@ fn main() {
                 false,
             )
             .within_box();
-        let new_pos = pxr::GfVec3f::new2(0.0, 0.0, 0.1).within_box();
+        let new_pos = pxr::GfVec3f::new2(0.0, 0.0, -0.02).within_box();
         translation.as_mut().set_vec3f(&new_pos);
 
         // Transform the peg-in-hole module into its position (similar to what clone does)
@@ -416,8 +416,8 @@ fn main() {
             )
             .within_box();
         let new_pos = pxr::GfVec3f::new2(
-            (i % (MAX_ENVS as f32).sqrt() as usize) as f32 * 0.2,
-            (i / (MAX_ENVS as f32).sqrt() as usize) as f32 * 0.2,
+            (i % (MAX_ENVS as f32).sqrt() as usize) as f32 * 0.25,
+            (i / (MAX_ENVS as f32).sqrt() as usize) as f32 * 0.25,
             0.0,
         )
         .within_box();
@@ -486,50 +486,46 @@ fn main() {
             &path_peg,
             pxr::UsdListPosition::UsdListPositionFrontOfPrependList,
         );
-        // joint
-        //     .CreateCollisionEnabledAttr(&VtValue::from(true), false)
-        //     .within_box()
-        //     .Set1(
-        //         &VtValue::from(true),
-        //         pxr::UsdTimeCode::Default().within_box(),
-        //     );
+        joint
+            .CreateCollisionEnabledAttr(&VtValue::from(true), false)
+            .within_box()
+            .Set1(
+                &VtValue::from(true),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
 
         // Add driver API for the joint
-        let mut tx = pxr::UsdPhysicsDriveAPI::Apply(
-            &stage.GetPrimAtPath(&joint_path).within_box(),
-            &pxr::TfToken::new3(&"transX".into_cpp()).within_box(),
-        )
-        .within_box();
+        for axis in ["transX", "transY", "transZ", "rotX", "rotY", "rotZ"] {
+            let mut tx = pxr::UsdPhysicsDriveAPI::Apply(
+                &stage.GetPrimAtPath(&joint_path).within_box(),
+                &pxr::TfToken::new3(&axis.into_cpp()).within_box(),
+            )
+            .within_box();
 
-        tx.CreateDampingAttr(&pxr::VtValue::from(2_f32.powi(32)), false)
+            tx.CreateDampingAttr(&pxr::VtValue::from(2.0_f32.powi(2)), false)
+                .within_box()
+                .Set1(
+                    &pxr::VtValue::from(2.0_f32.powi(2)),
+                    pxr::UsdTimeCode::Default().within_box(),
+                );
+            let mode = "acceleration";
+            // let mode = "effort";
+            tx.CreateTypeAttr(
+                &pxr::VtValue::from(pxr::TfToken::new3(&mode.into_cpp()).within_box().deref()),
+                false,
+            )
             .within_box()
             .Set1(
-                &pxr::VtValue::from(2_f32.powi(32)),
+                &pxr::VtValue::from(pxr::TfToken::new3(&mode.into_cpp()).within_box().deref()),
                 pxr::UsdTimeCode::Default().within_box(),
             );
-        tx.CreateTypeAttr(
-            &pxr::VtValue::from(
-                pxr::TfToken::new3(&"acceleration".into_cpp())
-                    .within_box()
-                    .deref(),
-            ),
-            false,
-        )
-        .within_box()
-        .Set1(
-            &pxr::VtValue::from(
-                pxr::TfToken::new3(&"acceleration".into_cpp())
-                    .within_box()
-                    .deref(),
-            ),
-            pxr::UsdTimeCode::Default().within_box(),
-        );
-        tx.CreateTargetVelocityAttr(&pxr::VtValue::from(0.0_f32), false)
-            .within_box()
-            .Set1(
-                &pxr::VtValue::from(0.0_f32),
-                pxr::UsdTimeCode::Default().within_box(),
-            );
+            tx.CreateTargetVelocityAttr(&pxr::VtValue::from(0.0_f32), false)
+                .within_box()
+                .Set1(
+                    &pxr::VtValue::from(0.0_f32),
+                    pxr::UsdTimeCode::Default().within_box(),
+                );
+        }
     }
 
     // Print all prims in the stage
@@ -568,15 +564,21 @@ fn main() {
     // //     .as_deref_mut()
     // //     .SetTimeCodesPerSecond(pxr::UsdTimeCode::new(100.0).within_box().GetValue());
 
-    let mut physx_interface =
-        std::mem::ManuallyDrop::new(omni::physx::IPhysx::tryAcquireExistingInterface().unwrap());
-    let mut physx_simulation = std::mem::ManuallyDrop::new(
-        omni::physx::IPhysxSimulation::tryAcquireExistingInterface().unwrap(),
-    );
+    // let mut physx_interface =
+    //     std::mem::ManuallyDrop::new(omni::physx::IPhysx::tryAcquireExistingInterface().unwrap());
+    // let mut physx_simulation = std::mem::ManuallyDrop::new(
+    //     omni::physx::IPhysxSimulation::tryAcquireExistingInterface().unwrap(),
+    // );
+
+    // Note: this does not seem to work and makes the object not move
     // physx_simulation.as_mut().attachStage(stage_id_i64);
+    // physx_simulation.as_mut().detachStage();
+
+    // physx_interface.as_mut().forceLoadPhysicsFromUsd();
+    // physx_interface.as_mut().startSimulation();
 
     timeline.as_mut().setStartTime(0.0);
-    timeline.as_mut().setEndTime(100.0);
+    timeline.as_mut().setEndTime(100000.0);
 
     timeline.as_mut().setTimeCodesPerSecond(100.0);
     timeline.as_mut().setTargetFramerate(100.0);
@@ -584,58 +586,82 @@ fn main() {
     // timeline.as_mut().setPrerolling(false);
 
     let timecode0 = timeline.timeToTimeCode(0.0);
-    let timecodet = timeline.timeToTimeCode(100.0);
+    let timecodet = timeline.timeToTimeCode(100000.0);
     timeline.as_mut().play(timecode0, timecodet, false);
-
-    // physx_interface.as_mut().forceLoadPhysicsFromUsd();
-    // physx_interface.as_mut().startSimulation();
-    // physx_interface.as_mut().updateSimulation(1.0 / 100.0, 0.0);
-    // physx_simulation.as_mut().fetchResults();
 
     let mut settings = carb::settings::ISettings::tryAcquireExistingInterface().unwrap();
     let prop = std::ffi::CString::new("/app/player/playSimulations").unwrap();
 
-    let mut counter = 0;
+    let mut counter = 1;
     let mut sign = 1.0;
     while app.is_running() {
         // Update the app
-        unsafe {
-            settings.as_mut().setInt(prop.as_ptr(), 0);
-        };
+        // unsafe {
+        //     settings.as_mut().setInt(prop.as_ptr(), 0);
+        // };
         app.update();
-        unsafe {
-            settings.as_mut().setInt(prop.as_ptr(), 1);
-        };
+        // unsafe {
+        //     settings.as_mut().setInt(prop.as_ptr(), 1);
+        // };
 
         // Update only if the app is running
         if timeline.isStopped() {
-            counter = 0;
+            counter = 1;
         }
         if !timeline.isPlaying() {
             continue;
         }
 
-        counter += 1;
+        // let scene_path: u64 = dbg!(physics_scene_path.GetText() as _);
 
-        for i in 0..10 {
-            // println!("before: {}", physx_simulation.as_ref().checkResults());
-            // physx_simulation
-            //     .as_mut()
-            //     .simulate(1.0 / 100.0, (counter as f32 * 1.0 / 100.0) as _);
-            // println!("after: {}", physx_simulation.as_mut().checkResults());
-            // physx_simulation.as_mut().fetchResults();
-        }
+        // for i in 0..20 {
+        //     physx_interface
+        //         .as_mut()
+        //         .updateSimulation(1.0 / 100.0, (counter as f32 * 1.0 / 100.0) as _);
+        //     counter += 1;
+        // }
+        // physx_interface
+        //     .as_mut()
+        //     .updateSimulation(1.0 / 100.0, (counter as f32 * 1.0 / 100.0) as _);
+        // physx_interface.as_mut().updateTransformations(true, true);
+
+        // physx_interface.as_mut().updateSimulationScene(
+        //     scene_path,
+        //     1.0 / 100.0,
+        //     (counter as f32 * 1.0 / 100.0) as _,
+        // );
+        // physx_interface
+        //     .as_mut()
+        //     .updateTransformationsScene(scene_path, true, true);
+
+        // physx_simulation
+        //     .as_mut()
+        //     .simulate(1.0 / 100.0, (counter as f32 * 1.0 / 100.0) as _);
+        // physx_simulation.as_mut().fetchResults();
+
+        // physx_simulation.as_mut().simulateScene(
+        //     scene_path,
+        //     1.0 / 100.0,
+        //     (counter as f32 * 1.0 / 100.0) as _,
+        // );
+        // physx_simulation.as_mut().fetchResultsScene(scene_path);
+
+        // for i in 0..1 {
+        // timeline
+        //     .as_mut()
+        //     .setCurrentTime(counter as f64 * 1.0 / 100.0);
+        // }
 
         // Apply random velocity to the pegs
-        // println!(
-        //     "{counter} | {} ({} -> {}) | {}, {}",
-        //     timeline.getCurrentTime(),
-        //     timeline.getStartTime(),
-        //     timeline.getEndTime(),
-        //     timeline.getTicksPerSecond(),
-        //     timeline.getTargetFramerate(),
-        // );
-        if counter % 10 == 0 {
+        println!(
+            "{counter} | {} ({} -> {}) | {}, {}",
+            timeline.getCurrentTime(),
+            timeline.getStartTime(),
+            timeline.getEndTime(),
+            timeline.getTicksPerSecond(),
+            timeline.getTargetFramerate(),
+        );
+        if counter % 1 == 0 {
             for i in 0..MAX_ENVS {
                 let prim_path = default_prim
                     .GetPath()
@@ -653,20 +679,29 @@ fn main() {
                 let joint_path = path_peg
                     .AppendPath(&pxr::SdfPath::new1(&"joint".into_cpp()).within_box())
                     .within_box();
-                let mut tx = pxr::UsdPhysicsDriveAPI::Get1(
-                    &stage.GetPrimAtPath(&joint_path).within_box(),
-                    &pxr::TfToken::new3(&"transX".into_cpp()).within_box(),
-                )
-                .within_box();
+                for axis in ["transX", "transY", "transZ", "rotX", "rotY", "rotZ"] {
+                    let mut tx = pxr::UsdPhysicsDriveAPI::Get1(
+                        &stage.GetPrimAtPath(&joint_path).within_box(),
+                        &pxr::TfToken::new3(&axis.into_cpp()).within_box(),
+                    )
+                    .within_box();
 
-                tx.CreateTargetVelocityAttr(&pxr::VtValue::from(1.0_f32), false)
-                    .within_box()
-                    .Set1(
-                        &pxr::VtValue::from(sign * 1.0_f32),
-                        pxr::UsdTimeCode::Default().within_box(),
-                    );
+                    let val: f32 = if axis.contains("trans") {
+                        rand::random()
+                    } else {
+                        rand::random::<f32>() * 360.0
+                    };
+                    let sign = if rand::random::<bool>() { 1.0 } else { -1.0 };
 
-                sign *= -1.0;
+                    tx.CreateTargetVelocityAttr(&pxr::VtValue::from(1.0_f32), false)
+                        .within_box()
+                        .Set1(
+                            &pxr::VtValue::from(sign * val),
+                            pxr::UsdTimeCode::Default().within_box(),
+                        );
+                }
+
+                // sign *= -1.0;
 
                 //         // let mut peg_rigid_body_api =
                 //         //     pxr::UsdPhysicsRigidBodyAPI::Apply(&prim_peg).within_box();
@@ -711,5 +746,6 @@ fn main() {
         //         );
         //     }
         // }
+        counter += 1;
     }
 }

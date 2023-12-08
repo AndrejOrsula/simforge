@@ -136,6 +136,9 @@ bind_python! {
 
     // Text context <https://docs.blender.org/api/latest/bpy.context.html>
     { with_gil::edit_text as pub edit_text() -> Result<PyObject> }
+
+    // TODO: Document
+    { with_gil::evaluated_depsgraph_get as pub evaluated_depsgraph_get() -> Result<PyObject> }
 }
 
 pub mod with_gil {
@@ -275,4 +278,7 @@ pub mod with_gil {
 
     // Text context <https://docs.blender.org/api/latest/bpy.context.html>
     bind_python! { bpy.context.edit_text => pub fn edit_text(py: Python) -> Result<&PyAny> }
+
+    // TODO: Document
+    bind_python! { bpy.context.evaluated_depsgraph_get => pub fn evaluated_depsgraph_get(py: Python) -> Result<&PyAny> }
 }

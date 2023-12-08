@@ -10,11 +10,11 @@ use pyo3_macros_more::bind_python;
 pub struct Nodes(PyObject);
 
 impl<'py> CollectionImpl<'py> for Nodes {
-    type Item = Node<'py>;
+    type Item = Node;
 }
 
 impl Nodes {
-    bind_python! { self.active => pub fn active<'py>(&'py self, py: Python<'py>) -> Result<Node<'py>> }
+    bind_python! { self.active => pub fn active(&self, py: Python) -> Result<Node> }
     bind_python! { self.active = pub fn set_active(&mut self, py: Python, value: &Node) }
     bind_python! { self.new() => pub fn new<'py>(&'py mut self, py: Python<'py>, r#type: &str) -> Result<Node> }
     bind_python! { self.remove() => pub fn remove(&self, py: Python, node: &Node) }

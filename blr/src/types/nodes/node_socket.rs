@@ -48,7 +48,7 @@ impl NodeSocket {
     bind_python! { self.link_limit => pub fn link_limit(&self, py: Python) -> Result<u16> }
     bind_python! { self.name => pub fn name(&self, py: Python) -> Result<String> }
     bind_python! { self.name = pub fn set_name(&mut self, py: Python, value: &str) }
-    bind_python! { self.node => pub fn node<'py>(&'py self, py: Python<'py>) -> Result<Node<'py>> }
+    bind_python! { self.node => pub fn node(&self, py: Python) -> Result<Node> }
     bind_python! { self.show_expanded => pub fn show_expanded(&self, py: Python) -> Result<bool> }
     bind_python! { self.show_expanded = pub fn set_show_expanded(&mut self, py: Python, value: bool) }
     bind_python! { self.links => pub fn links<'py>(&'py self, py: Python<'py>) -> Result<&'py PyAny> }

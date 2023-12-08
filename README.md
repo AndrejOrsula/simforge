@@ -13,6 +13,12 @@
 
 <!-- TODO[doc]: Update README.md -->
 
+<!-- TODO: Instructions -->
+
+```bash
+sudo apt install -y libarchive-dev libx11-dev xorg-dev libglfw3-dev libgl1-mesa-dev libglu1-mesa-dev libpython pybind11-dev nvidia-cuda-dev
+```
+
 SimForge is a framework for the procedural generation of simulation environments suitable for robot learning.
 
 - [Overview](#overview)

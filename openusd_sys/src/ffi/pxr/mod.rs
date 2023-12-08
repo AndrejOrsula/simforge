@@ -3,6 +3,7 @@ pub mod tf;
 pub mod usd;
 pub mod usd_geom;
 pub mod usd_physics;
+pub mod usd_shade;
 pub mod usd_utils;
 pub mod vt;
 

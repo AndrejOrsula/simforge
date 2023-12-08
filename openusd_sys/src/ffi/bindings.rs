@@ -177,6 +177,12 @@ include_cpp! {
     generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsTokensType")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdPhysicsTokensType")
 
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdShadeMaterial")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdShadeShader")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdShadeInput")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdShadeOutput")
+    generate!("pxrInternal_v0_22__pxrReserved__::UsdShadeUtils")
+
     generate!("pxrInternal_v0_22__pxrReserved__::UsdUtilsRegisteredVariantSet")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdUtilsSparseAttrValueWriter")
     generate!("pxrInternal_v0_22__pxrReserved__::UsdUtilsSparseValueWriter")

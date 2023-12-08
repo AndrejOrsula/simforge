@@ -4,10 +4,13 @@ use blr::prelude::*;
 use pyo3::prelude::*;
 use std::f64::consts::PI;
 
+// TODO: Add empty at the beginning and end of the hole, such that simulator can access it
+
 fn main() {
     let blend_project = BlendProject::empty().unwrap();
 
     Python::with_gil(|py| {
+        // Load geometry nodes
         blr::utils::python::run_bpy_code(py, include_str!("assets/module_blank.py")).unwrap();
         blr::utils::python::run_bpy_code(py, include_str!("assets/module_hole.py")).unwrap();
         blr::utils::python::run_bpy_code(py, include_str!("assets/module_peg.py")).unwrap();
@@ -123,7 +126,7 @@ fn main() {
         //     .set_input_attribute(py, "hole_insertion_angle_max", PI)
         //     .unwrap();
         modifier_module_hole
-            .set_input_attribute(py, "hole_size_tolerance", 0.002)
+            .set_input_attribute(py, "hole_size_tolerance", 0.0025)
             .unwrap();
         modifier_module_hole
             .set_input_attribute(py, "wall_thickness", 0.002)
@@ -136,8 +139,30 @@ fn main() {
         )
         .unwrap();
 
+        modifier_module_hole
+            .set_output_attribute_name(py, "bottom_position", "bottom_position")
+            .unwrap();
+        modifier_module_hole
+            .set_output_attribute_name(py, "hole_position", "hole_position")
+            .unwrap();
+
+        let mut empty_bottom_position =
+            blr::Object::new_empty(py, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]).unwrap();
+        empty_bottom_position
+            .set_name(py, "bottom_position")
+            .unwrap();
+        empty_bottom_position
+            .set_parent(py, &hole_module_object)
+            .unwrap();
+        let mut empty_hole_position =
+            blr::Object::new_empty(py, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]).unwrap();
+        empty_hole_position.set_name(py, "hole_position").unwrap();
+        empty_hole_position
+            .set_parent(py, &hole_module_object)
+            .unwrap();
+
         const INITIAL_SEED: isize = 512;
-        const N_OBJECTS_TO_GENERATE: isize = 128;
+        const N_OBJECTS_TO_GENERATE: isize = 16;
         for i in 0..N_OBJECTS_TO_GENERATE {
             let mesh_path =
                 std::path::PathBuf::from("_meshes").join(format!("peg_in_hole_module_{i}.usdc",));
@@ -154,11 +179,30 @@ fn main() {
             peg_module_mesh.update(py, true, true).unwrap();
             hole_module_mesh.update(py, true, true).unwrap();
 
+            let bottom_position: [f32; 3] = hole_module_mesh
+                .get_output_attribute_data(py, "bottom_position")
+                .unwrap()
+                .into_py(py)
+                .extract(py)
+                .unwrap();
+            empty_bottom_position
+                .set_location(py, bottom_position)
+                .unwrap();
+
+            let hole_position: [f32; 3] = hole_module_mesh
+                .get_output_attribute_data(py, "hole_position")
+                .unwrap()
+                .into_py(py)
+                .extract(py)
+                .unwrap();
+            empty_hole_position.set_location(py, hole_position).unwrap();
+
             // Export as USD
             blend_project
                 .export(
                     blr::export::UsdExporterBuilder::default()
                         .selected_objects_only(false)
+                        .export_materials(false)
                         .root_prim_path("/module")
                         .build(),
                     &mesh_path,

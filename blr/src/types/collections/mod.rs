@@ -1,4 +1,5 @@
 pub mod collection;
+pub mod materials;
 pub mod node_links;
 pub mod node_trees;
 pub mod node_trees_io;
@@ -7,14 +8,14 @@ pub mod object_collection;
 pub mod object_modifiers;
 
 pub use collection::Collection;
+pub use materials::Materials;
 pub use node_links::NodeLinks;
 pub use node_trees::NodeTrees;
 pub use node_trees_io::{NodeTreeInputs, NodeTreeOutputs};
 pub use nodes::Nodes;
 pub use object_collection::ObjectCollection;
 pub use object_modifiers::ObjectModifiers;
-
-use pyo3::{intern, FromPyObject, PyObject, PyResult, Python};
+pub use pyo3::{intern, FromPyObject, PyObject, PyResult, Python};
 use pyo3_macros_more::bind_python;
 
 /// Implementation of <https://docs.blender.org/api/latest/bpy.types.bpy_prop_collection.html>

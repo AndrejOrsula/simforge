@@ -310,6 +310,7 @@ dependencies = [
  "pyo3",
  "pyo3_derive_more",
  "pyo3_macros_more",
+ "rand",
  "semver 1.0.20",
  "tempfile",
  "thiserror",

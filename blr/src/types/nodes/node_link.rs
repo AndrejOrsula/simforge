@@ -12,14 +12,14 @@ pub struct NodeLink(PyObject);
 impl BpyID for NodeLink {}
 
 impl NodeLink {
-    bind_python! { self.from_node => pub fn from_node<'py>(&'py self, py: Python<'py>) -> Result<Node<'py>> }
+    bind_python! { self.from_node => pub fn from_node(&self, py: Python) -> Result<Node> }
     bind_python! { self.from_socket => pub fn from_socket(&self, py: Python) -> Result<NodeSocket> }
     bind_python! { self.is_hidden => pub fn is_hidden(&self, py: Python) -> Result<bool> }
     bind_python! { self.is_muted => pub fn is_muted(&self, py: Python) -> Result<bool> }
     bind_python! { self.is_muted = pub fn set_is_muted(&mut self, py: Python, value: bool) }
     bind_python! { self.is_valid => pub fn is_valid(&self, py: Python) -> Result<bool> }
     bind_python! { self.is_valid = pub fn set_is_valid(&mut self, py: Python, value: bool) }
-    bind_python! { self.to_node => pub fn to_node<'py>(&'py self, py: Python<'py>) -> Result<Node<'py>> }
+    bind_python! { self.to_node => pub fn to_node(&self, py: Python) -> Result<Node> }
     bind_python! { self.to_socket => pub fn to_socket(&self, py: Python) -> Result<NodeSocket> }
 }
 
