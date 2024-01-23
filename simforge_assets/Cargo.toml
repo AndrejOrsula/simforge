@@ -12,9 +12,14 @@ rust-version.workspace = true
 version.workspace = true
 
 [dependencies]
-simforge = { workspace = true }
+blr = { workspace = true }
+pyo3 = { workspace = true }
 
 [lib]
 name = "simforge_assets"
 path = "src/lib.rs"
 crate-type = ["rlib"]
+
+[[bin]]
+name = "generate_peg_in_hole"
+path = "src/bin/generate_peg_in_hole.rs"

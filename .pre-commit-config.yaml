@@ -1,7 +1,7 @@
 # See https://pre-commit.com for more information
 # See https://pre-commit.com/hooks.html for more hooks
 
-exclude: Cargo.lock|.*/include/.*|.*/patches/.*
+exclude: Cargo.lock|.*/patches/.*
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.5.0
@@ -30,25 +30,31 @@ repos:
       - id: sort-simple-yaml
       - id: trailing-whitespace
 
-  - repo: https://github.com/scop/pre-commit-shfmt
-    rev: v3.7.0-1
+  - repo: https://github.com/lovesegfault/beautysh
+    rev: v6.2.1
     hooks:
-      - id: shfmt-docker
-        args: ["--write", "--indent=4"]
+      - id: beautysh
+
+  - repo: https://github.com/psf/black
+    rev: 23.9.1
+    hooks:
+      - id: black
+
+  - repo: https://github.com/codespell-project/codespell
+    rev: v2.2.6
+    hooks:
+      - id: codespell
+        args: ["--ignore-words-list", "crate"]
+        exclude: Cargo.lock
 
   - repo: https://github.com/hadolint/hadolint
     rev: v2.12.1-beta
     hooks:
       - id: hadolint-docker
-        args: [--ignore, SC1091, --ignore, DL3003, --ignore, DL3008]
-
-  - repo: https://github.com/psf/black
-    rev: 23.10.0
-    hooks:
-      - id: black
+        args: [--ignore, DL3008, --ignore, SC1091]
 
   - repo: https://github.com/pycqa/isort
-    rev: 5.12.0
+    rev: 5.13.2
     hooks:
       - id: isort
         args: ["--profile", "black"]
@@ -58,27 +64,19 @@ repos:
     hooks:
       - id: mdformat
 
-  - repo: https://github.com/codespell-project/codespell
-    rev: v2.2.6
-    hooks:
-      - id: codespell
-        args: ["--ignore-words-list", "crate"]
-
   - repo: https://github.com/AndrejOrsula/pre-commit-cargo
     rev: 0.3.0
     hooks:
       - id: cargo-fmt
       - id: cargo-update
-      # - id: cargo-clippy
-      #   args: ["--workspace", "--all-targets"]
-      # - id: cargo-check
-      #   args: ["--workspace", "--all-targets"]
-      # - id: cargo-test
-      #   args: ["--workspace", "--all-targets"]
-      # - id: cargo-test-doc
-      #   args: ["--workspace"]
-      # - id: cargo-doc
-      #   args: ["--workspace", "--no-deps", "--document-private-items"]
-      # - id: cargo-deny-check
-      # - id: cargo-miri-run
-      # - id: cargo-deny-check
+      - id: cargo-clippy
+        args: ["--workspace", "--all-targets", "--", "--deny=warnings"]
+      - id: cargo-check
+        args: ["--workspace", "--all-targets"]
+      - id: cargo-test
+        args: ["--workspace", "--all-targets"]
+      - id: cargo-test-doc
+        args: ["--workspace"]
+      - id: cargo-doc
+        args: ["--workspace", "--no-deps", "--document-private-items"]
+      - id: cargo-deny-check

@@ -13,7 +13,11 @@ unmaintained = "warn"
 unsound = "deny"
 vulnerability = "deny"
 yanked = "deny"
-ignore = []
+ignore = [
+    # On windows, `atty` dereferences a potentially unaligned pointer.
+    # However, this crate does not target windows.
+    "RUSTSEC-2021-0145",
+]
 
 # Considered when running `cargo deny check licenses`
 # https://embarkstudios.github.io/cargo-deny/checks/licenses/cfg.html

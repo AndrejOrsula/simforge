@@ -12,13 +12,11 @@ rust-version.workspace = true
 version.workspace = true
 
 [dependencies]
-# simforge = { workspace = true }
-# simforge_assets = { workspace = true }
-
-# autocxx = { workspace = true }
-blr = { workspace = true }
-# isaac_sim = { workspace = true }
-# omniverse = { workspace = true }
+autocxx = { workspace = true }
+isaac_sim = { workspace = true }
+omniverse = { workspace = true }
+pxr = { workspace = true }
+rand = { workspace = true }
 pyo3 = { workspace = true }
 
 [lib]
@@ -27,5 +25,5 @@ path = "src/lib.rs"
 crate-type = ["rlib"]
 
 [[bin]]
-name = "generate_peg_in_hole"
-path = "src/bin/generate_peg_in_hole.rs"
+name = "isaac_sim"
+path = "src/bin/isaac_sim.rs"

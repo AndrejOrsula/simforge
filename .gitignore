@@ -28,6 +28,5 @@ target/
 !.vscode/tasks.json
 !.vscode/*.code-snippets
 
-# TEMPORARY
-# TODO: Remove
-_meshes/
+# TODO: Remove after clean up
+assets
