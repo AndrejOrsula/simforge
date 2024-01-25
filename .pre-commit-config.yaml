@@ -76,7 +76,7 @@ repos:
       - id: cargo-test
         args: ["--workspace", "--all-targets"]
       - id: cargo-test-doc
-        args: ["--workspace"]
+        args: ["--workspace", "--exclude", "dreamerv3_sys"]
       - id: cargo-doc
         args: ["--workspace", "--no-deps", "--document-private-items"]
       - id: cargo-deny-check

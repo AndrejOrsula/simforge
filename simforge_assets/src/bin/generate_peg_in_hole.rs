@@ -1,4 +1,4 @@
-//! Run `isaac_sim` app.
+//! Generate peg-in-hole modules.
 
 use blr::prelude::*;
 use pyo3::prelude::*;

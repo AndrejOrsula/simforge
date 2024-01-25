@@ -1,8 +1,4 @@
-//! Run isaac_sim app.
-#![allow(unused_mut)]
-#![allow(dead_code)]
-#![allow(unused)]
-
+#![allow(unused_variables)]
 use std::{
     ffi::{CStr, CString},
     ops::{Deref, DerefMut},
@@ -10,28 +6,52 @@ use std::{
     sync::Arc,
 };
 
-use autocxx::WithinBox;
+use autocxx::{cxx::SharedPtr, WithinBox};
 use isaac_sim::{isaac_sim_path, SimulationApp};
-use omniverse::{carb, omni, pxr, ToCppString};
+use omniverse::{
+    carb,
+    omni::{self, timeline::Timeline},
+    pxr, ToCppString,
+};
 use pxr::{TfToken, UsdPhysicsTokensType, VtValue};
 use rand::seq::SliceRandom;
 
 const MAX_ENVS: usize = 10_usize.pow(2);
 const RENEW_ENVS: bool = false;
 
+pub struct Env {
+    pub app: SimulationApp,
+    pub stage: Pin<Box<pxr::UsdStageWeakPtr>>,
+    pub timeline: Pin<Box<Timeline>>,
+}
+
+impl Env {
+    pub fn new() -> Self {
+        todo!()
+    }
+}
+
+fn get_mesh_filepaths() -> Vec<std::path::PathBuf> {
+    let mesh_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("assets")
+        .join("meshes");
+
+    std::fs::read_dir(mesh_dir)
+        .unwrap()
+        .map(|res| res.map(|e| e.path()))
+        .collect::<Result<Vec<_>, std::io::Error>>()
+        .unwrap()
+}
+
 fn main() {
     // Launch the simulation app
     let launch_config = omni::kit::AppDesc::builder()
-        .experience(std::path::Path::new(
-            // concat!(env!("CARGO_MANIFEST_DIR"), "/apps/omni.simforge.kit"),
-            concat!(env!("CARGO_MANIFEST_DIR"), "/apps/omni.isaac.sim.rust.kit"),
-            // &omniverse::carb_app_path()
-            //     .join("apps")
-            //     .join("omni.app.full.kit"),
-            // &isaac_sim::isaac_sim_path()
-            //     .join("apps")
-            //     .join("omni.isaac.sim.python.kit"),
-        ))
+        .experience(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/apps/omni.isaac.sim.rust.kit"
+        )))
         .kit_args(
             omni::kit::AppDesc::kit_args_builder()
                 .headless(false)
@@ -43,15 +63,16 @@ fn main() {
         )
         .build()
         .unwrap();
-    let mut app = SimulationApp::new(&launch_config).unwrap();
+    let app = SimulationApp::new(&launch_config).unwrap();
     let mut context = unsafe {
         Box::into_pin(Box::from_raw(omni::usd::UsdManager::createContext(
             &"".into_cpp(),
         )))
     };
 
-    let mut timeline = context.getTimeline();
-    let mut timeline: Pin<Box<omni::timeline::Timeline>> = unsafe {
+    // Create timeline
+    let timeline: SharedPtr<Timeline> = context.getTimeline();
+    let timeline: Pin<Box<omni::timeline::Timeline>> = unsafe {
         Box::into_pin(Box::from_raw(
             timeline.as_ref().unwrap() as *const _ as *mut _
         ))
@@ -64,11 +85,11 @@ fn main() {
 
         // Create World Xform
         let mut stage = context.as_mut().getStage().within_box();
-        let prim_path = pxr::SdfPath::new1(&"/World".into_cpp()).within_box();
+        let path_module = pxr::SdfPath::new1(&"/World".into_cpp()).within_box();
         let type_name = pxr::TfToken::new3(&"Xform".into_cpp()).within_box();
         let prim = stage
             .as_deref_mut()
-            .DefinePrim(&prim_path, &type_name)
+            .DefinePrim(&path_module, &type_name)
             .within_box();
         stage.as_deref_mut().SetDefaultPrim(&prim);
         stage
@@ -76,19 +97,8 @@ fn main() {
         context.as_mut().getStage().within_box()
     };
 
-    let mut cache = pxr::UsdUtilsStageCache::Get1();
-    let mut stage_id = cache.as_mut().Insert(AsRef::as_ref(&stage)).within_box();
-    let stage_id_i64: i64 = stage_id.deref().into();
-
-    // let mut fabric_id = omniverse::usdrt_fabric::UsdStageId::new1(id as u64).within_box();
-    // let mut usdrt_stage = omniverse::usdrt::UsdStage::Attach(
-    //     &fabric_id,
-    //     omniverse::usdrt_fabric::StageReaderWriterId::new().within_box(),
-    // );
-
-    let default_prim = stage.as_mut().GetDefaultPrim().within_box();
-
     // Define physics scene
+    let default_prim = stage.as_mut().GetDefaultPrim().within_box();
     let physics_scene_path = default_prim
         .GetPath()
         .within_box()
@@ -96,11 +106,11 @@ fn main() {
         .within_box()
         .AppendPath(&pxr::SdfPath::new1(&"scene".into_cpp()).within_box())
         .within_box();
-    let mut physics_scene =
+    let physics_scene =
         pxr::UsdPhysicsScene::Define(AsRef::as_ref(&stage), &physics_scene_path).within_box();
 
     // Disable gravity
-    let mut attr = physics_scene
+    let attr = physics_scene
         .CreateGravityMagnitudeAttr(&VtValue::from(0.0_f32), false)
         .within_box();
     attr.Set1(
@@ -127,21 +137,17 @@ fn main() {
             pxr::UsdTimeCode::Default().within_box(),
         );
 
-    // let mesh_dir = std::path::Path::new("target/_meshes");
-    // let mesh_dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../_meshes"));
-    let mesh_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .join("assets")
-        .join("meshes");
-    let mesh_files = std::fs::read_dir(mesh_dir)
-        .unwrap()
-        .map(|res| res.map(|e| e.path()))
-        .collect::<Result<Vec<_>, std::io::Error>>()
-        .unwrap();
+    let mut app = app;
+    let mut stage = stage;
+    let mut timeline = timeline;
+    // ~new
 
+    let mesh_filepaths = get_mesh_filepaths();
+
+    let default_prim = stage.as_mut().GetDefaultPrim().within_box();
     for i in 0..MAX_ENVS {
-        let prim_path = default_prim
+        // Define module
+        let path_module = default_prim
             .GetPath()
             .within_box()
             .AppendPath(
@@ -151,25 +157,28 @@ fn main() {
         let type_name = pxr::TfToken::new3(&"Xform".into_cpp()).within_box();
         let prim = stage
             .as_deref_mut()
-            .DefinePrim(&prim_path, &type_name)
+            .DefinePrim(&path_module, &type_name)
             .within_box();
 
-        let path_peg = prim_path
-            .AppendPath(&pxr::SdfPath::new1(&"peg".into_cpp()).within_box())
-            .within_box();
-        let path_hole = prim_path
+        // Define holes
+        let path_hole = path_module
             .AppendPath(&pxr::SdfPath::new1(&"hole".into_cpp()).within_box())
-            .within_box();
-
-        let mut prim_peg = stage
-            .as_deref_mut()
-            .DefinePrim(&path_peg, &type_name)
             .within_box();
         let prim_hole = stage
             .as_deref_mut()
             .DefinePrim(&path_hole, &type_name)
             .within_box();
 
+        // Define pegs
+        let path_peg = path_module
+            .AppendPath(&pxr::SdfPath::new1(&"peg".into_cpp()).within_box())
+            .within_box();
+        let mut prim_peg = stage
+            .as_deref_mut()
+            .DefinePrim(&path_peg, &type_name)
+            .within_box();
+
+        // Define a collision group for the current module
         let cgroup_path = default_prim
             .GetPath()
             .within_box()
@@ -179,19 +188,18 @@ fn main() {
             .within_box()
             .AppendPath(&pxr::SdfPath::new1(&format!("group_{i}").into_cpp()).within_box())
             .within_box();
-        // let mut collision_group =
-        //     pxr::UsdPhysicsCollisionGroup::Get(stage.deref().into(), &cgroup_path).within_box();
-        let mut collision_group =
+        let collision_group =
             pxr::UsdPhysicsCollisionGroup::Define(AsRef::as_ref(&stage), &cgroup_path).within_box();
+        // Include the module
         let mut colliders: std::pin::Pin<Box<pxr::UsdCollectionAPI>> =
             collision_group.GetCollidersCollectionAPI().within_box();
         let mut includes_rel = colliders.as_mut().CreateIncludesRel().within_box();
         includes_rel.as_mut().AddTarget(
-            &prim_path,
+            &path_module,
             pxr::UsdListPosition::UsdListPositionFrontOfAppendList,
         );
-        // let mut excludes_rel = colliders.as_mut().CreateExcludesRel().within_box();
         let mut filtered_rel = collision_group.CreateFilteredGroupsRel().within_box();
+        // Filter collisions with all other modules
         for j in 0..MAX_ENVS {
             if i == j {
                 continue;
@@ -213,33 +221,10 @@ fn main() {
             );
         }
 
-        // includes_rel.as_mut().AddTarget(
-        //     &prim_path,
-        //     pxr::UsdListPosition::UsdListPositionFrontOfAppendList,
-        // );
-        // includes_rel.as_mut().AddTarget(
-        //     &path_peg
-        //         .within_box(), // .AppendPath(&pxr::SdfPath::new1(&"peg_mesh".into_cpp()).within_box())
-        //     // .within_box()
-        //     pxr::UsdListPosition::UsdListPositionFrontOfAppendList,
-        // );
-        // includes_rel.as_mut().AddTarget(
-        //     &path_hole
-        //         .AppendPath(&pxr::SdfPath::new1(&"hole_mesh".into_cpp()).within_box())
-        //         .within_box(),
-        //     pxr::UsdListPosition::UsdListPositionFrontOfAppendList,
-        // );
+        // Select a random mesh
+        let mesh_path = mesh_filepaths.choose(&mut rand::thread_rng()).unwrap();
 
-        // Select a random mesh from mesh dir
-        let mesh_path = mesh_files.choose(&mut rand::thread_rng()).unwrap();
-
-        let reference_peg = pxr::SdfReference::new(
-            &mesh_path.to_string_lossy().into_cpp(),
-            &pxr::SdfPath::new1(&"/module/peg".into_cpp()).within_box(),
-            &pxr::SdfLayerOffset::new(0.0, 1.0).within_box(),
-            &pxr::VtDictionary::new(),
-        )
-        .within_box();
+        // Create and add a (mesh) reference for the hole
         let reference_hole = pxr::SdfReference::new(
             &mesh_path.to_string_lossy().into_cpp(),
             &pxr::SdfPath::new1(&"/module/hole".into_cpp()).within_box(),
@@ -247,11 +232,6 @@ fn main() {
             &pxr::VtDictionary::new(),
         )
         .within_box();
-
-        prim_peg.GetReferences().within_box().as_mut().AddReference(
-            &reference_peg,
-            pxr::UsdListPosition::UsdListPositionFrontOfAppendList,
-        );
         prim_hole
             .GetReferences()
             .within_box()
@@ -260,35 +240,41 @@ fn main() {
                 &reference_hole,
                 pxr::UsdListPosition::UsdListPositionFrontOfAppendList,
             );
-
-        let mut prim_peg_mesh = prim_peg
-            .GetChild(&pxr::TfToken::new3(&"peg_mesh".into_cpp()).within_box())
-            .within_box();
-        let mut prim_hole_mesh = prim_hole
+        let prim_hole_mesh = prim_hole
             .GetChild(&pxr::TfToken::new3(&"hole_mesh".into_cpp()).within_box())
             .within_box();
 
+        // Create and add a (mesh) reference for the peg
+        let reference_peg = pxr::SdfReference::new(
+            &mesh_path.to_string_lossy().into_cpp(),
+            &pxr::SdfPath::new1(&"/module/peg".into_cpp()).within_box(),
+            &pxr::SdfLayerOffset::new(0.0, 1.0).within_box(),
+            &pxr::VtDictionary::new(),
+        )
+        .within_box();
+        prim_peg.GetReferences().within_box().as_mut().AddReference(
+            &reference_peg,
+            pxr::UsdListPosition::UsdListPositionFrontOfAppendList,
+        );
+        let prim_peg_mesh = prim_peg
+            .GetChild(&pxr::TfToken::new3(&"peg_mesh".into_cpp()).within_box())
+            .within_box();
+
         // Add collision APIs for hole
-        let mut hole_collision_api = pxr::UsdPhysicsCollisionAPI::Apply(&prim_hole).within_box();
+        let hole_collision_api = pxr::UsdPhysicsCollisionAPI::Apply(&prim_hole).within_box();
 
         // Add collision APIs for peg
-        let mut peg_collision_api = pxr::UsdPhysicsCollisionAPI::Apply(&prim_peg).within_box();
+        let peg_collision_api = pxr::UsdPhysicsCollisionAPI::Apply(&prim_peg).within_box();
         let mut peg_mesh_collision_api =
             pxr::UsdPhysicsMeshCollisionAPI::Apply(&prim_peg).within_box();
-
-        // let mut vtvalue = pxr::VtValue::new().within_box();
-        // TODO: Support setting vtvalue as an arbitrary type
-
-        // let bb = CString::new("boundingSphere").unwrap();
-        // let bb_c = bb.as_c_str();
-
-        let mut attr = peg_mesh_collision_api
+        let attr = peg_mesh_collision_api
             .as_mut()
             .CreateApproximationAttr(
                 &VtValue::from(TfToken::new3(&"sdf".into_cpp()).within_box().deref()),
                 false,
             )
             .within_box();
+        // Set and configure SDF collider approximator
         let mut attr = peg_mesh_collision_api
             .as_mut()
             .GetApproximationAttr()
@@ -297,12 +283,10 @@ fn main() {
             &VtValue::from(TfToken::new3(&"sdf".into_cpp()).within_box().deref()),
             pxr::UsdTimeCode::Default().within_box(),
         );
-
         let is_success = prim_peg.as_mut().ApplyAPI(pxr::TfType::FindByName(
             &"PhysxSchemaPhysxSDFMeshCollisionAPI".into_cpp(),
         ));
         assert!(is_success);
-
         prim_peg
             .as_mut()
             .GetAttribute(
@@ -314,52 +298,14 @@ fn main() {
                 pxr::UsdTimeCode::Default().within_box(),
             );
 
-        //////////// Attempt to get APIs directly though usdrt -> Creating the APIs does not work, but setting attributes works (tested with sdfresolution)
-        // let mut usdrt_stage = omniverse::usdrt::UsdStage::Attach(
-        //     &fabric_id,
-        //     omniverse::usdrt_fabric::StageReaderWriterId::new().within_box(),
-        // );
-        // let mut usdrt_prim_peg = usdrt_stage
-        //     .GetPrimAtPath(
-        //         &omniverse::usdrt::SdfPath::new4(
-        //             &format!("/World/module_peg_in_hole_{i}/peg").into_cpp(),
-        //         )
-        //         .within_box(),
-        //     )
-        //     .within_box();
-        // assert!(usdrt_prim_peg.IsValid());
-
-        // // let mut peg_physx_collision_api =
-        // //     omniverse::usdrt::PhysxSchemaPhysxCollisionAPI::new(&usdrt_prim_peg).within_box();
-
-        // // let mut peg_physx_triangle_mesh_collision_api =
-        // //     omniverse::usdrt::PhysxSchemaPhysxTriangleMeshCollisionAPI::new(&usdrt_prim_peg)
-        // //         .within_box();
-
-        // let mut peg_physx_sdf_collision_api =
-        //     omniverse::usdrt::PhysxSchemaPhysxSDFMeshCollisionAPI::new(&usdrt_prim_peg)
-        //         .within_box();
-
-        // let mut attr = peg_physx_sdf_collision_api
-        //     .as_mut()
-        //     .CreateSdfResolutionAttr()
-        //     .within_box();
-        // let mut attr = peg_physx_sdf_collision_api
-        //     .as_mut()
-        //     .GetSdfResolutionAttr()
-        //     .within_box();
-        // attr.as_mut().set_i32(64);
-
-        // usdrt_stage.WriteToStage();
-        /////////////
-
-        // Add Rigid body APIs
-        let mut peg_rigid_body_api = pxr::UsdPhysicsRigidBodyAPI::Apply(&prim_peg).within_box();
-
+        // Add rigid body APIs for the peg
+        let peg_rigid_body_api = pxr::UsdPhysicsRigidBodyAPI::Apply(&prim_peg).within_box();
         let is_success = prim_peg.as_mut().ApplyAPI(pxr::TfType::FindByName(
             &"PhysxSchemaPhysxRigidBodyAPI".into_cpp(),
         ));
         assert!(is_success);
+
+        // Disable all damping and sleep/stabilization for the peg
         prim_peg
             .as_mut()
             .GetAttribute(&TfToken::new3(&"physxRigidBody:linearDamping".into_cpp()).within_box())
@@ -395,8 +341,8 @@ fn main() {
                 pxr::UsdTimeCode::Default().within_box(),
             );
 
-        // Add mass API for peg
-        let mut peg_mass_api = pxr::UsdPhysicsMassAPI::Apply(&prim_peg).within_box();
+        // // Add mass APIs for peg
+        // let peg_mass_api = pxr::UsdPhysicsMassAPI::Apply(&prim_peg).within_box();
 
         // Transform peg above the hole
         let empty_tftoken = pxr::TfToken::new().within_box();
@@ -414,10 +360,10 @@ fn main() {
             0.02,
         )
         .within_box();
-        // let new_pos = pxr::GfVec3f::new2(0.0, 0.0, 0.05).within_box();
-        translation.as_mut().set_vec3f(&new_pos);
+        let res = translation.as_mut().set_vec3f(&new_pos);
+        assert!(res);
 
-        // Transform the peg-in-hole module into its position (similar to what clone does)
+        // Transform the peg-in-hole module into its position within a grid (similar to what cloner does)
         let empty_tftoken = pxr::TfToken::new().within_box();
         let prim_xform = pxr::UsdGeomXformable::new(&prim).within_box();
         let mut translation = prim_xform
@@ -433,111 +379,83 @@ fn main() {
             0.0,
         )
         .within_box();
-        translation.as_mut().set_vec3f(&new_pos);
+        let res = translation.as_mut().set_vec3f(&new_pos);
+        assert!(res);
 
-        // // Set initial velocity of the peg
-        // let bb_vt = VtValue::from([0.0_f32, 0.0, -1.0]);
-        // let mut attr = peg_rigid_body_api
-        //     .as_mut()
-        //     .CreateVelocityAttr(&bb_vt, false)
-        //     .within_box();
-
-        // let mut attr = peg_rigid_body_api.as_mut().GetVelocityAttr().within_box();
-        // attr.as_mut()
-        //     .Set1(&bb_vt, pxr::UsdTimeCode::Default().within_box());
-
-        // // Mark the module as articulation root
-        // let mut articulation_root =
-        //     pxr::UsdPhysicsArticulationRootAPI::Apply(&prim_peg).within_box();
-        // let is_success = prim_peg.as_mut().ApplyAPI(pxr::TfType::FindByName(
-        //     &"PhysxSchemaPhysxArticulationAPI".into_cpp(),
-        // ));
-        // assert!(is_success);
-        // prim_peg
-        //     .as_mut()
-        //     .GetAttribute(
-        //         &TfToken::new3(&"physxArticulation:enabledSelfCollisions".into_cpp()).within_box(),
-        //     )
-        //     .within_box()
-        //     .Set1(
-        //         &VtValue::from(true),
-        //         pxr::UsdTimeCode::Default().within_box(),
-        //     );
-        // prim_peg
-        //     .as_mut()
-        //     .GetAttribute(
-        //         &TfToken::new3(&"physxArticulation:sleepThreshold".into_cpp()).within_box(),
-        //     )
-        //     .within_box()
-        //     .Set1(
-        //         &VtValue::from(0.0_f32),
-        //         pxr::UsdTimeCode::Default().within_box(),
-        //     );
-        // prim_peg
-        //     .as_mut()
-        //     .GetAttribute(
-        //         &TfToken::new3(&"physxArticulation:stabilizationThreshold".into_cpp()).within_box(),
-        //     )
-        //     .within_box()
-        //     .Set1(
-        //         &VtValue::from(0.0_f32),
-        //         pxr::UsdTimeCode::Default().within_box(),
-        //     );
-
-        // Create a 6D joint between the peg and the hole
-        let joint_path = path_peg
-            .AppendPath(&pxr::SdfPath::new1(&"joint".into_cpp()).within_box())
-            .within_box();
-        let mut joint =
-            pxr::UsdPhysicsJoint::Define(AsRef::as_ref(&stage), &joint_path).within_box();
-        joint.as_mut().CreateBody0Rel().within_box().AddTarget(
-            &prim_path,
-            pxr::UsdListPosition::UsdListPositionFrontOfPrependList,
-        );
-        joint.as_mut().CreateBody1Rel().within_box().AddTarget(
-            &path_peg,
-            pxr::UsdListPosition::UsdListPositionFrontOfPrependList,
-        );
-        joint
-            .CreateCollisionEnabledAttr(&VtValue::from(true), false)
-            .within_box()
-            .Set1(
-                &VtValue::from(true),
-                pxr::UsdTimeCode::Default().within_box(),
+        fn add_joint(
+            stage: &Pin<Box<pxr::UsdStageWeakPtr>>,
+            path_module: &Pin<Box<pxr::SdfPath>>,
+            path_peg: &Pin<Box<pxr::SdfPath>>,
+        ) {
+            // Create a 6D joint from the module to the peg (to control the motion of the peg)
+            let path_joint = path_peg
+                .AppendPath(&pxr::SdfPath::new1(&"joint".into_cpp()).within_box())
+                .within_box();
+            let mut joint =
+                pxr::UsdPhysicsJoint::Define(AsRef::as_ref(&stage), &path_joint).within_box();
+            joint.as_mut().CreateBody0Rel().within_box().AddTarget(
+                &path_module,
+                pxr::UsdListPosition::UsdListPositionFrontOfPrependList,
             );
-
-        // Add driver API for the joint
-        for axis in ["transX", "transY", "transZ", "rotX", "rotY", "rotZ"] {
-            let mut tx = pxr::UsdPhysicsDriveAPI::Apply(
-                &stage.GetPrimAtPath(&joint_path).within_box(),
-                &pxr::TfToken::new3(&axis.into_cpp()).within_box(),
-            )
-            .within_box();
-
-            tx.CreateDampingAttr(&pxr::VtValue::from(2.0_f32.powi(2)), false)
+            joint.as_mut().CreateBody1Rel().within_box().AddTarget(
+                &path_peg,
+                pxr::UsdListPosition::UsdListPositionFrontOfPrependList,
+            );
+            // Enable collisions between the peg and the module (joint has collisions disabled by default)
+            joint
+                .CreateCollisionEnabledAttr(&VtValue::from(true), false)
                 .within_box()
                 .Set1(
-                    &pxr::VtValue::from(2.0_f32.powi(2)),
+                    &VtValue::from(true),
                     pxr::UsdTimeCode::Default().within_box(),
                 );
-            let mode = "acceleration";
-            // let mode = "effort";
-            tx.CreateTypeAttr(
-                &pxr::VtValue::from(pxr::TfToken::new3(&mode.into_cpp()).within_box().deref()),
-                false,
-            )
-            .within_box()
-            .Set1(
-                &pxr::VtValue::from(pxr::TfToken::new3(&mode.into_cpp()).within_box().deref()),
-                pxr::UsdTimeCode::Default().within_box(),
-            );
-            tx.CreateTargetVelocityAttr(&pxr::VtValue::from(0.0_f32), false)
-                .within_box()
-                .Set1(
-                    &pxr::VtValue::from(0.0_f32),
-                    pxr::UsdTimeCode::Default().within_box(),
-                );
+
+            // Add drive APIs for the joint
+            ["transX", "transY", "transZ", "rotX", "rotY", "rotZ"]
+                .iter()
+                .for_each(|axis| {
+                    let drive = pxr::UsdPhysicsDriveAPI::Apply(
+                        &stage.GetPrimAtPath(&path_joint).within_box(),
+                        &pxr::TfToken::new3(&axis.into_cpp()).within_box(),
+                    )
+                    .within_box();
+
+                    // Set the type of the drive
+                    let drive_type = "acceleration"; // "effort"
+                    drive
+                        .CreateTypeAttr(
+                            &pxr::VtValue::from(
+                                pxr::TfToken::new3(&drive_type.into_cpp())
+                                    .within_box()
+                                    .deref(),
+                            ),
+                            false,
+                        )
+                        .within_box()
+                        .Set1(
+                            &pxr::VtValue::from(
+                                pxr::TfToken::new3(&drive_type.into_cpp())
+                                    .within_box()
+                                    .deref(),
+                            ),
+                            pxr::UsdTimeCode::Default().within_box(),
+                        );
+
+                    // Set the damping of the drive
+                    let damping = pxr::VtValue::from(4.0_f32);
+                    drive
+                        .CreateDampingAttr(&damping, false)
+                        .within_box()
+                        .Set1(&damping, pxr::UsdTimeCode::Default().within_box());
+
+                    // Create target velocity interface
+                    drive
+                        .CreateTargetVelocityAttr(&pxr::VtValue::from(0.0_f32), false)
+                        .within_box();
+                });
         }
+
+        add_joint(&stage, &path_module, &path_peg);
     }
 
     // Print all prims in the stage
@@ -559,61 +477,30 @@ fn main() {
         }
     }
 
-    // stage.as_deref_mut().SetStartTimeCode(
-    //     pxr::UsdTimeCode::new(timeline.as_mut().timeToTimeCode(0.0))
-    //         .within_box()
-    //         .GetValue(),
-    // );
-    // stage.as_deref_mut().SetEndTimeCode(
-    //     pxr::UsdTimeCode::new(timeline.as_mut().timeToTimeCode(100.0))
-    //         .within_box()
-    //         .GetValue(),
-    // );
-    // stage
-    //     .as_deref_mut()
-    //     .SetFramesPerSecond(pxr::UsdTimeCode::new(100.0).within_box().GetValue());
-    // // stage
-    // //     .as_deref_mut()
-    // //     .SetTimeCodesPerSecond(pxr::UsdTimeCode::new(100.0).within_box().GetValue());
-
-    // let mut physx_interface =
-    //     std::mem::ManuallyDrop::new(omni::physx::IPhysx::tryAcquireExistingInterface().unwrap());
-    // let mut physx_simulation = std::mem::ManuallyDrop::new(
-    //     omni::physx::IPhysxSimulation::tryAcquireExistingInterface().unwrap(),
-    // );
-
-    // Note: this does not seem to work and makes the object not move
-    // physx_simulation.as_mut().attachStage(stage_id_i64);
-    // physx_simulation.as_mut().detachStage();
-
-    // physx_interface.as_mut().forceLoadPhysicsFromUsd();
-    // physx_interface.as_mut().startSimulation();
-
+    // TODO: Fix these
     timeline.as_mut().setStartTime(0.0);
     timeline.as_mut().setEndTime(100000.0);
-
     timeline.as_mut().setTimeCodesPerSecond(100.0);
     timeline.as_mut().setTargetFramerate(100.0);
     // timeline.as_mut().setPlayEveryFrame(false);
     // timeline.as_mut().setPrerolling(false);
 
-    let timecode0 = timeline.timeToTimeCode(0.0);
-    let timecodet = timeline.timeToTimeCode(100000.0);
-    timeline.as_mut().play(timecode0, timecodet, false);
+    let timecode_0 = timeline.timeToTimeCode(0.0);
+    let timecode_t = timeline.timeToTimeCode(100000.0);
+    timeline.as_mut().play(timecode_0, timecode_t, false);
 
     let mut settings = carb::settings::ISettings::tryAcquireExistingInterface().unwrap();
-    let prop = std::ffi::CString::new("/app/player/playSimulations").unwrap();
+    let play_sim_setting_name = std::ffi::CString::new("/app/player/playSimulations").unwrap();
 
     let mut counter = 1;
-    let mut sign = 1.0;
     while app.is_running() {
-        // Update the app
+        // // Update the app
         // unsafe {
-        //     settings.as_mut().setInt(prop.as_ptr(), 0);
+        //     settings.as_mut().setInt(play_sim_setting_name.as_ptr(), 0);
         // };
         app.update();
         // unsafe {
-        //     settings.as_mut().setInt(prop.as_ptr(), 1);
+        //     settings.as_mut().setInt(play_sim_setting_name.as_ptr(), 1);
         // };
 
         // Update only if the app is running
@@ -623,46 +510,6 @@ fn main() {
         if !timeline.isPlaying() {
             continue;
         }
-
-        // let scene_path: u64 = dbg!(physics_scene_path.GetText() as _);
-
-        // for i in 0..20 {
-        //     physx_interface
-        //         .as_mut()
-        //         .updateSimulation(1.0 / 100.0, (counter as f32 * 1.0 / 100.0) as _);
-        //     counter += 1;
-        // }
-        // physx_interface
-        //     .as_mut()
-        //     .updateSimulation(1.0 / 100.0, (counter as f32 * 1.0 / 100.0) as _);
-        // physx_interface.as_mut().updateTransformations(true, true);
-
-        // physx_interface.as_mut().updateSimulationScene(
-        //     scene_path,
-        //     1.0 / 100.0,
-        //     (counter as f32 * 1.0 / 100.0) as _,
-        // );
-        // physx_interface
-        //     .as_mut()
-        //     .updateTransformationsScene(scene_path, true, true);
-
-        // physx_simulation
-        //     .as_mut()
-        //     .simulate(1.0 / 100.0, (counter as f32 * 1.0 / 100.0) as _);
-        // physx_simulation.as_mut().fetchResults();
-
-        // physx_simulation.as_mut().simulateScene(
-        //     scene_path,
-        //     1.0 / 100.0,
-        //     (counter as f32 * 1.0 / 100.0) as _,
-        // );
-        // physx_simulation.as_mut().fetchResultsScene(scene_path);
-
-        // for i in 0..1 {
-        // timeline
-        //     .as_mut()
-        //     .setCurrentTime(counter as f64 * 1.0 / 100.0);
-        // }
 
         // Apply random velocity to the pegs
         println!(
@@ -675,7 +522,7 @@ fn main() {
         );
         if counter % 10 == 0 {
             for i in 0..MAX_ENVS {
-                let prim_path = default_prim
+                let path_module = default_prim
                     .GetPath()
                     .within_box()
                     .AppendPath(
@@ -683,17 +530,17 @@ fn main() {
                             .within_box(),
                     )
                     .within_box();
-                let path_peg = prim_path
+                let path_peg = path_module
                     .AppendPath(&pxr::SdfPath::new1(&"peg".into_cpp()).within_box())
                     .within_box();
                 let mut prim_peg = stage.as_deref_mut().GetPrimAtPath(&path_peg).within_box();
 
-                let joint_path = path_peg
+                let path_joint = path_peg
                     .AppendPath(&pxr::SdfPath::new1(&"joint".into_cpp()).within_box())
                     .within_box();
                 for axis in ["transX", "transY", "transZ", "rotX", "rotY", "rotZ"] {
                     let mut tx = pxr::UsdPhysicsDriveAPI::Get1(
-                        &stage.GetPrimAtPath(&joint_path).within_box(),
+                        &stage.GetPrimAtPath(&path_joint).within_box(),
                         &pxr::TfToken::new3(&axis.into_cpp()).within_box(),
                     )
                     .within_box();

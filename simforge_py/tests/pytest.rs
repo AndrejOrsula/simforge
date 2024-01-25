@@ -15,6 +15,6 @@ mod pytest {
         eprintln!("{}", std::str::from_utf8(&output.stderr).unwrap());
 
         // Assert
-        assert!(output.status.success())
+        assert!(output.status.success());
     }
 }

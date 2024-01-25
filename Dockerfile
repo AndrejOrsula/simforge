@@ -388,9 +388,9 @@ WORKDIR ${WORKSPACE}
 ### Copy the source
 COPY . "${WORKSPACE}"
 
-### Build the project
-RUN source /entrypoint.bash -- && \
-    cargo build --release --all-targets
+# ### Build the project
+# RUN source /entrypoint.bash -- && \
+#     cargo build --release --all-targets
 
 ### Set the default command
 CMD ["bash"]

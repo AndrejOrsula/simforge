@@ -13,7 +13,7 @@ version.workspace = true
 
 [dependencies]
 pyo3 = { workspace = true, optional = true }
-simforge = { workspace = true }
+simforge_assembly = { workspace = true }
 
 [features]
 default = ["python"]

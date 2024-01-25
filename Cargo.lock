@@ -610,6 +610,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dreamerv3_sys"
+version = "0.1.0"
+dependencies = [
+ "pyo3",
+ "pyo3_bindgen",
+]
+
+[[package]]
 name = "either"
 version = "1.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -750,6 +758,28 @@ name = "glob"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2fabcfbdc87f4758337ca535fb41a6d701b65693ce38287d856d1674551ec9b"
+
+[[package]]
+name = "gymnasium"
+version = "0.0.1"
+dependencies = [
+ "gymnasium_sys",
+ "itertools 0.12.0",
+ "ndarray",
+ "num-traits",
+ "numpy",
+ "pyo3",
+ "rand",
+ "thiserror",
+]
+
+[[package]]
+name = "gymnasium_sys"
+version = "0.0.1"
+dependencies = [
+ "pyo3",
+ "pyo3_bindgen",
+]
 
 [[package]]
 name = "h2"
@@ -988,6 +1018,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "itertools"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "25db6b064527c5d482d0423354fcd07a89a2dfe07b67892e62411946db7f07b0"
+dependencies = [
+ "either",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1207,6 +1246,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ndarray"
+version = "0.15.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "adb12d4e967ec485a5f71c6311fe28158e9d6f4bc4a447b474184d0f91a8fa32"
+dependencies = [
+ "matrixmultiply",
+ "num-complex",
+ "num-integer",
+ "num-traits",
+ "rawpointer",
+]
+
+[[package]]
 name = "nom"
 version = "7.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1273,6 +1325,21 @@ checksum = "4161fcb6d602d4d2081af7c3a45852d875a03dd337a6bfdd6e06407b61342a43"
 dependencies = [
  "hermit-abi 0.3.4",
  "libc",
+]
+
+[[package]]
+name = "numpy"
+version = "0.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bef41cbb417ea83b30525259e30ccef6af39b31c240bda578889494c5392d331"
+dependencies = [
+ "libc",
+ "ndarray",
+ "num-complex",
+ "num-integer",
+ "num-traits",
+ "pyo3",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -1576,6 +1643,36 @@ checksum = "0fc910d4851847827daf9d6cdd4a823fbdaab5b8818325c5e97a86da79e8881f"
 dependencies = [
  "heck",
  "proc-macro2",
+ "quote",
+ "syn 2.0.48",
+]
+
+[[package]]
+name = "pyo3_bindgen"
+version = "0.2.0"
+dependencies = [
+ "pyo3_bindgen_engine",
+ "pyo3_bindgen_macros",
+]
+
+[[package]]
+name = "pyo3_bindgen_engine"
+version = "0.2.0"
+dependencies = [
+ "itertools 0.12.0",
+ "proc-macro2",
+ "pyo3",
+ "pyo3-build-config",
+ "quote",
+ "syn 2.0.48",
+]
+
+[[package]]
+name = "pyo3_bindgen_macros"
+version = "0.2.0"
+dependencies = [
+ "proc-macro2",
+ "pyo3_bindgen_engine",
  "quote",
  "syn 2.0.48",
 ]
@@ -1928,7 +2025,9 @@ name = "simforge_assembly"
 version = "0.1.0"
 dependencies = [
  "autocxx",
+ "gymnasium",
  "isaac_sim",
+ "itertools 0.12.0",
  "omniverse",
  "pxr",
  "pyo3",
@@ -1941,6 +2040,14 @@ version = "0.1.0"
 dependencies = [
  "blr",
  "pyo3",
+]
+
+[[package]]
+name = "simforge_py"
+version = "0.1.0"
+dependencies = [
+ "pyo3",
+ "simforge_assembly",
 ]
 
 [[package]]
@@ -2546,15 +2653,3 @@ dependencies = [
  "cfg-if",
  "windows-sys 0.48.0",
 ]
-
-[[patch.unused]]
-name = "gymnasium"
-version = "0.0.1"
-
-[[patch.unused]]
-name = "gymnasium_sys"
-version = "0.0.1"
-
-[[patch.unused]]
-name = "pyo3_bindgen"
-version = "0.1.1"
