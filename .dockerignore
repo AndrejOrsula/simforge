@@ -54,3 +54,4 @@ target/
 
 # TODO: Remove after clean up
 assets
+logdir

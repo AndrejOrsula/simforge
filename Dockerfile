@@ -385,6 +385,21 @@ ARG WORKSPACE="/root/ws"
 ENV WORKSPACE="${WORKSPACE}"
 WORKDIR ${WORKSPACE}
 
+### Use Python embedded inside Isaac Sim
+ENV PYO3_PYTHON=/root/isaac_sim/python.sh
+
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
+    git && \
+    rm -rf /var/lib/apt/lists/*
+
+### Install RL dependencies
+RUN /root/isaac_sim/python.sh -m pip install setuptools==65.5.0 pip==21
+RUN /root/isaac_sim/python.sh -m pip install gymnasium==0.29.1 && \
+    /root/isaac_sim/python.sh -m pip install git+https://github.com/AndrejOrsula/dreamerv3.git && \
+    /root/isaac_sim/python.sh -m pip install --upgrade "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html && \
+    /root/isaac_sim/python.sh -m pip install --no-cache-dir bpy=="${BPY_VERSION}"
+
 ### Copy the source
 COPY . "${WORKSPACE}"
 

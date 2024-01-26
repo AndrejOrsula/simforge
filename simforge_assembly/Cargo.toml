@@ -13,20 +13,16 @@ version.workspace = true
 
 [dependencies]
 autocxx = { workspace = true }
-# Note: Using gymnasium causes problems
+dreamerv3_sys = { workspace = true }
 gymnasium = { workspace = true }
 isaac_sim = { workspace = true }
+itertools = { workspace = true }
 omniverse = { workspace = true }
 pxr = { workspace = true }
 pyo3 = { workspace = true }
 rand = { workspace = true }
-itertools = { workspace = true }
 
 [lib]
 name = "simforge_assembly"
 path = "src/lib.rs"
 crate-type = ["rlib"]
-
-[[bin]]
-name = "isaac_sim"
-path = "src/bin/isaac_sim.rs"

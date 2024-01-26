@@ -1377,7 +1377,6 @@ dependencies = [
  "derive_builder",
  "once_cell",
  "pxr",
- "python-config-rs",
  "thiserror",
  "urlencoding",
  "walkdir",
@@ -2025,6 +2024,7 @@ name = "simforge_assembly"
 version = "0.1.0"
 dependencies = [
  "autocxx",
+ "dreamerv3_sys",
  "gymnasium",
  "isaac_sim",
  "itertools 0.12.0",
@@ -2040,14 +2040,6 @@ version = "0.1.0"
 dependencies = [
  "blr",
  "pyo3",
-]
-
-[[package]]
-name = "simforge_py"
-version = "0.1.0"
-dependencies = [
- "pyo3",
- "simforge_assembly",
 ]
 
 [[package]]
