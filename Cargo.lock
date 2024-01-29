@@ -303,9 +303,9 @@ checksum = "7f30e7476521f6f8af1a1c4c0b8cc94f0bee37d91763d0ca2665f299b6cd8aec"
 
 [[package]]
 name = "bytemuck"
-version = "1.14.0"
+version = "1.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "374d28ec25809ee0e23827c2ab573d729e293f281dfe393500e7ad618baa61c6"
+checksum = "ed2490600f404f2b94c167e31d3ed1d5f3c225a0f3b80230053b3e0b7b962bd9"
 
 [[package]]
 name = "byteorder"
@@ -615,7 +615,7 @@ name = "dreamerv3_sys"
 version = "0.1.0"
 dependencies = [
  "pyo3",
- "pyo3_bindgen 0.2.0",
+ "pyo3_bindgen",
 ]
 
 [[package]]
@@ -763,20 +763,25 @@ checksum = "d2fabcfbdc87f4758337ca535fb41a6d701b65693ce38287d856d1674551ec9b"
 [[package]]
 name = "gymnasium"
 version = "0.0.1"
-source = "git+https://github.com/AndrejOrsula/gymnasium_rs.git?branch=dev#2844ef1e2758df6a1f0df96fd818820e7a2169dd"
+source = "git+https://github.com/AndrejOrsula/gymnasium_rs.git?branch=space#b4fd99ff9f4ad33a4fe03cf8da64140a59dadc95"
 dependencies = [
  "gymnasium_sys",
+ "itertools 0.12.0",
+ "ndarray",
+ "num-traits",
+ "numpy",
  "pyo3",
+ "rand",
  "thiserror",
 ]
 
 [[package]]
 name = "gymnasium_sys"
 version = "0.0.1"
-source = "git+https://github.com/AndrejOrsula/gymnasium_rs.git?branch=dev#2844ef1e2758df6a1f0df96fd818820e7a2169dd"
+source = "git+https://github.com/AndrejOrsula/gymnasium_rs.git?branch=space#b4fd99ff9f4ad33a4fe03cf8da64140a59dadc95"
 dependencies = [
  "pyo3",
- "pyo3_bindgen 0.1.1",
+ "pyo3_bindgen",
 ]
 
 [[package]]
@@ -791,7 +796,7 @@ dependencies = [
  "futures-sink",
  "futures-util",
  "http",
- "indexmap 2.1.0",
+ "indexmap 2.2.1",
  "slab",
  "tokio",
  "tokio-util",
@@ -956,9 +961,9 @@ dependencies = [
 
 [[package]]
 name = "indexmap"
-version = "2.1.0"
+version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d530e1a18b1cb4c484e6e34556a0d948706958449fca0cab753d649f2bce3d1f"
+checksum = "433de089bd45971eecf4668ee0ee8f4cec17db4f8bd8f7bc3197a6ce37aa7d9b"
 dependencies = [
  "equivalent",
  "hashbrown 0.14.3",
@@ -985,7 +990,7 @@ checksum = "8f518f335dce6725a761382244631d86cf0ccb2863413590b31338feb467f9c3"
 [[package]]
 name = "isaac_sim"
 version = "0.1.0"
-source = "git+https://github.com/AndrejOrsula/isaac_sim_rs.git?branch=dev#e69b0d5561f6b5da381b126fef7f15fdbb7bbd46"
+source = "git+https://github.com/AndrejOrsula/isaac_sim_rs.git?branch=dev#d800e0674e4d8e7d2b3bea4451f20b7bc81885ff"
 dependencies = [
  "autocxx",
  "builder_derive_more",
@@ -1245,6 +1250,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ndarray"
+version = "0.15.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "adb12d4e967ec485a5f71c6311fe28158e9d6f4bc4a447b474184d0f91a8fa32"
+dependencies = [
+ "matrixmultiply",
+ "num-complex",
+ "num-integer",
+ "num-traits",
+ "rawpointer",
+]
+
+[[package]]
 name = "nom"
 version = "7.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1311,6 +1329,21 @@ checksum = "4161fcb6d602d4d2081af7c3a45852d875a03dd337a6bfdd6e06407b61342a43"
 dependencies = [
  "hermit-abi 0.3.4",
  "libc",
+]
+
+[[package]]
+name = "numpy"
+version = "0.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bef41cbb417ea83b30525259e30ccef6af39b31c240bda578889494c5392d331"
+dependencies = [
+ "libc",
+ "ndarray",
+ "num-complex",
+ "num-integer",
+ "num-traits",
+ "pyo3",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -1624,35 +1657,11 @@ dependencies = [
 
 [[package]]
 name = "pyo3_bindgen"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5e9515b0b5f9311c13d58305325966fccc9106e95ba3ecb2dae2adbe154a692"
-dependencies = [
- "pyo3_bindgen_engine 0.1.1",
- "pyo3_bindgen_macros 0.1.1",
-]
-
-[[package]]
-name = "pyo3_bindgen"
 version = "0.2.0"
 source = "git+https://github.com/AndrejOrsula/pyo3_bindgen.git?branch=dev#e4e063e5c6093e1027f5ffa5faf8de0e0164a65f"
 dependencies = [
- "pyo3_bindgen_engine 0.2.0",
- "pyo3_bindgen_macros 0.2.0",
-]
-
-[[package]]
-name = "pyo3_bindgen_engine"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "93ecdb52eb0fc71e80d6a8a059c1872dd30861480b34f67cf1ccc382a1ad019d"
-dependencies = [
- "itertools 0.12.0",
- "proc-macro2",
- "pyo3",
- "pyo3-build-config",
- "quote",
- "syn 2.0.48",
+ "pyo3_bindgen_engine",
+ "pyo3_bindgen_macros",
 ]
 
 [[package]]
@@ -1670,23 +1679,11 @@ dependencies = [
 
 [[package]]
 name = "pyo3_bindgen_macros"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0e4a0bf0840c58172533b09b8fcb02c1054af9e6e986cb0f93f3e96815e5ee79"
-dependencies = [
- "proc-macro2",
- "pyo3_bindgen_engine 0.1.1",
- "quote",
- "syn 2.0.48",
-]
-
-[[package]]
-name = "pyo3_bindgen_macros"
 version = "0.2.0"
 source = "git+https://github.com/AndrejOrsula/pyo3_bindgen.git?branch=dev#e4e063e5c6093e1027f5ffa5faf8de0e0164a65f"
 dependencies = [
  "proc-macro2",
- "pyo3_bindgen_engine 0.2.0",
+ "pyo3_bindgen_engine",
  "quote",
  "syn 2.0.48",
 ]
@@ -1796,9 +1793,9 @@ dependencies = [
 
 [[package]]
 name = "regex-automata"
-version = "0.4.4"
+version = "0.4.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b7fa1134405e2ec9353fd416b17f8dacd46c473d7d3fd1cf202706a14eb792a"
+checksum = "5bb987efffd3c6d0d8f5f89510bb458559eab11e4f869acb20bf845e016259cd"
 dependencies = [
  "aho-corasick",
  "memchr",
@@ -1974,18 +1971,18 @@ checksum = "388a1df253eca08550bef6c72392cfe7c30914bf41df5269b68cbd6ff8f570a3"
 
 [[package]]
 name = "serde"
-version = "1.0.195"
+version = "1.0.196"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63261df402c67811e9ac6def069e4786148c4563f4b50fd4bf30aa370d626b02"
+checksum = "870026e60fa08c69f064aa766c10f10b1d62db9ccd4d0abb206472bee0ce3b32"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.195"
+version = "1.0.196"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "46fe8f8603d81ba86327b23a2e9cdf49e1255fb94a4c5f297f6ee0547178ea2c"
+checksum = "33c85360c95e7d137454dc81d9a4ed2b8efd8fbe19cee57357b32b9771fccb67"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1994,9 +1991,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.111"
+version = "1.0.113"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "176e46fa42316f18edd598015a5166857fc835ec732f5215eac6b7bdbf0a84f4"
+checksum = "69801b70b1c3dac963ecb03a364ba0ceda9cf60c71cfe475e99864759c8b8a79"
 dependencies = [
  "itoa",
  "ryu",

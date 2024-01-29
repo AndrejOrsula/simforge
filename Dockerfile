@@ -142,7 +142,6 @@ RUN ISAAC_SIM_VERSION="$(cut -d'-' -f1 < "${ISAAC_SIM_PATH}/VERSION")" && \
     echo "export ISAAC_SIM_PATH=\"${ISAAC_SIM_PATH}\"" >> /entrypoint.bash && \
     echo "export CARB_APP_PATH=\"${CARB_APP_PATH}\"" >> /entrypoint.bash && \
     echo "export OMNI_SERVER=\"http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/${ISAAC_SIM_VERSION}\"" >> /entrypoint.bash && \
-    echo "export PYTHONEXE=\"$(which python3)\"" >> /entrypoint.bash && \
     echo "export OMNI_KIT_ALLOW_ROOT=\"1\"" >> /entrypoint.bash && \
     echo "# source \"${CARB_APP_PATH}/setup_python_env.sh\" --" >> /entrypoint.bash && \
     echo "# source \"${ISAAC_SIM_PATH}/setup_python_env.sh\" --" >> /entrypoint.bash
@@ -394,18 +393,20 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 ### Install RL dependencies
-RUN /root/isaac_sim/python.sh -m pip install setuptools==65.5.0 pip==21
-RUN /root/isaac_sim/python.sh -m pip install gymnasium==0.29.1 && \
-    /root/isaac_sim/python.sh -m pip install git+https://github.com/AndrejOrsula/dreamerv3.git && \
-    /root/isaac_sim/python.sh -m pip install --upgrade "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html && \
-    /root/isaac_sim/python.sh -m pip install --no-cache-dir bpy=="${BPY_VERSION}"
+# NOTE: gymnasium is installed both for Isaac and system. Isaac is used during runtime and system installation is used while building gymnasium_sys
+RUN $PYO3_PYTHON -m pip install --no-cache-dir setuptools==65.5.0 && \
+    $PYO3_PYTHON -m pip install --no-cache-dir bpy=="$BPY_VERSION" && \
+    $PYO3_PYTHON -m pip install --no-cache-dir git+https://github.com/AndrejOrsula/dreamerv3.git && \
+    $PYO3_PYTHON -m pip install --no-cache-dir --upgrade "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html && \
+    $PYO3_PYTHON -m pip install --no-cache-dir gymnasium==0.29.1 && \
+    pip install --no-cache-dir gymnasium==0.29.1
 
 ### Copy the source
 COPY . "${WORKSPACE}"
 
-# ### Build the project
-# RUN source /entrypoint.bash -- && \
-#     cargo build --release --all-targets
+### Build the project
+RUN source /entrypoint.bash -- && \
+    cargo build --release --all-targets
 
 ### Set the default command
 CMD ["bash"]

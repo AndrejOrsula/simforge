@@ -129,11 +129,12 @@ autocxx-engine = { git = "https://github.com/AndrejOrsula/autocxx", branch = "de
 
 ### Git
 # blr = { git = "https://github.com/AndrejOrsula/blr.git", branch = "dev" }
-gymnasium = { git = "https://github.com/AndrejOrsula/gymnasium_rs.git", branch = "dev" }
-gymnasium_sys = { git = "https://github.com/AndrejOrsula/gymnasium_rs.git", branch = "dev" }
+gymnasium = { git = "https://github.com/AndrejOrsula/gymnasium_rs.git", branch = "space" }
+gymnasium_sys = { git = "https://github.com/AndrejOrsula/gymnasium_rs.git", branch = "space" }
 isaac_sim = { git = "https://github.com/AndrejOrsula/isaac_sim_rs.git", branch = "dev" }
 omniverse = { git = "https://github.com/AndrejOrsula/omniverse_rs.git", branch = "dev" }
 omniverse_sys = { git = "https://github.com/AndrejOrsula/omniverse_rs.git", branch = "dev" }
 pxr = { git = "https://github.com/AndrejOrsula/pxr_rs.git", branch = "dev" }
 pxr_sys = { git = "https://github.com/AndrejOrsula/pxr_rs.git", branch = "dev" }
 pyo3_bindgen = { git = "https://github.com/AndrejOrsula/pyo3_bindgen.git", branch = "dev" }
+pyo3_bindgen_engine = { git = "https://github.com/AndrejOrsula/pyo3_bindgen.git", branch = "dev" }
