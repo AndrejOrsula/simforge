@@ -1,9 +1,9 @@
 use itertools::Itertools;
-use simforge_assembly::env::Env;
+use simforge_assembly::env::PegInHoleEnv;
 
 fn main() {
     const N_ENVS: usize = 4_usize.pow(2);
-    let mut env = Env::new(
+    let mut env = PegInHoleEnv::new(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
@@ -15,10 +15,11 @@ fn main() {
     // Start the timeline
     env.start_timeline();
 
+    env.reset();
+
     // Run the simulation while setting random target velocities for the pegs
-    while env.app.is_running() {
-        env.app.update();
-        if !env.timeline.isPlaying() {
+    while env.is_running() {
+        if !env.is_playing() {
             continue;
         }
 

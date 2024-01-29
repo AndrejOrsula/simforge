@@ -9,9 +9,24 @@ fn main() {
 
     Python::with_gil(|py| {
         // Load geometry nodes
-        blr::utils::python::run_bpy_code(py, include_str!("assets/module_blank.py")).unwrap();
-        blr::utils::python::run_bpy_code(py, include_str!("assets/module_hole.py")).unwrap();
-        blr::utils::python::run_bpy_code(py, include_str!("assets/module_peg.py")).unwrap();
+        blr::utils::python::run_bpy_code(
+            py,
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/nodes/module_blank.py"
+            )),
+        )
+        .unwrap();
+        blr::utils::python::run_bpy_code(
+            py,
+            include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/nodes/module_hole.py")),
+        )
+        .unwrap();
+        blr::utils::python::run_bpy_code(
+            py,
+            include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/nodes/module_peg.py")),
+        )
+        .unwrap();
 
         // Peg
         let mut peg_module_object =
@@ -107,26 +122,26 @@ fn main() {
         modifier_module_hole
             .set_input_attribute(py, "hole_position_offset_max", [0.025, 0.025, 0.025])
             .unwrap();
-        modifier_module_hole
-            .set_input_attribute(
-                py,
-                "hole_orientation_offset_min",
-                [-PI / 16.0, -PI / 16.0, -PI],
-            )
-            .unwrap();
-        modifier_module_hole
-            .set_input_attribute(
-                py,
-                "hole_orientation_offset_max",
-                [PI / 16.0, PI / 16.0, PI],
-            )
-            .unwrap();
-        modifier_module_hole
-            .set_input_attribute(py, "hole_insertion_angle_min", -PI)
-            .unwrap();
-        modifier_module_hole
-            .set_input_attribute(py, "hole_insertion_angle_max", PI)
-            .unwrap();
+        // modifier_module_hole
+        //     .set_input_attribute(
+        //         py,
+        //         "hole_orientation_offset_min",
+        //         [-PI / 16.0, -PI / 16.0, -PI],
+        //     )
+        //     .unwrap();
+        // modifier_module_hole
+        //     .set_input_attribute(
+        //         py,
+        //         "hole_orientation_offset_max",
+        //         [PI / 16.0, PI / 16.0, PI],
+        //     )
+        //     .unwrap();
+        // modifier_module_hole
+        //     .set_input_attribute(py, "hole_insertion_angle_min", -PI)
+        //     .unwrap();
+        // modifier_module_hole
+        //     .set_input_attribute(py, "hole_insertion_angle_max", PI)
+        //     .unwrap();
         modifier_module_hole
             .set_input_attribute(py, "hole_size_tolerance", 0.0025)
             .unwrap();
@@ -142,29 +157,29 @@ fn main() {
         .unwrap();
 
         modifier_module_hole
+            .set_output_attribute_name(py, "entrance_position", "entrance_position")
+            .unwrap();
+        modifier_module_hole
+            .set_output_attribute_name(py, "entrance_orientation", "entrance_orientation")
+            .unwrap();
+        modifier_module_hole
             .set_output_attribute_name(py, "bottom_position", "bottom_position")
             .unwrap();
         modifier_module_hole
-            .set_output_attribute_name(py, "hole_position", "hole_position")
+            .set_output_attribute_name(py, "bottom_orientation", "bottom_orientation")
             .unwrap();
 
-        let mut empty_bottom_position =
+        let mut empty_entrance =
             blr::Object::new_empty(py, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]).unwrap();
-        empty_bottom_position
-            .set_name(py, "bottom_position")
-            .unwrap();
-        empty_bottom_position
-            .set_parent(py, &hole_module_object)
-            .unwrap();
-        let mut empty_hole_position =
+        empty_entrance.set_name(py, "entrance").unwrap();
+        empty_entrance.set_parent(py, &hole_module_object).unwrap();
+        let mut empty_bottom =
             blr::Object::new_empty(py, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]).unwrap();
-        empty_hole_position.set_name(py, "hole_position").unwrap();
-        empty_hole_position
-            .set_parent(py, &hole_module_object)
-            .unwrap();
+        empty_bottom.set_name(py, "bottom").unwrap();
+        empty_bottom.set_parent(py, &hole_module_object).unwrap();
 
         const INITIAL_SEED: isize = 512;
-        const N_OBJECTS_TO_GENERATE: isize = 32;
+        const N_OBJECTS_TO_GENERATE: isize = 1;
         for i in 0..N_OBJECTS_TO_GENERATE {
             let mesh_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .parent()
@@ -185,23 +200,39 @@ fn main() {
             peg_module_mesh.update(py, true, true).unwrap();
             hole_module_mesh.update(py, true, true).unwrap();
 
+            let entrance_position: [f32; 3] = hole_module_mesh
+                .get_output_attribute_data(py, "entrance_position")
+                .unwrap()
+                .into_py(py)
+                .extract(py)
+                .unwrap();
+            let entrance_orientation: [f32; 3] = hole_module_mesh
+                .get_output_attribute_data(py, "entrance_orientation")
+                .unwrap()
+                .into_py(py)
+                .extract(py)
+                .unwrap();
+            empty_entrance.set_location(py, entrance_position).unwrap();
+            empty_entrance
+                .set_rotation_euler(py, entrance_orientation)
+                .unwrap();
+
             let bottom_position: [f32; 3] = hole_module_mesh
                 .get_output_attribute_data(py, "bottom_position")
                 .unwrap()
                 .into_py(py)
                 .extract(py)
                 .unwrap();
-            empty_bottom_position
-                .set_location(py, bottom_position)
-                .unwrap();
-
-            let hole_position: [f32; 3] = hole_module_mesh
-                .get_output_attribute_data(py, "hole_position")
+            let bottom_orientation: [f32; 3] = hole_module_mesh
+                .get_output_attribute_data(py, "bottom_orientation")
                 .unwrap()
                 .into_py(py)
                 .extract(py)
                 .unwrap();
-            empty_hole_position.set_location(py, hole_position).unwrap();
+            empty_bottom.set_location(py, bottom_position).unwrap();
+            empty_bottom
+                .set_rotation_euler(py, bottom_orientation)
+                .unwrap();
 
             // Export as USD
             blend_project

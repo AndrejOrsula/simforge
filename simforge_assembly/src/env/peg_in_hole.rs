@@ -1,9 +1,12 @@
 use std::{ops::Deref, pin::Pin};
 
+use ::pxr::pxr::UsdTimeCode;
 use autocxx::WithinBox;
+use gymnasium::sys as gymnasium;
 use itertools::Itertools;
 use omniverse::{omni, pxr, ToCppString};
 use pxr::{TfToken, VtValue};
+use pyo3::IntoPy;
 use rand::seq::SliceRandom;
 
 /// Control of velocity in Cartesian space
@@ -31,17 +34,27 @@ pub type TerminationType = bool;
 /// - Episode is longer than ~10 seconds
 pub type TruncationType = bool;
 
-pub struct Env {
+const EPISODE_STEP_LIMIT: usize = 2000;
+
+pub struct PegInHoleEnv {
     pub app: isaac_sim::SimulationApp,
     pub stage: Pin<Box<pxr::UsdStageWeakPtr>>,
     pub timeline: Pin<Box<omni::timeline::Timeline>>,
     pub mesh_filepaths: Vec<std::path::PathBuf>,
     pub n_envs: usize,
     pub joints: Vec<Pin<Box<pxr::UsdPrim>>>,
+    pub observation_space: pyo3::Py<gymnasium::Space>,
+    pub action_space: pyo3::Py<gymnasium::Space>,
+    pub peg_translate_op: Option<Pin<Box<pxr::UsdGeomXformOp>>>,
+    pub peg_rotate_op: Option<Pin<Box<pxr::UsdGeomXformOp>>>,
+    pub previous_peg_to_bottom_transform: Option<nalgebra::IsometryMatrix3<f32>>,
+    pub step_counter: usize,
 }
 
-impl Env {
-    pub fn new(mesh_dir: std::path::PathBuf, n_envs: usize) -> Self {
+unsafe impl Send for PegInHoleEnv {}
+
+impl PegInHoleEnv {
+    pub fn new(mesh_dir: std::path::PathBuf, n_envs: usize, render: bool) -> Self {
         // Launch the simulation app
         let launch_config = omni::kit::AppDesc::builder()
             .experience(std::path::Path::new(concat!(
@@ -50,7 +63,7 @@ impl Env {
             )))
             .kit_args(
                 omni::kit::AppDesc::kit_args_builder()
-                    .headless(false)
+                    .headless(!render)
                     .ext_folder(isaac_sim::isaac_sim_path().join("apps"))
                     .ext_folder(isaac_sim::isaac_sim_path().join("exts"))
                     .ext_folder(isaac_sim::isaac_sim_path().join("extscache"))
@@ -138,6 +151,37 @@ impl Env {
             .map(|res| res.map(|e| e.path()).unwrap())
             .collect_vec();
 
+        let (observation_space, action_space) = pyo3::Python::with_gil(|py| {
+            let none = py.None();
+            let low = (-1.0_f32).into_py(py);
+            let high = (1.0_f32).into_py(py);
+            let t_f32 = py.import("numpy").unwrap().getattr("float32").unwrap();
+            let observation_space = gymnasium::spaces::Box::new(
+                py,
+                low.as_ref(py),
+                high.as_ref(py),
+                Some(vec![18]),
+                t_f32,
+                none.as_ref(py),
+            )
+            .unwrap()
+            .extract()
+            .unwrap();
+            let action_space = gymnasium::spaces::Box::new(
+                py,
+                low.as_ref(py),
+                high.as_ref(py),
+                Some(vec![6]),
+                t_f32,
+                none.as_ref(py),
+            )
+            .unwrap()
+            .extract()
+            .unwrap();
+
+            (observation_space, action_space)
+        });
+
         let mut env = Self {
             app,
             stage,
@@ -145,6 +189,12 @@ impl Env {
             mesh_filepaths,
             n_envs,
             joints: vec![],
+            observation_space,
+            action_space,
+            peg_translate_op: None,
+            peg_rotate_op: None,
+            previous_peg_to_bottom_transform: None,
+            step_counter: 0,
         };
 
         env.joints = env.create_envs();
@@ -161,7 +211,7 @@ impl Env {
                 Self::add_mesh_references(&self.mesh_filepaths, &prim_hole, &prim_peg);
 
                 self.transform_module(&prim_module, i);
-                Self::transform_peg(&prim_peg);
+                self.transform_peg_random(&prim_peg);
 
                 Self::apply_api_hole(&prim_hole);
                 Self::apply_api_peg(&prim_peg);
@@ -179,52 +229,282 @@ impl Env {
         self.timeline.as_mut().play(start_time, end_time, false);
     }
 
-    pub fn step(&mut self, action: &[ActionSpace]) -> Vec<ObservationSpace> {
-        (0..self.n_envs).for_each(|i| {
-            ["transX", "transY", "transZ", "rotX", "rotY", "rotZ"]
-                .iter()
-                .zip(action[i])
-                .for_each(|(axis, action)| {
-                    let drive = pxr::UsdPhysicsDriveAPI::Get1(
-                        &self.joints[i],
-                        &pxr::TfToken::new3(&axis.into_cpp()).within_box(),
-                    )
-                    .within_box();
+    pub fn reset(&mut self) -> (ObservationSpace, std::collections::HashMap<String, String>) {
+        self.previous_peg_to_bottom_transform = None;
+        self.step_counter = 0;
 
-                    drive.GetTargetVelocityAttr().within_box().Set1(
-                        &pxr::VtValue::from(action),
-                        pxr::UsdTimeCode::Default().within_box(),
-                    );
-                });
-        });
+        let default_prim = self.stage.as_mut().GetDefaultPrim().within_box();
+        let path_module = default_prim
+            .GetPath()
+            .within_box()
+            .AppendPath(
+                &pxr::SdfPath::new1(&format!("module_peg_in_hole_0").into_cpp()).within_box(),
+            )
+            .within_box();
 
-        let obs = self.get_obs();
-        let rew = self.get_reward(&obs);
-        let (terminated, truncated) = self.is_done(&obs);
+        // Get transform of peg
+        let path_peg = path_module
+            .AppendPath(&pxr::SdfPath::new1(&"peg".into_cpp()).within_box())
+            .within_box();
+        let prim_peg = self.stage.GetPrimAtPath(&path_peg).within_box();
 
-        obs
+        self.transform_peg_random(&prim_peg);
+        self.update();
+
+        let (transform_peg_to_hole_entrance, transform_peg_to_hole_bottom) = self.get_transforms();
+        let obs = self.get_obs(transform_peg_to_hole_entrance, transform_peg_to_hole_bottom);
+
+        (obs, std::collections::HashMap::new())
     }
 
-    pub fn reset(&mut self) -> Vec<ObservationSpace> {
-        self.get_obs()
+    pub fn step(
+        &mut self,
+        action: ActionSpace,
+    ) -> (
+        ObservationSpace,
+        f32,
+        bool,
+        bool,
+        std::collections::HashMap<String, String>,
+    ) {
+        let i = 0;
+
+        ["transX", "transY", "transZ", "rotX", "rotY", "rotZ"]
+            .iter()
+            .zip(action)
+            .for_each(|(axis, mut action)| {
+                if axis.starts_with("trans") {
+                    action *= 1.0;
+                } else if axis.starts_with("rot") {
+                    action *= 90.0;
+                } else {
+                    unreachable!();
+                }
+
+                let drive = pxr::UsdPhysicsDriveAPI::Get1(
+                    &self.joints[i],
+                    &pxr::TfToken::new3(&axis.into_cpp()).within_box(),
+                )
+                .within_box();
+
+                drive.GetTargetVelocityAttr().within_box().Set1(
+                    &pxr::VtValue::from(action),
+                    pxr::UsdTimeCode::Default().within_box(),
+                );
+            });
+
+        self.app.update();
+
+        let (transform_peg_to_hole_entrance, transform_peg_to_hole_bottom) = self.get_transforms();
+
+        let obs = self.get_obs(transform_peg_to_hole_entrance, transform_peg_to_hole_bottom);
+        let rew = self.get_reward(transform_peg_to_hole_bottom);
+        let (terminated, mut truncated, terminal_reward) =
+            self.is_done(transform_peg_to_hole_entrance, transform_peg_to_hole_bottom);
+
+        self.step_counter += 1;
+        if self.step_counter > EPISODE_STEP_LIMIT {
+            truncated = true;
+        }
+
+        (
+            obs,
+            rew + terminal_reward,
+            terminated,
+            truncated,
+            std::collections::HashMap::new(),
+        )
     }
 
-    pub fn get_obs(&self) -> Vec<ObservationSpace> {
-        vec![
-            [
-                0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                0.0, 0.0,
-            ];
-            self.n_envs
+    pub fn get_obs(
+        &mut self,
+        transform_peg_to_hole_entrance: nalgebra::IsometryMatrix3<f32>,
+        transform_peg_to_hole_bottom: nalgebra::IsometryMatrix3<f32>,
+    ) -> ObservationSpace {
+        let rotation6d_peg_to_hole_entrance = transform_peg_to_hole_entrance
+            .rotation
+            .matrix()
+            .fixed_view::<3, 2>(0, 0);
+        let rotation6d_peg_to_hole_bottom = transform_peg_to_hole_bottom
+            .rotation
+            .matrix()
+            .fixed_view::<3, 2>(0, 0);
+
+        [
+            transform_peg_to_hole_entrance.translation.vector.x,
+            transform_peg_to_hole_entrance.translation.vector.y,
+            transform_peg_to_hole_entrance.translation.vector.z,
+            rotation6d_peg_to_hole_entrance[0],
+            rotation6d_peg_to_hole_entrance[1],
+            rotation6d_peg_to_hole_entrance[2],
+            rotation6d_peg_to_hole_entrance[3],
+            rotation6d_peg_to_hole_entrance[4],
+            rotation6d_peg_to_hole_entrance[5],
+            transform_peg_to_hole_bottom.translation.vector.x,
+            transform_peg_to_hole_bottom.translation.vector.y,
+            transform_peg_to_hole_bottom.translation.vector.z,
+            rotation6d_peg_to_hole_bottom[0],
+            rotation6d_peg_to_hole_bottom[1],
+            rotation6d_peg_to_hole_bottom[2],
+            rotation6d_peg_to_hole_bottom[3],
+            rotation6d_peg_to_hole_bottom[4],
+            rotation6d_peg_to_hole_bottom[5],
         ]
     }
 
-    pub fn get_reward(&self, obs: &[ObservationSpace]) -> Vec<RewardType> {
-        vec![0.0; self.n_envs]
+    pub fn get_reward(
+        &mut self,
+        transform_peg_to_hole_bottom: nalgebra::IsometryMatrix3<f32>,
+    ) -> RewardType {
+        if self.previous_peg_to_bottom_transform.is_none() {
+            self.previous_peg_to_bottom_transform = Some(transform_peg_to_hole_bottom);
+            0.0
+        } else {
+            let previous_transform = self.previous_peg_to_bottom_transform.as_ref().unwrap();
+
+            let identity = nalgebra::IsometryMatrix3::<f32>::identity();
+            let previous_distance = (previous_transform.to_matrix().fixed_view::<3, 4>(0, 0)
+                - identity.to_matrix().fixed_view::<3, 4>(0, 0))
+            .norm();
+
+            let current_distance = (transform_peg_to_hole_bottom
+                .to_matrix()
+                .fixed_view::<3, 4>(0, 0)
+                - identity.to_matrix().fixed_view::<3, 4>(0, 0))
+            .norm();
+
+            self.previous_peg_to_bottom_transform = Some(transform_peg_to_hole_bottom);
+
+            let distance_delta = previous_distance - current_distance;
+
+            if distance_delta > 0.0 {
+                10.0 * distance_delta
+            } else {
+                20.0 * distance_delta
+            }
+        }
     }
 
-    pub fn is_done(&self, obs: &[ObservationSpace]) -> (bool, bool) {
-        (false, false)
+    pub fn is_done(
+        &mut self,
+        transform_peg_to_hole_entrance: nalgebra::IsometryMatrix3<f32>,
+        transform_peg_to_hole_bottom: nalgebra::IsometryMatrix3<f32>,
+    ) -> (bool, bool, f32) {
+        let terminated;
+        let reward;
+
+        // Terminate as success if the distance between the bottom of the peg and the bottom of the hole is below a threshold
+        let identity = nalgebra::IsometryMatrix3::<f32>::identity();
+        let distance = (transform_peg_to_hole_bottom
+            .to_matrix()
+            .fixed_view::<3, 4>(0, 0)
+            - identity.to_matrix().fixed_view::<3, 4>(0, 0))
+        .norm();
+        if distance < 0.05 {
+            // println!("Success!");
+            terminated = true;
+            reward = 1.0;
+        } else {
+            let offset = transform_peg_to_hole_entrance.translation.vector;
+
+            // Terminate if the positional offset is too large (too far away from the hole entrance)
+            if offset.x.abs() > 0.5 || offset.y.abs() > 0.5 || offset.z > 0.5 {
+                // println!("Failure (outside)!");
+                terminated = true;
+                reward = -1.0;
+            }
+            // Terminate if the peg is boing below the module
+            else if offset.z < -0.05 && (offset.x.abs() > 0.1 || offset.y.abs() > 0.1) {
+                // println!("Failure (below)!");
+                terminated = true;
+                reward = -1.0;
+            } else {
+                terminated = false;
+                reward = 0.0;
+            }
+        }
+
+        (terminated, false, reward)
+    }
+
+    fn get_transforms(
+        &mut self,
+    ) -> (
+        nalgebra::IsometryMatrix3<f32>,
+        nalgebra::IsometryMatrix3<f32>,
+    ) {
+        let default_prim = self.stage.as_mut().GetDefaultPrim().within_box();
+        let path_module = default_prim
+            .GetPath()
+            .within_box()
+            .AppendPath(
+                &pxr::SdfPath::new1(&format!("module_peg_in_hole_0").into_cpp()).within_box(),
+            )
+            .within_box();
+
+        // Get transform of hole entrance and bottom
+        let path_hole = path_module
+            .AppendPath(&pxr::SdfPath::new1(&"hole".into_cpp()).within_box())
+            .within_box();
+        let path_hole_entrance = path_hole
+            .AppendPath(&pxr::SdfPath::new1(&"entrance".into_cpp()).within_box())
+            .within_box();
+        let path_hole_bottom = path_hole
+            .AppendPath(&pxr::SdfPath::new1(&"bottom".into_cpp()).within_box())
+            .within_box();
+        let prim_hole_entrance = self.stage.GetPrimAtPath(&path_hole_entrance).within_box();
+        let xform_hole_entrance = pxr::UsdGeomXformable::new(&prim_hole_entrance).within_box();
+        let transform_hole_entrance = Self::get_transform(&xform_hole_entrance);
+        let prim_hole_bottom = self.stage.GetPrimAtPath(&path_hole_bottom).within_box();
+        let xform_hole_bottom = pxr::UsdGeomXformable::new(&prim_hole_bottom).within_box();
+        let transform_hole_bottom = Self::get_transform(&xform_hole_bottom);
+
+        // Get transform of peg
+        let path_peg = path_module
+            .AppendPath(&pxr::SdfPath::new1(&"peg".into_cpp()).within_box())
+            .within_box();
+        let prim_peg = self.stage.GetPrimAtPath(&path_peg).within_box();
+        let xform_peg = pxr::UsdGeomXformable::new(&prim_peg).within_box();
+        let transform_peg = Self::get_transform(&xform_peg);
+
+        let transform_peg_to_hole_entrance = transform_hole_entrance.inv_mul(&transform_peg);
+        let transform_peg_to_hole_bottom = transform_hole_bottom.inv_mul(&transform_peg);
+
+        (transform_peg_to_hole_entrance, transform_peg_to_hole_bottom)
+    }
+
+    fn get_transform(xformable: &pxr::UsdGeomXformable) -> nalgebra::IsometryMatrix3<f32> {
+        let mut transform = pxr::GfMatrix4d::new().within_box();
+        let mut resetsxformstack = false;
+        let is_success = unsafe {
+            xformable.GetLocalTransformation(
+                std::mem::transmute(transform.as_mut()),
+                &mut resetsxformstack,
+                UsdTimeCode::Default().within_box(),
+            )
+        };
+        assert!(is_success);
+        let matrix = unsafe { std::slice::from_raw_parts(transform.data1(), 16) };
+        let matrix = nalgebra::Matrix4::from_column_slice(&matrix);
+        nalgebra::IsometryMatrix3::from_parts(
+            nalgebra::Translation3::from(matrix.column(3).xyz()),
+            nalgebra::Rotation3::from_matrix_unchecked(
+                matrix.fixed_view::<3, 3>(0, 0).into_owned(),
+            ),
+        )
+        .cast()
+    }
+
+    pub fn is_running(&mut self) -> bool {
+        self.app.is_running()
+    }
+
+    pub fn is_playing(&mut self) -> bool {
+        self.timeline.isPlaying()
+    }
+
+    pub fn update(&mut self) {
+        self.app.update();
     }
 
     pub fn define_prims(
@@ -391,24 +671,59 @@ impl Env {
         assert!(res);
     }
 
-    pub fn transform_peg(prim_peg: &pxr::UsdPrim) {
+    pub fn transform_peg_random(&mut self, prim_peg: &pxr::UsdPrim) {
         // Transform peg above the hole
         let empty_tftoken = pxr::TfToken::new().within_box();
         let peg_xform = pxr::UsdGeomXformable::new(prim_peg).within_box();
-        let mut translation = peg_xform
-            .AddTranslateOp(
-                pxr::UsdGeomXformOp_Precision::PrecisionFloat,
-                &empty_tftoken,
-                false,
-            )
-            .within_box();
+        if self.peg_translate_op.is_none() {
+            self.peg_translate_op = Some(
+                peg_xform
+                    .AddTranslateOp(
+                        pxr::UsdGeomXformOp_Precision::PrecisionFloat,
+                        &empty_tftoken,
+                        false,
+                    )
+                    .within_box(),
+            );
+        }
         let new_pos = pxr::GfVec3f::new2(
-            (rand::random::<f32>() - 0.5) * 0.1,
-            (rand::random::<f32>() - 0.5) * 0.1,
-            0.02,
+            2.0 * (rand::random::<f32>() - 0.5) * 0.25,
+            2.0 * (rand::random::<f32>() - 0.5) * 0.25,
+            (rand::random::<f32>() + 0.25) * 0.4,
         )
         .within_box();
-        let res = translation.as_mut().set_vec3f(&new_pos);
+        let res = self
+            .peg_translate_op
+            .as_mut()
+            .unwrap()
+            .as_mut()
+            .set_vec3f(&new_pos);
+        assert!(res);
+
+        if self.peg_rotate_op.is_none() {
+            self.peg_rotate_op = Some(
+                peg_xform
+                    .AddOrientOp(
+                        pxr::UsdGeomXformOp_Precision::PrecisionFloat,
+                        &empty_tftoken,
+                        false,
+                    )
+                    .within_box(),
+            );
+        }
+        let new_rot = pxr::GfQuatf::new2(
+            2.0 * (rand::random::<f32>() - 0.5),
+            2.0 * (rand::random::<f32>() - 0.5),
+            2.0 * (rand::random::<f32>() - 0.5),
+            2.0 * (rand::random::<f32>() - 0.5),
+        )
+        .within_box();
+        let res = self
+            .peg_rotate_op
+            .as_mut()
+            .unwrap()
+            .as_mut()
+            .set_quatf(&new_rot);
         assert!(res);
     }
 
@@ -553,7 +868,7 @@ impl Env {
                     );
 
                 // Set the damping of the drive
-                let damping = pxr::VtValue::from(4.0_f32);
+                let damping = pxr::VtValue::from(1.0_f32);
                 drive
                     .CreateDampingAttr(&damping, false)
                     .within_box()

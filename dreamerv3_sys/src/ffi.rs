@@ -1707,6 +1707,78 @@ mod dreamerv3 {
     }
     ///
     pub mod embodied {
+        pub use policy_eval_driver::PolicyEvalDriver;
+        pub mod policy_eval_driver {
+            ///
+            #[repr(transparent)]
+            pub struct PolicyEvalDriver(::pyo3::PyAny);
+            ::pyo3::pyobject_native_type_named!(PolicyEvalDriver);
+            ::pyo3::pyobject_native_type_info!(
+                PolicyEvalDriver,
+                ::pyo3::pyobject_native_static_type_object!(::pyo3::ffi::PyBaseObject_Type),
+                ::std::option::Option::Some(
+                    "dreamerv3.embodied.core.policy_eval_driver.PolicyEvalDriver"
+                )
+            );
+            ::pyo3::pyobject_native_type_extract!(PolicyEvalDriver);
+            #[automatically_derived]
+            impl PolicyEvalDriver {
+                ///
+                pub fn new<'py>(
+                    py: ::pyo3::marker::Python<'py>,
+                    agent: &'py ::pyo3::types::PyAny,
+                    // obs_key: &'py ::pyo3::types::PyAny,
+                    // act_key: &'py ::pyo3::types::PyAny,
+                ) -> ::pyo3::PyResult<&'py Self> {
+                    let __internal_args = ();
+                    let __internal_kwargs = ::pyo3::types::PyDict::new(py);
+                    __internal_kwargs.set_item(::pyo3::intern!(py, "agent"), agent)?;
+                    // __internal_kwargs.set_item(::pyo3::intern!(py, "obs_key"), obs_key)?;
+                    // __internal_kwargs.set_item(::pyo3::intern!(py, "act_key"), act_key)?;
+                    py.import(::pyo3::intern!(
+                        py,
+                        "dreamerv3.embodied.core.policy_eval_driver"
+                    ))?
+                    .getattr(::pyo3::intern!(py, "PolicyEvalDriver"))?
+                    .call(__internal_args, Some(__internal_kwargs))?
+                    .extract()
+                }
+                ///Call self as a function.
+                pub fn call<'py>(
+                    &'py self,
+                    py: ::pyo3::marker::Python<'py>,
+                    args: impl ::pyo3::IntoPy<::pyo3::Py<::pyo3::types::PyTuple>>,
+                    kwargs: &'py ::pyo3::types::PyDict,
+                ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                    let __internal_args = args;
+                    self.call_method1(::pyo3::intern!(py, "__call__"), __internal_args)?
+                        .extract()
+                }
+                ///
+                pub fn infer<'py>(
+                    &'py self,
+                    py: ::pyo3::marker::Python<'py>,
+                    obs: &'py ::pyo3::types::PyAny,
+                ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                    let __internal_args = ();
+                    let __internal_kwargs = ::pyo3::types::PyDict::new(py);
+                    __internal_kwargs.set_item(::pyo3::intern!(py, "obs"), obs)?;
+                    self.call_method(
+                        ::pyo3::intern!(py, "infer"),
+                        __internal_args,
+                        Some(__internal_kwargs),
+                    )?
+                    .extract()
+                }
+                ///
+                pub fn reset<'py>(
+                    &'py self,
+                    py: ::pyo3::marker::Python<'py>,
+                ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                    self.call_method0(::pyo3::intern!(py, "reset"))?.extract()
+                }
+            }
+        }
         ///
         pub mod envs {
             pub use self::from_gymnasium::FromGymnasium;
@@ -1773,6 +1845,12 @@ mod dreamerv3 {
                     ) -> ::pyo3::PyResult<()> {
                         self.setattr(::pyo3::intern!(py, "act_space"), value)?;
                         Ok(())
+                    }
+                    pub fn reset<'py>(
+                        &'py self,
+                        py: ::pyo3::marker::Python<'py>,
+                    ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                        self.call_method0(::pyo3::intern!(py, "reset"))?.extract()
                     }
                     ///
                     pub fn close<'py>(
@@ -2461,6 +2539,14 @@ mod dreamerv3 {
                     self.call_method1(::pyo3::intern!(py, "__call__"), __internal_args)?
                         .extract()
                 }
+
+                ///
+                pub fn reset<'py>(
+                    &'py self,
+                    py: ::pyo3::marker::Python<'py>,
+                ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                    self.call_method0(::pyo3::intern!(py, "reset"))?.extract()
+                }
                 ///Getter for the `act_space` attribute
                 pub fn act_space<'py>(
                     &'py self,
@@ -2579,9 +2665,9 @@ mod dreamerv3 {
                 ///
                 pub fn new<'py>(
                     py: ::pyo3::marker::Python<'py>,
-                    filename: &'py ::pyo3::types::PyAny,
-                    log: &'py ::pyo3::types::PyAny,
-                    parallel: &'py ::pyo3::types::PyAny,
+                    filename: &std::path::Path,
+                    log: bool,
+                    parallel: bool,
                 ) -> ::pyo3::PyResult<&'py Self> {
                     let __internal_args = ();
                     let __internal_kwargs = ::pyo3::types::PyDict::new(py);
@@ -2624,12 +2710,10 @@ mod dreamerv3 {
                 pub fn load<'py>(
                     &'py self,
                     py: ::pyo3::marker::Python<'py>,
-                    filename: &'py ::pyo3::types::PyAny,
-                    keys: &'py ::pyo3::types::PyAny,
+                    keys: &'py ::pyo3::types::PyList,
                 ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
                     let __internal_args = ();
                     let __internal_kwargs = ::pyo3::types::PyDict::new(py);
-                    __internal_kwargs.set_item(::pyo3::intern!(py, "filename"), filename)?;
                     __internal_kwargs.set_item(::pyo3::intern!(py, "keys"), keys)?;
                     self.call_method(
                         ::pyo3::intern!(py, "load"),
@@ -3691,8 +3775,8 @@ mod dreamerv3 {
                         &'py self,
                         py: ::pyo3::marker::Python<'py>,
                         policy: &'py ::pyo3::types::PyAny,
-                        steps: &'py ::pyo3::types::PyAny,
-                        episodes: &'py ::pyo3::types::PyAny,
+                        steps: u64,
+                        episodes: u64,
                     ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
                         let __internal_args = ();
                         let __internal_kwargs = ::pyo3::types::PyDict::new(py);
@@ -3706,6 +3790,26 @@ mod dreamerv3 {
                         )?
                         .extract()
                     }
+                    ///
+                    pub fn infer_eval<'py>(
+                        &'py self,
+                        py: ::pyo3::marker::Python<'py>,
+                        agent: &'py ::pyo3::types::PyAny,
+                        obs: &'py ::pyo3::types::PyAny,
+                    ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                        let __internal_args = ();
+                        let __internal_kwargs = ::pyo3::types::PyDict::new(py);
+                        __internal_kwargs.set_item(::pyo3::intern!(py, "agent"), agent)?;
+                        __internal_kwargs.set_item(::pyo3::intern!(py, "obs"), obs)?;
+                        self.call_method(
+                            ::pyo3::intern!(py, "infer_eval"),
+                            __internal_args,
+                            Some(__internal_kwargs),
+                        )?
+                        .extract()
+                    }
+                    ///
+
                     ///
                     pub fn on_episode<'py>(
                         &'py self,

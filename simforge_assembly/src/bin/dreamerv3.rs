@@ -1,20 +1,20 @@
 use std::path::PathBuf;
 
-use dreamerv3::behaviors::Random;
 use dreamerv3_sys as dreamerv3;
 use gymnasium::sys as gymnasium;
 use itertools::Itertools;
 use pyo3::{
     types::{PyBool, PyDict, PyList},
-    IntoPy, PyAny, ToPyObject,
+    PyAny, ToPyObject,
 };
 
-const ENV_ID: &str = "MountainCarContinuous-v0";
+const ENV_ID: &str = "BipedalWalker-v3";
+
 const MODE: Mode = Mode::Random;
 const RENDER: bool = true;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Mode {
+pub enum Mode {
     Train,
     Eval,
     Random,
@@ -63,6 +63,18 @@ pub fn main() -> pyo3::PyResult<()> {
 
         match MODE {
             Mode::Train => {
+                let env = wrap_env(
+                    py,
+                    make_env(py).map_err(|e| {
+                        e.print_and_set_sys_last_vars(py);
+                        e
+                    })?,
+                )
+                .map_err(|e| {
+                    e.print_and_set_sys_last_vars(py);
+                    e
+                })?;
+
                 let samples_per_insert = py.None();
                 let replay = dreamerv3::embodied::replay::Uniform::new(
                     py,
@@ -96,6 +108,36 @@ pub fn main() -> pyo3::PyResult<()> {
                     e
                 })?;
 
+                let agent = dreamerv3::Agent::new(
+                    py,
+                    (
+                        env.obs_space(py).map_err(|e| {
+                            e.print_and_set_sys_last_vars(py);
+                            e
+                        })?,
+                        env.act_space(py).map_err(|e| {
+                            e.print_and_set_sys_last_vars(py);
+                            e
+                        })?,
+                        step,
+                        config,
+                    ),
+                    pyo3::types::PyDict::new(py),
+                )
+                .map_err(|e| {
+                    e.print_and_set_sys_last_vars(py);
+                    e
+                })?;
+
+                dreamerv3::embodied::run::train(py, agent, env, replay, logger, args).map_err(
+                    |e| {
+                        e.print_and_set_sys_last_vars(py);
+                        e
+                    },
+                )?;
+            }
+
+            Mode::Eval => {
                 let env = wrap_env(
                     py,
                     make_env(py).map_err(|e| {
@@ -129,21 +171,80 @@ pub fn main() -> pyo3::PyResult<()> {
                     e
                 })?;
 
-                dreamerv3::embodied::run::train(py, agent, env, replay, logger, args).map_err(
-                    |e| {
+                let checkpoint = dreamerv3::embodied::checkpoint::Checkpoint::new(
+                    py,
+                    &logdir.join("checkpoint.ckpt"),
+                    true,
+                    true,
+                )?;
+                checkpoint.setattr("agent", agent)?;
+                checkpoint.load(py, pyo3::types::PyList::new(py, ["agent"]))?;
+
+                let driver = [dreamerv3::embodied::PolicyEvalDriver::new(py, agent)?; 1];
+
+                let ret: &PyList = env
+                    .reset(py)
+                    .map_err(|e| {
                         e.print_and_set_sys_last_vars(py);
                         e
-                    },
-                )?;
-
-                env.close(py).map_err(|e| {
-                    e.print_and_set_sys_last_vars(py);
-                    e
-                })?;
-            }
-
-            Mode::Eval => {
-                todo!()
+                    })
+                    .map_err(|e| {
+                        e.print_and_set_sys_last_vars(py);
+                        e
+                    })?
+                    .extract()?;
+                let mut observation = ret
+                    .iter()
+                    .map(|x| {
+                        let (obs, _) = x.extract::<(&PyAny, &PyAny)>().unwrap();
+                        obs
+                    })
+                    .collect_vec();
+                let mut _reward;
+                let mut _is_first;
+                let mut is_last;
+                loop {
+                    let action = driver[0].infer(py, observation[0]).map_err(|e| {
+                        e.print_and_set_sys_last_vars(py);
+                        e
+                    })?;
+                    let ret: &PyDict = env
+                        .step(py, action)
+                        .map_err(|e| {
+                            e.print_and_set_sys_last_vars(py);
+                            e
+                        })?
+                        .extract()?;
+                    (observation, _reward, _is_first, is_last) = (
+                        ret.get_item("vector")?.unwrap().extract::<Vec<&PyAny>>()?,
+                        ret.get_item("reward")?.unwrap().extract::<Vec<f64>>()?,
+                        ret.get_item("is_first")?
+                            .unwrap()
+                            .extract::<Vec<&PyAny>>()?,
+                        ret.get_item("is_last")?.unwrap().extract::<Vec<&PyAny>>()?,
+                    );
+                    if is_last[0].is_true()? {
+                        driver[0].reset(py)?;
+                        let ret: &PyList = env
+                            .reset(py)
+                            .map_err(|e| {
+                                e.print_and_set_sys_last_vars(py);
+                                e
+                            })
+                            .map_err(|e| {
+                                e.print_and_set_sys_last_vars(py);
+                                e
+                            })?
+                            .extract()?;
+                        observation = ret
+                            .iter()
+                            .map(|x| {
+                                let (obs, _) = x.extract::<(&PyAny, &PyAny)>().unwrap();
+                                obs
+                            })
+                            .collect_vec();
+                    }
+                }
             }
 
             Mode::Random => {
@@ -151,16 +252,14 @@ pub fn main() -> pyo3::PyResult<()> {
                     e.print_and_set_sys_last_vars(py);
                     e
                 })?;
-                let reset_ret = env.reset(py, None, None)?;
-                let (_observation, _info) = reset_ret;
+                let (_observation, _info) = env.reset(py, None, None)?;
                 loop {
                     let action_space = env.action_space(py)?;
                     let action = action_space.sample(py, None)?;
-                    let step_ret = env.step(py, action)?;
-                    let (_observation, _reward, terminated, truncated, _info) = step_ret;
+                    let (_observation, _reward, terminated, truncated, _info) =
+                        env.step(py, action)?;
                     if terminated || truncated {
-                        let reset_ret = env.reset(py, None, None)?;
-                        let (_observation, _info) = reset_ret;
+                        let (_observation, _info) = env.reset(py, None, None)?;
                     }
                 }
             }
@@ -170,7 +269,7 @@ pub fn main() -> pyo3::PyResult<()> {
     })
 }
 
-fn make_env<'py>(py: pyo3::prelude::Python<'py>) -> pyo3::PyResult<&'py gymnasium::Env> {
+fn make_env(py: pyo3::prelude::Python<'_>) -> pyo3::PyResult<&gymnasium::Env> {
     let kwargs = pyo3::types::PyDict::new(py);
     if RENDER {
         kwargs.set_item("render_mode", "human").unwrap();
@@ -255,11 +354,9 @@ fn config_dreamerv3(
         config.set_item("replay_size", 1_000_000)?;
         config.set_item("run.steps", 5_000_000)?;
         config.set_item("run.log_every", 1024)?;
-        config.set_item("run.train_ratio", 512)?;
+        config.set_item("run.train_ratio", 64)?;
         config.set_item("batch_size", 32)?;
         config.set_item("batch_length", 64)?;
-        // config.set_item("batch_size", 32)?;
-        // config.set_item("batch_length", 64)?;
     }
 
     let config = dreamerv3::embodied::Flags::new(py, (config,), pyo3::types::PyDict::new(py))?;

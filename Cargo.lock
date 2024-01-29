@@ -2028,6 +2028,7 @@ dependencies = [
  "gymnasium",
  "isaac_sim",
  "itertools 0.12.0",
+ "nalgebra",
  "omniverse",
  "pxr",
  "pyo3",

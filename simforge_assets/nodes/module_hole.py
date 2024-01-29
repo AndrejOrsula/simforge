@@ -5,10 +5,6 @@ def assemblymodulehole_node_group():
     )
 
     # initialize assemblymodulehole nodes
-    # node Frame
-    frame = assemblymodulehole.nodes.new("NodeFrame")
-    frame.label = "Remove hole for the peg"
-
     # node Frame.001
     frame_001 = assemblymodulehole.nodes.new("NodeFrame")
     frame_001.label = "Add wall around the hole into the original geometry"
@@ -69,6 +65,10 @@ def assemblymodulehole_node_group():
     frame_014 = assemblymodulehole.nodes.new("NodeFrame")
     frame_014.label = "Merge original geometry with the walls"
 
+    # node Frame
+    frame = assemblymodulehole.nodes.new("NodeFrame")
+    frame.label = "Remove hole for the peg"
+
     # node Reroute
     reroute = assemblymodulehole.nodes.new("NodeReroute")
     reroute.label = "peg_pull_direction"
@@ -80,49 +80,14 @@ def assemblymodulehole_node_group():
     # node Reroute.003
     reroute_003 = assemblymodulehole.nodes.new("NodeReroute")
     reroute_003.label = "hole_position"
-    # node Reroute.004
-    reroute_004 = assemblymodulehole.nodes.new("NodeReroute")
-    reroute_004.label = "peg_with_tolerance"
-    # node Switch
-    switch = assemblymodulehole.nodes.new("GeometryNodeSwitch")
-    switch.input_type = "GEOMETRY"
-    # Switch
-    switch.inputs[0].default_value = False
-    # False
-    switch.inputs[2].default_value = 0.0
-    # True
-    switch.inputs[3].default_value = 0.0
-    # False_001
-    switch.inputs[4].default_value = 0
-    # True_001
-    switch.inputs[5].default_value = 0
-    # False_002
-    switch.inputs[6].default_value = False
-    # True_002
-    switch.inputs[7].default_value = True
-    # False_003
-    switch.inputs[8].default_value = (0.0, 0.0, 0.0)
-    # True_003
-    switch.inputs[9].default_value = (0.0, 0.0, 0.0)
-    # False_004
-    switch.inputs[10].default_value = (
-        0.800000011920929,
-        0.800000011920929,
-        0.800000011920929,
-        1.0,
-    )
-    # True_004
-    switch.inputs[11].default_value = (
-        0.800000011920929,
-        0.800000011920929,
-        0.800000011920929,
-        1.0,
-    )
-    # False_005
-    switch.inputs[12].default_value = ""
-    # True_005
-    switch.inputs[13].default_value = ""
-
+    # node Reroute.006
+    reroute_006 = assemblymodulehole.nodes.new("NodeReroute")
+    # node Reroute.007
+    reroute_007 = assemblymodulehole.nodes.new("NodeReroute")
+    reroute_007.label = "peg_insert_direction"
+    # node Reroute.008
+    reroute_008 = assemblymodulehole.nodes.new("NodeReroute")
+    reroute_008.label = "peg_pull_direction"
     # assemblymodulehole inputs
     # input Geometry
     assemblymodulehole.inputs.new("NodeSocketGeometry", "Geometry")
@@ -236,36 +201,6 @@ def assemblymodulehole_node_group():
     assemblymodulehole.inputs[16].default_value = True
     assemblymodulehole.inputs[16].attribute_domain = "POINT"
 
-    # node Group Input
-    group_input = assemblymodulehole.nodes.new("NodeGroupInput")
-    group_input.outputs[1].hide = True
-    group_input.outputs[2].hide = True
-    group_input.outputs[3].hide = True
-    group_input.outputs[4].hide = True
-    group_input.outputs[5].hide = True
-    group_input.outputs[6].hide = True
-    group_input.outputs[7].hide = True
-    group_input.outputs[8].hide = True
-    group_input.outputs[9].hide = True
-    group_input.outputs[10].hide = True
-    group_input.outputs[11].hide = True
-    group_input.outputs[12].hide = True
-    group_input.outputs[14].hide = True
-    group_input.outputs[15].hide = True
-    group_input.outputs[16].hide = True
-    group_input.outputs[17].hide = True
-
-    # node Reroute.005
-    reroute_005 = assemblymodulehole.nodes.new("NodeReroute")
-    reroute_005.label = "peg_insert_direction"
-    # node Reroute.006
-    reroute_006 = assemblymodulehole.nodes.new("NodeReroute")
-    # node Reroute.007
-    reroute_007 = assemblymodulehole.nodes.new("NodeReroute")
-    reroute_007.label = "peg_insert_direction"
-    # node Reroute.008
-    reroute_008 = assemblymodulehole.nodes.new("NodeReroute")
-    reroute_008.label = "peg_pull_direction"
     # node Group Input.001
     group_input_001 = assemblymodulehole.nodes.new("NodeGroupInput")
     group_input_001.outputs[0].hide = True
@@ -449,14 +384,6 @@ def assemblymodulehole_node_group():
     # Value_002
     math.inputs[2].default_value = 0.5
 
-    # node Vector Math.002
-    vector_math_002 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_002.operation = "SCALE"
-    # Vector_001
-    vector_math_002.inputs[1].default_value = (0.0, 0.0, 0.0)
-    # Vector_002
-    vector_math_002.inputs[2].default_value = (0.0, 0.0, 0.0)
-
     # node Transform Geometry.001
     transform_geometry_001 = assemblymodulehole.nodes.new("GeometryNodeTransform")
     transform_geometry_001.inputs[2].hide = True
@@ -484,31 +411,31 @@ def assemblymodulehole_node_group():
 
     # node Reroute.012
     reroute_012 = assemblymodulehole.nodes.new("NodeReroute")
+    # node Vector Math.003
+    vector_math_003 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
+    vector_math_003.operation = "NORMALIZE"
+    # Vector_001
+    vector_math_003.inputs[1].default_value = (0.0, 0.0, 0.0)
+    # Vector_002
+    vector_math_003.inputs[2].default_value = (0.0, 0.0, 0.0)
+    # Scale
+    vector_math_003.inputs[3].default_value = 1.0
+
     # node Vector Math.004
     vector_math_004 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_004.operation = "NORMALIZE"
+    vector_math_004.operation = "SCALE"
     # Vector_001
     vector_math_004.inputs[1].default_value = (0.0, 0.0, 0.0)
     # Vector_002
     vector_math_004.inputs[2].default_value = (0.0, 0.0, 0.0)
-    # Scale
-    vector_math_004.inputs[3].default_value = 1.0
 
     # node Vector Math.005
     vector_math_005 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_005.operation = "SCALE"
-    # Vector_001
-    vector_math_005.inputs[1].default_value = (0.0, 0.0, 0.0)
+    vector_math_005.operation = "DOT_PRODUCT"
     # Vector_002
     vector_math_005.inputs[2].default_value = (0.0, 0.0, 0.0)
-
-    # node Vector Math.006
-    vector_math_006 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_006.operation = "DOT_PRODUCT"
-    # Vector_002
-    vector_math_006.inputs[2].default_value = (0.0, 0.0, 0.0)
     # Scale
-    vector_math_006.inputs[3].default_value = 1.0
+    vector_math_005.inputs[3].default_value = 1.0
 
     # node Reroute.013
     reroute_013 = assemblymodulehole.nodes.new("NodeReroute")
@@ -523,13 +450,13 @@ def assemblymodulehole_node_group():
     # Value_002
     math_001.inputs[2].default_value = 0.5
 
-    # node Vector Math.007
-    vector_math_007 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_007.operation = "SUBTRACT"
+    # node Vector Math.006
+    vector_math_006 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
+    vector_math_006.operation = "SUBTRACT"
     # Vector_002
-    vector_math_007.inputs[2].default_value = (0.0, 0.0, 0.0)
+    vector_math_006.inputs[2].default_value = (0.0, 0.0, 0.0)
     # Scale
-    vector_math_007.inputs[3].default_value = 1.0
+    vector_math_006.inputs[3].default_value = 1.0
 
     # node Group Input.004
     group_input_004 = assemblymodulehole.nodes.new("NodeGroupInput")
@@ -551,13 +478,13 @@ def assemblymodulehole_node_group():
     group_input_004.outputs[16].hide = True
     group_input_004.outputs[17].hide = True
 
-    # node Vector Math.008
-    vector_math_008 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_008.operation = "SCALE"
+    # node Vector Math.007
+    vector_math_007 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
+    vector_math_007.operation = "SCALE"
     # Vector_001
-    vector_math_008.inputs[1].default_value = (0.0, 0.0, 0.0)
+    vector_math_007.inputs[1].default_value = (0.0, 0.0, 0.0)
     # Vector_002
-    vector_math_008.inputs[2].default_value = (0.0, 0.0, 0.0)
+    vector_math_007.inputs[2].default_value = (0.0, 0.0, 0.0)
 
     # node Capture Attribute.001
     capture_attribute_001 = assemblymodulehole.nodes.new("GeometryNodeCaptureAttribute")
@@ -578,6 +505,14 @@ def assemblymodulehole_node_group():
     # Angle
     vector_rotate_001.inputs[3].default_value = 0.0
 
+    # node Vector Math.008
+    vector_math_008 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
+    vector_math_008.operation = "ADD"
+    # Vector_002
+    vector_math_008.inputs[2].default_value = (0.0, 0.0, 0.0)
+    # Scale
+    vector_math_008.inputs[3].default_value = 1.0
+
     # node Vector Math.009
     vector_math_009 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
     vector_math_009.operation = "ADD"
@@ -585,14 +520,6 @@ def assemblymodulehole_node_group():
     vector_math_009.inputs[2].default_value = (0.0, 0.0, 0.0)
     # Scale
     vector_math_009.inputs[3].default_value = 1.0
-
-    # node Vector Math.010
-    vector_math_010 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_010.operation = "ADD"
-    # Vector_002
-    vector_math_010.inputs[2].default_value = (0.0, 0.0, 0.0)
-    # Scale
-    vector_math_010.inputs[3].default_value = 1.0
 
     # node Reroute.014
     reroute_014 = assemblymodulehole.nodes.new("NodeReroute")
@@ -625,6 +552,14 @@ def assemblymodulehole_node_group():
     # As Instance
     object_info_001.inputs[1].default_value = False
 
+    # node Vector Math.010
+    vector_math_010 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
+    vector_math_010.operation = "MULTIPLY"
+    # Vector_002
+    vector_math_010.inputs[2].default_value = (0.0, 0.0, 0.0)
+    # Scale
+    vector_math_010.inputs[3].default_value = 1.0
+
     # node Vector Math.011
     vector_math_011 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
     vector_math_011.operation = "MULTIPLY"
@@ -632,14 +567,6 @@ def assemblymodulehole_node_group():
     vector_math_011.inputs[2].default_value = (0.0, 0.0, 0.0)
     # Scale
     vector_math_011.inputs[3].default_value = 1.0
-
-    # node Vector Math.012
-    vector_math_012 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_012.operation = "MULTIPLY"
-    # Vector_002
-    vector_math_012.inputs[2].default_value = (0.0, 0.0, 0.0)
-    # Scale
-    vector_math_012.inputs[3].default_value = 1.0
 
     # node Combine XYZ
     combine_xyz = assemblymodulehole.nodes.new("ShaderNodeCombineXYZ")
@@ -734,8 +661,8 @@ def assemblymodulehole_node_group():
         _get_parallel_vectors.inputs[0].attribute_domain = "POINT"
 
         # node Group Input
-        group_input_1 = _get_parallel_vectors.nodes.new("NodeGroupInput")
-        group_input_1.outputs[1].hide = True
+        group_input = _get_parallel_vectors.nodes.new("NodeGroupInput")
+        group_input.outputs[1].hide = True
 
         # node Math
         math_1 = _get_parallel_vectors.nodes.new("ShaderNodeMath")
@@ -800,7 +727,7 @@ def assemblymodulehole_node_group():
         group_output.inputs[2].hide = True
 
         # Set locations
-        group_input_1.location = (-526.127197265625, -91.06910705566406)
+        group_input.location = (-526.127197265625, -91.06910705566406)
         math_1.location = (43.872802734375, 50.398521423339844)
         combine_xyz_1.location = (233.872802734375, 32.898521423339844)
         separate_xyz_1.location = (-336.127197265625, 21.898521423339844)
@@ -810,7 +737,7 @@ def assemblymodulehole_node_group():
         group_output.location = (803.872802734375, 10.398521423339844)
 
         # Set dimensions
-        group_input_1.width, group_input_1.height = 140.0, 100.0
+        group_input.width, group_input.height = 140.0, 100.0
         math_1.width, math_1.height = 140.0, 100.0
         combine_xyz_1.width, combine_xyz_1.height = 140.0, 100.0
         separate_xyz_1.width, separate_xyz_1.height = 140.0, 100.0
@@ -836,13 +763,13 @@ def assemblymodulehole_node_group():
         _get_parallel_vectors.links.new(
             vector_math_001_1.outputs[0], group_output.inputs[1]
         )
-        # group_input_1.input_z -> separate_xyz_1.Vector
+        # group_input.input_z -> separate_xyz_1.Vector
         _get_parallel_vectors.links.new(
-            group_input_1.outputs[0], separate_xyz_1.inputs[0]
+            group_input.outputs[0], separate_xyz_1.inputs[0]
         )
-        # group_input_1.input_z -> vector_math_001_1.Vector
+        # group_input.input_z -> vector_math_001_1.Vector
         _get_parallel_vectors.links.new(
-            group_input_1.outputs[0], vector_math_001_1.inputs[1]
+            group_input.outputs[0], vector_math_001_1.inputs[1]
         )
         # combine_xyz_1.Vector -> vector_math_1.Vector
         _get_parallel_vectors.links.new(
@@ -920,9 +847,53 @@ def assemblymodulehole_node_group():
     # node Normal.002
     normal_002 = assemblymodulehole.nodes.new("GeometryNodeInputNormal")
 
+    # node Group Input.010
+    group_input_010 = assemblymodulehole.nodes.new("NodeGroupInput")
+    group_input_010.outputs[1].hide = True
+    group_input_010.outputs[2].hide = True
+    group_input_010.outputs[3].hide = True
+    group_input_010.outputs[4].hide = True
+    group_input_010.outputs[5].hide = True
+    group_input_010.outputs[6].hide = True
+    group_input_010.outputs[7].hide = True
+    group_input_010.outputs[8].hide = True
+    group_input_010.outputs[9].hide = True
+    group_input_010.outputs[10].hide = True
+    group_input_010.outputs[11].hide = True
+    group_input_010.outputs[12].hide = True
+    group_input_010.outputs[13].hide = True
+    group_input_010.outputs[14].hide = True
+    group_input_010.outputs[15].hide = True
+    group_input_010.outputs[16].hide = True
+    group_input_010.outputs[17].hide = True
+
+    # node Sample Nearest Surface
+    sample_nearest_surface = assemblymodulehole.nodes.new(
+        "GeometryNodeSampleNearestSurface"
+    )
+    sample_nearest_surface.data_type = "FLOAT_VECTOR"
+    # Value_Float
+    sample_nearest_surface.inputs[1].default_value = 0.0
+    # Value_Int
+    sample_nearest_surface.inputs[2].default_value = 0
+    # Value_Color
+    sample_nearest_surface.inputs[4].default_value = (0.0, 0.0, 0.0, 0.0)
+    # Value_Bool
+    sample_nearest_surface.inputs[5].default_value = False
+
+    # node Vector Math.012
+    vector_math_012 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
+    vector_math_012.operation = "ADD"
+    # Vector_002
+    vector_math_012.inputs[2].default_value = (0.0, 0.0, 0.0)
+    # Scale
+    vector_math_012.inputs[3].default_value = 1.0
+
+    # node Reroute.015
+    reroute_015 = assemblymodulehole.nodes.new("NodeReroute")
     # node Group Input.011
     group_input_011 = assemblymodulehole.nodes.new("NodeGroupInput")
-    group_input_011.outputs[1].hide = True
+    group_input_011.outputs[0].hide = True
     group_input_011.outputs[2].hide = True
     group_input_011.outputs[3].hide = True
     group_input_011.outputs[4].hide = True
@@ -940,41 +911,16 @@ def assemblymodulehole_node_group():
     group_input_011.outputs[16].hide = True
     group_input_011.outputs[17].hide = True
 
-    # node Sample Nearest Surface.001
-    sample_nearest_surface_001 = assemblymodulehole.nodes.new(
-        "GeometryNodeSampleNearestSurface"
-    )
-    sample_nearest_surface_001.data_type = "FLOAT_VECTOR"
-    # Value_Float
-    sample_nearest_surface_001.inputs[1].default_value = 0.0
-    # Value_Int
-    sample_nearest_surface_001.inputs[2].default_value = 0
-    # Value_Color
-    sample_nearest_surface_001.inputs[4].default_value = (0.0, 0.0, 0.0, 0.0)
-    # Value_Bool
-    sample_nearest_surface_001.inputs[5].default_value = False
-
-    # node Vector Math.013
-    vector_math_013 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_013.operation = "ADD"
-    # Vector_002
-    vector_math_013.inputs[2].default_value = (0.0, 0.0, 0.0)
-    # Scale
-    vector_math_013.inputs[3].default_value = 1.0
-
-    # node Reroute.019
-    reroute_019 = assemblymodulehole.nodes.new("NodeReroute")
     # node Group Input.012
     group_input_012 = assemblymodulehole.nodes.new("NodeGroupInput")
     group_input_012.outputs[0].hide = True
+    group_input_012.outputs[1].hide = True
     group_input_012.outputs[2].hide = True
     group_input_012.outputs[3].hide = True
     group_input_012.outputs[4].hide = True
     group_input_012.outputs[5].hide = True
     group_input_012.outputs[6].hide = True
     group_input_012.outputs[7].hide = True
-    group_input_012.outputs[8].hide = True
-    group_input_012.outputs[9].hide = True
     group_input_012.outputs[10].hide = True
     group_input_012.outputs[11].hide = True
     group_input_012.outputs[12].hide = True
@@ -983,25 +929,6 @@ def assemblymodulehole_node_group():
     group_input_012.outputs[15].hide = True
     group_input_012.outputs[16].hide = True
     group_input_012.outputs[17].hide = True
-
-    # node Group Input.013
-    group_input_013 = assemblymodulehole.nodes.new("NodeGroupInput")
-    group_input_013.outputs[0].hide = True
-    group_input_013.outputs[1].hide = True
-    group_input_013.outputs[2].hide = True
-    group_input_013.outputs[3].hide = True
-    group_input_013.outputs[4].hide = True
-    group_input_013.outputs[5].hide = True
-    group_input_013.outputs[6].hide = True
-    group_input_013.outputs[7].hide = True
-    group_input_013.outputs[10].hide = True
-    group_input_013.outputs[11].hide = True
-    group_input_013.outputs[12].hide = True
-    group_input_013.outputs[13].hide = True
-    group_input_013.outputs[14].hide = True
-    group_input_013.outputs[15].hide = True
-    group_input_013.outputs[16].hide = True
-    group_input_013.outputs[17].hide = True
 
     # node Integer.003
     integer_003 = assemblymodulehole.nodes.new("FunctionNodeInputInt")
@@ -1055,33 +982,33 @@ def assemblymodulehole_node_group():
     # Scale
     transform_geometry_002.inputs[3].default_value = (1.0, 1.0, 1.0)
 
-    # node Group Input.014
-    group_input_014 = assemblymodulehole.nodes.new("NodeGroupInput")
-    group_input_014.outputs[0].hide = True
-    group_input_014.outputs[1].hide = True
-    group_input_014.outputs[2].hide = True
-    group_input_014.outputs[3].hide = True
-    group_input_014.outputs[4].hide = True
-    group_input_014.outputs[5].hide = True
-    group_input_014.outputs[6].hide = True
-    group_input_014.outputs[7].hide = True
-    group_input_014.outputs[8].hide = True
-    group_input_014.outputs[9].hide = True
-    group_input_014.outputs[10].hide = True
-    group_input_014.outputs[11].hide = True
-    group_input_014.outputs[12].hide = True
-    group_input_014.outputs[13].hide = True
-    group_input_014.outputs[15].hide = True
-    group_input_014.outputs[16].hide = True
-    group_input_014.outputs[17].hide = True
+    # node Group Input.013
+    group_input_013 = assemblymodulehole.nodes.new("NodeGroupInput")
+    group_input_013.outputs[0].hide = True
+    group_input_013.outputs[1].hide = True
+    group_input_013.outputs[2].hide = True
+    group_input_013.outputs[3].hide = True
+    group_input_013.outputs[4].hide = True
+    group_input_013.outputs[5].hide = True
+    group_input_013.outputs[6].hide = True
+    group_input_013.outputs[7].hide = True
+    group_input_013.outputs[8].hide = True
+    group_input_013.outputs[9].hide = True
+    group_input_013.outputs[10].hide = True
+    group_input_013.outputs[11].hide = True
+    group_input_013.outputs[12].hide = True
+    group_input_013.outputs[13].hide = True
+    group_input_013.outputs[15].hide = True
+    group_input_013.outputs[16].hide = True
+    group_input_013.outputs[17].hide = True
 
-    # node Vector Math.015
-    vector_math_015 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_015.operation = "SCALE"
+    # node Vector Math.013
+    vector_math_013 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
+    vector_math_013.operation = "SCALE"
     # Vector_001
-    vector_math_015.inputs[1].default_value = (1.0, 1.0, 1.0)
+    vector_math_013.inputs[1].default_value = (1.0, 1.0, 1.0)
     # Vector_002
-    vector_math_015.inputs[2].default_value = (0.0, 0.0, 0.0)
+    vector_math_013.inputs[2].default_value = (0.0, 0.0, 0.0)
 
     # node Compare
     compare = assemblymodulehole.nodes.new("FunctionNodeCompare")
@@ -1125,52 +1052,52 @@ def assemblymodulehole_node_group():
     # Scale
     transform_geometry_003.inputs[3].default_value = (1.0, 1.0, 1.0)
 
-    # node Reroute.020
-    reroute_020 = assemblymodulehole.nodes.new("NodeReroute")
+    # node Reroute.016
+    reroute_016 = assemblymodulehole.nodes.new("NodeReroute")
+    # node Vector Math.014
+    vector_math_014 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
+    vector_math_014.operation = "SCALE"
+    # Vector_001
+    vector_math_014.inputs[1].default_value = (0.0, 0.0, 0.0)
+    # Vector_002
+    vector_math_014.inputs[2].default_value = (0.0, 0.0, 0.0)
+
+    # node Vector Math.015
+    vector_math_015 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
+    vector_math_015.operation = "NORMALIZE"
+    # Vector_001
+    vector_math_015.inputs[1].default_value = (0.0, 0.0, 0.0)
+    # Vector_002
+    vector_math_015.inputs[2].default_value = (0.0, 0.0, 0.0)
+    # Scale
+    vector_math_015.inputs[3].default_value = 1.0
+
     # node Vector Math.016
     vector_math_016 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_016.operation = "SCALE"
-    # Vector_001
-    vector_math_016.inputs[1].default_value = (0.0, 0.0, 0.0)
+    vector_math_016.operation = "SUBTRACT"
     # Vector_002
     vector_math_016.inputs[2].default_value = (0.0, 0.0, 0.0)
+    # Scale
+    vector_math_016.inputs[3].default_value = 1.0
 
     # node Vector Math.017
     vector_math_017 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_017.operation = "NORMALIZE"
+    vector_math_017.operation = "SCALE"
     # Vector_001
     vector_math_017.inputs[1].default_value = (0.0, 0.0, 0.0)
     # Vector_002
     vector_math_017.inputs[2].default_value = (0.0, 0.0, 0.0)
-    # Scale
-    vector_math_017.inputs[3].default_value = 1.0
 
     # node Vector Math.018
     vector_math_018 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_018.operation = "SUBTRACT"
+    vector_math_018.operation = "DOT_PRODUCT"
     # Vector_002
     vector_math_018.inputs[2].default_value = (0.0, 0.0, 0.0)
     # Scale
     vector_math_018.inputs[3].default_value = 1.0
 
-    # node Vector Math.019
-    vector_math_019 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_019.operation = "SCALE"
-    # Vector_001
-    vector_math_019.inputs[1].default_value = (0.0, 0.0, 0.0)
-    # Vector_002
-    vector_math_019.inputs[2].default_value = (0.0, 0.0, 0.0)
-
-    # node Vector Math.020
-    vector_math_020 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_020.operation = "DOT_PRODUCT"
-    # Vector_002
-    vector_math_020.inputs[2].default_value = (0.0, 0.0, 0.0)
-    # Scale
-    vector_math_020.inputs[3].default_value = 1.0
-
-    # node Reroute.021
-    reroute_021 = assemblymodulehole.nodes.new("NodeReroute")
+    # node Reroute.017
+    reroute_017 = assemblymodulehole.nodes.new("NodeReroute")
     # node Capture Attribute.003
     capture_attribute_003 = assemblymodulehole.nodes.new("GeometryNodeCaptureAttribute")
     capture_attribute_003.data_type = "FLOAT_VECTOR"
@@ -1191,25 +1118,25 @@ def assemblymodulehole_node_group():
     # Value_002
     math_002.inputs[2].default_value = 0.5
 
-    # node Group Input.015
-    group_input_015 = assemblymodulehole.nodes.new("NodeGroupInput")
-    group_input_015.outputs[0].hide = True
-    group_input_015.outputs[1].hide = True
-    group_input_015.outputs[2].hide = True
-    group_input_015.outputs[3].hide = True
-    group_input_015.outputs[4].hide = True
-    group_input_015.outputs[5].hide = True
-    group_input_015.outputs[6].hide = True
-    group_input_015.outputs[7].hide = True
-    group_input_015.outputs[8].hide = True
-    group_input_015.outputs[9].hide = True
-    group_input_015.outputs[10].hide = True
-    group_input_015.outputs[11].hide = True
-    group_input_015.outputs[12].hide = True
-    group_input_015.outputs[13].hide = True
-    group_input_015.outputs[14].hide = True
-    group_input_015.outputs[16].hide = True
-    group_input_015.outputs[17].hide = True
+    # node Group Input.014
+    group_input_014 = assemblymodulehole.nodes.new("NodeGroupInput")
+    group_input_014.outputs[0].hide = True
+    group_input_014.outputs[1].hide = True
+    group_input_014.outputs[2].hide = True
+    group_input_014.outputs[3].hide = True
+    group_input_014.outputs[4].hide = True
+    group_input_014.outputs[5].hide = True
+    group_input_014.outputs[6].hide = True
+    group_input_014.outputs[7].hide = True
+    group_input_014.outputs[8].hide = True
+    group_input_014.outputs[9].hide = True
+    group_input_014.outputs[10].hide = True
+    group_input_014.outputs[11].hide = True
+    group_input_014.outputs[12].hide = True
+    group_input_014.outputs[13].hide = True
+    group_input_014.outputs[14].hide = True
+    group_input_014.outputs[16].hide = True
+    group_input_014.outputs[17].hide = True
 
     # node Compare.001
     compare_001 = assemblymodulehole.nodes.new("FunctionNodeCompare")
@@ -1255,25 +1182,25 @@ def assemblymodulehole_node_group():
     # node Normal.005
     normal_005 = assemblymodulehole.nodes.new("GeometryNodeInputNormal")
 
-    # node Group Input.016
-    group_input_016 = assemblymodulehole.nodes.new("NodeGroupInput")
-    group_input_016.outputs[0].hide = True
-    group_input_016.outputs[1].hide = True
-    group_input_016.outputs[2].hide = True
-    group_input_016.outputs[3].hide = True
-    group_input_016.outputs[4].hide = True
-    group_input_016.outputs[5].hide = True
-    group_input_016.outputs[6].hide = True
-    group_input_016.outputs[7].hide = True
-    group_input_016.outputs[8].hide = True
-    group_input_016.outputs[9].hide = True
-    group_input_016.outputs[10].hide = True
-    group_input_016.outputs[11].hide = True
-    group_input_016.outputs[12].hide = True
-    group_input_016.outputs[13].hide = True
-    group_input_016.outputs[14].hide = True
-    group_input_016.outputs[15].hide = True
-    group_input_016.outputs[17].hide = True
+    # node Group Input.015
+    group_input_015 = assemblymodulehole.nodes.new("NodeGroupInput")
+    group_input_015.outputs[0].hide = True
+    group_input_015.outputs[1].hide = True
+    group_input_015.outputs[2].hide = True
+    group_input_015.outputs[3].hide = True
+    group_input_015.outputs[4].hide = True
+    group_input_015.outputs[5].hide = True
+    group_input_015.outputs[6].hide = True
+    group_input_015.outputs[7].hide = True
+    group_input_015.outputs[8].hide = True
+    group_input_015.outputs[9].hide = True
+    group_input_015.outputs[10].hide = True
+    group_input_015.outputs[11].hide = True
+    group_input_015.outputs[12].hide = True
+    group_input_015.outputs[13].hide = True
+    group_input_015.outputs[14].hide = True
+    group_input_015.outputs[15].hide = True
+    group_input_015.outputs[17].hide = True
 
     # node Capture Attribute.005
     capture_attribute_005 = assemblymodulehole.nodes.new("GeometryNodeCaptureAttribute")
@@ -1291,39 +1218,39 @@ def assemblymodulehole_node_group():
     # node Normal.006
     normal_006 = assemblymodulehole.nodes.new("GeometryNodeInputNormal")
 
-    # node Group Input.017
-    group_input_017 = assemblymodulehole.nodes.new("NodeGroupInput")
-    group_input_017.outputs[1].hide = True
-    group_input_017.outputs[2].hide = True
-    group_input_017.outputs[3].hide = True
-    group_input_017.outputs[4].hide = True
-    group_input_017.outputs[5].hide = True
-    group_input_017.outputs[6].hide = True
-    group_input_017.outputs[7].hide = True
-    group_input_017.outputs[8].hide = True
-    group_input_017.outputs[9].hide = True
-    group_input_017.outputs[10].hide = True
-    group_input_017.outputs[11].hide = True
-    group_input_017.outputs[12].hide = True
-    group_input_017.outputs[13].hide = True
-    group_input_017.outputs[14].hide = True
-    group_input_017.outputs[15].hide = True
-    group_input_017.outputs[16].hide = True
-    group_input_017.outputs[17].hide = True
+    # node Group Input.016
+    group_input_016 = assemblymodulehole.nodes.new("NodeGroupInput")
+    group_input_016.outputs[1].hide = True
+    group_input_016.outputs[2].hide = True
+    group_input_016.outputs[3].hide = True
+    group_input_016.outputs[4].hide = True
+    group_input_016.outputs[5].hide = True
+    group_input_016.outputs[6].hide = True
+    group_input_016.outputs[7].hide = True
+    group_input_016.outputs[8].hide = True
+    group_input_016.outputs[9].hide = True
+    group_input_016.outputs[10].hide = True
+    group_input_016.outputs[11].hide = True
+    group_input_016.outputs[12].hide = True
+    group_input_016.outputs[13].hide = True
+    group_input_016.outputs[14].hide = True
+    group_input_016.outputs[15].hide = True
+    group_input_016.outputs[16].hide = True
+    group_input_016.outputs[17].hide = True
 
-    # node Sample Nearest Surface.002
-    sample_nearest_surface_002 = assemblymodulehole.nodes.new(
+    # node Sample Nearest Surface.001
+    sample_nearest_surface_001 = assemblymodulehole.nodes.new(
         "GeometryNodeSampleNearestSurface"
     )
-    sample_nearest_surface_002.data_type = "FLOAT_VECTOR"
+    sample_nearest_surface_001.data_type = "FLOAT_VECTOR"
     # Value_Float
-    sample_nearest_surface_002.inputs[1].default_value = 0.0
+    sample_nearest_surface_001.inputs[1].default_value = 0.0
     # Value_Int
-    sample_nearest_surface_002.inputs[2].default_value = 0
+    sample_nearest_surface_001.inputs[2].default_value = 0
     # Value_Color
-    sample_nearest_surface_002.inputs[4].default_value = (0.0, 0.0, 0.0, 0.0)
+    sample_nearest_surface_001.inputs[4].default_value = (0.0, 0.0, 0.0, 0.0)
     # Value_Bool
-    sample_nearest_surface_002.inputs[5].default_value = False
+    sample_nearest_surface_001.inputs[5].default_value = False
 
     # node Delete Geometry
     delete_geometry = assemblymodulehole.nodes.new("GeometryNodeDeleteGeometry")
@@ -1374,10 +1301,39 @@ def assemblymodulehole_node_group():
     # Hole Tolerant
     mesh_boolean_001.inputs[3].default_value = False
 
+    # node Group Input.017
+    group_input_017 = assemblymodulehole.nodes.new("NodeGroupInput")
+    group_input_017.outputs[1].hide = True
+    group_input_017.outputs[2].hide = True
+    group_input_017.outputs[3].hide = True
+    group_input_017.outputs[4].hide = True
+    group_input_017.outputs[5].hide = True
+    group_input_017.outputs[6].hide = True
+    group_input_017.outputs[7].hide = True
+    group_input_017.outputs[8].hide = True
+    group_input_017.outputs[9].hide = True
+    group_input_017.outputs[10].hide = True
+    group_input_017.outputs[11].hide = True
+    group_input_017.outputs[12].hide = True
+    group_input_017.outputs[13].hide = True
+    group_input_017.outputs[14].hide = True
+    group_input_017.outputs[15].hide = True
+    group_input_017.outputs[16].hide = True
+    group_input_017.outputs[17].hide = True
+
+    # node Transform Geometry.004
+    transform_geometry_004 = assemblymodulehole.nodes.new("GeometryNodeTransform")
+    transform_geometry_004.inputs[1].hide = True
+    transform_geometry_004.inputs[3].hide = True
+    # Translation
+    transform_geometry_004.inputs[1].default_value = (0.0, 0.0, 0.0)
+    # Scale
+    transform_geometry_004.inputs[3].default_value = (1.0, 1.0, 1.0)
+
     # node Group Input.018
     group_input_018 = assemblymodulehole.nodes.new("NodeGroupInput")
+    group_input_018.outputs[0].hide = True
     group_input_018.outputs[1].hide = True
-    group_input_018.outputs[2].hide = True
     group_input_018.outputs[3].hide = True
     group_input_018.outputs[4].hide = True
     group_input_018.outputs[5].hide = True
@@ -1393,35 +1349,6 @@ def assemblymodulehole_node_group():
     group_input_018.outputs[15].hide = True
     group_input_018.outputs[16].hide = True
     group_input_018.outputs[17].hide = True
-
-    # node Transform Geometry.004
-    transform_geometry_004 = assemblymodulehole.nodes.new("GeometryNodeTransform")
-    transform_geometry_004.inputs[1].hide = True
-    transform_geometry_004.inputs[3].hide = True
-    # Translation
-    transform_geometry_004.inputs[1].default_value = (0.0, 0.0, 0.0)
-    # Scale
-    transform_geometry_004.inputs[3].default_value = (1.0, 1.0, 1.0)
-
-    # node Group Input.019
-    group_input_019 = assemblymodulehole.nodes.new("NodeGroupInput")
-    group_input_019.outputs[0].hide = True
-    group_input_019.outputs[1].hide = True
-    group_input_019.outputs[3].hide = True
-    group_input_019.outputs[4].hide = True
-    group_input_019.outputs[5].hide = True
-    group_input_019.outputs[6].hide = True
-    group_input_019.outputs[7].hide = True
-    group_input_019.outputs[8].hide = True
-    group_input_019.outputs[9].hide = True
-    group_input_019.outputs[10].hide = True
-    group_input_019.outputs[11].hide = True
-    group_input_019.outputs[12].hide = True
-    group_input_019.outputs[13].hide = True
-    group_input_019.outputs[14].hide = True
-    group_input_019.outputs[15].hide = True
-    group_input_019.outputs[16].hide = True
-    group_input_019.outputs[17].hide = True
 
     # node Object Info.002
     object_info_002 = assemblymodulehole.nodes.new("GeometryNodeObjectInfo")
@@ -1464,8 +1391,8 @@ def assemblymodulehole_node_group():
     # Epsilon
     compare_003.inputs[12].default_value = 0.10000000149011612
 
-    # node Reroute.022
-    reroute_022 = assemblymodulehole.nodes.new("NodeReroute")
+    # node Reroute.018
+    reroute_018 = assemblymodulehole.nodes.new("NodeReroute")
     # node Attribute Statistic.001
     attribute_statistic_001 = assemblymodulehole.nodes.new(
         "GeometryNodeAttributeStatistic"
@@ -1507,25 +1434,25 @@ def assemblymodulehole_node_group():
     # node Is Shade Smooth
     is_shade_smooth = assemblymodulehole.nodes.new("GeometryNodeInputShadeSmooth")
 
-    # node Group Input.020
-    group_input_020 = assemblymodulehole.nodes.new("NodeGroupInput")
-    group_input_020.outputs[0].hide = True
-    group_input_020.outputs[1].hide = True
-    group_input_020.outputs[3].hide = True
-    group_input_020.outputs[4].hide = True
-    group_input_020.outputs[5].hide = True
-    group_input_020.outputs[6].hide = True
-    group_input_020.outputs[7].hide = True
-    group_input_020.outputs[8].hide = True
-    group_input_020.outputs[9].hide = True
-    group_input_020.outputs[10].hide = True
-    group_input_020.outputs[11].hide = True
-    group_input_020.outputs[12].hide = True
-    group_input_020.outputs[13].hide = True
-    group_input_020.outputs[14].hide = True
-    group_input_020.outputs[15].hide = True
-    group_input_020.outputs[16].hide = True
-    group_input_020.outputs[17].hide = True
+    # node Group Input.019
+    group_input_019 = assemblymodulehole.nodes.new("NodeGroupInput")
+    group_input_019.outputs[0].hide = True
+    group_input_019.outputs[1].hide = True
+    group_input_019.outputs[3].hide = True
+    group_input_019.outputs[4].hide = True
+    group_input_019.outputs[5].hide = True
+    group_input_019.outputs[6].hide = True
+    group_input_019.outputs[7].hide = True
+    group_input_019.outputs[8].hide = True
+    group_input_019.outputs[9].hide = True
+    group_input_019.outputs[10].hide = True
+    group_input_019.outputs[11].hide = True
+    group_input_019.outputs[12].hide = True
+    group_input_019.outputs[13].hide = True
+    group_input_019.outputs[14].hide = True
+    group_input_019.outputs[15].hide = True
+    group_input_019.outputs[16].hide = True
+    group_input_019.outputs[17].hide = True
 
     # node Compare.004
     compare_004 = assemblymodulehole.nodes.new("FunctionNodeCompare")
@@ -1555,8 +1482,8 @@ def assemblymodulehole_node_group():
     # Epsilon
     compare_004.inputs[12].default_value = 0.10000000149011612
 
-    # node Reroute.023
-    reroute_023 = assemblymodulehole.nodes.new("NodeReroute")
+    # node Reroute.019
+    reroute_019 = assemblymodulehole.nodes.new("NodeReroute")
     # node Math.003
     math_003 = assemblymodulehole.nodes.new("ShaderNodeMath")
     math_003.operation = "DIVIDE"
@@ -1565,33 +1492,33 @@ def assemblymodulehole_node_group():
     # Value_002
     math_003.inputs[2].default_value = 0.5
 
-    # node Group Input.021
-    group_input_021 = assemblymodulehole.nodes.new("NodeGroupInput")
-    group_input_021.outputs[0].hide = True
-    group_input_021.outputs[1].hide = True
-    group_input_021.outputs[2].hide = True
-    group_input_021.outputs[3].hide = True
-    group_input_021.outputs[4].hide = True
-    group_input_021.outputs[5].hide = True
-    group_input_021.outputs[6].hide = True
-    group_input_021.outputs[7].hide = True
-    group_input_021.outputs[8].hide = True
-    group_input_021.outputs[9].hide = True
-    group_input_021.outputs[10].hide = True
-    group_input_021.outputs[11].hide = True
-    group_input_021.outputs[12].hide = True
-    group_input_021.outputs[13].hide = True
-    group_input_021.outputs[14].hide = True
-    group_input_021.outputs[16].hide = True
-    group_input_021.outputs[17].hide = True
+    # node Group Input.020
+    group_input_020 = assemblymodulehole.nodes.new("NodeGroupInput")
+    group_input_020.outputs[0].hide = True
+    group_input_020.outputs[1].hide = True
+    group_input_020.outputs[2].hide = True
+    group_input_020.outputs[3].hide = True
+    group_input_020.outputs[4].hide = True
+    group_input_020.outputs[5].hide = True
+    group_input_020.outputs[6].hide = True
+    group_input_020.outputs[7].hide = True
+    group_input_020.outputs[8].hide = True
+    group_input_020.outputs[9].hide = True
+    group_input_020.outputs[10].hide = True
+    group_input_020.outputs[11].hide = True
+    group_input_020.outputs[12].hide = True
+    group_input_020.outputs[13].hide = True
+    group_input_020.outputs[14].hide = True
+    group_input_020.outputs[16].hide = True
+    group_input_020.outputs[17].hide = True
 
-    # node Vector Math.021
-    vector_math_021 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_021.operation = "SCALE"
+    # node Vector Math.019
+    vector_math_019 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
+    vector_math_019.operation = "SCALE"
     # Vector_001
-    vector_math_021.inputs[1].default_value = (0.0, 0.0, 0.0)
+    vector_math_019.inputs[1].default_value = (0.0, 0.0, 0.0)
     # Vector_002
-    vector_math_021.inputs[2].default_value = (0.0, 0.0, 0.0)
+    vector_math_019.inputs[2].default_value = (0.0, 0.0, 0.0)
 
     # initialize _decimate_planar node group
     def _decimate_planar_node_group():
@@ -1820,9 +1747,9 @@ def assemblymodulehole_node_group():
         # node Reroute.003
         reroute_003_1 = _decimate_planar.nodes.new("NodeReroute")
         # node Reroute.004
-        reroute_004_1 = _decimate_planar.nodes.new("NodeReroute")
+        reroute_004 = _decimate_planar.nodes.new("NodeReroute")
         # node Reroute.005
-        reroute_005_1 = _decimate_planar.nodes.new("NodeReroute")
+        reroute_005 = _decimate_planar.nodes.new("NodeReroute")
         # node Evaluate at Index
         evaluate_at_index = _decimate_planar.nodes.new("GeometryNodeFieldAtIndex")
         evaluate_at_index.data_type = "FLOAT_VECTOR"
@@ -2089,8 +2016,8 @@ def assemblymodulehole_node_group():
         _decimate_planar.inputs[0].attribute_domain = "POINT"
 
         # node Group Input
-        group_input_2 = _decimate_planar.nodes.new("NodeGroupInput")
-        group_input_2.outputs[1].hide = True
+        group_input_1 = _decimate_planar.nodes.new("NodeGroupInput")
+        group_input_1.outputs[1].hide = True
 
         # node Compare.004
         compare_004_1 = _decimate_planar.nodes.new("FunctionNodeCompare")
@@ -2163,7 +2090,7 @@ def assemblymodulehole_node_group():
         delete_geometry_001.parent = frame_005_1
         edge_angle.parent = frame_008_1
         split_edges.parent = frame_008_1
-        group_input_2.parent = frame_008_1
+        group_input_1.parent = frame_008_1
         compare_004_1.parent = frame_008_1
 
         # Set locations
@@ -2202,8 +2129,8 @@ def assemblymodulehole_node_group():
         realize_instances.location = (-860.0, -300.0)
         instance_on_points.location = (-1040.0, -300.0)
         reroute_003_1.location = (-1620.0, -580.0)
-        reroute_004_1.location = (-760.0, -580.0)
-        reroute_005_1.location = (-1720.0, -380.0)
+        reroute_004.location = (-760.0, -580.0)
+        reroute_005.location = (-1720.0, -380.0)
         evaluate_at_index.location = (-2110.0, -583.0)
         evaluate_at_index_001.location = (-2110.0, -403.0)
         edge_neighbors.location = (-2860.0, -160.0)
@@ -2233,7 +2160,7 @@ def assemblymodulehole_node_group():
         flip_faces.location = (300.0, 140.0)
         edge_angle.location = (-2990.0, -65.5)
         split_edges.location = (-2610.0, -43.0)
-        group_input_2.location = (-2800.0, 35.0)
+        group_input_1.location = (-2800.0, 35.0)
         compare_004_1.location = (-2800.0, -32.0)
 
         # Set dimensions
@@ -2272,8 +2199,8 @@ def assemblymodulehole_node_group():
         realize_instances.width, realize_instances.height = 140.0, 100.0
         instance_on_points.width, instance_on_points.height = 140.0, 100.0
         reroute_003_1.width, reroute_003_1.height = 100.0, 100.0
-        reroute_004_1.width, reroute_004_1.height = 100.0, 100.0
-        reroute_005_1.width, reroute_005_1.height = 100.0, 100.0
+        reroute_004.width, reroute_004.height = 100.0, 100.0
+        reroute_005.width, reroute_005.height = 100.0, 100.0
         evaluate_at_index.width, evaluate_at_index.height = 140.0, 100.0
         evaluate_at_index_001.width, evaluate_at_index_001.height = 140.0, 100.0
         edge_neighbors.width, edge_neighbors.height = 140.0, 100.0
@@ -2303,7 +2230,7 @@ def assemblymodulehole_node_group():
         flip_faces.width, flip_faces.height = 140.0, 100.0
         edge_angle.width, edge_angle.height = 140.0, 100.0
         split_edges.width, split_edges.height = 140.0, 100.0
-        group_input_2.width, group_input_2.height = 140.0, 100.0
+        group_input_1.width, group_input_1.height = 140.0, 100.0
         compare_004_1.width, compare_004_1.height = 140.0, 100.0
 
         # initialize _decimate_planar links
@@ -2311,8 +2238,8 @@ def assemblymodulehole_node_group():
         _decimate_planar.links.new(flip_faces.outputs[0], group_output_1.inputs[0])
         # edge_angle.Unsigned Angle -> compare_004_1.A
         _decimate_planar.links.new(edge_angle.outputs[0], compare_004_1.inputs[0])
-        # group_input_2.Geometry -> split_edges.Mesh
-        _decimate_planar.links.new(group_input_2.outputs[0], split_edges.inputs[0])
+        # group_input_1.Geometry -> split_edges.Mesh
+        _decimate_planar.links.new(group_input_1.outputs[0], split_edges.inputs[0])
         # compare_004_1.Result -> split_edges.Selection
         _decimate_planar.links.new(compare_004_1.outputs[0], split_edges.inputs[1])
         # split_edges.Mesh -> delete_geometry_1.Geometry
@@ -2391,12 +2318,12 @@ def assemblymodulehole_node_group():
         _decimate_planar.links.new(
             compare_003_1.outputs[0], delete_geometry_001.inputs[1]
         )
-        # reroute_005_1.Output -> domain_size.Geometry
-        _decimate_planar.links.new(reroute_005_1.outputs[0], domain_size.inputs[0])
+        # reroute_005.Output -> domain_size.Geometry
+        _decimate_planar.links.new(reroute_005.outputs[0], domain_size.inputs[0])
         # position_001.Position -> sample_index_002.Value
         _decimate_planar.links.new(position_001.outputs[0], sample_index_002.inputs[3])
-        # reroute_004_1.Output -> sample_index_002.Geometry
-        _decimate_planar.links.new(reroute_004_1.outputs[0], sample_index_002.inputs[0])
+        # reroute_004.Output -> sample_index_002.Geometry
+        _decimate_planar.links.new(reroute_004.outputs[0], sample_index_002.inputs[0])
         # sample_index_002.Value -> set_position.Position
         _decimate_planar.links.new(sample_index_002.outputs[2], set_position.inputs[2])
         # index_001.Index -> sample_index_002.Index
@@ -2467,16 +2394,16 @@ def assemblymodulehole_node_group():
         _decimate_planar.links.new(resample_curve.outputs[0], fill_curve.inputs[0])
         # domain_size.Spline Count -> mesh_line.Count
         _decimate_planar.links.new(domain_size.outputs[4], mesh_line.inputs[0])
-        # reroute_005_1.Output -> reroute_003_1.Input
-        _decimate_planar.links.new(reroute_005_1.outputs[0], reroute_003_1.inputs[0])
-        # reroute_003_1.Output -> reroute_004_1.Input
-        _decimate_planar.links.new(reroute_003_1.outputs[0], reroute_004_1.inputs[0])
-        # delete_geometry_001.Geometry -> reroute_005_1.Input
+        # reroute_005.Output -> reroute_003_1.Input
+        _decimate_planar.links.new(reroute_005.outputs[0], reroute_003_1.inputs[0])
+        # reroute_003_1.Output -> reroute_004.Input
+        _decimate_planar.links.new(reroute_003_1.outputs[0], reroute_004.inputs[0])
+        # delete_geometry_001.Geometry -> reroute_005.Input
         _decimate_planar.links.new(
-            delete_geometry_001.outputs[0], reroute_005_1.inputs[0]
+            delete_geometry_001.outputs[0], reroute_005.inputs[0]
         )
-        # reroute_005_1.Output -> reroute_007_1.Input
-        _decimate_planar.links.new(reroute_005_1.outputs[0], reroute_007_1.inputs[0])
+        # reroute_005.Output -> reroute_007_1.Input
+        _decimate_planar.links.new(reroute_005.outputs[0], reroute_007_1.inputs[0])
         # position_003.Position -> vector_math_001_2.Vector
         _decimate_planar.links.new(position_003.outputs[0], vector_math_001_2.inputs[0])
         # evaluate_at_index.Value -> vector_math_001_2.Vector
@@ -2609,72 +2536,151 @@ def assemblymodulehole_node_group():
     # True_005
     switch_002.inputs[13].default_value = ""
 
-    # node Reroute.016
-    reroute_016 = assemblymodulehole.nodes.new("NodeReroute")
-    reroute_016.label = "peg_insert_direction"
-    # node Vector Math.003
-    vector_math_003 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_003.operation = "SCALE"
+    # node Reroute.020
+    reroute_020 = assemblymodulehole.nodes.new("NodeReroute")
+    reroute_020.label = "peg_insert_direction"
+    # node Vector Math.020
+    vector_math_020 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
+    vector_math_020.operation = "SCALE"
     # Vector_001
-    vector_math_003.inputs[1].default_value = (1.0, 1.0, 1.0)
+    vector_math_020.inputs[1].default_value = (1.0, 1.0, 1.0)
     # Vector_002
-    vector_math_003.inputs[2].default_value = (0.0, 0.0, 0.0)
+    vector_math_020.inputs[2].default_value = (0.0, 0.0, 0.0)
 
-    # node Group Input.010
-    group_input_010 = assemblymodulehole.nodes.new("NodeGroupInput")
-    group_input_010.outputs[1].hide = True
-    group_input_010.outputs[2].hide = True
-    group_input_010.outputs[3].hide = True
-    group_input_010.outputs[4].hide = True
-    group_input_010.outputs[5].hide = True
-    group_input_010.outputs[6].hide = True
-    group_input_010.outputs[7].hide = True
-    group_input_010.outputs[8].hide = True
-    group_input_010.outputs[9].hide = True
-    group_input_010.outputs[10].hide = True
-    group_input_010.outputs[11].hide = True
-    group_input_010.outputs[12].hide = True
-    group_input_010.outputs[13].hide = True
-    group_input_010.outputs[14].hide = True
-    group_input_010.outputs[15].hide = True
-    group_input_010.outputs[16].hide = True
-    group_input_010.outputs[17].hide = True
+    # node Group Input.021
+    group_input_021 = assemblymodulehole.nodes.new("NodeGroupInput")
+    group_input_021.outputs[1].hide = True
+    group_input_021.outputs[2].hide = True
+    group_input_021.outputs[3].hide = True
+    group_input_021.outputs[4].hide = True
+    group_input_021.outputs[5].hide = True
+    group_input_021.outputs[6].hide = True
+    group_input_021.outputs[7].hide = True
+    group_input_021.outputs[8].hide = True
+    group_input_021.outputs[9].hide = True
+    group_input_021.outputs[10].hide = True
+    group_input_021.outputs[11].hide = True
+    group_input_021.outputs[12].hide = True
+    group_input_021.outputs[13].hide = True
+    group_input_021.outputs[14].hide = True
+    group_input_021.outputs[15].hide = True
+    group_input_021.outputs[16].hide = True
+    group_input_021.outputs[17].hide = True
 
     # node Position.001
     position_001_1 = assemblymodulehole.nodes.new("GeometryNodeInputPosition")
 
-    # node Sample Nearest Surface
-    sample_nearest_surface = assemblymodulehole.nodes.new(
+    # node Sample Nearest Surface.002
+    sample_nearest_surface_002 = assemblymodulehole.nodes.new(
         "GeometryNodeSampleNearestSurface"
     )
-    sample_nearest_surface.data_type = "FLOAT_VECTOR"
+    sample_nearest_surface_002.data_type = "FLOAT_VECTOR"
     # Value_Float
-    sample_nearest_surface.inputs[1].default_value = 0.0
+    sample_nearest_surface_002.inputs[1].default_value = 0.0
     # Value_Int
-    sample_nearest_surface.inputs[2].default_value = 0
+    sample_nearest_surface_002.inputs[2].default_value = 0
     # Value_Color
-    sample_nearest_surface.inputs[4].default_value = (0.0, 0.0, 0.0, 0.0)
+    sample_nearest_surface_002.inputs[4].default_value = (0.0, 0.0, 0.0, 0.0)
     # Value_Bool
-    sample_nearest_surface.inputs[5].default_value = False
+    sample_nearest_surface_002.inputs[5].default_value = False
 
-    # node Reroute.018
-    reroute_018 = assemblymodulehole.nodes.new("NodeReroute")
-    # node Vector Math.014
-    vector_math_014 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
-    vector_math_014.operation = "SCALE"
+    # node Reroute.021
+    reroute_021 = assemblymodulehole.nodes.new("NodeReroute")
+    # node Vector Math.021
+    vector_math_021 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
+    vector_math_021.operation = "SCALE"
     # Vector_001
-    vector_math_014.inputs[1].default_value = (-1.0, -1.0, -1.0)
+    vector_math_021.inputs[1].default_value = (-1.0, -1.0, -1.0)
     # Vector_002
-    vector_math_014.inputs[2].default_value = (0.0, 0.0, 0.0)
+    vector_math_021.inputs[2].default_value = (0.0, 0.0, 0.0)
     # Scale
-    vector_math_014.inputs[3].default_value = -1.0
+    vector_math_021.inputs[3].default_value = -1.0
 
-    # node Reroute.015
-    reroute_015 = assemblymodulehole.nodes.new("NodeReroute")
-    reroute_015.label = "hole_position"
-    # node Reroute.017
-    reroute_017 = assemblymodulehole.nodes.new("NodeReroute")
-    reroute_017.label = "peg_pull_direction"
+    # node Reroute.022
+    reroute_022 = assemblymodulehole.nodes.new("NodeReroute")
+    reroute_022.label = "hole_position"
+    # node Reroute.023
+    reroute_023 = assemblymodulehole.nodes.new("NodeReroute")
+    reroute_023.label = "peg_pull_direction"
+    # node Reroute.024
+    reroute_024 = assemblymodulehole.nodes.new("NodeReroute")
+    # node Vector Math.002
+    vector_math_002 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
+    vector_math_002.operation = "SCALE"
+    # Vector_001
+    vector_math_002.inputs[1].default_value = (0.0, 0.0, 0.0)
+    # Vector_002
+    vector_math_002.inputs[2].default_value = (0.0, 0.0, 0.0)
+
+    # node Reroute.005
+    reroute_005_1 = assemblymodulehole.nodes.new("NodeReroute")
+    reroute_005_1.label = "peg_insert_direction"
+    # node Reroute.026
+    reroute_026 = assemblymodulehole.nodes.new("NodeReroute")
+    # node Reroute.027
+    reroute_027 = assemblymodulehole.nodes.new("NodeReroute")
+    # node Reroute.004
+    reroute_004_1 = assemblymodulehole.nodes.new("NodeReroute")
+    reroute_004_1.label = "peg_with_tolerance"
+    # node Switch
+    switch = assemblymodulehole.nodes.new("GeometryNodeSwitch")
+    switch.input_type = "GEOMETRY"
+    # Switch
+    switch.inputs[0].default_value = False
+    # False
+    switch.inputs[2].default_value = 0.0
+    # True
+    switch.inputs[3].default_value = 0.0
+    # False_001
+    switch.inputs[4].default_value = 0
+    # True_001
+    switch.inputs[5].default_value = 0
+    # False_002
+    switch.inputs[6].default_value = False
+    # True_002
+    switch.inputs[7].default_value = True
+    # False_003
+    switch.inputs[8].default_value = (0.0, 0.0, 0.0)
+    # True_003
+    switch.inputs[9].default_value = (0.0, 0.0, 0.0)
+    # False_004
+    switch.inputs[10].default_value = (
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        1.0,
+    )
+    # True_004
+    switch.inputs[11].default_value = (
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        1.0,
+    )
+    # False_005
+    switch.inputs[12].default_value = ""
+    # True_005
+    switch.inputs[13].default_value = ""
+
+    # node Group Input
+    group_input_2 = assemblymodulehole.nodes.new("NodeGroupInput")
+    group_input_2.outputs[1].hide = True
+    group_input_2.outputs[2].hide = True
+    group_input_2.outputs[3].hide = True
+    group_input_2.outputs[4].hide = True
+    group_input_2.outputs[5].hide = True
+    group_input_2.outputs[6].hide = True
+    group_input_2.outputs[7].hide = True
+    group_input_2.outputs[8].hide = True
+    group_input_2.outputs[9].hide = True
+    group_input_2.outputs[10].hide = True
+    group_input_2.outputs[11].hide = True
+    group_input_2.outputs[12].hide = True
+    group_input_2.outputs[14].hide = True
+    group_input_2.outputs[15].hide = True
+    group_input_2.outputs[16].hide = True
+    group_input_2.outputs[17].hide = True
+
     # node Mesh Boolean.002
     mesh_boolean_002 = assemblymodulehole.nodes.new("GeometryNodeMeshBoolean")
     mesh_boolean_002.operation = "DIFFERENCE"
@@ -2683,12 +2689,71 @@ def assemblymodulehole_node_group():
     # Hole Tolerant
     mesh_boolean_002.inputs[3].default_value = False
 
-    # node Reroute.024
-    reroute_024 = assemblymodulehole.nodes.new("NodeReroute")
     # node Reroute.025
     reroute_025 = assemblymodulehole.nodes.new("NodeReroute")
-    # node Position.002
-    position_002_1 = assemblymodulehole.nodes.new("GeometryNodeInputPosition")
+    # node Reroute.028
+    reroute_028 = assemblymodulehole.nodes.new("NodeReroute")
+    # assemblymodulehole outputs
+    # output Geometry
+    assemblymodulehole.outputs.new("NodeSocketGeometry", "Geometry")
+    assemblymodulehole.outputs[0].attribute_domain = "POINT"
+
+    # output entrance_position
+    assemblymodulehole.outputs.new("NodeSocketVectorXYZ", "entrance_position")
+    assemblymodulehole.outputs[1].default_value = (0.0, 0.0, 0.0)
+    assemblymodulehole.outputs[1].min_value = -3.4028234663852886e38
+    assemblymodulehole.outputs[1].max_value = 3.4028234663852886e38
+    assemblymodulehole.outputs[1].attribute_domain = "POINT"
+
+    # output entrance_orientation
+    assemblymodulehole.outputs.new("NodeSocketVectorEuler", "entrance_orientation")
+    assemblymodulehole.outputs[2].default_value = (0.0, 0.0, 0.0)
+    assemblymodulehole.outputs[2].min_value = -3.4028234663852886e38
+    assemblymodulehole.outputs[2].max_value = 3.4028234663852886e38
+    assemblymodulehole.outputs[2].attribute_domain = "POINT"
+
+    # output bottom_position
+    assemblymodulehole.outputs.new("NodeSocketVectorXYZ", "bottom_position")
+    assemblymodulehole.outputs[3].default_value = (0.0, 0.0, 0.0)
+    assemblymodulehole.outputs[3].min_value = -3.4028234663852886e38
+    assemblymodulehole.outputs[3].max_value = 3.4028234663852886e38
+    assemblymodulehole.outputs[3].attribute_domain = "POINT"
+
+    # output bottom_orientation
+    assemblymodulehole.outputs.new("NodeSocketVectorEuler", "bottom_orientation")
+    assemblymodulehole.outputs[4].default_value = (0.0, 0.0, 0.0)
+    assemblymodulehole.outputs[4].min_value = -3.4028234663852886e38
+    assemblymodulehole.outputs[4].max_value = 3.4028234663852886e38
+    assemblymodulehole.outputs[4].attribute_domain = "POINT"
+
+    # node Group Output
+    group_output_2 = assemblymodulehole.nodes.new("NodeGroupOutput")
+
+    # node Raycast.001
+    raycast_001 = assemblymodulehole.nodes.new("GeometryNodeRaycast")
+    raycast_001.data_type = "FLOAT"
+    raycast_001.mapping = "INTERPOLATED"
+    # Attribute
+    raycast_001.inputs[1].default_value = (0.0, 0.0, 0.0)
+    # Attribute_001
+    raycast_001.inputs[2].default_value = 0.0
+    # Attribute_002
+    raycast_001.inputs[3].default_value = (0.0, 0.0, 0.0, 0.0)
+    # Attribute_003
+    raycast_001.inputs[4].default_value = False
+    # Attribute_004
+    raycast_001.inputs[5].default_value = 0
+    # Ray Length
+    raycast_001.inputs[8].default_value = 100.0
+
+    # node Align Euler to Vector.001
+    align_euler_to_vector_001 = assemblymodulehole.nodes.new(
+        "FunctionNodeAlignEulerToVector"
+    )
+    align_euler_to_vector_001.axis = "Z"
+    align_euler_to_vector_001.pivot_axis = "AUTO"
+    # Factor
+    align_euler_to_vector_001.inputs[1].default_value = 1.0
 
     # node Vector Math.022
     vector_math_022 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
@@ -2698,19 +2763,15 @@ def assemblymodulehole_node_group():
     # Scale
     vector_math_022.inputs[3].default_value = 1.0
 
-    # node Sample Nearest Surface.003
-    sample_nearest_surface_003 = assemblymodulehole.nodes.new(
-        "GeometryNodeSampleNearestSurface"
-    )
-    sample_nearest_surface_003.data_type = "FLOAT_VECTOR"
-    # Value_Float
-    sample_nearest_surface_003.inputs[1].default_value = 0.0
-    # Value_Int
-    sample_nearest_surface_003.inputs[2].default_value = 0
-    # Value_Color
-    sample_nearest_surface_003.inputs[4].default_value = (0.0, 0.0, 0.0, 0.0)
-    # Value_Bool
-    sample_nearest_surface_003.inputs[5].default_value = False
+    # node Vector Math.023
+    vector_math_023 = assemblymodulehole.nodes.new("ShaderNodeVectorMath")
+    vector_math_023.operation = "SCALE"
+    # Vector_001
+    vector_math_023.inputs[1].default_value = (0.0, 0.0, 0.0)
+    # Vector_002
+    vector_math_023.inputs[2].default_value = (0.0, 0.0, 0.0)
+    # Scale
+    vector_math_023.inputs[3].default_value = -1.0
 
     # node Group Input.022
     group_input_022 = assemblymodulehole.nodes.new("NodeGroupInput")
@@ -2732,27 +2793,22 @@ def assemblymodulehole_node_group():
     group_input_022.outputs[16].hide = True
     group_input_022.outputs[17].hide = True
 
-    # assemblymodulehole outputs
-    # output Geometry
-    assemblymodulehole.outputs.new("NodeSocketGeometry", "Geometry")
-    assemblymodulehole.outputs[0].attribute_domain = "POINT"
-
-    # output hole_position
-    assemblymodulehole.outputs.new("NodeSocketVector", "hole_position")
-    assemblymodulehole.outputs[1].default_value = (0.0, 0.0, 0.0)
-    assemblymodulehole.outputs[1].min_value = -3.4028234663852886e38
-    assemblymodulehole.outputs[1].max_value = 3.4028234663852886e38
-    assemblymodulehole.outputs[1].attribute_domain = "POINT"
-
-    # output bottom_position
-    assemblymodulehole.outputs.new("NodeSocketVector", "bottom_position")
-    assemblymodulehole.outputs[2].default_value = (0.0, 0.0, 0.0)
-    assemblymodulehole.outputs[2].min_value = -3.4028234663852886e38
-    assemblymodulehole.outputs[2].max_value = 3.4028234663852886e38
-    assemblymodulehole.outputs[2].attribute_domain = "POINT"
-
-    # node Group Output.001
-    group_output_001 = assemblymodulehole.nodes.new("NodeGroupOutput")
+    # node Raycast
+    raycast = assemblymodulehole.nodes.new("GeometryNodeRaycast")
+    raycast.data_type = "FLOAT"
+    raycast.mapping = "INTERPOLATED"
+    # Attribute
+    raycast.inputs[1].default_value = (0.0, 0.0, 0.0)
+    # Attribute_001
+    raycast.inputs[2].default_value = 0.0
+    # Attribute_002
+    raycast.inputs[3].default_value = (0.0, 0.0, 0.0, 0.0)
+    # Attribute_003
+    raycast.inputs[4].default_value = False
+    # Attribute_004
+    raycast.inputs[5].default_value = 0
+    # Ray Length
+    raycast.inputs[8].default_value = 100.0
 
     # Set parents
     frame_003.parent = frame_002
@@ -2765,9 +2821,6 @@ def assemblymodulehole_node_group():
     frame_012.parent = frame_001
     frame_013.parent = frame_001
     frame_014.parent = frame_001
-    reroute_004.parent = frame
-    switch.parent = frame
-    group_input.parent = frame
     group_input_001.parent = frame_003
     position.parent = frame_003
     object_info.parent = frame_003
@@ -2786,29 +2839,28 @@ def assemblymodulehole_node_group():
     integer.parent = frame_004
     reroute_011.parent = frame_004
     math.parent = frame_004
-    vector_math_002.parent = frame_004
     transform_geometry_001.parent = frame_004
     capture_attribute.parent = frame_005
     normal.parent = frame_005
     reroute_012.parent = frame_006
+    vector_math_003.parent = frame_006
     vector_math_004.parent = frame_006
     vector_math_005.parent = frame_006
-    vector_math_006.parent = frame_006
     reroute_013.parent = frame_006
     normal_001.parent = frame_006
     math_001.parent = frame_006
-    vector_math_007.parent = frame_006
+    vector_math_006.parent = frame_006
     group_input_004.parent = frame_006
-    vector_math_008.parent = frame_006
+    vector_math_007.parent = frame_006
     capture_attribute_001.parent = frame_006
     vector_rotate_001.parent = frame_007
+    vector_math_008.parent = frame_007
     vector_math_009.parent = frame_007
-    vector_math_010.parent = frame_007
     reroute_014.parent = frame_007
     group_input_005.parent = frame_007
     object_info_001.parent = frame_007
+    vector_math_010.parent = frame_007
     vector_math_011.parent = frame_007
-    vector_math_012.parent = frame_007
     combine_xyz.parent = frame_007
     combine_xyz_001.parent = frame_007
     separate_xyz_001.parent = frame_007
@@ -2822,62 +2874,62 @@ def assemblymodulehole_node_group():
     group_input_009.parent = frame_007
     random_value_002.parent = frame_007
     normal_002.parent = frame_007
-    group_input_011.parent = frame_007
-    sample_nearest_surface_001.parent = frame_007
-    vector_math_013.parent = frame_007
-    reroute_019.parent = frame_007
+    group_input_010.parent = frame_007
+    sample_nearest_surface.parent = frame_007
+    vector_math_012.parent = frame_007
+    reroute_015.parent = frame_007
+    group_input_011.parent = frame_008
     group_input_012.parent = frame_008
-    group_input_013.parent = frame_008
     integer_003.parent = frame_008
     random_value_003.parent = frame_008
     combine_xyz_002.parent = frame_008
     normal_003.parent = frame_009
     capture_attribute_002.parent = frame_009
     transform_geometry_002.parent = frame_009
-    group_input_014.parent = frame_009
-    vector_math_015.parent = frame_009
+    group_input_013.parent = frame_009
+    vector_math_013.parent = frame_009
     compare.parent = frame_009
     extrude_mesh.parent = frame_009
     transform_geometry_003.parent = frame_009
-    reroute_020.parent = frame_011
+    reroute_016.parent = frame_011
+    vector_math_014.parent = frame_011
+    vector_math_015.parent = frame_011
     vector_math_016.parent = frame_011
     vector_math_017.parent = frame_011
     vector_math_018.parent = frame_011
-    vector_math_019.parent = frame_011
-    vector_math_020.parent = frame_011
-    reroute_021.parent = frame_011
+    reroute_017.parent = frame_011
     capture_attribute_003.parent = frame_011
     normal_004.parent = frame_011
     math_002.parent = frame_011
-    group_input_015.parent = frame_011
+    group_input_014.parent = frame_011
     compare_001.parent = frame_012
     capture_attribute_004.parent = frame_012
     normal_005.parent = frame_012
-    group_input_016.parent = frame_012
+    group_input_015.parent = frame_012
     capture_attribute_005.parent = frame_013
     normal_006.parent = frame_013
-    group_input_017.parent = frame_013
-    sample_nearest_surface_002.parent = frame_013
+    group_input_016.parent = frame_013
+    sample_nearest_surface_001.parent = frame_013
     delete_geometry.parent = frame_013
     compare_002.parent = frame_013
     mesh_boolean.parent = frame_013
     mesh_boolean_001.parent = frame_014
-    group_input_018.parent = frame_014
+    group_input_017.parent = frame_014
     transform_geometry_004.parent = frame_008
-    group_input_019.parent = frame_008
+    group_input_018.parent = frame_008
     object_info_002.parent = frame_008
     convex_hull.parent = frame_010
     compare_003.parent = frame_005
-    reroute_022.parent = frame_005
+    reroute_018.parent = frame_005
     attribute_statistic_001.parent = frame_005
     object_info_003.parent = frame_005
     is_shade_smooth.parent = frame_005
-    group_input_020.parent = frame_005
+    group_input_019.parent = frame_005
     compare_004.parent = frame_005
-    reroute_023.parent = frame_012
+    reroute_019.parent = frame_012
     math_003.parent = frame_012
-    group_input_021.parent = frame_012
-    vector_math_021.parent = frame_012
+    group_input_020.parent = frame_012
+    vector_math_019.parent = frame_012
     group_001.parent = frame_008
     set_shade_smooth.parent = frame_005
     extrude_mesh_001.parent = frame_005
@@ -2888,19 +2940,23 @@ def assemblymodulehole_node_group():
     set_position_001.parent = frame_011
     set_position_002.parent = frame_012
     switch_002.parent = frame_012
-    reroute_016.parent = frame_007
-    vector_math_003.parent = frame_005
-    group_input_010.parent = frame_007
+    reroute_020.parent = frame_007
+    vector_math_020.parent = frame_005
+    group_input_021.parent = frame_007
     position_001_1.parent = frame_007
-    sample_nearest_surface.parent = frame_007
-    reroute_018.parent = frame_007
-    vector_math_014.parent = frame_007
-    reroute_015.parent = frame_007
-    reroute_017.parent = frame_007
+    sample_nearest_surface_002.parent = frame_007
+    reroute_021.parent = frame_007
+    vector_math_021.parent = frame_007
+    reroute_022.parent = frame_007
+    reroute_023.parent = frame_007
+    vector_math_002.parent = frame_004
+    reroute_027.parent = frame_008
+    reroute_004_1.parent = frame
+    switch.parent = frame
+    group_input_2.parent = frame
     mesh_boolean_002.parent = frame
 
     # Set locations
-    frame.location = (102.494140625, 473.3194885253906)
     frame_001.location = (513.515625, 190.8028564453125)
     frame_002.location = (-4053.509765625, 844.9335327148438)
     frame_003.location = (-3648.28271484375, 198.9276123046875)
@@ -2915,14 +2971,11 @@ def assemblymodulehole_node_group():
     frame_012.location = (-2751.08984375, -868.0678100585938)
     frame_013.location = (-735.520263671875, -839.0678100585938)
     frame_014.location = (-1023.5537109375, -491.06781005859375)
+    frame.location = (102.494140625, 473.3194885253906)
     reroute.location = (-9989.935546875, -888.8091430664062)
     reroute_001.location = (-9663.9150390625, -809.8853149414062)
     reroute_002.location = (-9130.2607421875, -1005.8109741210938)
     reroute_003.location = (-2314.447265625, -1005.8109741210938)
-    reroute_004.location = (-609.2918701171875, -223.4200439453125)
-    switch.location = (-462.2154541015625, -585.3873291015625)
-    group_input.location = (-652.2154541015625, -624.8873291015625)
-    reroute_005.location = (-4217.4482421875, -957.7169799804688)
     reroute_006.location = (-5898.68798828125, -942.5845336914062)
     reroute_007.location = (-7860.53466796875, -935.8130493164062)
     reroute_008.location = (-7538.65966796875, -888.8091430664062)
@@ -2944,29 +2997,28 @@ def assemblymodulehole_node_group():
     integer.location = (-1077.099609375, 218.12408447265625)
     reroute_011.location = (-1047.9033203125, 345.3209533691406)
     math.location = (-697.099609375, 257.94915771484375)
-    vector_math_002.location = (-507.099609375, 245.44915771484375)
     transform_geometry_001.location = (-317.099609375, 397.04498291015625)
     capture_attribute.location = (-1239.36474609375, 291.3905029296875)
     normal.location = (-1429.36474609375, 147.94754028320312)
     reroute_012.location = (-1523.92626953125, 212.9775390625)
-    vector_math_004.location = (-1802.8603515625, 73.8314208984375)
-    vector_math_005.location = (-1610.84423828125, 55.22772216796875)
-    vector_math_006.location = (-2372.8603515625, 83.8314208984375)
+    vector_math_003.location = (-1802.8603515625, 73.8314208984375)
+    vector_math_004.location = (-1610.84423828125, 55.22772216796875)
+    vector_math_005.location = (-2372.8603515625, 83.8314208984375)
     reroute_013.location = (-2747.20068359375, -112.7867431640625)
     normal_001.location = (-2750.84423828125, 101.25079345703125)
     math_001.location = (-1992.8603515625, -66.50848388671875)
-    vector_math_007.location = (-1992.8603515625, 139.49151611328125)
+    vector_math_006.location = (-1992.8603515625, 139.49151611328125)
     group_input_004.location = (-2182.8603515625, -153.15740966796875)
-    vector_math_008.location = (-2182.8603515625, -9.15740966796875)
+    vector_math_007.location = (-2182.8603515625, -9.15740966796875)
     capture_attribute_001.location = (-2560.84423828125, 262.5916748046875)
     vector_rotate_001.location = (-2391.31640625, -982.4521484375)
-    vector_math_009.location = (-2678.8779296875, -1396.738037109375)
-    vector_math_010.location = (-2911.892578125, -1043.40966796875)
+    vector_math_008.location = (-2678.8779296875, -1396.738037109375)
+    vector_math_009.location = (-2911.892578125, -1043.40966796875)
     reroute_014.location = (-4063.1611328125, -1506.114501953125)
     group_input_005.location = (-4556.3837890625, -904.8895874023438)
     object_info_001.location = (-4366.3837890625, -876.3895874023438)
-    vector_math_011.location = (-3101.892578125, -1043.40966796875)
-    vector_math_012.location = (-3101.892578125, -1189.40966796875)
+    vector_math_010.location = (-3101.892578125, -1043.40966796875)
+    vector_math_011.location = (-3101.892578125, -1189.40966796875)
     combine_xyz.location = (-3451.7255859375, -1233.3857421875)
     combine_xyz_001.location = (-3451.7255859375, -1141.3857421875)
     separate_xyz_001.location = (-3641.7255859375, -1236.4434814453125)
@@ -2980,62 +3032,62 @@ def assemblymodulehole_node_group():
     group_input_009.location = (-4021.7255859375, -1530.110595703125)
     random_value_002.location = (-3831.7255859375, -1552.233154296875)
     normal_002.location = (-4079.3896484375, -673.62548828125)
-    group_input_011.location = (-4079.3896484375, -606.62548828125)
-    sample_nearest_surface_001.location = (-3889.3896484375, -616.0238037109375)
-    vector_math_013.location = (-2682.44921875, -790.1663818359375)
-    reroute_019.location = (-2549.3232421875, -653.9478149414062)
-    group_input_012.location = (-1077.099609375, 123.12406921386719)
-    group_input_013.location = (-1077.099609375, 307.12408447265625)
+    group_input_010.location = (-4079.3896484375, -606.62548828125)
+    sample_nearest_surface.location = (-3889.3896484375, -616.0238037109375)
+    vector_math_012.location = (-2682.44921875, -790.1663818359375)
+    reroute_015.location = (-2549.3232421875, -653.9478149414062)
+    group_input_011.location = (-1077.099609375, 123.12406921386719)
+    group_input_012.location = (-1077.099609375, 307.12408447265625)
     integer_003.location = (-1077.099609375, 218.12408447265625)
     random_value_003.location = (-887.099609375, 298.0420837402344)
     combine_xyz_002.location = (-697.099609375, 298.1568603515625)
     normal_003.location = (-3044.212890625, -527.2911376953125)
     capture_attribute_002.location = (-2854.212890625, -383.84814453125)
     transform_geometry_002.location = (-3310.3095703125, -420.71014404296875)
-    group_input_014.location = (-1936.98779296875, -388.0589294433594)
-    vector_math_015.location = (-2664.212890625, -698.5078735351562)
+    group_input_013.location = (-1936.98779296875, -388.0589294433594)
+    vector_math_013.location = (-2664.212890625, -698.5078735351562)
     compare.location = (-2664.212890625, -482.50787353515625)
     extrude_mesh.location = (-2232.50830078125, -384.2890625)
     transform_geometry_003.location = (-4407.046875, -422.1256103515625)
-    reroute_020.location = (-654.991943359375, -655.7918701171875)
-    vector_math_016.location = (-741.909912109375, -793.4281005859375)
-    vector_math_017.location = (-931.909912109375, -803.4281005859375)
-    vector_math_018.location = (-1121.909912109375, -792.4281005859375)
-    vector_math_019.location = (-1311.91015625, -886.4169311523438)
-    vector_math_020.location = (-1501.909912109375, -793.4281005859375)
-    reroute_021.location = (-1557.5458984375, -977.3161010742188)
+    reroute_016.location = (-654.991943359375, -655.7918701171875)
+    vector_math_014.location = (-741.909912109375, -793.4281005859375)
+    vector_math_015.location = (-931.909912109375, -803.4281005859375)
+    vector_math_016.location = (-1121.909912109375, -792.4281005859375)
+    vector_math_017.location = (-1311.91015625, -886.4169311523438)
+    vector_math_018.location = (-1501.909912109375, -793.4281005859375)
+    reroute_017.location = (-1557.5458984375, -977.3161010742188)
     capture_attribute_003.location = (-1691.909912109375, -614.361572265625)
     normal_004.location = (-1881.91015625, -775.7024536132812)
     math_002.location = (-931.91015625, -939.255126953125)
-    group_input_015.location = (-1121.91015625, -990.2550659179688)
+    group_input_014.location = (-1121.91015625, -990.2550659179688)
     compare_001.location = (-1347.625, 142.58035278320312)
     capture_attribute_004.location = (-1613.553955078125, 249.26657104492188)
     normal_005.location = (-1803.553955078125, 99.11129760742188)
-    group_input_016.location = (-477.7353515625, 440.43438720703125)
+    group_input_015.location = (-477.7353515625, 440.43438720703125)
     capture_attribute_005.location = (-1847.3251953125, 209.8366241455078)
     normal_006.location = (-2042.3253173828125, -24.706893920898438)
-    group_input_017.location = (-2042.3253173828125, 42.29313659667969)
-    sample_nearest_surface_002.location = (-1852.3251953125, -20.496978759765625)
+    group_input_016.location = (-2042.3253173828125, 42.29313659667969)
+    sample_nearest_surface_001.location = (-1852.3251953125, -20.496978759765625)
     delete_geometry.location = (-1462.3251953125, 290.1592712402344)
     compare_002.location = (-1652.3251953125, 107.35844421386719)
     mesh_boolean.location = (-1191.428466796875, 463.03387451171875)
     mesh_boolean_001.location = (-408.521240234375, 77.7578125)
-    group_input_018.location = (-643.92822265625, 114.47882080078125)
+    group_input_017.location = (-643.92822265625, 114.47882080078125)
     transform_geometry_004.location = (-317.099609375, 388.1473693847656)
-    group_input_019.location = (-887.099609375, 378.1298828125)
+    group_input_018.location = (-887.099609375, 378.1298828125)
     object_info_002.location = (-697.099609375, 431.916748046875)
     convex_hull.location = (-217.3515625, -140.37908935546875)
     compare_003.location = (-1049.36474609375, 192.73077392578125)
-    reroute_022.location = (-1089.38330078125, 17.827835083007812)
+    reroute_018.location = (-1089.38330078125, 17.827835083007812)
     attribute_statistic_001.location = (-513.826171875, 27.43878173828125)
     object_info_003.location = (-705.20654296875, 31.53857421875)
     is_shade_smooth.location = (-705.20654296875, -90.46142578125)
-    group_input_020.location = (-873.6982421875, -72.11468505859375)
+    group_input_019.location = (-873.6982421875, -72.11468505859375)
     compare_004.location = (-1048.46484375, 459.92205810546875)
-    reroute_023.location = (-1457.640625, -127.03033447265625)
+    reroute_019.location = (-1457.640625, -127.03033447265625)
     math_003.location = (-1119.314697265625, -30.39727783203125)
-    group_input_021.location = (-1309.314697265625, -110.83929443359375)
-    vector_math_021.location = (-929.314697265625, 100.5137939453125)
+    group_input_020.location = (-1309.314697265625, -110.83929443359375)
+    vector_math_019.location = (-929.314697265625, 100.5137939453125)
     group_001.location = (-507.099609375, 420.97442626953125)
     set_shade_smooth.location = (-303.943359375, 283.190185546875)
     extrude_mesh_001.location = (-702.07763671875, 290.9495849609375)
@@ -3046,48 +3098,54 @@ def assemblymodulehole_node_group():
     set_position_001.location = (-551.909912109375, -787.4281005859375)
     set_position_002.location = (-750.6748046875, 256.76806640625)
     switch_002.location = (-287.7352600097656, 491.57537841796875)
-    reroute_016.location = (-1459.109375, -1188.42236328125)
-    vector_math_003.location = (-1049.36474609375, -23.26922607421875)
-    group_input_010.location = (-2046.375, -691.9337768554688)
+    reroute_020.location = (-1459.109375, -1188.42236328125)
+    vector_math_020.location = (-1049.36474609375, -23.26922607421875)
+    group_input_021.location = (-2046.375, -691.9337768554688)
     position_001_1.location = (-2046.375, -758.9338989257812)
-    sample_nearest_surface.location = (-1853.875, -691.8521118164062)
-    reroute_018.location = (-1932.453125, -1184.6629638671875)
-    vector_math_014.location = (-1847.69140625, -1019.9051513671875)
-    reroute_015.location = (-1459.109375, -1062.797119140625)
-    reroute_017.location = (-1459.109375, -1141.41845703125)
-    mesh_boolean_002.location = (-87.98570251464844, -316.8748779296875)
+    sample_nearest_surface_002.location = (-1853.875, -691.8521118164062)
+    reroute_021.location = (-1932.453125, -1184.6629638671875)
+    vector_math_021.location = (-1847.69140625, -1019.9051513671875)
+    reroute_022.location = (-1459.109375, -1062.797119140625)
+    reroute_023.location = (-1459.109375, -1141.41845703125)
     reroute_024.location = (-6506.2216796875, 1045.2396240234375)
+    vector_math_002.location = (-507.099609375, 245.44915771484375)
+    reroute_005_1.location = (-4217.4482421875, -957.7169799804688)
+    reroute_026.location = (-599.883056640625, -1244.21435546875)
+    reroute_027.location = (-446.9658203125, 283.25799560546875)
+    reroute_004_1.location = (-609.2918701171875, -223.4200439453125)
+    switch.location = (-462.2154541015625, -585.3873291015625)
+    group_input_2.location = (-652.2154541015625, -624.8873291015625)
+    mesh_boolean_002.location = (-87.98570251464844, -316.8748779296875)
     reroute_025.location = (37.5357666015625, 1073.1732177734375)
-    position_002_1.location = (-207.35801696777344, -1103.6209716796875)
-    vector_math_022.location = (-368.8043212890625, -1137.6790771484375)
-    sample_nearest_surface_003.location = (-14.858016967773438, -1036.5391845703125)
-    group_input_022.location = (-207.35801696777344, -1036.6209716796875)
-    group_output_001.location = (822.84228515625, 157.71669006347656)
+    reroute_028.location = (-512.5114135742188, -1055.477294921875)
+    group_output_2.location = (1723.8592529296875, -87.35870361328125)
+    raycast_001.location = (819.0977172851562, 492.8777770996094)
+    align_euler_to_vector_001.location = (1047.785400390625, 194.20965576171875)
+    vector_math_022.location = (795.4451904296875, -892.4864501953125)
+    vector_math_023.location = (795.4451904296875, -739.8052368164062)
+    group_input_022.location = (795.4451904296875, -656.651123046875)
+    raycast.location = (1094.5030517578125, -500.71923828125)
 
     # Set dimensions
-    frame.width, frame.height = 765.0, 592.8994140625
-    frame_001.width, frame_001.height = 8343.0, 817.0
-    frame_002.width, frame_002.height = 6330.0, 793.0
-    frame_003.width, frame_003.height = 2056.916015625, 507.3209228515625
-    frame_004.width, frame_004.height = 960.0, 396.0
-    frame_005.width, frame_005.height = 1325.0, 682.0
-    frame_006.width, frame_006.height = 1534.23681640625, 553.0
-    frame_007.width, frame_007.height = 3165.3359375, 1230.0
-    frame_008.width, frame_008.height = 960.0, 431.0
-    frame_009.width, frame_009.height = 3268.0, 530.0
-    frame_010.width, frame_010.height = 200.0, 145.0
-    frame_011.width, frame_011.height = 1530.0, 549.0000610351562
-    frame_012.width, frame_012.height = 1716.0, 746.0
-    frame_013.width, frame_013.height = 1051.0, 705.0
-    frame_014.width, frame_014.height = 435.0, 278.0
+    frame_001.width, frame_001.height = 8341.841796875, 813.1052856445312
+    frame_002.width, frame_002.height = 6330.10498046875, 791.3158569335938
+    frame_003.width, frame_003.height = 2056.3369140625, 506.76824951171875
+    frame_004.width, frame_004.height = 960.42138671875, 395.65789794921875
+    frame_005.width, frame_005.height = 1325.158203125, 681.76318359375
+    frame_006.width, frame_006.height = 1534.0791015625, 551.9736938476562
+    frame_007.width, frame_007.height = 3164.966796875, 1228.3946533203125
+    frame_008.width, frame_008.height = 959.4736328125, 429.76318359375
+    frame_009.width, frame_009.height = 3267.73681640625, 526.394775390625
+    frame_010.width, frame_010.height = 199.68359375, 143.65789794921875
+    frame_011.width, frame_011.height = 1529.78955078125, 546.2894287109375
+    frame_012.width, frame_012.height = 1715.4736328125, 743.3421020507812
+    frame_013.width, frame_013.height = 1050.4210205078125, 701.6578369140625
+    frame_014.width, frame_014.height = 434.631591796875, 275.34210205078125
+    frame.width, frame.height = 763.368408203125, 589.66259765625
     reroute.width, reroute.height = 16.0, 100.0
     reroute_001.width, reroute_001.height = 16.0, 100.0
     reroute_002.width, reroute_002.height = 16.0, 100.0
     reroute_003.width, reroute_003.height = 16.0, 100.0
-    reroute_004.width, reroute_004.height = 16.0, 100.0
-    switch.width, switch.height = 140.0, 100.0
-    group_input.width, group_input.height = 140.0, 100.0
-    reroute_005.width, reroute_005.height = 16.0, 100.0
     reroute_006.width, reroute_006.height = 16.0, 100.0
     reroute_007.width, reroute_007.height = 16.0, 100.0
     reroute_008.width, reroute_008.height = 16.0, 100.0
@@ -3109,29 +3167,28 @@ def assemblymodulehole_node_group():
     integer.width, integer.height = 140.0, 100.0
     reroute_011.width, reroute_011.height = 16.0, 100.0
     math.width, math.height = 140.0, 100.0
-    vector_math_002.width, vector_math_002.height = 140.0, 100.0
     transform_geometry_001.width, transform_geometry_001.height = 140.0, 100.0
     capture_attribute.width, capture_attribute.height = 140.0, 100.0
     normal.width, normal.height = 140.0, 100.0
     reroute_012.width, reroute_012.height = 16.0, 100.0
+    vector_math_003.width, vector_math_003.height = 140.0, 100.0
     vector_math_004.width, vector_math_004.height = 140.0, 100.0
     vector_math_005.width, vector_math_005.height = 140.0, 100.0
-    vector_math_006.width, vector_math_006.height = 140.0, 100.0
     reroute_013.width, reroute_013.height = 16.0, 100.0
     normal_001.width, normal_001.height = 140.0, 100.0
     math_001.width, math_001.height = 140.0, 100.0
-    vector_math_007.width, vector_math_007.height = 140.0, 100.0
+    vector_math_006.width, vector_math_006.height = 140.0, 100.0
     group_input_004.width, group_input_004.height = 140.0, 100.0
-    vector_math_008.width, vector_math_008.height = 140.0, 100.0
+    vector_math_007.width, vector_math_007.height = 140.0, 100.0
     capture_attribute_001.width, capture_attribute_001.height = 140.0, 100.0
     vector_rotate_001.width, vector_rotate_001.height = 140.0, 100.0
+    vector_math_008.width, vector_math_008.height = 140.0, 100.0
     vector_math_009.width, vector_math_009.height = 140.0, 100.0
-    vector_math_010.width, vector_math_010.height = 140.0, 100.0
     reroute_014.width, reroute_014.height = 16.0, 100.0
     group_input_005.width, group_input_005.height = 140.0, 100.0
     object_info_001.width, object_info_001.height = 140.0, 100.0
+    vector_math_010.width, vector_math_010.height = 140.0, 100.0
     vector_math_011.width, vector_math_011.height = 140.0, 100.0
-    vector_math_012.width, vector_math_012.height = 140.0, 100.0
     combine_xyz.width, combine_xyz.height = 140.0, 100.0
     combine_xyz_001.width, combine_xyz_001.height = 140.0, 100.0
     separate_xyz_001.width, separate_xyz_001.height = 140.0, 100.0
@@ -3145,62 +3202,62 @@ def assemblymodulehole_node_group():
     group_input_009.width, group_input_009.height = 140.0, 100.0
     random_value_002.width, random_value_002.height = 140.0, 100.0
     normal_002.width, normal_002.height = 140.0, 100.0
+    group_input_010.width, group_input_010.height = 140.0, 100.0
+    sample_nearest_surface.width, sample_nearest_surface.height = 150.0, 100.0
+    vector_math_012.width, vector_math_012.height = 140.0, 100.0
+    reroute_015.width, reroute_015.height = 16.0, 100.0
     group_input_011.width, group_input_011.height = 140.0, 100.0
-    sample_nearest_surface_001.width, sample_nearest_surface_001.height = 150.0, 100.0
-    vector_math_013.width, vector_math_013.height = 140.0, 100.0
-    reroute_019.width, reroute_019.height = 16.0, 100.0
     group_input_012.width, group_input_012.height = 140.0, 100.0
-    group_input_013.width, group_input_013.height = 140.0, 100.0
     integer_003.width, integer_003.height = 140.0, 100.0
     random_value_003.width, random_value_003.height = 140.0, 100.0
     combine_xyz_002.width, combine_xyz_002.height = 140.0, 100.0
     normal_003.width, normal_003.height = 140.0, 100.0
     capture_attribute_002.width, capture_attribute_002.height = 140.0, 100.0
     transform_geometry_002.width, transform_geometry_002.height = 140.0, 100.0
-    group_input_014.width, group_input_014.height = 140.0, 100.0
-    vector_math_015.width, vector_math_015.height = 140.0, 100.0
+    group_input_013.width, group_input_013.height = 140.0, 100.0
+    vector_math_013.width, vector_math_013.height = 140.0, 100.0
     compare.width, compare.height = 140.0, 100.0
     extrude_mesh.width, extrude_mesh.height = 140.0, 100.0
     transform_geometry_003.width, transform_geometry_003.height = 140.0, 100.0
-    reroute_020.width, reroute_020.height = 16.0, 100.0
+    reroute_016.width, reroute_016.height = 16.0, 100.0
+    vector_math_014.width, vector_math_014.height = 140.0, 100.0
+    vector_math_015.width, vector_math_015.height = 140.0, 100.0
     vector_math_016.width, vector_math_016.height = 140.0, 100.0
     vector_math_017.width, vector_math_017.height = 140.0, 100.0
     vector_math_018.width, vector_math_018.height = 140.0, 100.0
-    vector_math_019.width, vector_math_019.height = 140.0, 100.0
-    vector_math_020.width, vector_math_020.height = 140.0, 100.0
-    reroute_021.width, reroute_021.height = 16.0, 100.0
+    reroute_017.width, reroute_017.height = 16.0, 100.0
     capture_attribute_003.width, capture_attribute_003.height = 140.0, 100.0
     normal_004.width, normal_004.height = 140.0, 100.0
     math_002.width, math_002.height = 140.0, 100.0
-    group_input_015.width, group_input_015.height = 140.0, 100.0
+    group_input_014.width, group_input_014.height = 140.0, 100.0
     compare_001.width, compare_001.height = 140.0, 100.0
     capture_attribute_004.width, capture_attribute_004.height = 140.0, 100.0
     normal_005.width, normal_005.height = 140.0, 100.0
-    group_input_016.width, group_input_016.height = 140.0, 100.0
+    group_input_015.width, group_input_015.height = 140.0, 100.0
     capture_attribute_005.width, capture_attribute_005.height = 140.0, 100.0
     normal_006.width, normal_006.height = 140.0, 100.0
-    group_input_017.width, group_input_017.height = 140.0, 100.0
-    sample_nearest_surface_002.width, sample_nearest_surface_002.height = 150.0, 100.0
+    group_input_016.width, group_input_016.height = 140.0, 100.0
+    sample_nearest_surface_001.width, sample_nearest_surface_001.height = 150.0, 100.0
     delete_geometry.width, delete_geometry.height = 140.0, 100.0
     compare_002.width, compare_002.height = 140.0, 100.0
     mesh_boolean.width, mesh_boolean.height = 140.0, 100.0
     mesh_boolean_001.width, mesh_boolean_001.height = 140.0, 100.0
-    group_input_018.width, group_input_018.height = 140.0, 100.0
+    group_input_017.width, group_input_017.height = 140.0, 100.0
     transform_geometry_004.width, transform_geometry_004.height = 140.0, 100.0
-    group_input_019.width, group_input_019.height = 140.0, 100.0
+    group_input_018.width, group_input_018.height = 140.0, 100.0
     object_info_002.width, object_info_002.height = 140.0, 100.0
     convex_hull.width, convex_hull.height = 140.0, 100.0
     compare_003.width, compare_003.height = 140.0, 100.0
-    reroute_022.width, reroute_022.height = 16.0, 100.0
+    reroute_018.width, reroute_018.height = 16.0, 100.0
     attribute_statistic_001.width, attribute_statistic_001.height = 140.0, 100.0
     object_info_003.width, object_info_003.height = 140.0, 100.0
     is_shade_smooth.width, is_shade_smooth.height = 140.0, 100.0
-    group_input_020.width, group_input_020.height = 140.0, 100.0
+    group_input_019.width, group_input_019.height = 140.0, 100.0
     compare_004.width, compare_004.height = 140.0, 100.0
-    reroute_023.width, reroute_023.height = 16.0, 100.0
+    reroute_019.width, reroute_019.height = 16.0, 100.0
     math_003.width, math_003.height = 140.0, 100.0
-    group_input_021.width, group_input_021.height = 140.0, 100.0
-    vector_math_021.width, vector_math_021.height = 140.0, 100.0
+    group_input_020.width, group_input_020.height = 140.0, 100.0
+    vector_math_019.width, vector_math_019.height = 140.0, 100.0
     group_001.width, group_001.height = 140.0, 100.0
     set_shade_smooth.width, set_shade_smooth.height = 140.0, 100.0
     extrude_mesh_001.width, extrude_mesh_001.height = 140.0, 100.0
@@ -3211,23 +3268,33 @@ def assemblymodulehole_node_group():
     set_position_001.width, set_position_001.height = 140.0, 100.0
     set_position_002.width, set_position_002.height = 140.0, 100.0
     switch_002.width, switch_002.height = 140.0, 100.0
-    reroute_016.width, reroute_016.height = 16.0, 100.0
-    vector_math_003.width, vector_math_003.height = 140.0, 100.0
-    group_input_010.width, group_input_010.height = 140.0, 100.0
+    reroute_020.width, reroute_020.height = 16.0, 100.0
+    vector_math_020.width, vector_math_020.height = 140.0, 100.0
+    group_input_021.width, group_input_021.height = 140.0, 100.0
     position_001_1.width, position_001_1.height = 140.0, 100.0
-    sample_nearest_surface.width, sample_nearest_surface.height = 150.0, 100.0
-    reroute_018.width, reroute_018.height = 16.0, 100.0
-    vector_math_014.width, vector_math_014.height = 140.0, 100.0
-    reroute_015.width, reroute_015.height = 16.0, 100.0
-    reroute_017.width, reroute_017.height = 16.0, 100.0
-    mesh_boolean_002.width, mesh_boolean_002.height = 140.0, 100.0
+    sample_nearest_surface_002.width, sample_nearest_surface_002.height = 150.0, 100.0
+    reroute_021.width, reroute_021.height = 16.0, 100.0
+    vector_math_021.width, vector_math_021.height = 140.0, 100.0
+    reroute_022.width, reroute_022.height = 16.0, 100.0
+    reroute_023.width, reroute_023.height = 16.0, 100.0
     reroute_024.width, reroute_024.height = 16.0, 100.0
+    vector_math_002.width, vector_math_002.height = 140.0, 100.0
+    reroute_005_1.width, reroute_005_1.height = 16.0, 100.0
+    reroute_026.width, reroute_026.height = 16.0, 100.0
+    reroute_027.width, reroute_027.height = 16.0, 100.0
+    reroute_004_1.width, reroute_004_1.height = 16.0, 100.0
+    switch.width, switch.height = 140.0, 100.0
+    group_input_2.width, group_input_2.height = 140.0, 100.0
+    mesh_boolean_002.width, mesh_boolean_002.height = 140.0, 100.0
     reroute_025.width, reroute_025.height = 16.0, 100.0
-    position_002_1.width, position_002_1.height = 140.0, 100.0
+    reroute_028.width, reroute_028.height = 16.0, 100.0
+    group_output_2.width, group_output_2.height = 140.0, 100.0
+    raycast_001.width, raycast_001.height = 150.0, 100.0
+    align_euler_to_vector_001.width, align_euler_to_vector_001.height = 140.0, 100.0
     vector_math_022.width, vector_math_022.height = 140.0, 100.0
-    sample_nearest_surface_003.width, sample_nearest_surface_003.height = 150.0, 100.0
+    vector_math_023.width, vector_math_023.height = 140.0, 100.0
     group_input_022.width, group_input_022.height = 140.0, 100.0
-    group_output_001.width, group_output_001.height = 140.0, 100.0
+    raycast.width, raycast.height = 150.0, 100.0
 
     # initialize assemblymodulehole links
     # group_input_001.peg -> object_info.Object
@@ -3236,23 +3303,23 @@ def assemblymodulehole_node_group():
     assemblymodulehole.links.new(object_info.outputs[3], attribute_statistic.inputs[0])
     # position.Position -> attribute_statistic.Attribute
     assemblymodulehole.links.new(position.outputs[0], attribute_statistic.inputs[3])
-    # position_001_1.Position -> sample_nearest_surface.Value
+    # position_001_1.Position -> sample_nearest_surface_002.Value
     assemblymodulehole.links.new(
-        position_001_1.outputs[0], sample_nearest_surface.inputs[3]
+        position_001_1.outputs[0], sample_nearest_surface_002.inputs[3]
     )
-    # object_info_001.Location -> sample_nearest_surface_001.Sample Position
+    # object_info_001.Location -> sample_nearest_surface.Sample Position
     assemblymodulehole.links.new(
-        object_info_001.outputs[0], sample_nearest_surface_001.inputs[6]
+        object_info_001.outputs[0], sample_nearest_surface.inputs[6]
     )
-    # normal_002.Normal -> sample_nearest_surface_001.Value
+    # normal_002.Normal -> sample_nearest_surface.Value
     assemblymodulehole.links.new(
-        normal_002.outputs[0], sample_nearest_surface_001.inputs[3]
+        normal_002.outputs[0], sample_nearest_surface.inputs[3]
     )
     # reroute.Output -> align_euler_to_vector.Vector
     assemblymodulehole.links.new(reroute.outputs[0], align_euler_to_vector.inputs[2])
-    # group_input_010.Geometry -> sample_nearest_surface.Mesh
+    # group_input_021.Geometry -> sample_nearest_surface_002.Mesh
     assemblymodulehole.links.new(
-        group_input_010.outputs[0], sample_nearest_surface.inputs[0]
+        group_input_021.outputs[0], sample_nearest_surface_002.inputs[0]
     )
     # align_euler_to_vector.Rotation -> transform_geometry.Rotation
     assemblymodulehole.links.new(
@@ -3296,24 +3363,24 @@ def assemblymodulehole_node_group():
     assemblymodulehole.links.new(random_value.outputs[1], math.inputs[0])
     # normal_005.Normal -> capture_attribute_004.Value
     assemblymodulehole.links.new(normal_005.outputs[0], capture_attribute_004.inputs[1])
-    # group_input_016.wall_include_bottom -> switch_002.Switch
-    assemblymodulehole.links.new(group_input_016.outputs[16], switch_002.inputs[1])
+    # group_input_015.wall_include_bottom -> switch_002.Switch
+    assemblymodulehole.links.new(group_input_015.outputs[16], switch_002.inputs[1])
     # mesh_boolean.Mesh -> mesh_boolean_001.Mesh 2
     assemblymodulehole.links.new(mesh_boolean.outputs[0], mesh_boolean_001.inputs[1])
     # switch_002.Output -> mesh_boolean.Mesh 1
     assemblymodulehole.links.new(switch_002.outputs[6], mesh_boolean.inputs[0])
-    # group_input_018.Geometry -> mesh_boolean_001.Mesh 2
-    assemblymodulehole.links.new(group_input_018.outputs[0], mesh_boolean_001.inputs[1])
-    # reroute_006.Output -> reroute_005.Input
-    assemblymodulehole.links.new(reroute_006.outputs[0], reroute_005.inputs[0])
-    # reroute_023.Output -> compare_001.B
-    assemblymodulehole.links.new(reroute_023.outputs[0], compare_001.inputs[5])
+    # group_input_017.Geometry -> mesh_boolean_001.Mesh 2
+    assemblymodulehole.links.new(group_input_017.outputs[0], mesh_boolean_001.inputs[1])
+    # reroute_006.Output -> reroute_005_1.Input
+    assemblymodulehole.links.new(reroute_006.outputs[0], reroute_005_1.inputs[0])
+    # reroute_019.Output -> compare_001.B
+    assemblymodulehole.links.new(reroute_019.outputs[0], compare_001.inputs[5])
     # capture_attribute_004.Attribute -> compare_001.A
     assemblymodulehole.links.new(
         capture_attribute_004.outputs[1], compare_001.inputs[4]
     )
-    # reroute_004.Output -> mesh_boolean_002.Mesh 2
-    assemblymodulehole.links.new(reroute_004.outputs[0], mesh_boolean_002.inputs[1])
+    # reroute_004_1.Output -> mesh_boolean_002.Mesh 2
+    assemblymodulehole.links.new(reroute_004_1.outputs[0], mesh_boolean_002.inputs[1])
     # reroute_002.Output -> reroute_003.Input
     assemblymodulehole.links.new(reroute_002.outputs[0], reroute_003.inputs[0])
     # reroute_001.Output -> reroute_002.Input
@@ -3328,20 +3395,20 @@ def assemblymodulehole_node_group():
     )
     # compare_003.Result -> extrude_mesh_001.Selection
     assemblymodulehole.links.new(compare_003.outputs[0], extrude_mesh_001.inputs[1])
-    # vector_math_003.Vector -> extrude_mesh_001.Offset
-    assemblymodulehole.links.new(vector_math_003.outputs[0], extrude_mesh_001.inputs[2])
+    # vector_math_020.Vector -> extrude_mesh_001.Offset
+    assemblymodulehole.links.new(vector_math_020.outputs[0], extrude_mesh_001.inputs[2])
     # transform_geometry_001.Geometry -> capture_attribute.Geometry
     assemblymodulehole.links.new(
         transform_geometry_001.outputs[0], capture_attribute.inputs[0]
     )
-    # reroute_016.Output -> reroute_007.Input
-    assemblymodulehole.links.new(reroute_016.outputs[0], reroute_007.inputs[0])
+    # reroute_020.Output -> reroute_007.Input
+    assemblymodulehole.links.new(reroute_020.outputs[0], reroute_007.inputs[0])
     # transform_geometry.Geometry -> reroute_011.Input
     assemblymodulehole.links.new(transform_geometry.outputs[0], reroute_011.inputs[0])
-    # reroute_005.Output -> reroute_023.Input
-    assemblymodulehole.links.new(reroute_005.outputs[0], reroute_023.inputs[0])
-    # set_position_1.Geometry -> reroute_004.Input
-    assemblymodulehole.links.new(set_position_1.outputs[0], reroute_004.inputs[0])
+    # reroute_005_1.Output -> reroute_019.Input
+    assemblymodulehole.links.new(reroute_005_1.outputs[0], reroute_019.inputs[0])
+    # set_position_1.Geometry -> reroute_004_1.Input
+    assemblymodulehole.links.new(set_position_1.outputs[0], reroute_004_1.inputs[0])
     # group_input_007.random_seed -> random_value_001.Seed
     assemblymodulehole.links.new(group_input_007.outputs[1], random_value_001.inputs[8])
     # integer_001.Integer -> random_value_001.ID
@@ -3352,35 +3419,35 @@ def assemblymodulehole_node_group():
     assemblymodulehole.links.new(group_input_006.outputs[5], random_value_001.inputs[1])
     # group_input_006.hole_position_offset_min -> random_value_001.Min
     assemblymodulehole.links.new(group_input_006.outputs[4], random_value_001.inputs[0])
-    # object_info_001.Location -> vector_math_013.Vector
-    assemblymodulehole.links.new(object_info_001.outputs[0], vector_math_013.inputs[0])
-    # sample_nearest_surface_001.Value -> group.input_z
-    assemblymodulehole.links.new(sample_nearest_surface_001.outputs[2], group.inputs[0])
+    # object_info_001.Location -> vector_math_012.Vector
+    assemblymodulehole.links.new(object_info_001.outputs[0], vector_math_012.inputs[0])
+    # sample_nearest_surface.Value -> group.input_z
+    assemblymodulehole.links.new(sample_nearest_surface.outputs[2], group.inputs[0])
     # random_value_001.Value -> separate_xyz_001.Vector
     assemblymodulehole.links.new(
         random_value_001.outputs[0], separate_xyz_001.inputs[0]
     )
     # separate_xyz_001.X -> combine_xyz_001.X
     assemblymodulehole.links.new(separate_xyz_001.outputs[0], combine_xyz_001.inputs[0])
-    # combine_xyz_001.Vector -> vector_math_011.Vector
-    assemblymodulehole.links.new(combine_xyz_001.outputs[0], vector_math_011.inputs[1])
-    # group.output_x -> vector_math_011.Vector
-    assemblymodulehole.links.new(group.outputs[0], vector_math_011.inputs[0])
-    # vector_math_011.Vector -> vector_math_010.Vector
-    assemblymodulehole.links.new(vector_math_011.outputs[0], vector_math_010.inputs[0])
-    # combine_xyz.Vector -> vector_math_012.Vector
-    assemblymodulehole.links.new(combine_xyz.outputs[0], vector_math_012.inputs[1])
+    # combine_xyz_001.Vector -> vector_math_010.Vector
+    assemblymodulehole.links.new(combine_xyz_001.outputs[0], vector_math_010.inputs[1])
+    # group.output_x -> vector_math_010.Vector
+    assemblymodulehole.links.new(group.outputs[0], vector_math_010.inputs[0])
+    # vector_math_010.Vector -> vector_math_009.Vector
+    assemblymodulehole.links.new(vector_math_010.outputs[0], vector_math_009.inputs[0])
+    # combine_xyz.Vector -> vector_math_011.Vector
+    assemblymodulehole.links.new(combine_xyz.outputs[0], vector_math_011.inputs[1])
     # separate_xyz_001.Y -> combine_xyz.Y
     assemblymodulehole.links.new(separate_xyz_001.outputs[1], combine_xyz.inputs[1])
-    # group.output_y -> vector_math_012.Vector
-    assemblymodulehole.links.new(group.outputs[1], vector_math_012.inputs[0])
-    # vector_math_012.Vector -> vector_math_010.Vector
-    assemblymodulehole.links.new(vector_math_012.outputs[0], vector_math_010.inputs[1])
-    # vector_math_010.Vector -> vector_math_013.Vector
-    assemblymodulehole.links.new(vector_math_010.outputs[0], vector_math_013.inputs[1])
-    # vector_math_013.Vector -> sample_nearest_surface.Sample Position
+    # group.output_y -> vector_math_011.Vector
+    assemblymodulehole.links.new(group.outputs[1], vector_math_011.inputs[0])
+    # vector_math_011.Vector -> vector_math_009.Vector
+    assemblymodulehole.links.new(vector_math_011.outputs[0], vector_math_009.inputs[1])
+    # vector_math_009.Vector -> vector_math_012.Vector
+    assemblymodulehole.links.new(vector_math_009.outputs[0], vector_math_012.inputs[1])
+    # vector_math_012.Vector -> sample_nearest_surface_002.Sample Position
     assemblymodulehole.links.new(
-        vector_math_013.outputs[0], sample_nearest_surface.inputs[6]
+        vector_math_012.outputs[0], sample_nearest_surface_002.inputs[6]
     )
     # group_input_008.random_seed -> random_value_002.Seed
     assemblymodulehole.links.new(group_input_008.outputs[1], random_value_002.inputs[8])
@@ -3390,63 +3457,63 @@ def assemblymodulehole_node_group():
     assemblymodulehole.links.new(group_input_009.outputs[6], random_value_002.inputs[0])
     # group_input_009.hole_orientation_offset_max -> random_value_002.Max
     assemblymodulehole.links.new(group_input_009.outputs[7], random_value_002.inputs[1])
-    # vector_math_013.Vector -> vector_rotate_001.Center
+    # vector_math_012.Vector -> vector_rotate_001.Center
     assemblymodulehole.links.new(
-        vector_math_013.outputs[0], vector_rotate_001.inputs[1]
+        vector_math_012.outputs[0], vector_rotate_001.inputs[1]
     )
-    # normal_006.Normal -> sample_nearest_surface_002.Value
+    # normal_006.Normal -> sample_nearest_surface_001.Value
     assemblymodulehole.links.new(
-        normal_006.outputs[0], sample_nearest_surface_002.inputs[3]
+        normal_006.outputs[0], sample_nearest_surface_001.inputs[3]
     )
-    # vector_math_009.Vector -> vector_rotate_001.Rotation
+    # vector_math_008.Vector -> vector_rotate_001.Rotation
     assemblymodulehole.links.new(
-        vector_math_009.outputs[0], vector_rotate_001.inputs[4]
+        vector_math_008.outputs[0], vector_rotate_001.inputs[4]
     )
-    # reroute_014.Output -> vector_math_009.Vector
-    assemblymodulehole.links.new(reroute_014.outputs[0], vector_math_009.inputs[0])
-    # random_value_002.Value -> vector_math_009.Vector
-    assemblymodulehole.links.new(random_value_002.outputs[0], vector_math_009.inputs[1])
+    # reroute_014.Output -> vector_math_008.Vector
+    assemblymodulehole.links.new(reroute_014.outputs[0], vector_math_008.inputs[0])
+    # random_value_002.Value -> vector_math_008.Vector
+    assemblymodulehole.links.new(random_value_002.outputs[0], vector_math_008.inputs[1])
     # object_info_001.Rotation -> reroute_014.Input
     assemblymodulehole.links.new(object_info_001.outputs[1], reroute_014.inputs[0])
-    # sample_nearest_surface_001.Value -> reroute_019.Input
-    assemblymodulehole.links.new(
-        sample_nearest_surface_001.outputs[2], reroute_019.inputs[0]
-    )
-    # reroute_018.Output -> reroute_016.Input
-    assemblymodulehole.links.new(reroute_018.outputs[0], reroute_016.inputs[0])
-    # vector_math_014.Vector -> reroute_017.Input
-    assemblymodulehole.links.new(vector_math_014.outputs[0], reroute_017.inputs[0])
     # sample_nearest_surface.Value -> reroute_015.Input
     assemblymodulehole.links.new(
         sample_nearest_surface.outputs[2], reroute_015.inputs[0]
     )
-    # group_input_011.Geometry -> sample_nearest_surface_001.Mesh
+    # reroute_021.Output -> reroute_020.Input
+    assemblymodulehole.links.new(reroute_021.outputs[0], reroute_020.inputs[0])
+    # vector_math_021.Vector -> reroute_023.Input
+    assemblymodulehole.links.new(vector_math_021.outputs[0], reroute_023.inputs[0])
+    # sample_nearest_surface_002.Value -> reroute_022.Input
     assemblymodulehole.links.new(
-        group_input_011.outputs[0], sample_nearest_surface_001.inputs[0]
+        sample_nearest_surface_002.outputs[2], reroute_022.inputs[0]
     )
-    # vector_rotate_001.Vector -> reroute_018.Input
-    assemblymodulehole.links.new(vector_rotate_001.outputs[0], reroute_018.inputs[0])
-    # reroute_017.Output -> reroute.Input
-    assemblymodulehole.links.new(reroute_017.outputs[0], reroute.inputs[0])
-    # reroute_015.Output -> reroute_001.Input
-    assemblymodulehole.links.new(reroute_015.outputs[0], reroute_001.inputs[0])
+    # group_input_010.Geometry -> sample_nearest_surface.Mesh
+    assemblymodulehole.links.new(
+        group_input_010.outputs[0], sample_nearest_surface.inputs[0]
+    )
+    # vector_rotate_001.Vector -> reroute_021.Input
+    assemblymodulehole.links.new(vector_rotate_001.outputs[0], reroute_021.inputs[0])
+    # reroute_023.Output -> reroute.Input
+    assemblymodulehole.links.new(reroute_023.outputs[0], reroute.inputs[0])
+    # reroute_022.Output -> reroute_001.Input
+    assemblymodulehole.links.new(reroute_022.outputs[0], reroute_001.inputs[0])
     # reroute_001.Output -> vector_math_001.Vector
     assemblymodulehole.links.new(reroute_001.outputs[0], vector_math_001.inputs[1])
     # reroute.Output -> reroute_008.Input
     assemblymodulehole.links.new(reroute.outputs[0], reroute_008.inputs[0])
-    # reroute_008.Output -> vector_math_003.Vector
-    assemblymodulehole.links.new(reroute_008.outputs[0], vector_math_003.inputs[0])
-    # group_input_017.Geometry -> sample_nearest_surface_002.Mesh
+    # reroute_008.Output -> vector_math_020.Vector
+    assemblymodulehole.links.new(reroute_008.outputs[0], vector_math_020.inputs[0])
+    # group_input_016.Geometry -> sample_nearest_surface_001.Mesh
     assemblymodulehole.links.new(
-        group_input_017.outputs[0], sample_nearest_surface_002.inputs[0]
+        group_input_016.outputs[0], sample_nearest_surface_001.inputs[0]
     )
     # capture_attribute_005.Geometry -> delete_geometry.Geometry
     assemblymodulehole.links.new(
         capture_attribute_005.outputs[0], delete_geometry.inputs[0]
     )
-    # sample_nearest_surface_002.Value -> compare_002.B
+    # sample_nearest_surface_001.Value -> compare_002.B
     assemblymodulehole.links.new(
-        sample_nearest_surface_002.outputs[2], compare_002.inputs[5]
+        sample_nearest_surface_001.outputs[2], compare_002.inputs[5]
     )
     # capture_attribute_005.Attribute -> compare_002.A
     assemblymodulehole.links.new(
@@ -3456,26 +3523,26 @@ def assemblymodulehole_node_group():
     assemblymodulehole.links.new(compare_002.outputs[0], delete_geometry.inputs[1])
     # delete_geometry.Geometry -> mesh_boolean.Mesh 2
     assemblymodulehole.links.new(delete_geometry.outputs[0], mesh_boolean.inputs[1])
-    # group_input_017.Geometry -> capture_attribute_005.Geometry
+    # group_input_016.Geometry -> capture_attribute_005.Geometry
     assemblymodulehole.links.new(
-        group_input_017.outputs[0], capture_attribute_005.inputs[0]
+        group_input_016.outputs[0], capture_attribute_005.inputs[0]
     )
     # normal_006.Normal -> capture_attribute_005.Value
     assemblymodulehole.links.new(normal_006.outputs[0], capture_attribute_005.inputs[1])
-    # reroute_018.Output -> vector_math_014.Vector
-    assemblymodulehole.links.new(reroute_018.outputs[0], vector_math_014.inputs[0])
-    # reroute_019.Output -> vector_rotate_001.Vector
-    assemblymodulehole.links.new(reroute_019.outputs[0], vector_rotate_001.inputs[0])
-    # reroute_003.Output -> sample_nearest_surface_002.Sample Position
+    # reroute_021.Output -> vector_math_021.Vector
+    assemblymodulehole.links.new(reroute_021.outputs[0], vector_math_021.inputs[0])
+    # reroute_015.Output -> vector_rotate_001.Vector
+    assemblymodulehole.links.new(reroute_015.outputs[0], vector_rotate_001.inputs[0])
+    # reroute_003.Output -> sample_nearest_surface_001.Sample Position
     assemblymodulehole.links.new(
-        reroute_003.outputs[0], sample_nearest_surface_002.inputs[6]
+        reroute_003.outputs[0], sample_nearest_surface_001.inputs[6]
     )
     # reroute_007.Output -> reroute_006.Input
     assemblymodulehole.links.new(reroute_007.outputs[0], reroute_006.inputs[0])
-    # vector_math_005.Vector -> set_position_1.Offset
-    assemblymodulehole.links.new(vector_math_005.outputs[0], set_position_1.inputs[3])
-    # math_001.Value -> vector_math_005.Scale
-    assemblymodulehole.links.new(math_001.outputs[0], vector_math_005.inputs[3])
+    # vector_math_004.Vector -> set_position_1.Offset
+    assemblymodulehole.links.new(vector_math_004.outputs[0], set_position_1.inputs[3])
+    # math_001.Value -> vector_math_004.Scale
+    assemblymodulehole.links.new(math_001.outputs[0], vector_math_004.inputs[3])
     # group_input_004.hole_size_tolerance -> math_001.Value
     assemblymodulehole.links.new(group_input_004.outputs[12], math_001.inputs[0])
     # normal_001.Normal -> capture_attribute_001.Value
@@ -3496,31 +3563,31 @@ def assemblymodulehole_node_group():
     assemblymodulehole.links.new(mesh_boolean_001.outputs[0], switch.inputs[15])
     # switch.Output -> mesh_boolean_002.Mesh 1
     assemblymodulehole.links.new(switch.outputs[6], mesh_boolean_002.inputs[0])
-    # group_input.Geometry -> switch.False
-    assemblymodulehole.links.new(group_input.outputs[0], switch.inputs[14])
-    # group_input.wall_enable -> switch.Switch
-    assemblymodulehole.links.new(group_input.outputs[13], switch.inputs[1])
-    # vector_math_016.Vector -> set_position_001.Offset
-    assemblymodulehole.links.new(vector_math_016.outputs[0], set_position_001.inputs[3])
+    # group_input_2.Geometry -> switch.False
+    assemblymodulehole.links.new(group_input_2.outputs[0], switch.inputs[14])
+    # group_input_2.wall_enable -> switch.Switch
+    assemblymodulehole.links.new(group_input_2.outputs[13], switch.inputs[1])
+    # vector_math_014.Vector -> set_position_001.Offset
+    assemblymodulehole.links.new(vector_math_014.outputs[0], set_position_001.inputs[3])
     # normal_004.Normal -> capture_attribute_003.Value
     assemblymodulehole.links.new(normal_004.outputs[0], capture_attribute_003.inputs[2])
     # normal_004.Normal -> capture_attribute_003.Value
     assemblymodulehole.links.new(normal_004.outputs[0], capture_attribute_003.inputs[1])
-    # reroute_020.Output -> set_position_001.Geometry
-    assemblymodulehole.links.new(reroute_020.outputs[0], set_position_001.inputs[0])
-    # vector_math_017.Vector -> vector_math_016.Vector
-    assemblymodulehole.links.new(vector_math_017.outputs[0], vector_math_016.inputs[0])
-    # group_input_015.wall_thickness -> math_002.Value
-    assemblymodulehole.links.new(group_input_015.outputs[15], math_002.inputs[1])
-    # math_002.Value -> vector_math_016.Scale
-    assemblymodulehole.links.new(math_002.outputs[0], vector_math_016.inputs[3])
+    # reroute_016.Output -> set_position_001.Geometry
+    assemblymodulehole.links.new(reroute_016.outputs[0], set_position_001.inputs[0])
+    # vector_math_015.Vector -> vector_math_014.Vector
+    assemblymodulehole.links.new(vector_math_015.outputs[0], vector_math_014.inputs[0])
+    # group_input_014.wall_thickness -> math_002.Value
+    assemblymodulehole.links.new(group_input_014.outputs[15], math_002.inputs[1])
+    # math_002.Value -> vector_math_014.Scale
+    assemblymodulehole.links.new(math_002.outputs[0], vector_math_014.inputs[3])
     # set_position_001.Geometry -> capture_attribute_004.Geometry
     assemblymodulehole.links.new(
         set_position_001.outputs[0], capture_attribute_004.inputs[0]
     )
-    # capture_attribute_003.Geometry -> reroute_020.Input
+    # capture_attribute_003.Geometry -> reroute_016.Input
     assemblymodulehole.links.new(
-        capture_attribute_003.outputs[0], reroute_020.inputs[0]
+        capture_attribute_003.outputs[0], reroute_016.inputs[0]
     )
     # capture_attribute_001.Geometry -> reroute_012.Input
     assemblymodulehole.links.new(
@@ -3536,44 +3603,44 @@ def assemblymodulehole_node_group():
     )
     # set_position_002.Geometry -> switch_002.True
     assemblymodulehole.links.new(set_position_002.outputs[0], switch_002.inputs[15])
-    # reroute_010.Output -> vector_math_003.Scale
-    assemblymodulehole.links.new(reroute_010.outputs[0], vector_math_003.inputs[3])
-    # reroute_021.Output -> vector_math_020.Vector
-    assemblymodulehole.links.new(reroute_021.outputs[0], vector_math_020.inputs[1])
-    # capture_attribute_003.Attribute -> vector_math_020.Vector
-    assemblymodulehole.links.new(
-        capture_attribute_003.outputs[1], vector_math_020.inputs[0]
-    )
+    # reroute_010.Output -> vector_math_020.Scale
+    assemblymodulehole.links.new(reroute_010.outputs[0], vector_math_020.inputs[3])
+    # reroute_017.Output -> vector_math_018.Vector
+    assemblymodulehole.links.new(reroute_017.outputs[0], vector_math_018.inputs[1])
     # capture_attribute_003.Attribute -> vector_math_018.Vector
     assemblymodulehole.links.new(
         capture_attribute_003.outputs[1], vector_math_018.inputs[0]
     )
-    # vector_math_018.Vector -> vector_math_017.Vector
-    assemblymodulehole.links.new(vector_math_018.outputs[0], vector_math_017.inputs[0])
-    # reroute_021.Output -> vector_math_019.Vector
-    assemblymodulehole.links.new(reroute_021.outputs[0], vector_math_019.inputs[0])
-    # vector_math_019.Vector -> vector_math_018.Vector
-    assemblymodulehole.links.new(vector_math_019.outputs[0], vector_math_018.inputs[1])
-    # vector_math_020.Value -> vector_math_019.Scale
-    assemblymodulehole.links.new(vector_math_020.outputs[1], vector_math_019.inputs[3])
-    # vector_math_007.Vector -> vector_math_004.Vector
-    assemblymodulehole.links.new(vector_math_007.outputs[0], vector_math_004.inputs[0])
-    # vector_math_008.Vector -> vector_math_007.Vector
-    assemblymodulehole.links.new(vector_math_008.outputs[0], vector_math_007.inputs[1])
-    # vector_math_006.Value -> vector_math_008.Scale
-    assemblymodulehole.links.new(vector_math_006.outputs[1], vector_math_008.inputs[3])
-    # vector_math_004.Vector -> vector_math_005.Vector
-    assemblymodulehole.links.new(vector_math_004.outputs[0], vector_math_005.inputs[0])
-    # capture_attribute_001.Attribute -> vector_math_006.Vector
+    # capture_attribute_003.Attribute -> vector_math_016.Vector
     assemblymodulehole.links.new(
-        capture_attribute_001.outputs[1], vector_math_006.inputs[0]
+        capture_attribute_003.outputs[1], vector_math_016.inputs[0]
     )
-    # reroute_013.Output -> vector_math_006.Vector
-    assemblymodulehole.links.new(reroute_013.outputs[0], vector_math_006.inputs[1])
-    # reroute_013.Output -> vector_math_008.Vector
-    assemblymodulehole.links.new(reroute_013.outputs[0], vector_math_008.inputs[0])
-    # reroute_006.Output -> reroute_021.Input
-    assemblymodulehole.links.new(reroute_006.outputs[0], reroute_021.inputs[0])
+    # vector_math_016.Vector -> vector_math_015.Vector
+    assemblymodulehole.links.new(vector_math_016.outputs[0], vector_math_015.inputs[0])
+    # reroute_017.Output -> vector_math_017.Vector
+    assemblymodulehole.links.new(reroute_017.outputs[0], vector_math_017.inputs[0])
+    # vector_math_017.Vector -> vector_math_016.Vector
+    assemblymodulehole.links.new(vector_math_017.outputs[0], vector_math_016.inputs[1])
+    # vector_math_018.Value -> vector_math_017.Scale
+    assemblymodulehole.links.new(vector_math_018.outputs[1], vector_math_017.inputs[3])
+    # vector_math_006.Vector -> vector_math_003.Vector
+    assemblymodulehole.links.new(vector_math_006.outputs[0], vector_math_003.inputs[0])
+    # vector_math_007.Vector -> vector_math_006.Vector
+    assemblymodulehole.links.new(vector_math_007.outputs[0], vector_math_006.inputs[1])
+    # vector_math_005.Value -> vector_math_007.Scale
+    assemblymodulehole.links.new(vector_math_005.outputs[1], vector_math_007.inputs[3])
+    # vector_math_003.Vector -> vector_math_004.Vector
+    assemblymodulehole.links.new(vector_math_003.outputs[0], vector_math_004.inputs[0])
+    # capture_attribute_001.Attribute -> vector_math_005.Vector
+    assemblymodulehole.links.new(
+        capture_attribute_001.outputs[1], vector_math_005.inputs[0]
+    )
+    # reroute_013.Output -> vector_math_005.Vector
+    assemblymodulehole.links.new(reroute_013.outputs[0], vector_math_005.inputs[1])
+    # reroute_013.Output -> vector_math_007.Vector
+    assemblymodulehole.links.new(reroute_013.outputs[0], vector_math_007.inputs[0])
+    # reroute_006.Output -> reroute_017.Input
+    assemblymodulehole.links.new(reroute_006.outputs[0], reroute_017.inputs[0])
     # reroute_006.Output -> reroute_013.Input
     assemblymodulehole.links.new(reroute_006.outputs[0], reroute_013.inputs[0])
     # math_001.Value -> math_002.Value
@@ -3610,9 +3677,9 @@ def assemblymodulehole_node_group():
     assemblymodulehole.links.new(
         attribute_statistic_001.outputs[1], set_shade_smooth.inputs[2]
     )
-    # capture_attribute_001.Attribute -> vector_math_007.Vector
+    # capture_attribute_001.Attribute -> vector_math_006.Vector
     assemblymodulehole.links.new(
-        capture_attribute_001.outputs[1], vector_math_007.inputs[0]
+        capture_attribute_001.outputs[1], vector_math_006.inputs[0]
     )
     # normal_003.Normal -> capture_attribute_002.Value
     assemblymodulehole.links.new(normal_003.outputs[0], capture_attribute_002.inputs[1])
@@ -3624,12 +3691,12 @@ def assemblymodulehole_node_group():
     )
     # compare.Result -> extrude_mesh.Selection
     assemblymodulehole.links.new(compare.outputs[0], extrude_mesh.inputs[1])
-    # vector_math_015.Vector -> extrude_mesh.Offset
-    assemblymodulehole.links.new(vector_math_015.outputs[0], extrude_mesh.inputs[2])
-    # reroute_008.Output -> vector_math_015.Vector
-    assemblymodulehole.links.new(reroute_008.outputs[0], vector_math_015.inputs[0])
-    # reroute_010.Output -> vector_math_015.Scale
-    assemblymodulehole.links.new(reroute_010.outputs[0], vector_math_015.inputs[3])
+    # vector_math_013.Vector -> extrude_mesh.Offset
+    assemblymodulehole.links.new(vector_math_013.outputs[0], extrude_mesh.inputs[2])
+    # reroute_008.Output -> vector_math_013.Vector
+    assemblymodulehole.links.new(reroute_008.outputs[0], vector_math_013.inputs[0])
+    # reroute_010.Output -> vector_math_013.Scale
+    assemblymodulehole.links.new(reroute_010.outputs[0], vector_math_013.inputs[3])
     # transform_geometry_002.Geometry -> capture_attribute_002.Geometry
     assemblymodulehole.links.new(
         transform_geometry_002.outputs[0], capture_attribute_002.inputs[0]
@@ -3638,32 +3705,32 @@ def assemblymodulehole_node_group():
     assemblymodulehole.links.new(set_shade_smooth.outputs[0], switch_001.inputs[14])
     # switch_001.Output -> capture_attribute_003.Geometry
     assemblymodulehole.links.new(switch_001.outputs[6], capture_attribute_003.inputs[0])
-    # group_input_014.wall_remove_inner_holes -> switch_001.Switch
-    assemblymodulehole.links.new(group_input_014.outputs[14], switch_001.inputs[1])
-    # reroute_022.Output -> compare_003.B
-    assemblymodulehole.links.new(reroute_022.outputs[0], compare_003.inputs[5])
+    # group_input_013.wall_remove_inner_holes -> switch_001.Switch
+    assemblymodulehole.links.new(group_input_013.outputs[14], switch_001.inputs[1])
+    # reroute_018.Output -> compare_003.B
+    assemblymodulehole.links.new(reroute_018.outputs[0], compare_003.inputs[5])
     # reroute_008.Output -> compare.B
     assemblymodulehole.links.new(reroute_008.outputs[0], compare.inputs[5])
     # extrude_mesh.Mesh -> switch_001.True
     assemblymodulehole.links.new(extrude_mesh.outputs[0], switch_001.inputs[15])
-    # group_input_012.random_seed -> random_value_003.Seed
-    assemblymodulehole.links.new(group_input_012.outputs[1], random_value_003.inputs[8])
+    # group_input_011.random_seed -> random_value_003.Seed
+    assemblymodulehole.links.new(group_input_011.outputs[1], random_value_003.inputs[8])
     # integer_003.Integer -> random_value_003.ID
     assemblymodulehole.links.new(integer_003.outputs[0], random_value_003.inputs[7])
     # random_value_003.Value -> combine_xyz_002.Z
     assemblymodulehole.links.new(random_value_003.outputs[1], combine_xyz_002.inputs[2])
-    # combine_xyz_002.Vector -> transform_geometry_004.Rotation
+    # reroute_027.Output -> transform_geometry_004.Rotation
     assemblymodulehole.links.new(
-        combine_xyz_002.outputs[0], transform_geometry_004.inputs[2]
+        reroute_027.outputs[0], transform_geometry_004.inputs[2]
     )
-    # group_input_019.peg -> object_info_002.Object
-    assemblymodulehole.links.new(group_input_019.outputs[2], object_info_002.inputs[0])
+    # group_input_018.peg -> object_info_002.Object
+    assemblymodulehole.links.new(group_input_018.outputs[2], object_info_002.inputs[0])
     # group_001.Geometry -> transform_geometry_004.Geometry
     assemblymodulehole.links.new(group_001.outputs[0], transform_geometry_004.inputs[0])
-    # group_input_013.hole_insertion_angle_min -> random_value_003.Min
-    assemblymodulehole.links.new(group_input_013.outputs[8], random_value_003.inputs[2])
-    # group_input_013.hole_insertion_angle_max -> random_value_003.Max
-    assemblymodulehole.links.new(group_input_013.outputs[9], random_value_003.inputs[3])
+    # group_input_012.hole_insertion_angle_min -> random_value_003.Min
+    assemblymodulehole.links.new(group_input_012.outputs[8], random_value_003.inputs[2])
+    # group_input_012.hole_insertion_angle_max -> random_value_003.Max
+    assemblymodulehole.links.new(group_input_012.outputs[9], random_value_003.inputs[3])
     # transform_geometry_004.Geometry -> transform_geometry.Geometry
     assemblymodulehole.links.new(
         transform_geometry_004.outputs[0], transform_geometry.inputs[0]
@@ -3674,8 +3741,8 @@ def assemblymodulehole_node_group():
     )
     # object_info_002.Geometry -> group_001.Geometry
     assemblymodulehole.links.new(object_info_002.outputs[3], group_001.inputs[0])
-    # group_input_020.peg -> object_info_003.Object
-    assemblymodulehole.links.new(group_input_020.outputs[2], object_info_003.inputs[0])
+    # group_input_019.peg -> object_info_003.Object
+    assemblymodulehole.links.new(group_input_019.outputs[2], object_info_003.inputs[0])
     # object_info_003.Geometry -> attribute_statistic_001.Geometry
     assemblymodulehole.links.new(
         object_info_003.outputs[3], attribute_statistic_001.inputs[0]
@@ -3686,24 +3753,24 @@ def assemblymodulehole_node_group():
     assemblymodulehole.links.new(compare_003.outputs[0], boolean_math.inputs[1])
     # compare_004.Result -> boolean_math.Boolean
     assemblymodulehole.links.new(compare_004.outputs[0], boolean_math.inputs[0])
-    # reroute_008.Output -> reroute_022.Input
-    assemblymodulehole.links.new(reroute_008.outputs[0], reroute_022.inputs[0])
-    # reroute_022.Output -> compare_004.B
-    assemblymodulehole.links.new(reroute_022.outputs[0], compare_004.inputs[5])
+    # reroute_008.Output -> reroute_018.Input
+    assemblymodulehole.links.new(reroute_008.outputs[0], reroute_018.inputs[0])
+    # reroute_018.Output -> compare_004.B
+    assemblymodulehole.links.new(reroute_018.outputs[0], compare_004.inputs[5])
     # capture_attribute_004.Geometry -> set_position_002.Geometry
     assemblymodulehole.links.new(
         capture_attribute_004.outputs[0], set_position_002.inputs[0]
     )
     # compare_001.Result -> set_position_002.Selection
     assemblymodulehole.links.new(compare_001.outputs[0], set_position_002.inputs[1])
-    # group_input_021.wall_thickness -> math_003.Value
-    assemblymodulehole.links.new(group_input_021.outputs[15], math_003.inputs[0])
-    # math_003.Value -> vector_math_021.Scale
-    assemblymodulehole.links.new(math_003.outputs[0], vector_math_021.inputs[3])
-    # reroute_023.Output -> vector_math_021.Vector
-    assemblymodulehole.links.new(reroute_023.outputs[0], vector_math_021.inputs[0])
-    # vector_math_021.Vector -> set_position_002.Offset
-    assemblymodulehole.links.new(vector_math_021.outputs[0], set_position_002.inputs[3])
+    # group_input_020.wall_thickness -> math_003.Value
+    assemblymodulehole.links.new(group_input_020.outputs[15], math_003.inputs[0])
+    # math_003.Value -> vector_math_019.Scale
+    assemblymodulehole.links.new(math_003.outputs[0], vector_math_019.inputs[3])
+    # reroute_019.Output -> vector_math_019.Vector
+    assemblymodulehole.links.new(reroute_019.outputs[0], vector_math_019.inputs[0])
+    # vector_math_019.Vector -> set_position_002.Offset
+    assemblymodulehole.links.new(vector_math_019.outputs[0], set_position_002.inputs[3])
     # boolean_math.Boolean -> boolean_math_001.Boolean
     assemblymodulehole.links.new(boolean_math.outputs[0], boolean_math_001.inputs[0])
     # extrude_mesh_001.Side -> boolean_math_001.Boolean
@@ -3714,36 +3781,54 @@ def assemblymodulehole_node_group():
     assemblymodulehole.links.new(
         boolean_math_001.outputs[0], set_shade_smooth.inputs[1]
     )
-    # position_002_1.Position -> sample_nearest_surface_003.Value
-    assemblymodulehole.links.new(
-        position_002_1.outputs[0], sample_nearest_surface_003.inputs[3]
-    )
-    # group_input_022.Geometry -> sample_nearest_surface_003.Mesh
-    assemblymodulehole.links.new(
-        group_input_022.outputs[0], sample_nearest_surface_003.inputs[0]
-    )
-    # vector_math_022.Vector -> sample_nearest_surface_003.Sample Position
-    assemblymodulehole.links.new(
-        vector_math_022.outputs[0], sample_nearest_surface_003.inputs[6]
-    )
-    # reroute_015.Output -> vector_math_022.Vector
-    assemblymodulehole.links.new(reroute_015.outputs[0], vector_math_022.inputs[0])
-    # reroute_017.Output -> vector_math_022.Vector
-    assemblymodulehole.links.new(reroute_017.outputs[0], vector_math_022.inputs[1])
+    # reroute_026.Output -> vector_math_022.Vector
+    assemblymodulehole.links.new(reroute_026.outputs[0], vector_math_022.inputs[1])
     # vector_math_002.Vector -> reroute_024.Input
     assemblymodulehole.links.new(vector_math_002.outputs[0], reroute_024.inputs[0])
-    # sample_nearest_surface_003.Value -> group_output_001.hole_position
-    assemblymodulehole.links.new(
-        sample_nearest_surface_003.outputs[2], group_output_001.inputs[1]
-    )
-    # reroute_025.Output -> group_output_001.bottom_position
-    assemblymodulehole.links.new(reroute_025.outputs[0], group_output_001.inputs[2])
     # reroute_024.Output -> reroute_025.Input
     assemblymodulehole.links.new(reroute_024.outputs[0], reroute_025.inputs[0])
-    # mesh_boolean_002.Mesh -> group_output_001.Geometry
+    # mesh_boolean_002.Mesh -> group_output_2.Geometry
+    assemblymodulehole.links.new(mesh_boolean_002.outputs[0], group_output_2.inputs[0])
+    # reroute_022.Output -> vector_math_022.Vector
+    assemblymodulehole.links.new(reroute_022.outputs[0], vector_math_022.inputs[0])
+    # reroute_023.Output -> reroute_026.Input
+    assemblymodulehole.links.new(reroute_023.outputs[0], reroute_026.inputs[0])
+    # group_input_022.Geometry -> raycast.Target Geometry
+    assemblymodulehole.links.new(group_input_022.outputs[0], raycast.inputs[0])
+    # reroute_026.Output -> vector_math_023.Vector
+    assemblymodulehole.links.new(reroute_026.outputs[0], vector_math_023.inputs[0])
+    # vector_math_023.Vector -> raycast.Ray Direction
+    assemblymodulehole.links.new(vector_math_023.outputs[0], raycast.inputs[7])
+    # vector_math_022.Vector -> raycast.Source Position
+    assemblymodulehole.links.new(vector_math_022.outputs[0], raycast.inputs[6])
+    # raycast.Hit Position -> group_output_2.entrance_position
+    assemblymodulehole.links.new(raycast.outputs[1], group_output_2.inputs[1])
+    # combine_xyz_002.Vector -> reroute_027.Input
+    assemblymodulehole.links.new(combine_xyz_002.outputs[0], reroute_027.inputs[0])
+    # reroute_027.Output -> reroute_028.Input
+    assemblymodulehole.links.new(reroute_027.outputs[0], reroute_028.inputs[0])
+    # mesh_boolean_002.Mesh -> raycast_001.Target Geometry
+    assemblymodulehole.links.new(mesh_boolean_002.outputs[0], raycast_001.inputs[0])
+    # reroute_025.Output -> raycast_001.Ray Direction
+    assemblymodulehole.links.new(reroute_025.outputs[0], raycast_001.inputs[7])
+    # raycast.Hit Position -> raycast_001.Source Position
+    assemblymodulehole.links.new(raycast.outputs[1], raycast_001.inputs[6])
+    # raycast_001.Hit Normal -> align_euler_to_vector_001.Vector
     assemblymodulehole.links.new(
-        mesh_boolean_002.outputs[0], group_output_001.inputs[0]
+        raycast_001.outputs[2], align_euler_to_vector_001.inputs[2]
     )
+    # reroute_028.Output -> align_euler_to_vector_001.Rotation
+    assemblymodulehole.links.new(
+        reroute_028.outputs[0], align_euler_to_vector_001.inputs[0]
+    )
+    # reroute_028.Output -> group_output_2.entrance_orientation
+    assemblymodulehole.links.new(reroute_028.outputs[0], group_output_2.inputs[2])
+    # align_euler_to_vector_001.Rotation -> group_output_2.bottom_orientation
+    assemblymodulehole.links.new(
+        align_euler_to_vector_001.outputs[0], group_output_2.inputs[4]
+    )
+    # raycast_001.Hit Position -> group_output_2.bottom_position
+    assemblymodulehole.links.new(raycast_001.outputs[1], group_output_2.inputs[3])
     return assemblymodulehole
 
 

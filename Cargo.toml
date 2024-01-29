@@ -55,6 +55,8 @@ pyo3 = { version = "0.20", features = ["abi3-py310", "auto-initialize"] }
 pyo3_bindgen = { version = "0.2" }
 rand = { version = "0.8" }
 # rayon = { version = "1.5" }
+nalgebra = { version = "0.32" }
+
 
 # anyhow = { version = "1.0" }
 # bevy = { version = "0.11" }
@@ -80,7 +82,6 @@ rand = { version = "0.8" }
 # itertools = { version = "0.11" }
 # moveit = { version = "0.6" }
 # mujoco-rust = { version = "0.0.6" }
-# nalgebra = { version = "0.32" }
 # num-traits = { version = "0.2" }
 # once_cell = { version = "1.18.0" }
 # proc-macro2 = { version = "1" }
