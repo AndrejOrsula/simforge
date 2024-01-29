@@ -253,6 +253,7 @@ checksum = "ed570934406eb16438a4e976b1b4500774099c13b8cb96eec99f620f05090ddf"
 [[package]]
 name = "blr"
 version = "0.1.0"
+source = "git+https://github.com/AndrejOrsula/blr.git?branch=dev#898ba951336fe9974817f37828c1ef5f2ab0ea54"
 dependencies = [
  "builder_derive_more",
  "ctor",
@@ -614,7 +615,7 @@ name = "dreamerv3_sys"
 version = "0.1.0"
 dependencies = [
  "pyo3",
- "pyo3_bindgen",
+ "pyo3_bindgen 0.2.0",
 ]
 
 [[package]]
@@ -762,23 +763,20 @@ checksum = "d2fabcfbdc87f4758337ca535fb41a6d701b65693ce38287d856d1674551ec9b"
 [[package]]
 name = "gymnasium"
 version = "0.0.1"
+source = "git+https://github.com/AndrejOrsula/gymnasium_rs.git?branch=dev#2844ef1e2758df6a1f0df96fd818820e7a2169dd"
 dependencies = [
  "gymnasium_sys",
- "itertools 0.12.0",
- "ndarray",
- "num-traits",
- "numpy",
  "pyo3",
- "rand",
  "thiserror",
 ]
 
 [[package]]
 name = "gymnasium_sys"
 version = "0.0.1"
+source = "git+https://github.com/AndrejOrsula/gymnasium_rs.git?branch=dev#2844ef1e2758df6a1f0df96fd818820e7a2169dd"
 dependencies = [
  "pyo3",
- "pyo3_bindgen",
+ "pyo3_bindgen 0.1.1",
 ]
 
 [[package]]
@@ -987,6 +985,7 @@ checksum = "8f518f335dce6725a761382244631d86cf0ccb2863413590b31338feb467f9c3"
 [[package]]
 name = "isaac_sim"
 version = "0.1.0"
+source = "git+https://github.com/AndrejOrsula/isaac_sim_rs.git?branch=dev#e69b0d5561f6b5da381b126fef7f15fdbb7bbd46"
 dependencies = [
  "autocxx",
  "builder_derive_more",
@@ -1246,19 +1245,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ndarray"
-version = "0.15.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "adb12d4e967ec485a5f71c6311fe28158e9d6f4bc4a447b474184d0f91a8fa32"
-dependencies = [
- "matrixmultiply",
- "num-complex",
- "num-integer",
- "num-traits",
- "rawpointer",
-]
-
-[[package]]
 name = "nom"
 version = "7.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1328,21 +1314,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "numpy"
-version = "0.20.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bef41cbb417ea83b30525259e30ccef6af39b31c240bda578889494c5392d331"
-dependencies = [
- "libc",
- "ndarray",
- "num-complex",
- "num-integer",
- "num-traits",
- "pyo3",
- "rustc-hash",
-]
-
-[[package]]
 name = "object"
 version = "0.32.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1354,6 +1325,7 @@ dependencies = [
 [[package]]
 name = "omniverse"
 version = "0.1.1"
+source = "git+https://github.com/AndrejOrsula/omniverse_rs.git?branch=dev#281239417e4e9db3ff833aaa97a7e0dbe25a2c70"
 dependencies = [
  "ctor",
  "omniverse_sys",
@@ -1364,6 +1336,7 @@ dependencies = [
 [[package]]
 name = "omniverse_sys"
 version = "0.1.1"
+source = "git+https://github.com/AndrejOrsula/omniverse_rs.git?branch=dev#281239417e4e9db3ff833aaa97a7e0dbe25a2c70"
 dependencies = [
  "anyhow",
  "autocxx",
@@ -1555,6 +1528,7 @@ dependencies = [
 [[package]]
 name = "pxr"
 version = "0.1.2"
+source = "git+https://github.com/AndrejOrsula/pxr_rs.git?branch=dev#848d36c633c1f4e4bf2cdb3580ddfeb247c5acf7"
 dependencies = [
  "pxr_sys",
  "thiserror",
@@ -1563,6 +1537,7 @@ dependencies = [
 [[package]]
 name = "pxr_build"
 version = "0.1.2"
+source = "git+https://github.com/AndrejOrsula/pxr_rs.git?branch=dev#848d36c633c1f4e4bf2cdb3580ddfeb247c5acf7"
 dependencies = [
  "regex",
  "which 5.0.0",
@@ -1571,6 +1546,7 @@ dependencies = [
 [[package]]
 name = "pxr_sys"
 version = "0.1.2"
+source = "git+https://github.com/AndrejOrsula/pxr_rs.git?branch=dev#848d36c633c1f4e4bf2cdb3580ddfeb247c5acf7"
 dependencies = [
  "autocxx",
  "autocxx-build",
@@ -1648,15 +1624,41 @@ dependencies = [
 
 [[package]]
 name = "pyo3_bindgen"
-version = "0.2.0"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e5e9515b0b5f9311c13d58305325966fccc9106e95ba3ecb2dae2adbe154a692"
 dependencies = [
- "pyo3_bindgen_engine",
- "pyo3_bindgen_macros",
+ "pyo3_bindgen_engine 0.1.1",
+ "pyo3_bindgen_macros 0.1.1",
+]
+
+[[package]]
+name = "pyo3_bindgen"
+version = "0.2.0"
+source = "git+https://github.com/AndrejOrsula/pyo3_bindgen.git?branch=dev#e4e063e5c6093e1027f5ffa5faf8de0e0164a65f"
+dependencies = [
+ "pyo3_bindgen_engine 0.2.0",
+ "pyo3_bindgen_macros 0.2.0",
+]
+
+[[package]]
+name = "pyo3_bindgen_engine"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93ecdb52eb0fc71e80d6a8a059c1872dd30861480b34f67cf1ccc382a1ad019d"
+dependencies = [
+ "itertools 0.12.0",
+ "proc-macro2",
+ "pyo3",
+ "pyo3-build-config",
+ "quote",
+ "syn 2.0.48",
 ]
 
 [[package]]
 name = "pyo3_bindgen_engine"
 version = "0.2.0"
+source = "git+https://github.com/AndrejOrsula/pyo3_bindgen.git?branch=dev#e4e063e5c6093e1027f5ffa5faf8de0e0164a65f"
 dependencies = [
  "itertools 0.12.0",
  "proc-macro2",
@@ -1668,10 +1670,23 @@ dependencies = [
 
 [[package]]
 name = "pyo3_bindgen_macros"
-version = "0.2.0"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e4a0bf0840c58172533b09b8fcb02c1054af9e6e986cb0f93f3e96815e5ee79"
 dependencies = [
  "proc-macro2",
- "pyo3_bindgen_engine",
+ "pyo3_bindgen_engine 0.1.1",
+ "quote",
+ "syn 2.0.48",
+]
+
+[[package]]
+name = "pyo3_bindgen_macros"
+version = "0.2.0"
+source = "git+https://github.com/AndrejOrsula/pyo3_bindgen.git?branch=dev#e4e063e5c6093e1027f5ffa5faf8de0e0164a65f"
+dependencies = [
+ "proc-macro2",
+ "pyo3_bindgen_engine 0.2.0",
  "quote",
  "syn 2.0.48",
 ]

@@ -45,7 +45,8 @@ simforge_assets = { path = "simforge_assets", version = "0.1.0" }
 dreamerv3_sys = { path = "dreamerv3_sys", version = "0.1.0" }
 
 autocxx = { version = "0.26" }
-blr = { path = "../blr/blr" }
+# TODO: Replace
+blr = { git = "https://github.com/AndrejOrsula/blr.git", branch = "dev" }
 gymnasium = { version = "0.0" }
 isaac_sim = { version = "0.1" }
 itertools = { version = "0.12" }
@@ -115,13 +116,24 @@ cxx-gen = { git = "https://github.com/AndrejOrsula/cxx", branch = "dev_pxr" }
 # (ugly hack) Includes hardcoded allowlist for double underscore identifiers - __pxrReserved__ namespace
 autocxx-engine = { git = "https://github.com/AndrejOrsula/autocxx", branch = "dev_pxr" }
 
-# TODO: Remove
-blr = { path = "../blr/blr" }
-gymnasium = { path = "../gymnasium_rs/gymnasium" }
-gymnasium_sys = { path = "../gymnasium_rs/gymnasium_sys" }
-isaac_sim = { path = "../isaac_sim_rs/isaac_sim" }
-omniverse = { path = "../omniverse_rs/omniverse" }
-omniverse_sys = { path = "../omniverse_rs/omniverse_sys" }
-pxr = { path = "../pxr_rs/pxr" }
-pxr_sys = { path = "../pxr_rs/pxr_sys" }
-pyo3_bindgen = { path = "../pyo3_bindgen/pyo3_bindgen" }
+### Local
+# blr = { path = "../blr/blr" }
+# gymnasium = { path = "../gymnasium_rs/gymnasium" }
+# gymnasium_sys = { path = "../gymnasium_rs/gymnasium_sys" }
+# isaac_sim = { path = "../isaac_sim_rs/isaac_sim" }
+# omniverse = { path = "../omniverse_rs/omniverse" }
+# omniverse_sys = { path = "../omniverse_rs/omniverse_sys" }
+# pxr = { path = "../pxr_rs/pxr" }
+# pxr_sys = { path = "../pxr_rs/pxr_sys" }
+# pyo3_bindgen = { path = "../pyo3_bindgen/pyo3_bindgen" }
+
+### Git
+# blr = { git = "https://github.com/AndrejOrsula/blr.git", branch = "dev" }
+gymnasium = { git = "https://github.com/AndrejOrsula/gymnasium_rs.git", branch = "dev" }
+gymnasium_sys = { git = "https://github.com/AndrejOrsula/gymnasium_rs.git", branch = "dev" }
+isaac_sim = { git = "https://github.com/AndrejOrsula/isaac_sim_rs.git", branch = "dev" }
+omniverse = { git = "https://github.com/AndrejOrsula/omniverse_rs.git", branch = "dev" }
+omniverse_sys = { git = "https://github.com/AndrejOrsula/omniverse_rs.git", branch = "dev" }
+pxr = { git = "https://github.com/AndrejOrsula/pxr_rs.git", branch = "dev" }
+pxr_sys = { git = "https://github.com/AndrejOrsula/pxr_rs.git", branch = "dev" }
+pyo3_bindgen = { git = "https://github.com/AndrejOrsula/pyo3_bindgen.git", branch = "dev" }
