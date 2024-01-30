@@ -1907,6 +1907,133 @@ mod dreamerv3 {
                     }
                 }
             }
+
+            pub use self::from_gymnasium_parallel::FromGymnasiumParallel;
+            ///
+            pub mod from_gymnasium_parallel {
+                ///
+                #[repr(transparent)]
+                pub struct FromGymnasiumParallel(::pyo3::PyAny);
+                ::pyo3::pyobject_native_type_named!(FromGymnasiumParallel);
+                ::pyo3::pyobject_native_type_info!(
+                    FromGymnasiumParallel,
+                    ::pyo3::pyobject_native_static_type_object!(::pyo3::ffi::PyBaseObject_Type),
+                    ::std::option::Option::Some(
+                        "dreamerv3.embodied.envs.from_gymnasium_parallel.FromGymnasiumParallel"
+                    )
+                );
+                ::pyo3::pyobject_native_type_extract!(FromGymnasiumParallel);
+                #[automatically_derived]
+                impl FromGymnasiumParallel {
+                    ///
+                    pub fn new<'py>(
+                        py: ::pyo3::marker::Python<'py>,
+                        env: &'py ::pyo3::types::PyAny,
+                        obs_key: &str,
+                        act_key: &str,
+                        kwargs: &'py ::pyo3::types::PyDict,
+                    ) -> ::pyo3::PyResult<&'py Self> {
+                        let __internal_args = ();
+                        let __internal_kwargs = kwargs;
+                        __internal_kwargs.set_item(::pyo3::intern!(py, "env"), env)?;
+                        __internal_kwargs.set_item(::pyo3::intern!(py, "obs_key"), obs_key)?;
+                        __internal_kwargs.set_item(::pyo3::intern!(py, "act_key"), act_key)?;
+                        py.import(::pyo3::intern!(
+                            py,
+                            "dreamerv3.embodied.envs.from_gymnasium_parallel"
+                        ))?
+                        .getattr(::pyo3::intern!(py, "FromGymnasiumParallel"))?
+                        .call(__internal_args, Some(__internal_kwargs))?
+                        .extract()
+                    }
+                    ///Call self as a function.
+                    pub fn call<'py>(
+                        &'py self,
+                        py: ::pyo3::marker::Python<'py>,
+                        args: impl ::pyo3::IntoPy<::pyo3::Py<::pyo3::types::PyTuple>>,
+                        kwargs: &'py ::pyo3::types::PyDict,
+                    ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                        let __internal_args = args;
+                        self.call_method1(::pyo3::intern!(py, "__call__"), __internal_args)?
+                            .extract()
+                    }
+                    ///Getter for the `act_space` attribute
+                    pub fn act_space<'py>(
+                        &'py self,
+                        py: ::pyo3::marker::Python<'py>,
+                    ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                        self.getattr(::pyo3::intern!(py, "act_space"))?.extract()
+                    }
+                    ///Setter for the `act_space` attribute
+                    pub fn set_act_space<'py>(
+                        &'py self,
+                        py: ::pyo3::marker::Python<'py>,
+                        value: &'py ::pyo3::types::PyAny,
+                    ) -> ::pyo3::PyResult<()> {
+                        self.setattr(::pyo3::intern!(py, "act_space"), value)?;
+                        Ok(())
+                    }
+                    pub fn reset<'py>(
+                        &'py self,
+                        py: ::pyo3::marker::Python<'py>,
+                    ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                        self.call_method0(::pyo3::intern!(py, "reset"))?.extract()
+                    }
+                    ///
+                    pub fn close<'py>(
+                        &'py self,
+                        py: ::pyo3::marker::Python<'py>,
+                    ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                        self.call_method0(::pyo3::intern!(py, "close"))?.extract()
+                    }
+                    ///Getter for the `info` attribute
+                    pub fn info<'py>(
+                        &'py self,
+                        py: ::pyo3::marker::Python<'py>,
+                    ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                        self.getattr(::pyo3::intern!(py, "info"))?.extract()
+                    }
+                    ///Getter for the `obs_space` attribute
+                    pub fn obs_space<'py>(
+                        &'py self,
+                        py: ::pyo3::marker::Python<'py>,
+                    ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                        self.getattr(::pyo3::intern!(py, "obs_space"))?.extract()
+                    }
+                    ///Setter for the `obs_space` attribute
+                    pub fn set_obs_space<'py>(
+                        &'py self,
+                        py: ::pyo3::marker::Python<'py>,
+                        value: &'py ::pyo3::types::PyAny,
+                    ) -> ::pyo3::PyResult<()> {
+                        self.setattr(::pyo3::intern!(py, "obs_space"), value)?;
+                        Ok(())
+                    }
+                    ///
+                    pub fn render<'py>(
+                        &'py self,
+                        py: ::pyo3::marker::Python<'py>,
+                    ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                        self.call_method0(::pyo3::intern!(py, "render"))?.extract()
+                    }
+                    ///
+                    pub fn step<'py>(
+                        &'py self,
+                        py: ::pyo3::marker::Python<'py>,
+                        action: &'py ::pyo3::types::PyAny,
+                    ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                        let __internal_args = ();
+                        let __internal_kwargs = ::pyo3::types::PyDict::new(py);
+                        __internal_kwargs.set_item(::pyo3::intern!(py, "action"), action)?;
+                        self.call_method(
+                            ::pyo3::intern!(py, "step"),
+                            __internal_args,
+                            Some(__internal_kwargs),
+                        )?
+                        .extract()
+                    }
+                }
+            }
         }
 
         pub use self::core::distr::BatchServer;
@@ -2500,6 +2627,104 @@ mod dreamerv3 {
             }
         }
         ///
+        pub mod extracted_batch {
+            ///
+            #[repr(transparent)]
+            pub struct ExtractedBatchEnv(::pyo3::PyAny);
+            ::pyo3::pyobject_native_type_named!(ExtractedBatchEnv);
+            ::pyo3::pyobject_native_type_info!(
+                ExtractedBatchEnv,
+                ::pyo3::pyobject_native_static_type_object!(::pyo3::ffi::PyBaseObject_Type),
+                ::std::option::Option::Some(
+                    "dreamerv3.embodied.core.extracted_batch.ExtractedBatchEnv"
+                )
+            );
+            ::pyo3::pyobject_native_type_extract!(ExtractedBatchEnv);
+            #[automatically_derived]
+            impl ExtractedBatchEnv {
+                ///
+                pub fn new<'py>(
+                    py: ::pyo3::marker::Python<'py>,
+                    env: &'py ::pyo3::types::PyAny,
+                ) -> ::pyo3::PyResult<&'py Self> {
+                    let __internal_args = ();
+                    let __internal_kwargs = ::pyo3::types::PyDict::new(py);
+                    __internal_kwargs.set_item(::pyo3::intern!(py, "env"), env)?;
+                    py.import(::pyo3::intern!(
+                        py,
+                        "dreamerv3.embodied.core.extracted_batch"
+                    ))?
+                    .getattr(::pyo3::intern!(py, "ExtractedBatchEnv"))?
+                    .call(__internal_args, Some(__internal_kwargs))?
+                    .extract()
+                }
+                ///Call self as a function.
+                pub fn call<'py>(
+                    &'py self,
+                    py: ::pyo3::marker::Python<'py>,
+                    args: impl ::pyo3::IntoPy<::pyo3::Py<::pyo3::types::PyTuple>>,
+                    kwargs: &'py ::pyo3::types::PyDict,
+                ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                    let __internal_args = args;
+                    self.call_method1(::pyo3::intern!(py, "__call__"), __internal_args)?
+                        .extract()
+                }
+                ///Getter for the `act_space` attribute
+                pub fn act_space<'py>(
+                    &'py self,
+                    py: ::pyo3::marker::Python<'py>,
+                ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                    self.getattr(::pyo3::intern!(py, "act_space"))?.extract()
+                }
+                ///
+                pub fn close<'py>(
+                    &'py self,
+                    py: ::pyo3::marker::Python<'py>,
+                ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                    self.call_method0(::pyo3::intern!(py, "close"))?.extract()
+                }
+                ///Getter for the `obs_space` attribute
+                pub fn obs_space<'py>(
+                    &'py self,
+                    py: ::pyo3::marker::Python<'py>,
+                ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                    self.getattr(::pyo3::intern!(py, "obs_space"))?.extract()
+                }
+                ///
+                pub fn render<'py>(
+                    &'py self,
+                    py: ::pyo3::marker::Python<'py>,
+                ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                    self.call_method0(::pyo3::intern!(py, "render"))?.extract()
+                }
+                ///
+                pub fn reset<'py>(
+                    &'py self,
+                    py: ::pyo3::marker::Python<'py>,
+                ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                    self.call_method0(::pyo3::intern!(py, "reset"))?.extract()
+                }
+                ///
+                pub fn step<'py>(
+                    &'py self,
+                    py: ::pyo3::marker::Python<'py>,
+                    action: &'py ::pyo3::types::PyAny,
+                ) -> ::pyo3::PyResult<&'py ::pyo3::types::PyAny> {
+                    let __internal_args = ();
+                    let __internal_kwargs = ::pyo3::types::PyDict::new(py);
+                    __internal_kwargs.set_item(::pyo3::intern!(py, "action"), action)?;
+                    self.call_method(
+                        ::pyo3::intern!(py, "step"),
+                        __internal_args,
+                        Some(__internal_kwargs),
+                    )?
+                    .extract()
+                }
+            }
+            pub use super::base;
+        }
+        ///
+
         pub mod batch {
             ///
             #[repr(transparent)]

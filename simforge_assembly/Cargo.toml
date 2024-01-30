@@ -18,10 +18,13 @@ gymnasium = { workspace = true }
 isaac_sim = { workspace = true }
 itertools = { workspace = true }
 nalgebra = { workspace = true }
+num-integer = { workspace = true }
 omniverse = { workspace = true }
 pxr = { workspace = true }
 pyo3 = { workspace = true }
 rand = { workspace = true }
+# rayon = { workspace = true }
+rustc-hash = { workspace = true }
 
 [lib]
 name = "simforge_assembly"

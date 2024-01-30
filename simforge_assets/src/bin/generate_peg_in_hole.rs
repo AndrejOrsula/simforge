@@ -2,7 +2,6 @@
 
 use blr::prelude::*;
 use pyo3::prelude::*;
-use std::f64::consts::PI;
 
 fn main() {
     let blend_project = BlendProject::empty().unwrap();
@@ -143,7 +142,7 @@ fn main() {
         //     .set_input_attribute(py, "hole_insertion_angle_max", PI)
         //     .unwrap();
         modifier_module_hole
-            .set_input_attribute(py, "hole_size_tolerance", 0.0025)
+            .set_input_attribute(py, "hole_size_tolerance", 0.005)
             .unwrap();
         modifier_module_hole
             .set_input_attribute(py, "wall_thickness", 0.002)

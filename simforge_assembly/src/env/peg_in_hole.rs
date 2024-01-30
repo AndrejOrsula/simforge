@@ -3,7 +3,6 @@ use std::{ops::Deref, pin::Pin};
 use ::pxr::pxr::UsdTimeCode;
 use autocxx::WithinBox;
 use gymnasium::sys as gymnasium;
-use itertools::Itertools;
 use omniverse::{omni, pxr, ToCppString};
 use pxr::{TfToken, VtValue};
 use pyo3::IntoPy;
@@ -47,6 +46,7 @@ pub struct PegInHoleEnv {
     pub action_space: pyo3::Py<gymnasium::Space>,
     pub peg_translate_op: Option<Pin<Box<pxr::UsdGeomXformOp>>>,
     pub peg_rotate_op: Option<Pin<Box<pxr::UsdGeomXformOp>>>,
+    pub initial_peg_to_bottom_distance: f32,
     pub previous_peg_to_bottom_transform: Option<nalgebra::IsometryMatrix3<f32>>,
     pub step_counter: usize,
 }
@@ -146,10 +146,10 @@ impl PegInHoleEnv {
                 pxr::UsdTimeCode::Default().within_box(),
             );
 
-        let mesh_filepaths = std::fs::read_dir(mesh_dir)
+        let mesh_filepaths: Vec<_> = std::fs::read_dir(mesh_dir)
             .unwrap()
             .map(|res| res.map(|e| e.path()).unwrap())
-            .collect_vec();
+            .collect();
 
         let (observation_space, action_space) = pyo3::Python::with_gil(|py| {
             let none = py.None();
@@ -194,6 +194,7 @@ impl PegInHoleEnv {
             peg_translate_op: None,
             peg_rotate_op: None,
             previous_peg_to_bottom_transform: None,
+            initial_peg_to_bottom_distance: 0.0,
             step_counter: 0,
         };
 
@@ -230,6 +231,7 @@ impl PegInHoleEnv {
     }
 
     pub fn reset(&mut self) -> (ObservationSpace, std::collections::HashMap<String, String>) {
+        self.initial_peg_to_bottom_distance = 0.0;
         self.previous_peg_to_bottom_transform = None;
         self.step_counter = 0;
 
@@ -356,16 +358,22 @@ impl PegInHoleEnv {
         &mut self,
         transform_peg_to_hole_bottom: nalgebra::IsometryMatrix3<f32>,
     ) -> RewardType {
+        let identity = nalgebra::IsometryMatrix3::<f32>::identity();
+
         if self.previous_peg_to_bottom_transform.is_none() {
             self.previous_peg_to_bottom_transform = Some(transform_peg_to_hole_bottom);
-            0.0
-        } else {
-            let previous_transform = self.previous_peg_to_bottom_transform.as_ref().unwrap();
-
-            let identity = nalgebra::IsometryMatrix3::<f32>::identity();
-            let previous_distance = (previous_transform.to_matrix().fixed_view::<3, 4>(0, 0)
+            self.initial_peg_to_bottom_distance = (transform_peg_to_hole_bottom
+                .to_matrix()
+                .fixed_view::<3, 4>(0, 0)
                 - identity.to_matrix().fixed_view::<3, 4>(0, 0))
             .norm();
+            0.0
+        } else {
+            // let previous_transform = self.previous_peg_to_bottom_transform.as_ref().unwrap();
+
+            // let previous_distance = (previous_transform.to_matrix().fixed_view::<3, 4>(0, 0)
+            //     - identity.to_matrix().fixed_view::<3, 4>(0, 0))
+            // .norm();
 
             let current_distance = (transform_peg_to_hole_bottom
                 .to_matrix()
@@ -373,14 +381,11 @@ impl PegInHoleEnv {
                 - identity.to_matrix().fixed_view::<3, 4>(0, 0))
             .norm();
 
-            self.previous_peg_to_bottom_transform = Some(transform_peg_to_hole_bottom);
-
-            let distance_delta = previous_distance - current_distance;
-
-            if distance_delta > 0.0 {
-                10.0 * distance_delta
+            if current_distance > self.initial_peg_to_bottom_distance {
+                0.0
             } else {
-                20.0 * distance_delta
+                // Reward between 0 and 1 (1 if closer)
+                1.0 - (current_distance / self.initial_peg_to_bottom_distance)
             }
         }
     }
@@ -411,13 +416,13 @@ impl PegInHoleEnv {
             if offset.x.abs() > 0.5 || offset.y.abs() > 0.5 || offset.z > 0.5 {
                 // println!("Failure (outside)!");
                 terminated = true;
-                reward = -1.0;
+                reward = 0.0;
             }
             // Terminate if the peg is boing below the module
             else if offset.z < -0.05 && (offset.x.abs() > 0.1 || offset.y.abs() > 0.1) {
                 // println!("Failure (below)!");
                 terminated = true;
-                reward = -1.0;
+                reward = 0.0;
             } else {
                 terminated = false;
                 reward = 0.0;
@@ -485,7 +490,7 @@ impl PegInHoleEnv {
         };
         assert!(is_success);
         let matrix = unsafe { std::slice::from_raw_parts(transform.data1(), 16) };
-        let matrix = nalgebra::Matrix4::from_column_slice(&matrix);
+        let matrix = nalgebra::Matrix4::from_column_slice(matrix);
         nalgebra::IsometryMatrix3::from_parts(
             nalgebra::Translation3::from(matrix.column(3).xyz()),
             nalgebra::Rotation3::from_matrix_unchecked(

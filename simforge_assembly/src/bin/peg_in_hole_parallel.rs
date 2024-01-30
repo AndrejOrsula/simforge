@@ -1,43 +1,43 @@
-use itertools::Itertools;
-use simforge_assembly::env::PegInHoleEnv;
+use simforge_assembly::env::PegInHoleEnvParallel;
 
 fn main() {
-    const N_ENVS: usize = 4_usize.pow(2);
-    let mut env = PegInHoleEnv::new(
+    const N_ENVS: usize = 1_usize.pow(2);
+    let mut env = PegInHoleEnvParallel::new(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
             .join("assets")
             .join("meshes"),
         N_ENVS,
+        true,
     );
 
     // Start the timeline
     env.start_timeline();
 
-    env.reset();
-
-    // Run the simulation while setting random target velocities for the pegs
+    let _reset_ret = env.reset();
     while env.is_running() {
         if !env.is_playing() {
             continue;
         }
-
-        let target_vel = (0..N_ENVS)
+        let action: Vec<_> = (0..N_ENVS)
             .map(|_| {
-                let target_vel_linear = std::iter::repeat_with(|| rand::random::<f32>() - 0.5);
-                let target_vel_angular =
-                    std::iter::repeat_with(|| 360.0 * (rand::random::<f32>() - 0.5));
-                let target_vel: [f32; 6] = target_vel_linear
-                    .take(3)
-                    .chain(target_vel_angular.take(3))
-                    .collect_vec()
+                std::iter::repeat_with(|| 2.0 * (rand::random::<f32>() - 0.5))
+                    .take(6)
+                    .collect::<Vec<_>>()
                     .try_into()
-                    .unwrap();
-                target_vel
+                    .unwrap()
             })
-            .collect_vec();
+            .collect();
 
-        env.step(&target_vel);
+        let step_ret = env.step(&action);
+        // dbg!(&step_ret);
+
+        if step_ret
+            .into_iter()
+            .any(|(_obs, _reward, terminated, truncated, _info)| terminated || truncated)
+        {
+            let _reset_ret = env.reset();
+        }
     }
 }

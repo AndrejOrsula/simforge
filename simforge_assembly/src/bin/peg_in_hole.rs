@@ -1,4 +1,3 @@
-use itertools::Itertools;
 use simforge_assembly::env::PegInHoleEnv;
 
 fn main() {
@@ -16,8 +15,6 @@ fn main() {
     // Start the timeline
     env.start_timeline();
 
-    env.reset();
-
     let (_observation, _info) = env.reset();
     while env.is_running() {
         if !env.is_playing() {
@@ -25,7 +22,7 @@ fn main() {
         }
         let action: [f32; 6] = std::iter::repeat_with(|| 2.0 * (rand::random::<f32>() - 0.5))
             .take(6)
-            .collect_vec()
+            .collect::<Vec<_>>()
             .try_into()
             .unwrap();
 

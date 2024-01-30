@@ -51,7 +51,7 @@ repos:
     rev: v2.12.1-beta
     hooks:
       - id: hadolint-docker
-        args: [--ignore, DL3008, --ignore, SC1091]
+        args: [--ignore, DL3008, --ignore, DL3013, --ignore, SC1091]
 
   - repo: https://github.com/pycqa/isort
     rev: 5.13.2

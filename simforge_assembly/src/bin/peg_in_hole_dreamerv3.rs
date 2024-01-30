@@ -9,8 +9,8 @@ use pyo3::{
 use simforge_assembly::env::simforge;
 use std::path::PathBuf;
 
-const MODE: Mode = Mode::Random;
-const RENDER: bool = true;
+const MODE: Mode = Mode::Train;
+const RENDER: bool = false;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -347,7 +347,7 @@ fn config_dreamerv3(
     config.set_item("jax.platform", "cpu")?;
     config.set_item("jax.precision", "float32")?;
     config.set_item("jax.prealloc", true)?;
-    config.set_item("imag_horizon", 15)?;
+    config.set_item("imag_horizon", 20)?;
     // encoder/decoder obs keys
     config.set_item("encoder.mlp_keys", "vector")?;
     config.set_item("decoder.mlp_keys", "vector")?;
@@ -383,10 +383,10 @@ fn config_dreamerv3(
         config.set_item("jax.platform", "gpu")?;
         config.set_item("envs.amount", num_envs)?;
         config.set_item("run.actor_batch", num_envs)?;
-        config.set_item("replay_size", 200_000)?;
-        config.set_item("run.steps", 1_000_000)?;
+        config.set_item("replay_size", 1_000_000)?;
+        config.set_item("run.steps", 5_000_000)?;
         config.set_item("run.log_every", 1024)?;
-        config.set_item("run.train_ratio", 128)?;
+        config.set_item("run.train_ratio", 256)?;
         config.set_item("batch_size", 32)?;
         config.set_item("batch_length", 64)?;
     }
