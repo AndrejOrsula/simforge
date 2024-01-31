@@ -44,14 +44,14 @@ pub type StepReturnType = (
     InfoType,
 );
 
-const TIME_STEPS_PER_SECOND: u32 = 100;
+const TIME_STEPS_PER_SECOND: u32 = 200;
 
 /// Time limit of episode
-const EPISODE_STEP_LIMIT: usize = 2000;
+const EPISODE_STEP_LIMIT: usize = 500;
 
-const MODULE_SPACING: f32 = 0.5;
+const MODULE_SPACING: f32 = 0.15;
 
-const SDF_RESOLUTION: i32 = 64;
+const SDF_RESOLUTION: i32 = 48;
 
 const PHYSICS_DRIVE_AXES: [&str; 6] = ["transX", "transY", "transZ", "rotX", "rotY", "rotZ"];
 
@@ -63,6 +63,11 @@ const ACTION_SCALING_FACTOR_TRANSLATION: f32 = 1.0;
 const ACTION_SCALING_FACTOR_ROTATION: f32 = 90.0;
 
 const SUCCESS_DISTANCE_THRESHOLD: f32 = 0.05;
+
+const DISTANCE_TO_TARGET_TRANSLATION_WEIGHT: f32 = 0.75;
+const DISTANCE_TO_TARGET_ROTATION_WEIGHT: f32 = 0.25;
+
+const WORKSPACE_BOUNDARY_LENGTH: f32 = 1.0;
 
 pub struct PegInHoleEnvParallel {
     app: isaac_sim::SimulationApp,
@@ -341,6 +346,9 @@ impl PegInHoleEnvParallel {
     }
 
     pub fn reset_envs(&mut self, envs_to_process: &[usize]) -> Vec<(ObservationSpace, InfoType)> {
+        // Disable velocities for environments that are to be reset
+        self.apply_actions(&vec![[0.0; 6]; self.n_envs], &envs_to_process);
+
         envs_to_process
             .iter()
             .map(|&i| {
@@ -468,13 +476,7 @@ impl PegInHoleEnvParallel {
     ) -> RewardType {
         // Compute reward based on the distance between the bottom of the peg and the bottom of the hole
         // The distance is computed as L2 norm of the error to the target pose
-        let current_distance = (transform_peg_to_hole_bottom
-            .to_matrix()
-            .fixed_view::<3, 4>(0, 0)
-            - nalgebra::IsometryMatrix3::<f32>::identity()
-                .to_matrix()
-                .fixed_view::<3, 4>(0, 0))
-        .norm();
+        let current_distance = Self::compute_distance_to_target(transform_peg_to_hole_bottom);
 
         // Set the initial distance if it has not been set yet (marked as negative)
         if self.initial_peg_to_hole_bottom_distances[i].is_sign_negative() {
@@ -489,11 +491,26 @@ impl PegInHoleEnvParallel {
         let completion_percentage_delta =
             current_completion_percentage - self.completion_factor_peg_to_hole_bottom[i];
 
-        // Update the completion percentage
-        self.completion_factor_peg_to_hole_bottom[i] = current_completion_percentage;
+        // Update the completion percentage if it has increased
+        if completion_percentage_delta.is_sign_positive() {
+            self.completion_factor_peg_to_hole_bottom[i] = current_completion_percentage;
+        }
 
-        // Return reward equal to progress towards the goal
+        // Return reward equal to progress towards the goal (only positive rewards)
         completion_percentage_delta.max(0.0)
+    }
+
+    fn compute_distance_to_target(
+        transform_peg_to_hole_bottom: nalgebra::IsometryMatrix3<f32>,
+    ) -> f32 {
+        // Compute distance to target pose
+        let translation_distance = transform_peg_to_hole_bottom.translation.vector.norm();
+        let rotation_distance = (transform_peg_to_hole_bottom.rotation.matrix()
+            - nalgebra::Matrix3::<f32>::identity())
+        .norm();
+
+        DISTANCE_TO_TARGET_TRANSLATION_WEIGHT * translation_distance
+            + DISTANCE_TO_TARGET_ROTATION_WEIGHT * rotation_distance
     }
 
     fn check_if_terminated(
@@ -514,10 +531,16 @@ impl PegInHoleEnvParallel {
         } else {
             let offset = transform_peg_to_hole_entrance.translation.vector;
 
-            if offset.x.abs() > 0.5 || offset.y.abs() > 0.5 || offset.z > 0.5 {
+            if offset.x.abs() > WORKSPACE_BOUNDARY_LENGTH
+                || offset.y.abs() > WORKSPACE_BOUNDARY_LENGTH
+                || offset.z > WORKSPACE_BOUNDARY_LENGTH
+            {
                 // Terminate if the positional offset is too large (too far away from the hole entrance)
                 (true, false)
-            } else if offset.z < -0.05 && (offset.x.abs() > 0.1 || offset.y.abs() > 0.1) {
+            } else if offset.z.is_sign_negative()
+                && (offset.x.abs() > WORKSPACE_BOUNDARY_LENGTH / 4.0
+                    || offset.y.abs() > WORKSPACE_BOUNDARY_LENGTH / 4.0)
+            {
                 // Terminate if the peg is boing below the module
                 (true, false)
             } else {

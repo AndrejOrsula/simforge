@@ -10,8 +10,8 @@ use simforge_assembly::env::simforge;
 use std::path::PathBuf;
 
 const MODE: Mode = Mode::Train;
-const RENDER: bool = true;
-const N_ENVS: usize = 64_usize.pow(2);
+const RENDER: bool = false;
+const N_ENVS: usize = 20_usize.pow(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -39,13 +39,7 @@ fn main() -> pyo3::PyResult<()> {
         args.set_item(
             "batch_steps",
             config.get_item("batch_size")?.extract::<u64>()?
-                * config
-                    .get_item("batch_length")?
-                    .extract::<u64>()
-                    .map_err(|e| {
-                        e.print_and_set_sys_last_vars(py);
-                        e
-                    })?,
+                * config.get_item("batch_length")?.extract::<u64>()?,
         )?;
         let args =
             dreamerv3::embodied::config::Config::new(py, (args,), pyo3::types::PyDict::new(py))?;
@@ -65,113 +59,39 @@ fn main() -> pyo3::PyResult<()> {
 
         match MODE {
             Mode::Train => {
-                let env = wrap_env(
-                    py,
-                    make_env(py).map_err(|e| {
-                        e.print_and_set_sys_last_vars(py);
-                        e
-                    })?,
-                )
-                .map_err(|e| {
-                    e.print_and_set_sys_last_vars(py);
-                    e
-                })?;
+                let env = wrap_env(py, make_env(py)?)?;
 
                 let samples_per_insert = py.None();
                 let replay = dreamerv3::embodied::replay::Uniform::new(
                     py,
-                    config
-                        .get_item("batch_length")?
-                        .extract::<u64>()
-                        .map_err(|e| {
-                            e.print_and_set_sys_last_vars(py);
-                            e
-                        })?,
-                    config
-                        .get_item("replay_size")?
-                        .extract::<u64>()
-                        .map_err(|e| {
-                            e.print_and_set_sys_last_vars(py);
-                            e
-                        })?,
+                    config.get_item("batch_length")?.extract::<u64>()?,
+                    config.get_item("replay_size")?.extract::<u64>()?,
                     &logdir.join("replay"),
-                    config.get_item("replay_online")?.extract().map_err(|e| {
-                        e.print_and_set_sys_last_vars(py);
-                        e
-                    })?,
-                    1024 * 8,
+                    config.get_item("replay_online")?.extract()?,
+                    4096,
                     1,
                     samples_per_insert.as_ref(py),
                     10000,
                     0,
-                )
-                .map_err(|e| {
-                    e.print_and_set_sys_last_vars(py);
-                    e
-                })?;
+                )?;
 
                 let agent = dreamerv3::Agent::new(
                     py,
-                    (
-                        env.obs_space(py).map_err(|e| {
-                            e.print_and_set_sys_last_vars(py);
-                            e
-                        })?,
-                        env.act_space(py).map_err(|e| {
-                            e.print_and_set_sys_last_vars(py);
-                            e
-                        })?,
-                        step,
-                        config,
-                    ),
+                    (env.obs_space(py)?, env.act_space(py)?, step, config),
                     pyo3::types::PyDict::new(py),
-                )
-                .map_err(|e| {
-                    e.print_and_set_sys_last_vars(py);
-                    e
-                })?;
-
-                dreamerv3::embodied::run::train(py, agent, env, replay, logger, args).map_err(
-                    |e| {
-                        e.print_and_set_sys_last_vars(py);
-                        e
-                    },
                 )?;
+
+                dreamerv3::embodied::run::train(py, agent, env, replay, logger, args)?;
             }
 
             Mode::Eval => {
-                let env = wrap_env(
-                    py,
-                    make_env(py).map_err(|e| {
-                        e.print_and_set_sys_last_vars(py);
-                        e
-                    })?,
-                )
-                .map_err(|e| {
-                    e.print_and_set_sys_last_vars(py);
-                    e
-                })?;
+                let env = wrap_env(py, make_env(py)?)?;
 
                 let agent = dreamerv3::Agent::new(
                     py,
-                    (
-                        env.obs_space(py).map_err(|e| {
-                            e.print_and_set_sys_last_vars(py);
-                            e
-                        })?,
-                        env.act_space(py).map_err(|e| {
-                            e.print_and_set_sys_last_vars(py);
-                            e
-                        })?,
-                        step,
-                        config,
-                    ),
+                    (env.obs_space(py)?, env.act_space(py)?, step, config),
                     pyo3::types::PyDict::new(py),
-                )
-                .map_err(|e| {
-                    e.print_and_set_sys_last_vars(py);
-                    e
-                })?;
+                )?;
 
                 let checkpoint = dreamerv3::embodied::checkpoint::Checkpoint::new(
                     py,
@@ -184,17 +104,7 @@ fn main() -> pyo3::PyResult<()> {
 
                 let driver = [dreamerv3::embodied::PolicyEvalDriver::new(py, agent)?; 1];
 
-                let ret: &PyList = env
-                    .reset(py)
-                    .map_err(|e| {
-                        e.print_and_set_sys_last_vars(py);
-                        e
-                    })
-                    .map_err(|e| {
-                        e.print_and_set_sys_last_vars(py);
-                        e
-                    })?
-                    .extract()?;
+                let ret: &PyList = env.reset(py)?.extract()?;
                 let mut observation = ret
                     .iter()
                     .map(|x| {
@@ -206,17 +116,8 @@ fn main() -> pyo3::PyResult<()> {
                 let mut _is_first;
                 let mut is_last;
                 loop {
-                    let action = driver[0].infer(py, observation[0]).map_err(|e| {
-                        e.print_and_set_sys_last_vars(py);
-                        e
-                    })?;
-                    let ret: &PyDict = env
-                        .step(py, action)
-                        .map_err(|e| {
-                            e.print_and_set_sys_last_vars(py);
-                            e
-                        })?
-                        .extract()?;
+                    let action = driver[0].infer(py, observation[0])?;
+                    let ret: &PyDict = env.step(py, action)?.extract()?;
                     (observation, _reward, _is_first, is_last) = (
                         ret.get_item("vector")?.unwrap().extract::<Vec<&PyAny>>()?,
                         ret.get_item("reward")?.unwrap().extract::<Vec<f64>>()?,
@@ -227,17 +128,7 @@ fn main() -> pyo3::PyResult<()> {
                     );
                     if is_last[0].is_true()? {
                         driver[0].reset(py)?;
-                        let ret: &PyList = env
-                            .reset(py)
-                            .map_err(|e| {
-                                e.print_and_set_sys_last_vars(py);
-                                e
-                            })
-                            .map_err(|e| {
-                                e.print_and_set_sys_last_vars(py);
-                                e
-                            })?
-                            .extract()?;
+                        let ret: &PyList = env.reset(py)?.extract()?;
                         observation = ret
                             .iter()
                             .map(|x| {
@@ -250,10 +141,7 @@ fn main() -> pyo3::PyResult<()> {
             }
 
             Mode::Random => {
-                let env = make_env(py).map_err(|e| {
-                    e.print_and_set_sys_last_vars(py);
-                    e
-                })?;
+                let env = make_env(py)?;
                 let _reset_ret: &PyList = env.call_method0("reset")?.extract().unwrap();
                 while env.call_method0("is_running")?.is_true()? {
                     if !env.call_method0("is_playing")?.is_true()? {
@@ -331,13 +219,15 @@ fn config_dreamerv3(
     config.set_item(
         "logdir",
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
             .join("logdir")
             .join("peg_in_hole"),
     )?;
     config.set_item("jax.platform", "cpu")?;
     config.set_item("jax.precision", "float32")?;
     config.set_item("jax.prealloc", true)?;
-    config.set_item("imag_horizon", 20)?;
+    config.set_item("imag_horizon", 25)?;
     // encoder/decoder obs keys
     config.set_item("encoder.mlp_keys", "vector")?;
     config.set_item("decoder.mlp_keys", "vector")?;
@@ -369,16 +259,15 @@ fn config_dreamerv3(
     config.set_item("disag_head.units", 256)?;
 
     if train {
-        // TODO: Revert to GPU
         config.set_item("jax.platform", "gpu")?;
         config.set_item("envs.amount", N_ENVS)?;
         config.set_item("run.actor_batch", N_ENVS)?;
         config.set_item("replay_size", 1_000_000)?;
         config.set_item("run.steps", 20_000_000)?;
-        config.set_item("run.log_every", 16384)?;
-        config.set_item("run.expl_until", 131_072)?;
-        config.set_item("run.train_ratio", 32)?;
-        config.set_item("batch_size", 32)?;
+        config.set_item("run.log_every", 512)?;
+        config.set_item("run.expl_until", 2048)?;
+        config.set_item("run.train_ratio", 16)?;
+        config.set_item("batch_size", 128)?;
         config.set_item("batch_length", 64)?;
     }
 

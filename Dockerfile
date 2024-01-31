@@ -392,7 +392,7 @@ RUN apt-get update && \
     git && \
     rm -rf /var/lib/apt/lists/*
 
-# TODO: Find a better approach for reseting cache from this step
+# TODO: Find a better approach for resetting cache from this step
 ARG SIMFORGE_VERSION="0.1.0"
 
 ### Install RL dependencies
@@ -416,6 +416,9 @@ COPY . "${WORKSPACE}"
 ### Build the project
 RUN source /entrypoint.bash -- && \
     cargo build --release --all-targets
+
+RUN source /entrypoint.bash -- && \
+    cargo build --release --bin peg_in_hole_dreamerv3_parallel
 
 ### Set the default command
 CMD ["bash"]

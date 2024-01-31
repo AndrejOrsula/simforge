@@ -1,7 +1,7 @@
 use simforge_assembly::env::PegInHoleEnvParallel;
 
 fn main() {
-    const N_ENVS: usize = 1_usize.pow(2);
+    const N_ENVS: usize = 2_usize.pow(2);
     let mut env = PegInHoleEnvParallel::new(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .parent()

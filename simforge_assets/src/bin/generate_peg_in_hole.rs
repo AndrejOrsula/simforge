@@ -2,6 +2,7 @@
 
 use blr::prelude::*;
 use pyo3::prelude::*;
+use std::f64::consts::PI;
 
 fn main() {
     let blend_project = BlendProject::empty().unwrap();
@@ -45,7 +46,7 @@ fn main() {
             .set_input_attribute(py, "profile_p_circle", 0.25)
             .unwrap();
         modifier_module_peg
-            .set_input_attribute(py, "profile_n_vertices_circle", 64)
+            .set_input_attribute(py, "profile_n_vertices_circle", 32)
             .unwrap();
         modifier_module_peg
             .set_input_attribute(py, "radius_min", 0.02)
@@ -91,7 +92,7 @@ fn main() {
             .set_node_group_to(py, "AssemblyModuleBlank")
             .unwrap();
         modifier_module_blank
-            .set_input_attribute(py, "module_thickness", 0.005)
+            .set_input_attribute(py, "module_thickness", 0.0025)
             .unwrap();
         modifier_module_blank
             .set_input_attribute(py, "module_size_tolerance", 0.000)
@@ -121,26 +122,26 @@ fn main() {
         modifier_module_hole
             .set_input_attribute(py, "hole_position_offset_max", [0.025, 0.025, 0.025])
             .unwrap();
-        // modifier_module_hole
-        //     .set_input_attribute(
-        //         py,
-        //         "hole_orientation_offset_min",
-        //         [-PI / 16.0, -PI / 16.0, -PI],
-        //     )
-        //     .unwrap();
-        // modifier_module_hole
-        //     .set_input_attribute(
-        //         py,
-        //         "hole_orientation_offset_max",
-        //         [PI / 16.0, PI / 16.0, PI],
-        //     )
-        //     .unwrap();
-        // modifier_module_hole
-        //     .set_input_attribute(py, "hole_insertion_angle_min", -PI)
-        //     .unwrap();
-        // modifier_module_hole
-        //     .set_input_attribute(py, "hole_insertion_angle_max", PI)
-        //     .unwrap();
+        modifier_module_hole
+            .set_input_attribute(
+                py,
+                "hole_orientation_offset_min",
+                [-PI / 16.0, -PI / 16.0, -PI],
+            )
+            .unwrap();
+        modifier_module_hole
+            .set_input_attribute(
+                py,
+                "hole_orientation_offset_max",
+                [PI / 16.0, PI / 16.0, PI],
+            )
+            .unwrap();
+        modifier_module_hole
+            .set_input_attribute(py, "hole_insertion_angle_min", -PI)
+            .unwrap();
+        modifier_module_hole
+            .set_input_attribute(py, "hole_insertion_angle_max", PI)
+            .unwrap();
         modifier_module_hole
             .set_input_attribute(py, "hole_size_tolerance", 0.005)
             .unwrap();
@@ -177,8 +178,8 @@ fn main() {
         empty_bottom.set_name(py, "bottom").unwrap();
         empty_bottom.set_parent(py, &hole_module_object).unwrap();
 
-        const INITIAL_SEED: isize = 512;
-        const N_OBJECTS_TO_GENERATE: isize = 1;
+        const INITIAL_SEED: isize = 0;
+        const N_OBJECTS_TO_GENERATE: isize = 1024;
         for i in 0..N_OBJECTS_TO_GENERATE {
             let mesh_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .parent()
