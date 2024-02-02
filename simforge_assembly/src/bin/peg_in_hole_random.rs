@@ -1,14 +1,13 @@
 use simforge_assembly::env::PegInHoleEnv;
 
 fn main() {
-    const N_ENVS: usize = 1_usize.pow(2);
     let mut env = PegInHoleEnv::new(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
             .join("assets")
             .join("meshes"),
-        N_ENVS,
+        1,
         true,
     );
 

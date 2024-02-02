@@ -13,7 +13,6 @@ const N_ENVS: usize = 32_usize.pow(2);
 pub enum Mode {
     Train,
     Eval,
-    Random,
 }
 
 fn main() -> pyo3::PyResult<()> {
@@ -56,7 +55,7 @@ fn main() -> pyo3::PyResult<()> {
                     100,
                     None,
                     None,
-                    0,
+                    1,
                     None,
                     device.as_ref(py),
                     true,
@@ -72,7 +71,11 @@ fn main() -> pyo3::PyResult<()> {
                 let new_logger = sb3::common::logger::configure(
                     py,
                     Some(logdir.to_str().unwrap().to_owned()),
-                    Some(vec!["stdout".to_owned(), "tensorboard".to_owned()]),
+                    Some(vec![
+                        "stdout".to_owned(),
+                        "csv".to_owned(),
+                        "tensorboard".to_owned(),
+                    ]),
                 )?;
                 agent.call_method1("set_logger", (new_logger,))?;
 
@@ -83,11 +86,11 @@ fn main() -> pyo3::PyResult<()> {
                     "rl_model",
                     false,
                     false,
-                    0,
+                    1,
                 )?;
 
                 agent
-                    .learn(py, 50_000_000, checkpoint_callback, 1, "SAC", true, false)
+                    .learn(py, 200_000_000, checkpoint_callback, 50, "SAC", true, false)
                     .map_err(|e| {
                         e.print_and_set_sys_last_vars(py);
                         e
@@ -100,33 +103,6 @@ fn main() -> pyo3::PyResult<()> {
 
             Mode::Eval => {
                 let _env = wrap_env(py, make_env(py)?)?;
-            }
-
-            Mode::Random => {
-                let env = make_env(py)?;
-                let _reset_ret: &PyList = env.call_method0("reset")?.extract().unwrap();
-                while env.call_method0("is_running")?.is_true()? {
-                    if !env.call_method0("is_playing")?.is_true()? {
-                        continue;
-                    }
-                    let action_space: &gymnasium::Space =
-                        env.getattr("action_space").unwrap().extract().unwrap();
-                    let action: Vec<_> = (0..N_ENVS)
-                        .map(|_| action_space.sample(py, None).unwrap())
-                        .collect();
-                    let step_ret: &PyList = env
-                        .call_method1("step", (action,))
-                        .unwrap()
-                        .extract()
-                        .unwrap();
-                    if step_ret.iter().any(|ret| {
-                        let (_obs, _reward, terminated, truncated, _info) =
-                            ret.extract::<(&PyAny, f32, bool, bool, &PyAny)>().unwrap();
-                        terminated || truncated
-                    }) {
-                        let _reset_ret: &PyList = env.call_method0("reset")?.extract().unwrap();
-                    }
-                }
             }
         }
 

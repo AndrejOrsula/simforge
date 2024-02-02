@@ -17,7 +17,6 @@ const N_ENVS: usize = 32_usize.pow(2);
 pub enum Mode {
     Train,
     Eval,
-    Random,
 }
 
 fn main() -> pyo3::PyResult<()> {
@@ -139,33 +138,6 @@ fn main() -> pyo3::PyResult<()> {
                     }
                 }
             }
-
-            Mode::Random => {
-                let env = make_env(py)?;
-                let _reset_ret: &PyList = env.call_method0("reset")?.extract().unwrap();
-                while env.call_method0("is_running")?.is_true()? {
-                    if !env.call_method0("is_playing")?.is_true()? {
-                        continue;
-                    }
-                    let action_space: &gymnasium::Space =
-                        env.getattr("action_space").unwrap().extract().unwrap();
-                    let action: Vec<_> = (0..N_ENVS)
-                        .map(|_| action_space.sample(py, None).unwrap())
-                        .collect();
-                    let step_ret: &PyList = env
-                        .call_method1("step", (action,))
-                        .unwrap()
-                        .extract()
-                        .unwrap();
-                    if step_ret.iter().any(|ret| {
-                        let (_obs, _reward, terminated, truncated, _info) =
-                            ret.extract::<(&PyAny, f32, bool, bool, &PyAny)>().unwrap();
-                        terminated || truncated
-                    }) {
-                        let _reset_ret: &PyList = env.call_method0("reset")?.extract().unwrap();
-                    }
-                }
-            }
         }
 
         Ok(())
@@ -222,6 +194,7 @@ fn config_dreamerv3(
             .parent()
             .unwrap()
             .join("logdir")
+            .join("dreamerv3")
             .join("peg_in_hole"),
     )?;
     config.set_item("jax.platform", "cpu")?;
@@ -263,7 +236,7 @@ fn config_dreamerv3(
         config.set_item("envs.amount", N_ENVS)?;
         config.set_item("run.actor_batch", N_ENVS)?;
         config.set_item("replay_size", 5_000_000)?;
-        config.set_item("run.steps", 50_000_000)?;
+        config.set_item("run.steps", 200_000_000)?;
         config.set_item("run.log_every", 1024)?;
         config.set_item("run.expl_until", 2048)?;
         config.set_item("run.train_ratio", 32)?;
