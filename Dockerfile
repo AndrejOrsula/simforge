@@ -401,13 +401,14 @@ RUN $PYO3_PYTHON -m pip install --no-cache-dir setuptools==65.5.0 && \
     $PYO3_PYTHON -m pip install --no-cache-dir bpy=="$BPY_VERSION" && \
     $PYO3_PYTHON -m pip install --no-cache-dir git+https://github.com/AndrejOrsula/dreamerv3.git && \
     $PYO3_PYTHON -m pip install --no-cache-dir --upgrade "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html && \
+    $PYO3_PYTHON -m pip install --no-cache-dir stable-baselines3[extra]==2.2.1 && \
     $PYO3_PYTHON -m pip install --no-cache-dir gymnasium==0.29.1
 
 RUN pip install --no-cache-dir setuptools==65.5.0 && \
     pip install --no-cache-dir bpy=="$BPY_VERSION" && \
     pip install --no-cache-dir git+https://github.com/AndrejOrsula/dreamerv3.git && \
     pip install --no-cache-dir --upgrade "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html && \
-    pip install --no-cache-dir gymnasium==0.29.1 && \
+    pip install --no-cache-dir stable-baselines3[extra]==2.2.1 && \
     pip install --no-cache-dir gymnasium==0.29.1
 
 ### Copy the source
@@ -418,7 +419,9 @@ RUN source /entrypoint.bash -- && \
     cargo build --release --all-targets
 
 RUN source /entrypoint.bash -- && \
-    cargo build --release --bin peg_in_hole_dreamerv3_parallel
+    cargo build --release --bin peg_in_hole_dreamerv3 && \
+    cargo build --release --bin peg_in_hole_ppo && \
+    cargo build --release --bin peg_in_hole_sac
 
 ### Set the default command
 CMD ["bash"]

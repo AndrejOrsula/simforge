@@ -56,9 +56,9 @@ const SDF_RESOLUTION: i32 = 32;
 const PHYSICS_DRIVE_AXES: [&str; 6] = ["transX", "transY", "transZ", "rotX", "rotY", "rotZ"];
 
 const DRIVE_TYPE: &str = "acceleration";
-const JOINT_DAMPING: f32 = 0.1;
-const ACTION_SCALING_FACTOR_TRANSLATION: f32 = 1.0;
-const ACTION_SCALING_FACTOR_ROTATION: f32 = 30.0;
+const JOINT_DAMPING: f32 = 1000.0;
+const ACTION_SCALING_FACTOR_TRANSLATION: f32 = 0.25;
+const ACTION_SCALING_FACTOR_ROTATION: f32 = 45.0;
 
 // const DRIVE_TYPE: &str = "effort";
 // const JOINT_DAMPING: f32 = 1.0;

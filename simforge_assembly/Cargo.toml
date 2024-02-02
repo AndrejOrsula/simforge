@@ -25,6 +25,7 @@ pyo3 = { workspace = true }
 rand = { workspace = true }
 # rayon = { workspace = true }
 rustc-hash = { workspace = true }
+stable_baselines3_sys = { workspace = true }
 
 [lib]
 name = "simforge_assembly"

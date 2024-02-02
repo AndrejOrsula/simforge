@@ -9,9 +9,9 @@ use pyo3::{
 use simforge_assembly::env::simforge;
 use std::path::PathBuf;
 
-const MODE: Mode = Mode::Train;
-const RENDER: bool = false;
-const N_ENVS: usize = 25_usize.pow(2);
+const MODE: Mode = Mode::Eval;
+const RENDER: bool = true;
+const N_ENVS: usize = 2_usize.pow(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -102,10 +102,10 @@ fn main() -> pyo3::PyResult<()> {
                 checkpoint.setattr("agent", agent)?;
                 checkpoint.load(py, pyo3::types::PyList::new(py, ["agent"]))?;
 
-                let driver = [dreamerv3::embodied::PolicyEvalDriver::new(py, agent)?; 1];
+                let driver = dreamerv3::embodied::PolicyEvalDriver::new(py, agent)?;
 
-                let ret: &PyList = env.reset(py)?.extract()?;
-                let mut observation = ret
+                let reset_ret: &PyList = env.reset(py)?.extract()?;
+                let mut observation = reset_ret
                     .iter()
                     .map(|x| {
                         let (obs, _) = x.extract::<(&PyAny, &PyAny)>().unwrap();
@@ -115,8 +115,35 @@ fn main() -> pyo3::PyResult<()> {
                 let mut _reward;
                 let mut _is_first;
                 let mut is_last;
+                let mut envs_to_reset: Vec<usize> = Vec::with_capacity(N_ENVS);
+                // while env.call_method0("is_running")?.is_true()? {
+                //     if !env.call_method0("is_playing")?.is_true()? {
+                //         continue;
+                //     }
                 loop {
-                    let action = driver[0].infer(py, observation[0])?;
+                    // TODO: Maybe just step the drive
+                    if !envs_to_reset.is_empty() {
+                        driver.reset(py)?;
+                        let reset_ret: &PyList = env
+                            .call_method1("reset_envs", (envs_to_reset.clone(),))?
+                            .extract()?;
+                        let updated_observation = reset_ret
+                            .iter()
+                            .map(|x| {
+                                let (obs, _) = x.extract::<(&PyAny, &PyAny)>().unwrap();
+                                obs
+                            })
+                            .collect_vec();
+
+                        for (i, &env_to_reset) in envs_to_reset.iter().enumerate() {
+                            observation[env_to_reset] = updated_observation[i];
+                        }
+
+                        envs_to_reset.clear();
+                    }
+
+                    let obs = PyList::new(py, observation);
+                    let action = driver.infer(py, obs)?;
                     let ret: &PyDict = env.step(py, action)?.extract()?;
                     (observation, _reward, _is_first, is_last) = (
                         ret.get_item("vector")?.unwrap().extract::<Vec<&PyAny>>()?,
@@ -126,16 +153,10 @@ fn main() -> pyo3::PyResult<()> {
                             .extract::<Vec<&PyAny>>()?,
                         ret.get_item("is_last")?.unwrap().extract::<Vec<&PyAny>>()?,
                     );
-                    if is_last[0].is_true()? {
-                        driver[0].reset(py)?;
-                        let ret: &PyList = env.reset(py)?.extract()?;
-                        observation = ret
-                            .iter()
-                            .map(|x| {
-                                let (obs, _) = x.extract::<(&PyAny, &PyAny)>().unwrap();
-                                obs
-                            })
-                            .collect_vec();
+                    for (i, needs_reset) in is_last.iter().enumerate() {
+                        if needs_reset.is_true()? {
+                            envs_to_reset.push(i);
+                        }
                     }
                 }
             }
@@ -227,7 +248,7 @@ fn config_dreamerv3(
     config.set_item("jax.platform", "cpu")?;
     config.set_item("jax.precision", "float32")?;
     config.set_item("jax.prealloc", true)?;
-    config.set_item("imag_horizon", 20)?;
+    config.set_item("imag_horizon", 25)?;
     // encoder/decoder obs keys
     config.set_item("encoder.mlp_keys", "vector")?;
     config.set_item("decoder.mlp_keys", "vector")?;
@@ -262,12 +283,12 @@ fn config_dreamerv3(
         config.set_item("jax.platform", "gpu")?;
         config.set_item("envs.amount", N_ENVS)?;
         config.set_item("run.actor_batch", N_ENVS)?;
-        config.set_item("replay_size", 5_000_000)?;
-        config.set_item("run.steps", 50_000_000)?;
-        config.set_item("run.log_every", 1024)?;
+        config.set_item("replay_size", 1_000_000)?;
+        config.set_item("run.steps", 20_000_000)?;
+        config.set_item("run.log_every", 512)?;
         config.set_item("run.expl_until", 2048)?;
-        config.set_item("run.train_ratio", 32)?;
-        config.set_item("batch_size", 32)?;
+        config.set_item("run.train_ratio", 16)?;
+        config.set_item("batch_size", 128)?;
         config.set_item("batch_length", 64)?;
     }
 

@@ -20,6 +20,8 @@ members = [
     # "simforge_gui",
     # # Python module
     # "simforge_py",
+
+    "stable_baselines3_sys",
 ]
 resolver = "2"
 
@@ -43,6 +45,7 @@ simforge_assets = { path = "simforge_assets", version = "0.1.0" }
 # simforge_envs = { path = "simforge_envs", version = "0.1.0" }
 # simforge_format = { path = "simforge_format", version = "0.1.0" }
 dreamerv3_sys = { path = "dreamerv3_sys", version = "0.1.0" }
+stable_baselines3_sys = { path = "stable_baselines3_sys", version = "0.1.0" }
 
 autocxx = { version = "0.26" }
 # TODO: Replace

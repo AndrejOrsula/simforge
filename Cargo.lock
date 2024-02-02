@@ -2058,6 +2058,7 @@ dependencies = [
  "pyo3",
  "rand",
  "rustc-hash",
+ "stable_baselines3_sys",
 ]
 
 [[package]]
@@ -2091,6 +2092,14 @@ checksum = "7b5fac59a5cb5dd637972e5fca70daf0523c9067fcdc4842f053dae04a18f8e9"
 dependencies = [
  "libc",
  "windows-sys 0.48.0",
+]
+
+[[package]]
+name = "stable_baselines3_sys"
+version = "0.1.0"
+dependencies = [
+ "pyo3",
+ "pyo3_bindgen",
 ]
 
 [[package]]
