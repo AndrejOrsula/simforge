@@ -24494,7 +24494,7 @@ pub mod ppo {
         */
             pub fn load<'py>(
                 py: ::pyo3::marker::Python<'py>,
-                path: &'py ::pyo3::types::PyAny,
+                path: &std::path::Path,
                 env: &'py ::pyo3::types::PyAny,
                 device: &'py ::pyo3::types::PyAny,
                 custom_objects: ::std::option::Option<
@@ -25921,10 +25921,7 @@ pub mod sac {
                 stats_window_size: i64,
                 tensorboard_log: ::std::option::Option<::std::string::String>,
                 policy_kwargs: ::std::option::Option<
-                    ::std::collections::HashMap<
-                        ::std::string::String,
-                        &'py ::pyo3::types::PyAny,
-                    >,
+                    &'py ::pyo3::types::PyDict,
                 >,
                 verbose: i64,
                 seed: ::std::option::Option<i64>,
@@ -26075,7 +26072,7 @@ pub mod sac {
         */
             pub fn load<'py>(
                 py: ::pyo3::marker::Python<'py>,
-                path: &'py ::pyo3::types::PyAny,
+                path: &std::path::Path,
                 env: &'py ::pyo3::types::PyAny,
                 device: &'py ::pyo3::types::PyAny,
                 custom_objects: ::std::option::Option<

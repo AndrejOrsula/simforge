@@ -1,5 +1,4 @@
 use dreamerv3_sys as dreamerv3;
-use gymnasium::sys as gymnasium;
 use itertools::Itertools;
 use pyo3::prelude::*;
 use pyo3::{
@@ -16,7 +15,7 @@ const N_ENVS: usize = 32_usize.pow(2);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Train,
-    Eval,
+    Enjoy,
 }
 
 fn main() -> pyo3::PyResult<()> {
@@ -83,7 +82,7 @@ fn main() -> pyo3::PyResult<()> {
                 dreamerv3::embodied::run::train(py, agent, env, replay, logger, args)?;
             }
 
-            Mode::Eval => {
+            Mode::Enjoy => {
                 let env = wrap_env(py, make_env(py)?)?;
 
                 let agent = dreamerv3::Agent::new(

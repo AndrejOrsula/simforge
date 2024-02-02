@@ -60,45 +60,37 @@ class SingleProcessVecEnv(VecEnv):
         if len(envs_to_reset) > 0:
             reset_ret = self._env.reset_envs(envs_to_reset)
 
-            reset_observations = np.stack([obs for obs, _ in reset_ret])
+            reset_observations = [obs for obs, _ in reset_ret]
+            reset_info = [info for _, info in reset_ret]
 
             self._done[envs_to_reset] = False
 
         if len(envs_to_step) > 0:
             step_ret = self._env.step_envs(actions, envs_to_step)
 
-            step_observations = np.stack([obs for obs, _, _, _, _ in step_ret])
-            step_rewards = np.array([reward for _, reward, _, _, _ in step_ret])
-            step_terminated = np.array(
-                [terminated for _, _, terminated, _, _ in step_ret]
-            )
-            step_truncated = np.array([truncated for _, _, _, truncated, _ in step_ret])
-            # step_info = [info for _, _, _, _, info in step_ret]
+            step_observations = [obs for obs, _, _, _, _ in step_ret]
+            step_rewards = [reward for _, reward, _, _, _ in step_ret]
+            step_terminated = [terminated for _, _, terminated, _, _ in step_ret]
+            step_truncated = [truncated for _, _, _, truncated, _ in step_ret]
+            step_info = [info for _, _, _, _, info in step_ret]
 
             self._done[envs_to_step] = np.logical_or(step_terminated, step_truncated)
 
         obs = []
         reward = []
-        # is_first = []
-        # is_last = []
-        # is_terminal = []
-        infos = [{} for _ in range(self.n_envs)]
+        infos = []
         index_reset = 0
         index_step = 0
         for i in range(self.n_envs):
             if i in envs_to_reset:
                 obs.append(reset_observations[index_reset])
                 reward.append(0.0)
-                # is_first.append(True)
-                # is_last.append(False)
-                # is_terminal.append(False)
+                infos.append(reset_info[index_reset])
                 index_reset += 1
             else:
                 obs.append(step_observations[index_step])
                 reward.append(step_rewards[index_step])
-                # is_first.append(False)
-                # is_last.append(self._done[i])
-                # is_terminal.append(step_terminated[index_step])
+                infos.append(step_info[index_step])
                 index_step += 1
 
         obs = np.stack(obs)
@@ -133,7 +125,9 @@ class SingleProcessVecEnv(VecEnv):
         return env_method(*method_args, indices=indices, **method_kwargs)
 
     def env_is_wrapped(self, wrapper_class, indices=None):
-        raise NotImplementedError()
+        # TODO: Fix
+        return [False for _ in range(self.num_envs)]
+        # raise NotImplementedError()
 
     def step(
         self, actions: np.ndarray

@@ -5,7 +5,7 @@ use autocxx::WithinBox;
 use gymnasium::sys as gymnasium;
 use omniverse::{omni, pxr, ToCppString};
 use pxr::{TfToken, VtValue};
-use pyo3::IntoPy;
+use pyo3::{IntoPy, PyAny};
 use rand::seq::SliceRandom;
 
 /// Control of velocity in Cartesian space
@@ -33,8 +33,7 @@ pub type TerminationType = bool;
 /// - Episode is longer than ~10 seconds
 pub type TruncationType = bool;
 
-// TODO: Try with rustc_hash::FxHashMap
-pub type InfoType = std::collections::HashMap<String, String>;
+pub type InfoType = rustc_hash::FxHashMap<String, bool>;
 
 pub type StepReturnType = (
     ObservationSpace,
@@ -51,19 +50,16 @@ const EPISODE_STEP_LIMIT: usize = 2000;
 
 const MODULE_SPACING: f32 = 0.15;
 
-const SDF_RESOLUTION: i32 = 32;
+const USE_SDF_COLLISION_API: bool = true;
+const SDF_RESOLUTION: i32 = 64;
 
 const PHYSICS_DRIVE_AXES: [&str; 6] = ["transX", "transY", "transZ", "rotX", "rotY", "rotZ"];
 
+// TODO: Reduce damping and increase max rotation
 const DRIVE_TYPE: &str = "acceleration";
-const JOINT_DAMPING: f32 = 1000.0;
-const ACTION_SCALING_FACTOR_TRANSLATION: f32 = 0.25;
-const ACTION_SCALING_FACTOR_ROTATION: f32 = 45.0;
-
-// const DRIVE_TYPE: &str = "effort";
-// const JOINT_DAMPING: f32 = 1.0;
-// const ACTION_SCALING_FACTOR_TRANSLATION: f32 = 0.25;
-// const ACTION_SCALING_FACTOR_ROTATION: f32 = 45.0;
+const JOINT_DAMPING: f32 = 2.0;
+const ACTION_SCALING_FACTOR_TRANSLATION: f32 = 0.2;
+const ACTION_SCALING_FACTOR_ROTATION: f32 = 90.0;
 
 const SUCCESS_DISTANCE_THRESHOLD: f32 = 0.005;
 
@@ -76,7 +72,7 @@ const WORKSPACE_BOUNDARY_LENGTH_BELOW_MODULE: f32 = 0.025;
 const INITIAL_POSITION_RANDOM_RANGE: [f32; 3] = [0.4, 0.4, 0.1];
 const INITIAL_POSITION_RANDOM_OFFSET_Z: f32 = 0.1;
 
-const REWARD_MULTIPLIER: f32 = 1.0;
+const REWARD_MULTIPLIER: f32 = 0.5;
 
 pub struct PegInHoleEnvParallel {
     app: isaac_sim::SimulationApp,
@@ -408,7 +404,9 @@ impl PegInHoleEnvParallel {
                 // if terminated {
                 if is_success {
                     // Add the remaining reward for successful termination
-                    reward += 1.0 - self.completion_factor_peg_to_hole_bottom[i];
+                    // reward += 1.0;
+                    // reward += 1.0 - self.completion_factor_peg_to_hole_bottom[i];
+                    reward += 2.0 - self.completion_factor_peg_to_hole_bottom[i];
                 }
                 //  else {
                 //     // Add a negative reward for failure
@@ -422,8 +420,9 @@ impl PegInHoleEnvParallel {
                 // Time limit truncation
                 let truncated = self.update_is_truncated(i);
 
-                // Dummy info
-                let info = std::collections::HashMap::new();
+                // Info
+                let mut info = rustc_hash::FxHashMap::default();
+                info.insert("is_success".to_string(), is_success);
 
                 // Update reset flag
                 // self.env_needs_reset[i] = terminated || truncated;
@@ -467,7 +466,7 @@ impl PegInHoleEnvParallel {
                     Self::extract_obs(transform_peg_to_hole_entrance, transform_peg_to_hole_bottom);
 
                 // Dummy info
-                let info = std::collections::HashMap::new();
+                let info = rustc_hash::FxHashMap::default();
 
                 (obs, info)
             })
@@ -519,7 +518,7 @@ impl PegInHoleEnvParallel {
                 } else {
                     ACTION_SCALING_FACTOR_ROTATION
                 };
-                let action = scaling_factor * actions[i][axis_i];
+                let action = scaling_factor * actions[i][axis_i].max(-1.0).min(1.0);
 
                 let drive = &self.peg_drives[i][axis_i];
                 drive.GetTargetVelocityAttr().within_box().Set1(
@@ -791,33 +790,36 @@ impl PegInHoleEnvParallel {
             let mut peg_mesh_collision_api =
                 pxr::UsdPhysicsMeshCollisionAPI::Apply(&self.peg_prims[i]).within_box();
 
-            // Use SDF collision approximation API
-            let is_success = &self.peg_prims[i].ApplyAPI(pxr::TfType::FindByName(
-                &"PhysxSchemaPhysxSDFMeshCollisionAPI".into_cpp(),
-            ));
-            peg_mesh_collision_api
-                .as_mut()
-                .CreateApproximationAttr(
-                    &VtValue::from(TfToken::new3(&"sdf".into_cpp()).within_box().deref()),
-                    false,
-                )
-                .within_box()
-                .Set1(
-                    &VtValue::from(TfToken::new3(&"sdf".into_cpp()).within_box().deref()),
-                    pxr::UsdTimeCode::Default().within_box(),
-                );
-            debug_assert!(is_success);
+            if USE_SDF_COLLISION_API {
+                // Use SDF collision approximation API
+                let is_success = &self.peg_prims[i].ApplyAPI(pxr::TfType::FindByName(
+                    &"PhysxSchemaPhysxSDFMeshCollisionAPI".into_cpp(),
+                ));
+                peg_mesh_collision_api
+                    .as_mut()
+                    .CreateApproximationAttr(
+                        &VtValue::from(TfToken::new3(&"sdf".into_cpp()).within_box().deref()),
+                        false,
+                    )
+                    .within_box()
+                    .Set1(
+                        &VtValue::from(TfToken::new3(&"sdf".into_cpp()).within_box().deref()),
+                        pxr::UsdTimeCode::Default().within_box(),
+                    );
+                debug_assert!(is_success);
 
-            // Set SDF resolution
-            self.peg_prims[i]
-                .GetAttribute(
-                    &TfToken::new3(&"physxSDFMeshCollision:sdfResolution".into_cpp()).within_box(),
-                )
-                .within_box()
-                .Set1(
-                    &VtValue::from(SDF_RESOLUTION),
-                    pxr::UsdTimeCode::Default().within_box(),
-                );
+                // Set SDF resolution
+                self.peg_prims[i]
+                    .GetAttribute(
+                        &TfToken::new3(&"physxSDFMeshCollision:sdfResolution".into_cpp())
+                            .within_box(),
+                    )
+                    .within_box()
+                    .Set1(
+                        &VtValue::from(SDF_RESOLUTION),
+                        pxr::UsdTimeCode::Default().within_box(),
+                    );
+            }
 
             // Add rigid body APIs for the peg
             let _peg_rigid_body_api =

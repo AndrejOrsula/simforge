@@ -1,6 +1,7 @@
-use gymnasium::sys as gymnasium;
+use itertools::Itertools;
 use pyo3::prelude::*;
-use pyo3::{types::PyList, PyAny, ToPyObject};
+use pyo3::types::PyDict;
+use pyo3::{PyAny, ToPyObject};
 use simforge_assembly::env::simforge;
 use stable_baselines3_sys as sb3;
 use std::path::PathBuf;
@@ -8,17 +9,28 @@ use std::path::PathBuf;
 const MODE: Mode = Mode::Train;
 const RENDER: bool = false;
 const N_ENVS: usize = 32_usize.pow(2);
+const CONTINUE_TRAINING: bool = true;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Train,
     Eval,
+    Enjoy,
 }
 
 fn main() -> pyo3::PyResult<()> {
     pyo3::append_to_inittab!(simforge);
 
+    let logdir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("logdir")
+        .join("sac")
+        .join("peg_in_hole");
+
     pyo3::Python::with_gil(|py| {
+        let device = "auto".to_object(py);
+
         match MODE {
             Mode::Train => {
                 let env = wrap_env(py, make_env(py)?)?;
@@ -30,43 +42,54 @@ fn main() -> pyo3::PyResult<()> {
                 let target_entropy = "auto".to_object(py);
                 let device = "auto".to_object(py);
 
-                let agent = sb3::sac::SAC::new(
-                    py,
-                    policy.as_ref(py),
-                    env,
-                    learning_rate.as_ref(py),
-                    1_000_000,
-                    100,
-                    256,
-                    0.005,
-                    0.99,
-                    train_freq.as_ref(py),
-                    1,
-                    None,
-                    None,
-                    None,
-                    false,
-                    ent_coef.as_ref(py),
-                    1,
-                    target_entropy.as_ref(py),
-                    false,
-                    -1,
-                    false,
-                    100,
-                    None,
-                    None,
-                    1,
-                    None,
-                    device.as_ref(py),
-                    true,
-                )?;
+                let policy_kwargs = PyDict::new(py);
+                policy_kwargs.set_item("share_features_extractor", false)?;
+                policy_kwargs.set_item("net_arch", vec![2048, 4096, 2048])?;
 
-                let logdir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .parent()
-                    .unwrap()
-                    .join("logdir")
-                    .join("sac")
-                    .join("peg_in_hole");
+                let agent = if let Some(load_model_path) = find_last_checkpoint(&logdir) {
+                    sb3::sac::SAC::load(
+                        py,
+                        &load_model_path,
+                        env,
+                        device.as_ref(py),
+                        None,
+                        false,
+                        true,
+                        PyDict::new(py),
+                    )?
+                    .extract()?
+                } else {
+                    sb3::sac::SAC::new(
+                        py,
+                        policy.as_ref(py),
+                        env,
+                        learning_rate.as_ref(py),
+                        5_000_000,
+                        500_000,
+                        256,
+                        0.005,
+                        0.99,
+                        train_freq.as_ref(py),
+                        2,
+                        None,
+                        None,
+                        None,
+                        false,
+                        ent_coef.as_ref(py),
+                        1,
+                        target_entropy.as_ref(py),
+                        false,
+                        -1,
+                        false,
+                        100,
+                        None,
+                        Some(policy_kwargs),
+                        1,
+                        None,
+                        device.as_ref(py),
+                        true,
+                    )?
+                };
 
                 let new_logger = sb3::common::logger::configure(
                     py,
@@ -88,26 +111,98 @@ fn main() -> pyo3::PyResult<()> {
                     false,
                     1,
                 )?;
-
                 agent
-                    .learn(py, 200_000_000, checkpoint_callback, 50, "SAC", true, false)
+                    .learn(py, 500_000_000, checkpoint_callback, 20, "SAC", true, false)
                     .map_err(|e| {
                         e.print_and_set_sys_last_vars(py);
-                        e
-                    })?;
-
+                    })
+                    .unwrap();
                 agent.call_method1("save", (logdir.join("model"),))?;
-
                 env.call_method0("close")?;
             }
 
             Mode::Eval => {
-                let _env = wrap_env(py, make_env(py)?)?;
+                let env = wrap_env(py, make_env(py)?)?;
+                let load_model_path = find_last_checkpoint(&logdir).expect("No model to evaluate");
+                let model = sb3::sac::SAC::load(
+                    py,
+                    &load_model_path,
+                    env,
+                    device.as_ref(py),
+                    None,
+                    false,
+                    true,
+                    PyDict::new(py),
+                )?;
+                let (mean_reward, std_reward): (f64, f64) =
+                    sb3::common::evaluation::evaluate_policy(
+                        py, model, env, 10, true, false, None, None, false, true,
+                    )?
+                    .extract()?;
+                println!("Mean reward: {mean_reward}, Std reward: {std_reward}");
+            }
+
+            Mode::Enjoy => {
+                let env = wrap_env(py, make_env(py)?)?;
+                let load_model_path = find_last_checkpoint(&logdir).unwrap();
+                let model = sb3::sac::SAC::load(
+                    py,
+                    &load_model_path,
+                    env,
+                    device.as_ref(py),
+                    None,
+                    false,
+                    true,
+                    PyDict::new(py),
+                )?;
+
+                let deterministic_kwargs = PyDict::new(py);
+                deterministic_kwargs.set_item("deterministic", true)?;
+
+                let mut observation = env.call_method0("reset")?;
+                loop {
+                    let (action, _states) = model
+                        .call_method("predict", (observation,), Some(deterministic_kwargs))?
+                        .extract::<(&PyAny, &PyAny)>()?;
+
+                    let (obs, _rew, _done, _info) = env
+                        .call_method1("step", (action,))?
+                        .extract::<(&PyAny, &PyAny, &PyAny, &PyAny)>()?;
+                    observation = obs;
+                }
             }
         }
 
         Ok(())
     })
+}
+
+fn find_last_checkpoint(logdir: &std::path::Path) -> Option<std::path::PathBuf> {
+    if !CONTINUE_TRAINING || !logdir.is_dir() {
+        return None;
+    }
+
+    let checkpoints = logdir
+        .read_dir()
+        .unwrap()
+        .filter_map(|entry| {
+            entry.ok().and_then(|entry| {
+                entry.file_name().into_string().ok().and_then(|file_name| {
+                    file_name
+                        .strip_prefix("rl_model_")
+                        .and_then(|file_name| file_name.strip_suffix("_steps.zip"))
+                        .and_then(|file_name| file_name.parse::<usize>().ok())
+                })
+            })
+        })
+        .collect_vec();
+
+    if checkpoints.is_empty() {
+        return None;
+    }
+
+    let last_checkpoint = checkpoints.iter().max().unwrap();
+    Some(logdir.join(format!("rl_model_{last_checkpoint}_steps.zip")))
 }
 
 fn make_env(py: pyo3::prelude::Python<'_>) -> pyo3::PyResult<&pyo3::types::PyAny> {
@@ -138,12 +233,15 @@ fn wrap_env<'py>(
         "/src/python/sb3_wrapper.py"
     ));
 
-    PyModule::from_code(
+    let env = PyModule::from_code(
         py,
         SB3_WRAPPER_CODE,
         concat!(env!("CARGO_MANIFEST_DIR"), "/src/python/sb3_wrapper.py"),
         "sb3_wrapper",
     )?
     .getattr("SingleProcessVecEnv")?
-    .call1((env,))
+    .call1((env,))?;
+    let env = sb3::common::vec_env::VecMonitor::new(py, env.extract()?, None, &[])?;
+
+    env.extract()
 }
