@@ -2,4 +2,4 @@
 set -e
 
 clear
-XLA_PYTHON_CLIENT_MEM_FRACTION=0.7 cargo run --release --bin peg_in_hole_dreamerv3_parallel
+XLA_PYTHON_CLIENT_MEM_FRACTION=0.8 cargo run --release --bin peg_in_hole_dreamerv3_parallel

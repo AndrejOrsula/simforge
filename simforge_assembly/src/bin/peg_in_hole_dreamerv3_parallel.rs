@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 const MODE: Mode = Mode::Train;
 const RENDER: bool = false;
-const N_ENVS: usize = 20_usize.pow(2);
+const N_ENVS: usize = 25_usize.pow(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -227,47 +227,47 @@ fn config_dreamerv3(
     config.set_item("jax.platform", "cpu")?;
     config.set_item("jax.precision", "float32")?;
     config.set_item("jax.prealloc", true)?;
-    config.set_item("imag_horizon", 25)?;
+    config.set_item("imag_horizon", 20)?;
     // encoder/decoder obs keys
     config.set_item("encoder.mlp_keys", "vector")?;
     config.set_item("decoder.mlp_keys", "vector")?;
     // encoder
     config.set_item("encoder.mlp_layers", 2)?;
-    config.set_item("encoder.mlp_units", 256)?;
+    config.set_item("encoder.mlp_units", 512)?;
     // decoder
     config.set_item("decoder.mlp_layers", 2)?;
-    config.set_item("decoder.mlp_units", 256)?;
+    config.set_item("decoder.mlp_units", 512)?;
     // rssm
-    config.set_item("rssm.deter", 256)?;
-    config.set_item("rssm.units", 256)?;
+    config.set_item("rssm.deter", 512)?;
+    config.set_item("rssm.units", 512)?;
     config.set_item("rssm.stoch", 32)?;
     config.set_item("rssm.classes", 32)?;
     // actor
     config.set_item("actor.layers", 2)?;
-    config.set_item("actor.units", 256)?;
+    config.set_item("actor.units", 512)?;
     // critic
     config.set_item("critic.layers", 2)?;
-    config.set_item("critic.units", 256)?;
+    config.set_item("critic.units", 512)?;
     // reward
     config.set_item("reward_head.layers", 2)?;
-    config.set_item("reward_head.units", 256)?;
+    config.set_item("reward_head.units", 512)?;
     // cont
     config.set_item("cont_head.layers", 2)?;
-    config.set_item("cont_head.units", 256)?;
+    config.set_item("cont_head.units", 512)?;
     // disag
     config.set_item("disag_head.layers", 2)?;
-    config.set_item("disag_head.units", 256)?;
+    config.set_item("disag_head.units", 512)?;
 
     if train {
         config.set_item("jax.platform", "gpu")?;
         config.set_item("envs.amount", N_ENVS)?;
         config.set_item("run.actor_batch", N_ENVS)?;
-        config.set_item("replay_size", 1_000_000)?;
-        config.set_item("run.steps", 20_000_000)?;
-        config.set_item("run.log_every", 512)?;
+        config.set_item("replay_size", 5_000_000)?;
+        config.set_item("run.steps", 50_000_000)?;
+        config.set_item("run.log_every", 1024)?;
         config.set_item("run.expl_until", 2048)?;
-        config.set_item("run.train_ratio", 16)?;
-        config.set_item("batch_size", 128)?;
+        config.set_item("run.train_ratio", 32)?;
+        config.set_item("batch_size", 32)?;
         config.set_item("batch_length", 64)?;
     }
 

@@ -92,7 +92,7 @@ fn main() {
             .set_node_group_to(py, "AssemblyModuleBlank")
             .unwrap();
         modifier_module_blank
-            .set_input_attribute(py, "module_thickness", 0.0025)
+            .set_input_attribute(py, "module_thickness", 0.005)
             .unwrap();
         modifier_module_blank
             .set_input_attribute(py, "module_size_tolerance", 0.000)
@@ -117,10 +117,10 @@ fn main() {
             .set_input_attribute(py, "hole_depth_factor_max", 0.8)
             .unwrap();
         modifier_module_hole
-            .set_input_attribute(py, "hole_position_offset_min", [-0.025, -0.025, -0.025])
+            .set_input_attribute(py, "hole_position_offset_min", [-0.02, -0.02, -0.02])
             .unwrap();
         modifier_module_hole
-            .set_input_attribute(py, "hole_position_offset_max", [0.025, 0.025, 0.025])
+            .set_input_attribute(py, "hole_position_offset_max", [0.02, 0.02, 0.02])
             .unwrap();
         modifier_module_hole
             .set_input_attribute(
@@ -143,10 +143,10 @@ fn main() {
             .set_input_attribute(py, "hole_insertion_angle_max", PI)
             .unwrap();
         modifier_module_hole
-            .set_input_attribute(py, "hole_size_tolerance", 0.005)
+            .set_input_attribute(py, "hole_size_tolerance", 0.0025)
             .unwrap();
         modifier_module_hole
-            .set_input_attribute(py, "wall_thickness", 0.002)
+            .set_input_attribute(py, "wall_thickness", 0.005)
             .unwrap();
 
         let _modifier_triangulate_hole = blr::modifiers::TriangulateModifier::new(

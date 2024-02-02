@@ -766,7 +766,7 @@ version = "0.0.1"
 source = "git+https://github.com/AndrejOrsula/gymnasium_rs.git?branch=space#b4fd99ff9f4ad33a4fe03cf8da64140a59dadc95"
 dependencies = [
  "gymnasium_sys",
- "itertools 0.12.0",
+ "itertools 0.12.1",
  "ndarray",
  "num-traits",
  "numpy",
@@ -1023,9 +1023,9 @@ dependencies = [
 
 [[package]]
 name = "itertools"
-version = "0.12.0"
+version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25db6b064527c5d482d0423354fcd07a89a2dfe07b67892e62411946db7f07b0"
+checksum = "ba291022dbbd398a455acf126c1e341954079855bc60dfdda641363bd6922569"
 dependencies = [
  "either",
 ]
@@ -1059,9 +1059,9 @@ checksum = "830d08ce1d1d941e6b30645f1a0eb5643013d835ce3779a5fc208261dbe10f55"
 
 [[package]]
 name = "libc"
-version = "0.2.152"
+version = "0.2.153"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "13e3bf6590cbc649f4d1a3eefc9d5d6eb746f5200ffb04e5e142700b8faa56e7"
+checksum = "9c198f91728a82281a64e1f4f9eeb25d82cb32a5de251c6bd1b5154d63a8e7bd"
 
 [[package]]
 name = "libloading"
@@ -1561,7 +1561,7 @@ dependencies = [
 [[package]]
 name = "pxr"
 version = "0.1.2"
-source = "git+https://github.com/AndrejOrsula/pxr_rs.git?branch=dev#848d36c633c1f4e4bf2cdb3580ddfeb247c5acf7"
+source = "git+https://github.com/AndrejOrsula/pxr_rs.git?branch=dev#9bf2a292d2f75e42bfa866849f62d1b5c24a2bf0"
 dependencies = [
  "pxr_sys",
  "thiserror",
@@ -1570,16 +1570,16 @@ dependencies = [
 [[package]]
 name = "pxr_build"
 version = "0.1.2"
-source = "git+https://github.com/AndrejOrsula/pxr_rs.git?branch=dev#848d36c633c1f4e4bf2cdb3580ddfeb247c5acf7"
+source = "git+https://github.com/AndrejOrsula/pxr_rs.git?branch=dev#9bf2a292d2f75e42bfa866849f62d1b5c24a2bf0"
 dependencies = [
  "regex",
- "which 5.0.0",
+ "which 6.0.0",
 ]
 
 [[package]]
 name = "pxr_sys"
 version = "0.1.2"
-source = "git+https://github.com/AndrejOrsula/pxr_rs.git?branch=dev#848d36c633c1f4e4bf2cdb3580ddfeb247c5acf7"
+source = "git+https://github.com/AndrejOrsula/pxr_rs.git?branch=dev#9bf2a292d2f75e42bfa866849f62d1b5c24a2bf0"
 dependencies = [
  "autocxx",
  "autocxx-build",
@@ -1669,7 +1669,7 @@ name = "pyo3_bindgen_engine"
 version = "0.2.0"
 source = "git+https://github.com/AndrejOrsula/pyo3_bindgen.git?branch=dev#e4e063e5c6093e1027f5ffa5faf8de0e0164a65f"
 dependencies = [
- "itertools 0.12.0",
+ "itertools 0.12.1",
  "proc-macro2",
  "pyo3",
  "pyo3-build-config",
@@ -1810,9 +1810,9 @@ checksum = "c08c74e62047bb2de4ff487b251e4a92e24f48745648451635cec7d591162d9f"
 
 [[package]]
 name = "reqwest"
-version = "0.11.23"
+version = "0.11.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37b1ae8d9ac08420c66222fb9096fc5de435c3c48542bc5336c51892cffafb41"
+checksum = "c6920094eb85afde5e4a138be3f2de8bbdf28000f0029e72c45025a56b042251"
 dependencies = [
  "base64",
  "bytes",
@@ -1832,9 +1832,11 @@ dependencies = [
  "once_cell",
  "percent-encoding",
  "pin-project-lite",
+ "rustls-pemfile",
  "serde",
  "serde_json",
  "serde_urlencoded",
+ "sync_wrapper",
  "system-configuration",
  "tokio",
  "tokio-native-tls",
@@ -1878,6 +1880,15 @@ dependencies = [
  "libc",
  "linux-raw-sys",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "rustls-pemfile"
+version = "1.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1c74cae0a4cf6ccbbf5f359f08efdf8ee7e1dc532573bf0db71968cb56b1448c"
+dependencies = [
+ "base64",
 ]
 
 [[package]]
@@ -2039,7 +2050,7 @@ dependencies = [
  "dreamerv3_sys",
  "gymnasium",
  "isaac_sim",
- "itertools 0.12.0",
+ "itertools 0.12.1",
  "nalgebra",
  "num-integer",
  "omniverse",
@@ -2109,6 +2120,12 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "sync_wrapper"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2047c6ded9c721764247e62cd3b03c09ffc529b2ba5b10ec482ae507a4a70160"
 
 [[package]]
 name = "system-configuration"
@@ -2454,19 +2471,6 @@ dependencies = [
 
 [[package]]
 name = "which"
-version = "5.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9bf3ea8596f3a0dd5980b46430f2058dfe2c36a27ccfbb1845d6fbfcd9ba6e14"
-dependencies = [
- "either",
- "home",
- "once_cell",
- "rustix",
- "windows-sys 0.48.0",
-]
-
-[[package]]
-name = "which"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7fa5e0c10bf77f44aac573e498d1a82d5fbd5e91f6fc0a99e7be4b38e85e101c"
@@ -2480,9 +2484,9 @@ dependencies = [
 
 [[package]]
 name = "wide"
-version = "0.7.14"
+version = "0.7.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b31891d644eba1789fb6715f27fbc322e4bdf2ecdc412ede1993246159271613"
+checksum = "89beec544f246e679fc25490e3f8e08003bc4bf612068f325120dad4cea02c1c"
 dependencies = [
  "bytemuck",
  "safe_arch",

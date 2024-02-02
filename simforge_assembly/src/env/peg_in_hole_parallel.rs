@@ -47,27 +47,36 @@ pub type StepReturnType = (
 const TIME_STEPS_PER_SECOND: u32 = 200;
 
 /// Time limit of episode
-const EPISODE_STEP_LIMIT: usize = 500;
+const EPISODE_STEP_LIMIT: usize = 2000;
 
 const MODULE_SPACING: f32 = 0.15;
 
-const SDF_RESOLUTION: i32 = 48;
+const SDF_RESOLUTION: i32 = 32;
 
 const PHYSICS_DRIVE_AXES: [&str; 6] = ["transX", "transY", "transZ", "rotX", "rotY", "rotZ"];
 
-const DRIVE_TYPE: &str = "acceleration"; // "effort"
-
-const JOINT_DAMPING: f32 = 1.0;
-
+const DRIVE_TYPE: &str = "acceleration";
+const JOINT_DAMPING: f32 = 0.1;
 const ACTION_SCALING_FACTOR_TRANSLATION: f32 = 1.0;
-const ACTION_SCALING_FACTOR_ROTATION: f32 = 90.0;
+const ACTION_SCALING_FACTOR_ROTATION: f32 = 30.0;
 
-const SUCCESS_DISTANCE_THRESHOLD: f32 = 0.05;
+// const DRIVE_TYPE: &str = "effort";
+// const JOINT_DAMPING: f32 = 1.0;
+// const ACTION_SCALING_FACTOR_TRANSLATION: f32 = 0.25;
+// const ACTION_SCALING_FACTOR_ROTATION: f32 = 45.0;
 
-const DISTANCE_TO_TARGET_TRANSLATION_WEIGHT: f32 = 0.75;
-const DISTANCE_TO_TARGET_ROTATION_WEIGHT: f32 = 0.25;
+const SUCCESS_DISTANCE_THRESHOLD: f32 = 0.005;
 
-const WORKSPACE_BOUNDARY_LENGTH: f32 = 1.0;
+const DISTANCE_TO_TARGET_TRANSLATION_WEIGHT: f32 = 0.8;
+const DISTANCE_TO_TARGET_ROTATION_WEIGHT: f32 = 0.2;
+
+const WORKSPACE_BOUNDARY_LENGTH: f32 = 0.3;
+const WORKSPACE_BOUNDARY_LENGTH_BELOW_MODULE: f32 = 0.025;
+
+const INITIAL_POSITION_RANDOM_RANGE: [f32; 3] = [0.4, 0.4, 0.1];
+const INITIAL_POSITION_RANDOM_OFFSET_Z: f32 = 0.1;
+
+const REWARD_MULTIPLIER: f32 = 1.0;
 
 pub struct PegInHoleEnvParallel {
     app: isaac_sim::SimulationApp,
@@ -118,11 +127,23 @@ unsafe impl Send for PegInHoleEnvParallel {}
 impl PegInHoleEnvParallel {
     pub fn new(mesh_dir: std::path::PathBuf, n_envs: usize, render: bool) -> Self {
         // Launch the simulation app
-        let launch_config = omni::kit::AppDesc::builder()
-            .experience(std::path::Path::new(concat!(
+        let experience = if render {
+            std::path::Path::new(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/apps/omni.isaac.sim.rust.kit"
-            )))
+            ))
+        } else {
+            // std::path::Path::new(concat!(
+            //     env!("CARGO_MANIFEST_DIR"),
+            //     "/apps/omni.isaac.sim.rust.headless.kit"
+            // ))
+            std::path::Path::new(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/apps/omni.isaac.sim.rust.kit"
+            ))
+        };
+        let launch_config = omni::kit::AppDesc::builder()
+            .experience(experience)
             .kit_args(
                 omni::kit::AppDesc::kit_args_builder()
                     .headless(!render)
@@ -172,16 +193,39 @@ impl PegInHoleEnvParallel {
         };
         let default_prim = stage.as_mut().GetDefaultPrim().within_box();
 
-        // Define physics scene
-        let physics_scene_path = default_prim
+        // Define physics scene (under Physics scope)
+        let physics_path = default_prim
             .GetPath()
             .within_box()
-            .AppendPath(&pxr::SdfPath::new1(&"physics".into_cpp()).within_box())
-            .within_box()
+            .AppendPath(&pxr::SdfPath::new1(&"Physics".into_cpp()).within_box())
+            .within_box();
+        let _physics = stage
+            .as_deref_mut()
+            .DefinePrim(
+                &physics_path,
+                &pxr::TfToken::new3(&"Scope".into_cpp()).within_box(),
+            )
+            .within_box();
+        let physics_scene_path = physics_path
             .AppendPath(&pxr::SdfPath::new1(&"scene".into_cpp()).within_box())
             .within_box();
         let physics_scene =
             pxr::UsdPhysicsScene::Define(AsRef::as_ref(&stage), &physics_scene_path).within_box();
+        let mut physics_scene_as_prim = stage.GetPrimAtPath(&physics_scene_path).within_box();
+
+        // Looks scope
+        let looks_path = default_prim
+            .GetPath()
+            .within_box()
+            .AppendPath(&pxr::SdfPath::new1(&"Looks".into_cpp()).within_box())
+            .within_box();
+        let _looks = stage
+            .as_deref_mut()
+            .DefinePrim(
+                &looks_path,
+                &pxr::TfToken::new3(&"Scope".into_cpp()).within_box(),
+            )
+            .within_box();
 
         // Disable gravity
         let attr = physics_scene
@@ -199,10 +243,52 @@ impl PegInHoleEnvParallel {
             ));
         debug_assert!(is_success);
 
-        // Set time step
-        stage
-            .GetPrimAtPath(&physics_scene_path)
+        // Set solver type
+        physics_scene_as_prim
+            .as_mut()
+            .GetAttribute(&TfToken::new3(&"physxScene:solverType".into_cpp()).within_box())
             .within_box()
+            .Set1(
+                &VtValue::from(TfToken::new3(&"TGS".into_cpp()).within_box().deref()),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+
+        // Enable CCD
+        physics_scene_as_prim
+            .as_mut()
+            .GetAttribute(&TfToken::new3(&"physxScene:enableCCD".into_cpp()).within_box())
+            .within_box()
+            .Set1(
+                &VtValue::from(true),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+
+        // Set friction offset threshold
+        physics_scene_as_prim
+            .as_mut()
+            .GetAttribute(
+                &TfToken::new3(&"physxScene:frictionOffsetThreshold".into_cpp()).within_box(),
+            )
+            .within_box()
+            .Set1(
+                &VtValue::from(0.002_f32),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+
+        // Set friction correlation distance
+        physics_scene_as_prim
+            .as_mut()
+            .GetAttribute(
+                &TfToken::new3(&"physxScene:frictionCorrelationDistance".into_cpp()).within_box(),
+            )
+            .within_box()
+            .Set1(
+                &VtValue::from(0.001_f32),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+
+        // Set time step
+        physics_scene_as_prim
             .as_mut()
             .GetAttribute(&TfToken::new3(&"physxScene:timeStepsPerSecond".into_cpp()).within_box())
             .within_box()
@@ -256,6 +342,7 @@ impl PegInHoleEnvParallel {
         for i in 0..env.n_envs {
             // TODO: Try to move into reset and reassign models at each reset
             env.assign_meshes(i);
+            // env.assign_random_materials(i);
         }
 
         env
@@ -318,10 +405,19 @@ impl PegInHoleEnvParallel {
                     transform_peg_to_hole_bottom,
                 );
 
+                // if terminated {
                 if is_success {
-                    // Add a bonus reward for success
-                    reward += 1.0;
+                    // Add the remaining reward for successful termination
+                    reward += 1.0 - self.completion_factor_peg_to_hole_bottom[i];
                 }
+                //  else {
+                //     // Add a negative reward for failure
+                //     reward -= 1.0;
+                // }
+                // }
+
+                // Multiplicative factor for the reward
+                reward *= REWARD_MULTIPLIER;
 
                 // Time limit truncation
                 let truncated = self.update_is_truncated(i);
@@ -347,7 +443,7 @@ impl PegInHoleEnvParallel {
 
     pub fn reset_envs(&mut self, envs_to_process: &[usize]) -> Vec<(ObservationSpace, InfoType)> {
         // Disable velocities for environments that are to be reset
-        self.apply_actions(&vec![[0.0; 6]; self.n_envs], &envs_to_process);
+        self.apply_actions(&vec![[0.0; 6]; self.n_envs], envs_to_process);
 
         envs_to_process
             .iter()
@@ -485,7 +581,7 @@ impl PegInHoleEnvParallel {
 
         // Compute the current completion percentage compared to the initial distance
         let current_completion_percentage =
-            1.0 - (current_distance / self.initial_peg_to_hole_bottom_distances[i]);
+            1.0 - (current_distance / self.initial_peg_to_hole_bottom_distances[i]).sqrt();
 
         // Compute difference to previous completion percentage
         let completion_percentage_delta =
@@ -500,14 +596,11 @@ impl PegInHoleEnvParallel {
         completion_percentage_delta.max(0.0)
     }
 
-    fn compute_distance_to_target(
-        transform_peg_to_hole_bottom: nalgebra::IsometryMatrix3<f32>,
-    ) -> f32 {
+    fn compute_distance_to_target(transform_to_target: nalgebra::IsometryMatrix3<f32>) -> f32 {
         // Compute distance to target pose
-        let translation_distance = transform_peg_to_hole_bottom.translation.vector.norm();
-        let rotation_distance = (transform_peg_to_hole_bottom.rotation.matrix()
-            - nalgebra::Matrix3::<f32>::identity())
-        .norm();
+        let translation_distance = transform_to_target.translation.vector.norm();
+        let rotation_distance =
+            (transform_to_target.rotation.matrix() - nalgebra::Matrix3::<f32>::identity()).norm();
 
         DISTANCE_TO_TARGET_TRANSLATION_WEIGHT * translation_distance
             + DISTANCE_TO_TARGET_ROTATION_WEIGHT * rotation_distance
@@ -518,14 +611,9 @@ impl PegInHoleEnvParallel {
         transform_peg_to_hole_entrance: nalgebra::IsometryMatrix3<f32>,
         transform_peg_to_hole_bottom: nalgebra::IsometryMatrix3<f32>,
     ) -> (bool, bool) {
-        let identity = nalgebra::IsometryMatrix3::<f32>::identity();
-        let distance = (transform_peg_to_hole_bottom
-            .to_matrix()
-            .fixed_view::<3, 4>(0, 0)
-            - identity.to_matrix().fixed_view::<3, 4>(0, 0))
-        .norm();
+        let translation_distance = transform_peg_to_hole_bottom.translation.vector.norm();
 
-        if distance < SUCCESS_DISTANCE_THRESHOLD {
+        if translation_distance < SUCCESS_DISTANCE_THRESHOLD {
             // Terminate as success if the distance between the bottom of the peg and the bottom of the hole is below a threshold
             (true, true)
         } else {
@@ -538,8 +626,8 @@ impl PegInHoleEnvParallel {
                 // Terminate if the positional offset is too large (too far away from the hole entrance)
                 (true, false)
             } else if offset.z.is_sign_negative()
-                && (offset.x.abs() > WORKSPACE_BOUNDARY_LENGTH / 4.0
-                    || offset.y.abs() > WORKSPACE_BOUNDARY_LENGTH / 4.0)
+                && (offset.x.abs() > WORKSPACE_BOUNDARY_LENGTH_BELOW_MODULE
+                    || offset.y.abs() > WORKSPACE_BOUNDARY_LENGTH_BELOW_MODULE)
             {
                 // Terminate if the peg is boing below the module
                 (true, false)
@@ -613,9 +701,17 @@ impl PegInHoleEnvParallel {
             .default_prim
             .GetPath()
             .within_box()
-            .AppendPath(&pxr::SdfPath::new1(&"physics".into_cpp()).within_box())
+            .AppendPath(&pxr::SdfPath::new1(&"Physics".into_cpp()).within_box())
             .within_box()
             .AppendPath(&pxr::SdfPath::new1(&"collision_groups".into_cpp()).within_box())
+            .within_box();
+        let _collision_goups = self
+            .stage
+            .as_deref_mut()
+            .DefinePrim(
+                &collision_groups_path,
+                &pxr::TfToken::new3(&"Scope".into_cpp()).within_box(),
+            )
             .within_box();
 
         for i in 0..self.n_envs {
@@ -657,7 +753,6 @@ impl PegInHoleEnvParallel {
 
     // Transform the peg-in-hole module into its position within a grid (similar to what cloner does)
     fn set_module_origins(&mut self) {
-        let empty_tftoken = pxr::TfToken::new().within_box();
         let n_envs_sqrt = num_integer::sqrt(self.n_envs);
 
         for i in 0..self.n_envs {
@@ -671,7 +766,7 @@ impl PegInHoleEnvParallel {
             let mut translate_op = module_xform
                 .AddTranslateOp(
                     pxr::UsdGeomXformOp_Precision::PrecisionFloat,
-                    &empty_tftoken,
+                    &pxr::TfToken::new().within_box(),
                     false,
                 )
                 .within_box();
@@ -777,20 +872,19 @@ impl PegInHoleEnvParallel {
     }
 
     fn create_peg_xform_ops(&mut self) {
-        let empty_tftoken = pxr::TfToken::new().within_box();
         for i in 0..self.n_envs {
             let peg_xform = pxr::UsdGeomXformable::new(&self.peg_prims[i]).within_box();
             let translate_op = peg_xform
                 .AddTranslateOp(
                     pxr::UsdGeomXformOp_Precision::PrecisionFloat,
-                    &empty_tftoken,
+                    &pxr::TfToken::new().within_box(),
                     false,
                 )
                 .within_box();
             let orient_op = peg_xform
                 .AddOrientOp(
                     pxr::UsdGeomXformOp_Precision::PrecisionFloat,
-                    &empty_tftoken,
+                    &pxr::TfToken::new().within_box(),
                     false,
                 )
                 .within_box();
@@ -880,8 +974,13 @@ impl PegInHoleEnvParallel {
     }
 
     fn assign_meshes(&mut self, i: usize) {
-        // Select a random mesh
-        let mesh_path = self.mesh_filepaths.choose(&mut rand::thread_rng()).unwrap();
+        let mesh_path = if self.n_envs <= self.mesh_filepaths.len() {
+            // Use i-th mesh in the list
+            &self.mesh_filepaths[i]
+        } else {
+            // Select a random mesh
+            self.mesh_filepaths.choose(&mut rand::thread_rng()).unwrap()
+        };
 
         // Create and add a (mesh) reference for the hole
         let hole_reference = pxr::SdfReference::new(
@@ -918,11 +1017,100 @@ impl PegInHoleEnvParallel {
             );
     }
 
+    fn assign_random_materials(&mut self, i: usize) {
+        let looks_path = self
+            .default_prim
+            .GetPath()
+            .within_box()
+            .AppendPath(&pxr::SdfPath::new1(&"Looks".into_cpp()).within_box())
+            .within_box();
+
+        let material_path = looks_path
+            .AppendPath(&pxr::SdfPath::new1(&format!("material_{i}").into_cpp()).within_box())
+            .within_box();
+        let material =
+            pxr::UsdShadeMaterial::Define(AsRef::as_ref(&self.stage), &material_path).within_box();
+
+        let shared_path = material_path
+            .AppendPath(&pxr::SdfPath::new1(&"shader".into_cpp()).within_box())
+            .within_box();
+        let mut shader =
+            pxr::UsdShadeShader::Define(AsRef::as_ref(&self.stage), &shared_path).within_box();
+
+        shader
+            .CreateIdAttr(
+                &VtValue::from(
+                    TfToken::new3(&"UsdPreviewSurface".into_cpp())
+                        .within_box()
+                        .deref(),
+                ),
+                false,
+            )
+            .within_box();
+        shader
+            .as_mut()
+            .CreateInput(
+                &pxr::TfToken::new3(&"diffuseColor".into_cpp()).within_box(),
+                &pxr::SdfValueTypeNames::Color3f.into_value_type_name(),
+            )
+            .within_box()
+            .Set(
+                &pxr::VtValue::from([
+                    rand::random::<f32>(),
+                    rand::random::<f32>(),
+                    rand::random::<f32>(),
+                ]),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+        shader
+            .as_mut()
+            .CreateInput(
+                &pxr::TfToken::new3(&"roughness".into_cpp()).within_box(),
+                &pxr::SdfValueTypeNames::Float.into_value_type_name(),
+            )
+            .within_box()
+            .Set(
+                &pxr::VtValue::from(0.5_f32),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+        shader
+            .as_mut()
+            .CreateInput(
+                &pxr::TfToken::new3(&"metallic".into_cpp()).within_box(),
+                &pxr::SdfValueTypeNames::Float.into_value_type_name(),
+            )
+            .within_box()
+            .Set(
+                &pxr::VtValue::from(0.0_f32),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+
+        let surface_output = material
+            .CreateSurfaceOutput(&pxr::TfToken::new().within_box())
+            .within_box();
+        surface_output.ConnectToSource1(
+            &shader.ConnectableAPI().within_box(),
+            &pxr::TfToken::new3(&"surface".into_cpp()).within_box(),
+            pxr::UsdShadeAttributeType::Output,
+            &pxr::SdfValueTypeName::new().within_box(),
+        );
+
+        pxr::UsdShadeMaterialBindingAPI::Apply(&self.hole_prims[i])
+            .within_box()
+            .as_mut()
+            .bind(&material);
+        pxr::UsdShadeMaterialBindingAPI::Apply(&self.peg_prims[i])
+            .within_box()
+            .as_mut()
+            .bind(&material);
+    }
+
     fn randomize_peg_pose(&mut self, i: usize) {
         let random_position = pxr::GfVec3f::new2(
-            2.0 * (rand::random::<f32>() - 0.5) * 0.25,
-            2.0 * (rand::random::<f32>() - 0.5) * 0.25,
-            (rand::random::<f32>() + 0.25) * 0.4,
+            (rand::random::<f32>() - 0.5) * INITIAL_POSITION_RANDOM_RANGE[0],
+            (rand::random::<f32>() - 0.5) * INITIAL_POSITION_RANDOM_RANGE[1],
+            (rand::random::<f32>()) * INITIAL_POSITION_RANDOM_RANGE[2]
+                + INITIAL_POSITION_RANDOM_OFFSET_Z,
         )
         .within_box();
         let res = self.peg_tranform_ops[i][0]
