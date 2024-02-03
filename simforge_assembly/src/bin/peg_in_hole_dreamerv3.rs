@@ -1,9 +1,8 @@
 use dreamerv3_sys as dreamerv3;
-use itertools::Itertools;
 use pyo3::prelude::*;
 use pyo3::{
     types::{PyBool, PyDict, PyList},
-    PyAny, ToPyObject,
+    ToPyObject,
 };
 use simforge_assembly::env::simforge;
 use std::path::PathBuf;
@@ -15,7 +14,7 @@ const N_ENVS: usize = 32_usize.pow(2);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Train,
-    Enjoy,
+    Eval,
 }
 
 fn main() -> pyo3::PyResult<()> {
@@ -39,6 +38,9 @@ fn main() -> pyo3::PyResult<()> {
             config.get_item("batch_size")?.extract::<u64>()?
                 * config.get_item("batch_length")?.extract::<u64>()?,
         )?;
+        if MODE == Mode::Eval {
+            args.set_item("from_checkpoint", logdir.join("checkpoint.ckpt"))?;
+        }
         let args =
             dreamerv3::embodied::config::Config::new(py, (args,), pyo3::types::PyDict::new(py))?;
 
@@ -55,10 +57,16 @@ fn main() -> pyo3::PyResult<()> {
         );
         let logger = dreamerv3::embodied::Logger::new(py, step, outputs, 1)?;
 
+        let env = wrap_env(py, make_env(py)?)?;
+
+        let agent = dreamerv3::Agent::new(
+            py,
+            (env.obs_space(py)?, env.act_space(py)?, step, config),
+            pyo3::types::PyDict::new(py),
+        )?;
+
         match MODE {
             Mode::Train => {
-                let env = wrap_env(py, make_env(py)?)?;
-
                 let samples_per_insert = py.None();
                 let replay = dreamerv3::embodied::replay::Uniform::new(
                     py,
@@ -73,69 +81,14 @@ fn main() -> pyo3::PyResult<()> {
                     0,
                 )?;
 
-                let agent = dreamerv3::Agent::new(
-                    py,
-                    (env.obs_space(py)?, env.act_space(py)?, step, config),
-                    pyo3::types::PyDict::new(py),
-                )?;
-
                 dreamerv3::embodied::run::train(py, agent, env, replay, logger, args)?;
             }
 
-            Mode::Enjoy => {
-                let env = wrap_env(py, make_env(py)?)?;
-
-                let agent = dreamerv3::Agent::new(
-                    py,
-                    (env.obs_space(py)?, env.act_space(py)?, step, config),
-                    pyo3::types::PyDict::new(py),
-                )?;
-
-                let checkpoint = dreamerv3::embodied::checkpoint::Checkpoint::new(
-                    py,
-                    &logdir.join("checkpoint.ckpt"),
-                    true,
-                    true,
-                )?;
-                checkpoint.setattr("agent", agent)?;
-                checkpoint.load(py, pyo3::types::PyList::new(py, ["agent"]))?;
-
-                let driver = [dreamerv3::embodied::PolicyEvalDriver::new(py, agent)?; 1];
-
-                let ret: &PyList = env.reset(py)?.extract()?;
-                let mut observation = ret
-                    .iter()
-                    .map(|x| {
-                        let (obs, _) = x.extract::<(&PyAny, &PyAny)>().unwrap();
-                        obs
-                    })
-                    .collect_vec();
-                let mut _reward;
-                let mut _is_first;
-                let mut is_last;
-                loop {
-                    let action = driver[0].infer(py, observation[0])?;
-                    let ret: &PyDict = env.step(py, action)?.extract()?;
-                    (observation, _reward, _is_first, is_last) = (
-                        ret.get_item("vector")?.unwrap().extract::<Vec<&PyAny>>()?,
-                        ret.get_item("reward")?.unwrap().extract::<Vec<f64>>()?,
-                        ret.get_item("is_first")?
-                            .unwrap()
-                            .extract::<Vec<&PyAny>>()?,
-                        ret.get_item("is_last")?.unwrap().extract::<Vec<&PyAny>>()?,
-                    );
-                    if is_last[0].is_true()? {
-                        driver[0].reset(py)?;
-                        let ret: &PyList = env.reset(py)?.extract()?;
-                        observation = ret
-                            .iter()
-                            .map(|x| {
-                                let (obs, _) = x.extract::<(&PyAny, &PyAny)>().unwrap();
-                                obs
-                            })
-                            .collect_vec();
-                    }
-                }
+            Mode::Eval => {
+                dreamerv3::embodied::run::eval_only(py, agent, env, logger, args).map_err(|e| {
+                    e.print_and_set_sys_last_vars(py);
+                    e
+                })?;
             }
         }
 
@@ -235,7 +188,7 @@ fn config_dreamerv3(
         config.set_item("envs.amount", N_ENVS)?;
         config.set_item("run.actor_batch", N_ENVS)?;
         config.set_item("replay_size", 5_000_000)?;
-        config.set_item("run.steps", 200_000_000)?;
+        config.set_item("run.steps", 500_000_000)?;
         config.set_item("run.log_every", 1024)?;
         config.set_item("run.expl_until", 2048)?;
         config.set_item("run.train_ratio", 32)?;
