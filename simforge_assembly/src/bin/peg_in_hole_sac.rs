@@ -69,8 +69,8 @@ fn main() -> pyo3::PyResult<()> {
                         env,
                         learning_rate.as_ref(py),
                         5_000_000,
-                        (1024 * N_ENVS) as i64,
-                        (8 * N_ENVS) as i64,
+                        (256 * N_ENVS) as i64,
+                        (2 * N_ENVS) as i64,
                         0.005,
                         0.99,
                         train_freq.as_ref(py),
@@ -160,13 +160,13 @@ fn main() -> pyo3::PyResult<()> {
                     PyDict::new(py),
                 )?;
 
-                let deterministic_kwargs = PyDict::new(py);
-                deterministic_kwargs.set_item("deterministic", true)?;
+                let predict_kwargs = PyDict::new(py);
+                predict_kwargs.set_item("deterministic", true)?;
 
                 let mut observation = env.call_method0("reset")?;
                 loop {
                     let (action, _states) = model
-                        .call_method("predict", (observation,), Some(deterministic_kwargs))?
+                        .call_method("predict", (observation,), Some(predict_kwargs))?
                         .extract::<(&PyAny, &PyAny)>()?;
 
                     let (obs, _rew, _done, _info) = env

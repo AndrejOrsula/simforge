@@ -1860,12 +1860,7 @@ mod stable_baselines3 {
                     policy: &'py ::pyo3::types::PyAny,
                     env: &'py ::pyo3::types::PyAny,
                     learning_rate: &'py ::pyo3::types::PyAny,
-                    policy_kwargs: ::std::option::Option<
-                        ::std::collections::HashMap<
-                            ::std::string::String,
-                            &'py ::pyo3::types::PyAny,
-                        >,
-                    >,
+                    policy_kwargs: ::std::option::Option<&'py ::pyo3::types::PyDict>,
                     stats_window_size: i64,
                     tensorboard_log: ::std::option::Option<::std::string::String>,
                     verbose: i64,
@@ -9802,12 +9797,7 @@ mod stable_baselines3 {
                         >,
                     >,
                     optimize_memory_usage: bool,
-                    policy_kwargs: ::std::option::Option<
-                        ::std::collections::HashMap<
-                            ::std::string::String,
-                            &'py ::pyo3::types::PyAny,
-                        >,
-                    >,
+                    policy_kwargs: ::std::option::Option<&'py ::pyo3::types::PyDict>,
                     stats_window_size: i64,
                     tensorboard_log: ::std::option::Option<::std::string::String>,
                     verbose: i64,
@@ -10505,12 +10495,7 @@ mod stable_baselines3 {
                     stats_window_size: i64,
                     tensorboard_log: ::std::option::Option<::std::string::String>,
                     monitor_wrapper: bool,
-                    policy_kwargs: ::std::option::Option<
-                        ::std::collections::HashMap<
-                            ::std::string::String,
-                            &'py ::pyo3::types::PyAny,
-                        >,
-                    >,
+                    policy_kwargs: ::std::option::Option<&'py ::pyo3::types::PyDict>,
                     verbose: i64,
                     seed: ::std::option::Option<i64>,
                     device: &'py ::pyo3::types::PyAny,

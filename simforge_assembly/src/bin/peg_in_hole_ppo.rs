@@ -157,13 +157,13 @@ fn main() -> pyo3::PyResult<()> {
                     PyDict::new(py),
                 )?;
 
-                let deterministic_kwargs = PyDict::new(py);
-                deterministic_kwargs.set_item("deterministic", true)?;
+                let predict_kwargs = PyDict::new(py);
+                predict_kwargs.set_item("deterministic", true)?;
 
                 let mut observation = env.call_method0("reset")?;
                 loop {
                     let (action, _states) = model
-                        .call_method("predict", (observation,), Some(deterministic_kwargs))?
+                        .call_method("predict", (observation,), Some(predict_kwargs))?
                         .extract::<(&PyAny, &PyAny)>()?;
 
                     let (obs, _rew, _done, _info) = env
