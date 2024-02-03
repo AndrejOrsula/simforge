@@ -36,7 +36,7 @@ fn main() -> pyo3::PyResult<()> {
                 let env = wrap_env(py, make_env(py)?)?;
 
                 let policy = "MlpPolicy".to_object(py);
-                let learning_rate = 0.0003_f64.into_py(py);
+                let learning_rate = 0.0001_f64.into_py(py);
                 let train_freq = 1_i64.into_py(py);
                 let ent_coef = "auto".to_object(py);
                 let target_entropy = "auto".to_object(py);
@@ -44,7 +44,11 @@ fn main() -> pyo3::PyResult<()> {
 
                 let policy_kwargs = PyDict::new(py);
                 policy_kwargs.set_item("share_features_extractor", false)?;
-                policy_kwargs.set_item("net_arch", vec![2048, 4096, 2048])?;
+                let net_arch = PyDict::new(py);
+                net_arch.set_item("pi", vec![128, 128])?;
+                net_arch.set_item("qf", vec![256, 256])?;
+                policy_kwargs.set_item("net_arch", net_arch)?;
+                policy_kwargs.set_item("activation_fn", py.import("torch.nn")?.getattr("Tanh")?)?;
 
                 let agent = if let Some(load_model_path) = find_last_checkpoint(&logdir) {
                     sb3::sac::SAC::load(
@@ -65,12 +69,12 @@ fn main() -> pyo3::PyResult<()> {
                         env,
                         learning_rate.as_ref(py),
                         5_000_000,
-                        500_000,
-                        256,
+                        (1024 * N_ENVS) as i64,
+                        (8 * N_ENVS) as i64,
                         0.005,
                         0.99,
                         train_freq.as_ref(py),
-                        2,
+                        1,
                         None,
                         None,
                         None,
@@ -78,7 +82,7 @@ fn main() -> pyo3::PyResult<()> {
                         ent_coef.as_ref(py),
                         1,
                         target_entropy.as_ref(py),
-                        false,
+                        true,
                         -1,
                         false,
                         100,
@@ -144,7 +148,7 @@ fn main() -> pyo3::PyResult<()> {
 
             Mode::Enjoy => {
                 let env = wrap_env(py, make_env(py)?)?;
-                let load_model_path = find_last_checkpoint(&logdir).unwrap();
+                let load_model_path = find_last_checkpoint(&logdir).expect("No model to evaluate");
                 let model = sb3::sac::SAC::load(
                     py,
                     &load_model_path,

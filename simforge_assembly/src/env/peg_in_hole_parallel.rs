@@ -55,11 +55,12 @@ const SDF_RESOLUTION: i32 = 64;
 
 const PHYSICS_DRIVE_AXES: [&str; 6] = ["transX", "transY", "transZ", "rotX", "rotY", "rotZ"];
 
-// TODO: Reduce damping and increase max rotation
-const DRIVE_TYPE: &str = "acceleration";
-const JOINT_DAMPING: f32 = 2.0;
+const DRIVE_TYPE: &str = "effort";
+const JOINT_DAMPING: f32 = 1.0;
 const ACTION_SCALING_FACTOR_TRANSLATION: f32 = 0.2;
 const ACTION_SCALING_FACTOR_ROTATION: f32 = 90.0;
+
+const PEG_MASS: f32 = 0.1;
 
 const SUCCESS_DISTANCE_THRESHOLD: f32 = 0.005;
 
@@ -869,7 +870,15 @@ impl PegInHoleEnvParallel {
                 );
 
             // Add mass APIs for peg
-            let _peg_mass_api = pxr::UsdPhysicsMassAPI::Apply(&self.peg_prims[i]).within_box();
+            let mut peg_mass_api = pxr::UsdPhysicsMassAPI::Apply(&self.peg_prims[i]).within_box();
+            peg_mass_api
+                .as_mut()
+                .CreateMassAttr(&VtValue::from(PEG_MASS), false)
+                .within_box()
+                .Set1(
+                    &VtValue::from(PEG_MASS),
+                    pxr::UsdTimeCode::Default().within_box(),
+                );
         }
     }
 

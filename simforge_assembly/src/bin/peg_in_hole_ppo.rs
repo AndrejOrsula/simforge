@@ -36,13 +36,17 @@ fn main() -> pyo3::PyResult<()> {
                 let env = wrap_env(py, make_env(py)?)?;
 
                 let policy = "MlpPolicy".to_object(py);
-                let learning_rate = 0.0003_f64.into_py(py);
+                let learning_rate = 0.0001_f64.into_py(py);
                 let clip_range = 0.2_f64.into_py(py);
                 let none = py.None();
 
                 let policy_kwargs = PyDict::new(py);
                 policy_kwargs.set_item("share_features_extractor", false)?;
-                policy_kwargs.set_item("net_arch", vec![2048, 4096, 2048])?;
+                let net_arch = PyDict::new(py);
+                net_arch.set_item("pi", vec![512, 512])?;
+                net_arch.set_item("vf", vec![512, 512])?;
+                policy_kwargs.set_item("net_arch", net_arch)?;
+                policy_kwargs.set_item("activation_fn", py.import("torch.nn")?.getattr("Tanh")?)?;
 
                 let agent = if let Some(load_model_path) = find_last_checkpoint(&logdir) {
                     sb3::ppo::PPO::load(
@@ -62,9 +66,9 @@ fn main() -> pyo3::PyResult<()> {
                         policy.as_ref(py),
                         env,
                         learning_rate.as_ref(py),
-                        4096,
-                        256,
-                        10,
+                        2048,
+                        (N_ENVS * 2048) as i64,
+                        8,
                         0.99,
                         0.95,
                         clip_range.as_ref(py),
@@ -72,8 +76,8 @@ fn main() -> pyo3::PyResult<()> {
                         true,
                         0.0,
                         0.5,
-                        0.5,
-                        false,
+                        1.0,
+                        true,
                         -1,
                         None,
                         None,
@@ -141,7 +145,7 @@ fn main() -> pyo3::PyResult<()> {
 
             Mode::Enjoy => {
                 let env = wrap_env(py, make_env(py)?)?;
-                let load_model_path = find_last_checkpoint(&logdir).unwrap();
+                let load_model_path = find_last_checkpoint(&logdir).expect("No model to evaluate");
                 let model = sb3::ppo::PPO::load(
                     py,
                     &load_model_path,
