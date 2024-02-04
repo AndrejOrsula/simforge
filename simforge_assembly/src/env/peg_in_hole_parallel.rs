@@ -5,7 +5,7 @@ use autocxx::WithinBox;
 use gymnasium::sys as gymnasium;
 use omniverse::{omni, pxr, ToCppString};
 use pxr::{TfToken, VtValue};
-use pyo3::{IntoPy, PyAny};
+use pyo3::IntoPy;
 use rand::seq::SliceRandom;
 
 /// Control of velocity in Cartesian space
@@ -43,10 +43,10 @@ pub type StepReturnType = (
     InfoType,
 );
 
-const TIME_STEPS_PER_SECOND: u32 = 200;
+const TIME_STEPS_PER_SECOND: u32 = 100;
 
 /// Time limit of episode
-const EPISODE_STEP_LIMIT: usize = 2000;
+const EPISODE_STEP_LIMIT: usize = 1000;
 
 const MODULE_SPACING: f32 = 0.15;
 
@@ -73,7 +73,31 @@ const WORKSPACE_BOUNDARY_LENGTH_BELOW_MODULE: f32 = 0.025;
 const INITIAL_POSITION_RANDOM_RANGE: [f32; 3] = [0.4, 0.4, 0.1];
 const INITIAL_POSITION_RANDOM_OFFSET_Z: f32 = 0.1;
 
-const REWARD_MULTIPLIER: f32 = 0.5;
+const REWARD_MULTIPLIER: f32 = 1.0;
+
+const USE_CURRICULUM: bool = true;
+const CURRICULUM_N_EPISODES: usize = 200_000;
+const CURRICULUM_INSIDE_HOLE_N_EPISODES: usize = 10_000;
+
+pub struct Curriculum {
+    pub episode_counter: usize,
+    pub curriculum_active: bool,
+    pub curriculum_inside_hole_n_episodes: usize,
+    pub curriculum_inside_hole_active: bool,
+    pub curriculum_n_episode: usize,
+}
+
+impl Default for Curriculum {
+    fn default() -> Self {
+        Self {
+            episode_counter: 0,
+            curriculum_active: USE_CURRICULUM,
+            curriculum_n_episode: CURRICULUM_N_EPISODES,
+            curriculum_inside_hole_active: USE_CURRICULUM,
+            curriculum_inside_hole_n_episodes: CURRICULUM_INSIDE_HOLE_N_EPISODES,
+        }
+    }
+}
 
 pub struct PegInHoleEnvParallel {
     app: isaac_sim::SimulationApp,
@@ -117,6 +141,8 @@ pub struct PegInHoleEnvParallel {
     // For reward computations
     initial_peg_to_hole_bottom_distances: Vec<f32>,
     completion_factor_peg_to_hole_bottom: Vec<f32>,
+
+    curriculum: Curriculum,
 }
 
 unsafe impl Send for PegInHoleEnvParallel {}
@@ -324,6 +350,8 @@ impl PegInHoleEnvParallel {
             peg_tranform_ops: Vec::new(),
             initial_peg_to_hole_bottom_distances: vec![-1.0; n_envs],
             completion_factor_peg_to_hole_bottom: vec![0.0; n_envs],
+
+            curriculum: Curriculum::default(),
         };
 
         env.define_modules();
@@ -406,8 +434,8 @@ impl PegInHoleEnvParallel {
                 if is_success {
                     // Add the remaining reward for successful termination
                     // reward += 1.0;
-                    // reward += 1.0 - self.completion_factor_peg_to_hole_bottom[i];
-                    reward += 2.0 - self.completion_factor_peg_to_hole_bottom[i];
+                    reward += 1.0 - self.completion_factor_peg_to_hole_bottom[i];
+                    // reward += 2.0 - self.completion_factor_peg_to_hole_bottom[i];
                 }
                 //  else {
                 //     // Add a negative reward for failure
@@ -442,6 +470,20 @@ impl PegInHoleEnvParallel {
     }
 
     pub fn reset_envs(&mut self, envs_to_process: &[usize]) -> Vec<(ObservationSpace, InfoType)> {
+        // Update curriculum
+        if self.curriculum.curriculum_active {
+            self.curriculum.episode_counter += envs_to_process.len();
+            if self.curriculum.curriculum_inside_hole_active {
+                if self.curriculum.episode_counter
+                    >= self.curriculum.curriculum_inside_hole_n_episodes
+                {
+                    self.curriculum.curriculum_inside_hole_active = false;
+                }
+            } else if self.curriculum.episode_counter >= self.curriculum.curriculum_n_episode {
+                self.curriculum.curriculum_active = false;
+            }
+        }
+
         // Disable velocities for environments that are to be reset
         self.apply_actions(&vec![[0.0; 6]; self.n_envs], envs_to_process);
 
@@ -820,6 +862,57 @@ impl PegInHoleEnvParallel {
                         &VtValue::from(SDF_RESOLUTION),
                         pxr::UsdTimeCode::Default().within_box(),
                     );
+
+                // Set SDF margin
+                self.peg_prims[i]
+                    .GetAttribute(
+                        &TfToken::new3(&"physxSDFMeshCollision:sdfBitsPerSubgridPixel".into_cpp())
+                            .within_box(),
+                    )
+                    .within_box()
+                    .Set1(
+                        &VtValue::from(
+                            TfToken::new3(&"BitsPerPixel32".into_cpp())
+                                .within_box()
+                                .deref(),
+                        ),
+                        pxr::UsdTimeCode::Default().within_box(),
+                    );
+
+                // Set SDF margin
+                self.peg_prims[i]
+                    .GetAttribute(
+                        &TfToken::new3(&"physxSDFMeshCollision:sdfMargin".into_cpp()).within_box(),
+                    )
+                    .within_box()
+                    .Set1(
+                        &VtValue::from(0.0_f32),
+                        pxr::UsdTimeCode::Default().within_box(),
+                    );
+
+                // Set SDF narrow band thickness
+                self.peg_prims[i]
+                    .GetAttribute(
+                        &TfToken::new3(&"physxSDFMeshCollision:sdfNarrowBandThickness".into_cpp())
+                            .within_box(),
+                    )
+                    .within_box()
+                    .Set1(
+                        &VtValue::from(0.001_f32),
+                        pxr::UsdTimeCode::Default().within_box(),
+                    );
+
+                // Set SDF subgrid resolution
+                self.peg_prims[i]
+                    .GetAttribute(
+                        &TfToken::new3(&"physxSDFMeshCollision:sdfSubgridResolution".into_cpp())
+                            .within_box(),
+                    )
+                    .within_box()
+                    .Set1(
+                        &VtValue::from(0_i32),
+                        pxr::UsdTimeCode::Default().within_box(),
+                    );
             }
 
             // Add rigid body APIs for the peg
@@ -1117,28 +1210,91 @@ impl PegInHoleEnvParallel {
     }
 
     fn randomize_peg_pose(&mut self, i: usize) {
-        let random_position = pxr::GfVec3f::new2(
-            (rand::random::<f32>() - 0.5) * INITIAL_POSITION_RANDOM_RANGE[0],
-            (rand::random::<f32>() - 0.5) * INITIAL_POSITION_RANDOM_RANGE[1],
-            (rand::random::<f32>()) * INITIAL_POSITION_RANDOM_RANGE[2]
-                + INITIAL_POSITION_RANDOM_OFFSET_Z,
-        )
-        .within_box();
-        let res = self.peg_tranform_ops[i][0]
-            .as_mut()
-            .set_vec3f(&random_position);
+        let hole_entrance_prim = self
+            .stage
+            .GetPrimAtPath(&self.hole_entrance_paths[i])
+            .within_box();
+        let hole_entrance_xform = pxr::UsdGeomXformable::new(&hole_entrance_prim).within_box();
+        let hole_bottom_prim = self
+            .stage
+            .GetPrimAtPath(&self.hole_bottom_paths[i])
+            .within_box();
+        let hole_bottom_xform = pxr::UsdGeomXformable::new(&hole_bottom_prim).within_box();
+        let transform_hole_entrance = Self::get_transform_as_isometry(&hole_entrance_xform);
+        let transform_hole_bottom = Self::get_transform_as_isometry(&hole_bottom_xform);
+
+        let mut position;
+        let orientation;
+
+        if self.curriculum.curriculum_active {
+            if self.curriculum.curriculum_inside_hole_active {
+                let curriculum_progress_factor = self.curriculum.episode_counter as f32
+                    / self.curriculum.curriculum_inside_hole_n_episodes as f32;
+
+                position = (1.0 - curriculum_progress_factor)
+                    * transform_hole_bottom.translation.vector
+                    + curriculum_progress_factor * transform_hole_entrance.translation.vector;
+                orientation =
+                    nalgebra::UnitQuaternion::from_rotation_matrix(&transform_hole_bottom.rotation);
+            } else {
+                let curriculum_progress_factor = (self.curriculum.episode_counter
+                    - self.curriculum.curriculum_inside_hole_n_episodes)
+                    as f32
+                    / (self.curriculum.curriculum_n_episode
+                        - self.curriculum.curriculum_inside_hole_n_episodes)
+                        as f32;
+
+                // Add random translation and rotation equivalent to the curriculum progress
+                position = transform_hole_entrance.translation.vector;
+                position.x += (rand::random::<f32>() - 0.5)
+                    * curriculum_progress_factor
+                    * INITIAL_POSITION_RANDOM_RANGE[0];
+                position.y += (rand::random::<f32>() - 0.5)
+                    * curriculum_progress_factor
+                    * INITIAL_POSITION_RANDOM_RANGE[1];
+                position.z += (rand::random::<f32>())
+                    * curriculum_progress_factor
+                    * (INITIAL_POSITION_RANDOM_RANGE[2] + INITIAL_POSITION_RANDOM_OFFSET_Z);
+
+                let orientation_offset = nalgebra::UnitQuaternion::from_axis_angle(
+                    &nalgebra::Unit::new_normalize(nalgebra::Vector3::new(
+                        rand::random::<f32>() - 0.5,
+                        rand::random::<f32>() - 0.5,
+                        rand::random::<f32>() - 0.5,
+                    )),
+                    curriculum_progress_factor * std::f32::consts::PI,
+                );
+                orientation =
+                    nalgebra::UnitQuaternion::from_rotation_matrix(&transform_hole_bottom.rotation)
+                        * orientation_offset;
+            }
+        } else {
+            position = transform_hole_entrance.translation.vector;
+            position.x += (rand::random::<f32>() - 0.5) * INITIAL_POSITION_RANDOM_RANGE[0];
+            position.y += (rand::random::<f32>() - 0.5) * INITIAL_POSITION_RANDOM_RANGE[1];
+            position.z += (rand::random::<f32>()) * INITIAL_POSITION_RANDOM_RANGE[2]
+                + INITIAL_POSITION_RANDOM_OFFSET_Z;
+
+            let orientation_offset = nalgebra::UnitQuaternion::from_axis_angle(
+                &nalgebra::Unit::new_normalize(nalgebra::Vector3::new(
+                    rand::random::<f32>() - 0.5,
+                    rand::random::<f32>() - 0.5,
+                    rand::random::<f32>() - 0.5,
+                )),
+                rand::random::<f32>() * std::f32::consts::PI,
+            );
+            // orientation = nalgebra::UnitQuaternion::from_rotation_matrix(&transform_hole_bottom.rotation) * orientation_offset;
+            orientation = orientation_offset;
+        }
+
+        let position = pxr::GfVec3f::new2(position.x, position.y, position.z).within_box();
+        let res = self.peg_tranform_ops[i][0].as_mut().set_vec3f(&position);
         debug_assert!(res);
 
-        let random_orientation = pxr::GfQuatf::new2(
-            2.0 * (rand::random::<f32>() - 0.5),
-            2.0 * (rand::random::<f32>() - 0.5),
-            2.0 * (rand::random::<f32>() - 0.5),
-            2.0 * (rand::random::<f32>() - 0.5),
-        )
-        .within_box();
-        let res = self.peg_tranform_ops[i][1]
-            .as_mut()
-            .set_quatf(&random_orientation);
+        let orientation =
+            pxr::GfQuatf::new2(orientation.w, orientation.i, orientation.j, orientation.k)
+                .within_box();
+        let res = self.peg_tranform_ops[i][1].as_mut().set_quatf(&orientation);
         debug_assert!(res);
     }
 

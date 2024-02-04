@@ -1,6 +1,6 @@
 use simforge_assembly::env::PegInHoleEnvParallel;
 
-const N_ENVS: usize = 3_usize.pow(2);
+const N_ENVS: usize = 5_usize.pow(2);
 
 fn main() {
     let mut env = PegInHoleEnvParallel::new(

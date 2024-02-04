@@ -44,8 +44,8 @@ fn main() -> pyo3::PyResult<()> {
                 let policy_kwargs = PyDict::new(py);
                 policy_kwargs.set_item("share_features_extractor", false)?;
                 let net_arch = PyDict::new(py);
-                net_arch.set_item("pi", vec![512, 512])?;
-                net_arch.set_item("qf", vec![512, 512])?;
+                net_arch.set_item("pi", vec![1024, 1024])?;
+                net_arch.set_item("qf", vec![1024, 1024])?;
                 policy_kwargs.set_item("net_arch", net_arch)?;
                 policy_kwargs.set_item("activation_fn", py.import("torch.nn")?.getattr("Tanh")?)?;
 
