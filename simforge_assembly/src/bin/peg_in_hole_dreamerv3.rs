@@ -191,8 +191,8 @@ fn config_dreamerv3(
         config.set_item("run.steps", 500_000_000)?;
         config.set_item("run.log_every", 1024)?;
         config.set_item("run.expl_until", 2048)?;
-        config.set_item("run.train_ratio", 32)?;
-        config.set_item("batch_size", 32)?;
+        config.set_item("run.train_ratio", 8)?;
+        config.set_item("batch_size", 64)?;
         config.set_item("batch_length", 64)?;
     }
 
