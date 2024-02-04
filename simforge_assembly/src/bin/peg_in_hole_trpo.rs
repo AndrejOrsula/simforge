@@ -36,13 +36,13 @@ fn main() -> pyo3::PyResult<()> {
                 let env = wrap_env(py, make_env(py)?)?;
 
                 let policy = "MlpPolicy".to_object(py);
-                let learning_rate = 0.0001_f64.into_py(py);
+                let learning_rate = 0.0003_f64.into_py(py);
 
                 let policy_kwargs = PyDict::new(py);
                 policy_kwargs.set_item("share_features_extractor", false)?;
                 let net_arch = PyDict::new(py);
-                net_arch.set_item("pi", vec![1024, 1024])?;
-                net_arch.set_item("vf", vec![1024, 1024])?;
+                net_arch.set_item("pi", vec![512, 512])?;
+                net_arch.set_item("vf", vec![512, 512])?;
                 policy_kwargs.set_item("net_arch", net_arch)?;
                 policy_kwargs.set_item("activation_fn", py.import("torch.nn")?.getattr("Tanh")?)?;
 
@@ -65,7 +65,7 @@ fn main() -> pyo3::PyResult<()> {
                         env,
                         learning_rate.as_ref(py),
                         2048,
-                        (N_ENVS * 2048) as i64,
+                        (N_ENVS * 32) as i64,
                         0.99,
                         15,
                         0.1,

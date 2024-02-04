@@ -76,8 +76,8 @@ const INITIAL_POSITION_RANDOM_OFFSET_Z: f32 = 0.1;
 const REWARD_MULTIPLIER: f32 = 1.0;
 
 const USE_CURRICULUM: bool = true;
-const CURRICULUM_N_EPISODES: usize = 200_000;
-const CURRICULUM_INSIDE_HOLE_N_EPISODES: usize = 10_000;
+const CURRICULUM_N_EPISODES: usize = 1_000_000;
+const CURRICULUM_INSIDE_HOLE_N_EPISODES: usize = 100_000;
 
 pub struct Curriculum {
     pub episode_counter: usize,
