@@ -4215,9 +4215,9 @@ mod dreamerv3 {
                     pub fn new<'py>(
                         py: ::pyo3::marker::Python<'py>,
                         logdir: &'py ::pyo3::types::PyAny,
-                        filename: &'py ::pyo3::types::PyAny,
-                        pattern: &'py ::pyo3::types::PyAny,
-                        parallel: &'py ::pyo3::types::PyAny,
+                        filename: &str,
+                        pattern: &str,
+                        parallel: bool,
                     ) -> ::pyo3::PyResult<&'py Self> {
                         let __internal_args = ();
                         let __internal_kwargs = ::pyo3::types::PyDict::new(py);

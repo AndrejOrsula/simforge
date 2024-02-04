@@ -47,13 +47,24 @@ fn main() -> pyo3::PyResult<()> {
         let step = dreamerv3::embodied::Counter::new(py, 0)?;
         let outputs = PyList::new(
             py,
-            [dreamerv3::embodied::TensorBoardOutput::new(
-                py,
-                logdir.to_object(py).as_ref(py),
-                20,
-                1_000_000_000,
-                true,
-            )?],
+            [
+                dreamerv3::embodied::TensorBoardOutput::new(
+                    py,
+                    logdir.to_object(py).as_ref(py),
+                    20,
+                    1_000_000_000,
+                    true,
+                )?
+                .extract::<&PyAny>()?,
+                dreamerv3::embodied::JSONLOutput::new(
+                    py,
+                    logdir.to_object(py).as_ref(py),
+                    "metrics.jsonl",
+                    ".*",
+                    true,
+                )?
+                .extract()?,
+            ],
         );
         let logger = dreamerv3::embodied::Logger::new(py, step, outputs, 1)?;
 
@@ -194,6 +205,8 @@ fn config_dreamerv3(
         config.set_item("run.train_ratio", 8)?;
         config.set_item("batch_size", 64)?;
         config.set_item("batch_length", 64)?;
+    } else {
+        config.set_item("run.steps", 1_000_000)?;
     }
 
     let config = dreamerv3::embodied::Flags::new(py, (config,), pyo3::types::PyDict::new(py))?;
