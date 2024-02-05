@@ -36,7 +36,7 @@ fn main() -> pyo3::PyResult<()> {
                 let env = wrap_env(py, make_env(py)?)?;
 
                 let policy = "MlpPolicy".to_object(py);
-                let learning_rate = 0.0003_f64.into_py(py);
+                let learning_rate = 0.0001_f64.into_py(py);
                 let ent_coef = "auto".to_object(py);
                 let target_entropy = "auto".to_object(py);
                 let device = "auto".to_object(py);
@@ -73,7 +73,7 @@ fn main() -> pyo3::PyResult<()> {
                         0.005,
                         0.99,
                         1,
-                        1,
+                        16,
                         None,
                         None,
                         None,
@@ -108,7 +108,7 @@ fn main() -> pyo3::PyResult<()> {
 
                 let checkpoint_callback = sb3::common::callbacks::CheckpointCallback::new(
                     py,
-                    1000,
+                    100_000,
                     logdir.to_str().unwrap(),
                     "rl_model",
                     false,

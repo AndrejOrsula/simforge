@@ -46,7 +46,7 @@ pub type StepReturnType = (
 const TIME_STEPS_PER_SECOND: u32 = 100;
 
 /// Time limit of episode
-const EPISODE_STEP_LIMIT: usize = 1000;
+const EPISODE_STEP_LIMIT: usize = 500;
 
 const MODULE_SPACING: f32 = 0.15;
 
@@ -143,6 +143,7 @@ pub struct PegInHoleEnvParallel {
     completion_factor_peg_to_hole_bottom: Vec<f32>,
 
     curriculum: Curriculum,
+    reached_success: Vec<bool>,
 }
 
 unsafe impl Send for PegInHoleEnvParallel {}
@@ -352,6 +353,7 @@ impl PegInHoleEnvParallel {
             completion_factor_peg_to_hole_bottom: vec![0.0; n_envs],
 
             curriculum: Curriculum::default(),
+            reached_success: vec![false; n_envs],
         };
 
         env.define_modules();
@@ -430,18 +432,22 @@ impl PegInHoleEnvParallel {
                     transform_peg_to_hole_bottom,
                 );
 
-                // if terminated {
                 if is_success {
-                    // Add the remaining reward for successful termination
-                    // reward += 1.0;
-                    reward += 1.0 - self.completion_factor_peg_to_hole_bottom[i];
-                    // reward += 2.0 - self.completion_factor_peg_to_hole_bottom[i];
+                    self.reached_success[i] = true;
                 }
-                //  else {
-                //     // Add a negative reward for failure
-                //     reward -= 1.0;
+
+                // // if terminated {
+                // if is_success {
+                //     // Add the remaining reward for successful termination
+                //     // reward += 1.0;
+                //     reward += 1.0 - self.completion_factor_peg_to_hole_bottom[i];
+                //     // reward += 2.0 - self.completion_factor_peg_to_hole_bottom[i];
                 // }
-                // }
+                // //  else {
+                // //     // Add a negative reward for failure
+                // //     reward -= 1.0;
+                // // }
+                // // }
 
                 // Multiplicative factor for the reward
                 reward *= REWARD_MULTIPLIER;
@@ -451,7 +457,7 @@ impl PegInHoleEnvParallel {
 
                 // Info
                 let mut info = rustc_hash::FxHashMap::default();
-                info.insert("is_success".to_string(), is_success);
+                info.insert("is_success".to_string(), self.reached_success[i]);
 
                 // Update reset flag
                 // self.env_needs_reset[i] = terminated || truncated;
@@ -498,6 +504,7 @@ impl PegInHoleEnvParallel {
                 // Reset the reward-related variables
                 self.initial_peg_to_hole_bottom_distances[i] = -1.0;
                 self.completion_factor_peg_to_hole_bottom[i] = 0.0;
+                self.reached_success[i] = false;
 
                 // Randomize poses of pegs
                 self.randomize_peg_pose(i);
@@ -618,24 +625,27 @@ impl PegInHoleEnvParallel {
 
         // Set the initial distance if it has not been set yet (marked as negative)
         if self.initial_peg_to_hole_bottom_distances[i].is_sign_negative() {
-            self.initial_peg_to_hole_bottom_distances[i] = current_distance;
+            self.initial_peg_to_hole_bottom_distances[i] = current_distance.max(0.25);
         }
 
         // Compute the current completion percentage compared to the initial distance
         let current_completion_percentage =
             1.0 - (current_distance / self.initial_peg_to_hole_bottom_distances[i]).sqrt();
+        let current_completion_percentage = current_completion_percentage.max(0.0);
 
-        // Compute difference to previous completion percentage
-        let completion_percentage_delta =
-            current_completion_percentage - self.completion_factor_peg_to_hole_bottom[i];
+        // // Compute difference to previous completion percentage
+        // let completion_percentage_delta =
+        //     current_completion_percentage - self.completion_factor_peg_to_hole_bottom[i];
 
-        // Update the completion percentage if it has increased
-        if completion_percentage_delta.is_sign_positive() {
-            self.completion_factor_peg_to_hole_bottom[i] = current_completion_percentage;
-        }
+        // // Update the completion percentage if it has increased
+        // if completion_percentage_delta.is_sign_positive() {
+        //     self.completion_factor_peg_to_hole_bottom[i] = current_completion_percentage;
+        // }
 
-        // Return reward equal to progress towards the goal (only positive rewards)
-        completion_percentage_delta.max(0.0)
+        // // Return reward equal to progress towards the goal (only positive rewards)
+        // completion_percentage_delta.max(0.0)
+
+        current_completion_percentage
     }
 
     fn compute_distance_to_target(transform_to_target: nalgebra::IsometryMatrix3<f32>) -> f32 {
@@ -657,7 +667,13 @@ impl PegInHoleEnvParallel {
 
         if translation_distance < SUCCESS_DISTANCE_THRESHOLD {
             // Terminate as success if the distance between the bottom of the peg and the bottom of the hole is below a threshold
-            (true, true)
+            // // ! For training Mk1
+            // (true, true)
+            // // ~! For training Mk1
+
+            // ! For training Mk2
+            (false, true)
+            // ~! For training Mk2
         } else {
             let offset = transform_peg_to_hole_entrance.translation.vector;
 
