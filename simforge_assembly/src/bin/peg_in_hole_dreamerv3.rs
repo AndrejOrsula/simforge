@@ -194,6 +194,8 @@ fn config_dreamerv3(
     config.set_item("disag_head.layers", 2)?;
     config.set_item("disag_head.units", 512)?;
 
+    config.set_item("run.log_keys_max", "is_success")?;
+
     if train {
         config.set_item("jax.platform", "gpu")?;
         config.set_item("envs.amount", N_ENVS)?;

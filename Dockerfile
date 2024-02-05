@@ -393,7 +393,7 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 # TODO: Find a better approach for resetting cache from this step
-ARG SIMFORGE_VERSION="0.1.0"
+ARG SIMFORGE_VERSION="0.2.0"
 
 ### Install RL dependencies
 # NOTE: gymnasium is installed both for Isaac and system. Isaac is used during runtime and system installation is used while building gymnasium_sys

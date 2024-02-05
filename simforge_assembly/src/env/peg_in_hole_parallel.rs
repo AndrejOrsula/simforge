@@ -51,7 +51,7 @@ const EPISODE_STEP_LIMIT: usize = 500;
 const MODULE_SPACING: f32 = 0.15;
 
 const USE_SDF_COLLISION_API: bool = true;
-const SDF_RESOLUTION: i32 = 64;
+const SDF_RESOLUTION: i32 = 32;
 
 const PHYSICS_DRIVE_AXES: [&str; 6] = ["transX", "transY", "transZ", "rotX", "rotY", "rotZ"];
 
@@ -77,7 +77,7 @@ const REWARD_MULTIPLIER: f32 = 1.0;
 
 const USE_CURRICULUM: bool = true;
 const CURRICULUM_N_EPISODES: usize = 1_000_000;
-const CURRICULUM_INSIDE_HOLE_N_EPISODES: usize = 100_000;
+const CURRICULUM_INSIDE_HOLE_N_EPISODES: usize = 200_000;
 
 pub struct Curriculum {
     pub episode_counter: usize,

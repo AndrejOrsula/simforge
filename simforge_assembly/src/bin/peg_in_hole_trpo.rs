@@ -33,7 +33,7 @@ fn main() -> pyo3::PyResult<()> {
 
         match MODE {
             Mode::Train => {
-                let env = wrap_env(py, make_env(py)?)?;
+                let env = wrap_env(py, make_env(py)?, &logdir)?;
 
                 let policy = "MlpPolicy".to_object(py);
                 let learning_rate = 0.0001_f64.into_py(py);
@@ -121,7 +121,7 @@ fn main() -> pyo3::PyResult<()> {
             }
 
             Mode::Eval => {
-                let env = wrap_env(py, make_env(py)?)?;
+                let env = wrap_env(py, make_env(py)?, &logdir)?;
                 let load_model_path = find_last_checkpoint(&logdir).expect("No model to evaluate");
                 let model = sb3::contrib::trpo::TRPO::load(
                     py,
@@ -142,7 +142,7 @@ fn main() -> pyo3::PyResult<()> {
             }
 
             Mode::Enjoy => {
-                let env = wrap_env(py, make_env(py)?)?;
+                let env = wrap_env(py, make_env(py)?, &logdir)?;
                 let load_model_path = find_last_checkpoint(&logdir).expect("No model to evaluate");
                 let model = sb3::contrib::trpo::TRPO::load(
                     py,
@@ -226,6 +226,7 @@ fn make_env(py: pyo3::prelude::Python<'_>) -> pyo3::PyResult<&pyo3::types::PyAny
 fn wrap_env<'py>(
     py: pyo3::prelude::Python<'py>,
     env: &'py pyo3::types::PyAny,
+    logdir: &std::path::Path,
 ) -> pyo3::PyResult<&'py pyo3::types::PyAny> {
     const SB3_WRAPPER_CODE: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -240,7 +241,12 @@ fn wrap_env<'py>(
     )?
     .getattr("SingleProcessVecEnv")?
     .call1((env,))?;
-    let env = sb3::common::vec_env::VecMonitor::new(py, env.extract()?, None, &[])?;
+    let env = sb3::common::vec_env::VecMonitor::new(
+        py,
+        env.extract()?,
+        Some(logdir.join("monitor").to_str().unwrap().to_owned()),
+        &["is_success".to_owned()],
+    )?;
 
     env.extract()
 }
