@@ -73,11 +73,12 @@ const WORKSPACE_BOUNDARY_LENGTH_BELOW_MODULE: f32 = 0.025;
 const INITIAL_POSITION_RANDOM_RANGE: [f32; 3] = [0.4, 0.4, 0.1];
 const INITIAL_POSITION_RANDOM_OFFSET_Z: f32 = 0.1;
 
-const REWARD_MULTIPLIER: f32 = 1.0;
+// const REWARD_MULTIPLIER: f32 = 1.0;
+const REWARD_MULTIPLIER: f32 = 1.0 / EPISODE_STEP_LIMIT as f32;
 
 const USE_CURRICULUM: bool = true;
-const CURRICULUM_N_EPISODES: usize = 1_000_000;
-const CURRICULUM_INSIDE_HOLE_N_EPISODES: usize = 200_000;
+const CURRICULUM_N_EPISODES: usize = 40_000;
+const CURRICULUM_INSIDE_HOLE_N_EPISODES: usize = 5_000;
 
 pub struct Curriculum {
     pub episode_counter: usize,
@@ -424,7 +425,7 @@ impl PegInHoleEnvParallel {
                     Self::extract_obs(transform_peg_to_hole_entrance, transform_peg_to_hole_bottom);
 
                 // Reward
-                let mut reward = self.compute_reward(transform_peg_to_hole_bottom, i);
+                // let mut reward = self.compute_reward(transform_peg_to_hole_bottom, i);
 
                 // Termination (success or failure)
                 let (terminated, is_success) = self.check_if_terminated(
@@ -436,13 +437,16 @@ impl PegInHoleEnvParallel {
                     self.reached_success[i] = true;
                 }
 
-                // // if terminated {
-                // if is_success {
-                //     // Add the remaining reward for successful termination
-                //     // reward += 1.0;
-                //     reward += 1.0 - self.completion_factor_peg_to_hole_bottom[i];
-                //     // reward += 2.0 - self.completion_factor_peg_to_hole_bottom[i];
-                // }
+                // if terminated {
+                let mut reward = if is_success {
+                    // Add the remaining reward for successful termination
+                    // reward += 1.0;
+                    // reward += 1.0 - self.completion_factor_peg_to_hole_bottom[i];
+                    // reward += 2.0 - self.completion_factor_peg_to_hole_bottom[i];
+                    1.0
+                } else {
+                    self.compute_reward(transform_peg_to_hole_bottom, i)
+                };
                 // //  else {
                 // //     // Add a negative reward for failure
                 // //     reward -= 1.0;

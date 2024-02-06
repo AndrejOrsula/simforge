@@ -36,7 +36,7 @@ fn main() -> pyo3::PyResult<()> {
                 let env = wrap_env(py, make_env(py)?, &logdir)?;
 
                 let policy = "MlpPolicy".to_object(py);
-                let learning_rate = 0.0001_f64.into_py(py);
+                let learning_rate = 0.0003_f64.into_py(py);
                 let clip_range = 0.2_f64.into_py(py);
                 let none = py.None();
 
@@ -49,6 +49,7 @@ fn main() -> pyo3::PyResult<()> {
                 policy_kwargs.set_item("activation_fn", py.import("torch.nn")?.getattr("Tanh")?)?;
 
                 let agent = if let Some(load_model_path) = find_last_checkpoint(&logdir) {
+                    println!("Loading model from {}", load_model_path.display());
                     sb3::ppo::PPO::load(
                         py,
                         &load_model_path,
@@ -68,7 +69,7 @@ fn main() -> pyo3::PyResult<()> {
                         learning_rate.as_ref(py),
                         64,
                         (N_ENVS * 64) as i64,
-                        16,
+                        32,
                         0.99,
                         0.95,
                         clip_range.as_ref(py),
@@ -77,7 +78,7 @@ fn main() -> pyo3::PyResult<()> {
                         0.0,
                         0.5,
                         1.0,
-                        true,
+                        false,
                         -1,
                         None,
                         None,
@@ -105,7 +106,7 @@ fn main() -> pyo3::PyResult<()> {
 
                 let checkpoint_callback = sb3::common::callbacks::CheckpointCallback::new(
                     py,
-                    100_000,
+                    10_000,
                     logdir.to_str().unwrap(),
                     "rl_model",
                     false,

@@ -50,6 +50,7 @@ fn main() -> pyo3::PyResult<()> {
                 policy_kwargs.set_item("activation_fn", py.import("torch.nn")?.getattr("Tanh")?)?;
 
                 let agent = if let Some(load_model_path) = find_last_checkpoint(&logdir) {
+                    println!("Loading model from {}", load_model_path.display());
                     sb3::contrib::tqc::TQC::load(
                         py,
                         &load_model_path,
@@ -73,7 +74,7 @@ fn main() -> pyo3::PyResult<()> {
                         0.005,
                         0.99,
                         1,
-                        16,
+                        8,
                         None,
                         None,
                         None,
@@ -82,7 +83,7 @@ fn main() -> pyo3::PyResult<()> {
                         1,
                         target_entropy.as_ref(py),
                         2,
-                        true,
+                        false,
                         -1,
                         false,
                         100,
@@ -108,7 +109,7 @@ fn main() -> pyo3::PyResult<()> {
 
                 let checkpoint_callback = sb3::common::callbacks::CheckpointCallback::new(
                     py,
-                    100_000,
+                    10_000,
                     logdir.to_str().unwrap(),
                     "rl_model",
                     false,
