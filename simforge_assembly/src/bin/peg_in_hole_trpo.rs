@@ -112,7 +112,7 @@ fn main() -> pyo3::PyResult<()> {
                     1,
                 )?;
                 agent
-                    .learn(py, 500_000_000, checkpoint_callback, 1, "TRPO", true, false)
+                    .learn(py, 1_000_000_000, checkpoint_callback, 1, "TRPO", true, false)
                     .map_err(|e| {
                         e.print_and_set_sys_last_vars(py);
                     })

@@ -43,7 +43,9 @@ pub type StepReturnType = (
     InfoType,
 );
 
-const TIME_STEPS_PER_SECOND: u32 = 100;
+const TIME_STEPS_PER_SECOND: u32 = 200;
+const CONTROL_HZ: u32 = 50;
+const UPDATES_PER_STEP: u32 = TIME_STEPS_PER_SECOND / CONTROL_HZ;
 
 /// Time limit of episode
 const EPISODE_STEP_LIMIT: usize = 500;
@@ -51,21 +53,21 @@ const EPISODE_STEP_LIMIT: usize = 500;
 const MODULE_SPACING: f32 = 0.15;
 
 const USE_SDF_COLLISION_API: bool = true;
-const SDF_RESOLUTION: i32 = 32;
+const SDF_RESOLUTION: i32 = 64;
 
 const PHYSICS_DRIVE_AXES: [&str; 6] = ["transX", "transY", "transZ", "rotX", "rotY", "rotZ"];
 
 const DRIVE_TYPE: &str = "effort";
 const JOINT_DAMPING: f32 = 1.0;
-const ACTION_SCALING_FACTOR_TRANSLATION: f32 = 0.2;
+const ACTION_SCALING_FACTOR_TRANSLATION: f32 = 0.25;
 const ACTION_SCALING_FACTOR_ROTATION: f32 = 90.0;
 
-const PEG_MASS: f32 = 0.1;
+const PEG_MASS: f32 = 0.2;
 
 const SUCCESS_DISTANCE_THRESHOLD: f32 = 0.005;
 
-const DISTANCE_TO_TARGET_TRANSLATION_WEIGHT: f32 = 0.8;
-const DISTANCE_TO_TARGET_ROTATION_WEIGHT: f32 = 0.2;
+const DISTANCE_TO_TARGET_TRANSLATION_WEIGHT: f32 = 0.9;
+const DISTANCE_TO_TARGET_ROTATION_WEIGHT: f32 = 0.1;
 
 const WORKSPACE_BOUNDARY_LENGTH: f32 = 0.3;
 const WORKSPACE_BOUNDARY_LENGTH_BELOW_MODULE: f32 = 0.025;
@@ -74,18 +76,19 @@ const INITIAL_POSITION_RANDOM_RANGE: [f32; 3] = [0.4, 0.4, 0.1];
 const INITIAL_POSITION_RANDOM_OFFSET_Z: f32 = 0.1;
 
 // const REWARD_MULTIPLIER: f32 = 1.0;
-const REWARD_MULTIPLIER: f32 = 1.0 / EPISODE_STEP_LIMIT as f32;
+// const REWARD_MULTIPLIER: f32 = 1.0 / EPISODE_STEP_LIMIT as f32;
 
 const USE_CURRICULUM: bool = true;
-const CURRICULUM_N_EPISODES: usize = 40_000;
-const CURRICULUM_INSIDE_HOLE_N_EPISODES: usize = 5_000;
+const CURRICULUM_N_EPISODES: usize = 100_000;
+const USE_CURRICULUM_INSIDE_HOLE: bool = false;
+const CURRICULUM_INSIDE_HOLE_N_EPISODES: usize = 0;
 
 pub struct Curriculum {
     pub episode_counter: usize,
     pub curriculum_active: bool,
-    pub curriculum_inside_hole_n_episodes: usize,
+    // pub curriculum_inside_hole_n_episodes: usize,
     pub curriculum_inside_hole_active: bool,
-    pub curriculum_n_episode: usize,
+    // pub curriculum_n_episode: usize,
 }
 
 impl Default for Curriculum {
@@ -93,9 +96,9 @@ impl Default for Curriculum {
         Self {
             episode_counter: 0,
             curriculum_active: USE_CURRICULUM,
-            curriculum_n_episode: CURRICULUM_N_EPISODES,
-            curriculum_inside_hole_active: USE_CURRICULUM,
-            curriculum_inside_hole_n_episodes: CURRICULUM_INSIDE_HOLE_N_EPISODES,
+            // curriculum_n_episode: CURRICULUM_N_EPISODES,
+            curriculum_inside_hole_active: USE_CURRICULUM_INSIDE_HOLE,
+            // curriculum_inside_hole_n_episodes: CURRICULUM_INSIDE_HOLE_N_EPISODES,
         }
     }
 }
@@ -144,13 +147,15 @@ pub struct PegInHoleEnvParallel {
     completion_factor_peg_to_hole_bottom: Vec<f32>,
 
     curriculum: Curriculum,
-    reached_success: Vec<bool>,
+    // reached_success: Vec<bool>,
 }
 
 unsafe impl Send for PegInHoleEnvParallel {}
 
 impl PegInHoleEnvParallel {
     pub fn new(mesh_dir: std::path::PathBuf, n_envs: usize, render: bool) -> Self {
+        assert!(TIME_STEPS_PER_SECOND % CONTROL_HZ == 0);
+
         // Launch the simulation app
         let experience = if render {
             std::path::Path::new(concat!(
@@ -354,7 +359,7 @@ impl PegInHoleEnvParallel {
             completion_factor_peg_to_hole_bottom: vec![0.0; n_envs],
 
             curriculum: Curriculum::default(),
-            reached_success: vec![false; n_envs],
+            // reached_success: vec![false; n_envs],
         };
 
         env.define_modules();
@@ -411,7 +416,9 @@ impl PegInHoleEnvParallel {
         self.apply_actions(action, envs_to_process);
 
         // Update the simulation
-        self.update();
+        for _ in 0..UPDATES_PER_STEP {
+            self.update();
+        }
 
         // Extract states
         envs_to_process
@@ -425,7 +432,7 @@ impl PegInHoleEnvParallel {
                     Self::extract_obs(transform_peg_to_hole_entrance, transform_peg_to_hole_bottom);
 
                 // Reward
-                // let mut reward = self.compute_reward(transform_peg_to_hole_bottom, i);
+                let mut reward = self.compute_reward(transform_peg_to_hole_bottom, i);
 
                 // Termination (success or failure)
                 let (terminated, is_success) = self.check_if_terminated(
@@ -434,34 +441,35 @@ impl PegInHoleEnvParallel {
                 );
 
                 if is_success {
-                    self.reached_success[i] = true;
+                    // self.reached_success[i] = true;
+                    reward += 1.0 - self.completion_factor_peg_to_hole_bottom[i];
                 }
 
                 // if terminated {
-                let mut reward = if is_success {
-                    // Add the remaining reward for successful termination
-                    // reward += 1.0;
-                    // reward += 1.0 - self.completion_factor_peg_to_hole_bottom[i];
-                    // reward += 2.0 - self.completion_factor_peg_to_hole_bottom[i];
-                    1.0
-                } else {
-                    self.compute_reward(transform_peg_to_hole_bottom, i)
-                };
+                // let mut reward = if is_success {
+                //     // Add the remaining reward for successful termination
+                //     // reward += 1.0;
+                //     // reward += 1.0 - self.completion_factor_peg_to_hole_bottom[i];
+                //     // reward += 2.0 - self.completion_factor_peg_to_hole_bottom[i];
+                //     1.0
+                // } else {
+                //     self.compute_reward(transform_peg_to_hole_bottom, i)
+                // };
                 // //  else {
                 // //     // Add a negative reward for failure
                 // //     reward -= 1.0;
                 // // }
                 // // }
 
-                // Multiplicative factor for the reward
-                reward *= REWARD_MULTIPLIER;
+                // // Multiplicative factor for the reward
+                // reward *= REWARD_MULTIPLIER;
 
                 // Time limit truncation
                 let truncated = self.update_is_truncated(i);
 
                 // Info
                 let mut info = rustc_hash::FxHashMap::default();
-                info.insert("is_success".to_string(), self.reached_success[i]);
+                info.insert("is_success".to_string(), is_success);
 
                 // Update reset flag
                 // self.env_needs_reset[i] = terminated || truncated;
@@ -484,12 +492,10 @@ impl PegInHoleEnvParallel {
         if self.curriculum.curriculum_active {
             self.curriculum.episode_counter += envs_to_process.len();
             if self.curriculum.curriculum_inside_hole_active {
-                if self.curriculum.episode_counter
-                    >= self.curriculum.curriculum_inside_hole_n_episodes
-                {
+                if self.curriculum.episode_counter >= CURRICULUM_INSIDE_HOLE_N_EPISODES {
                     self.curriculum.curriculum_inside_hole_active = false;
                 }
-            } else if self.curriculum.episode_counter >= self.curriculum.curriculum_n_episode {
+            } else if self.curriculum.episode_counter >= CURRICULUM_N_EPISODES {
                 self.curriculum.curriculum_active = false;
             }
         }
@@ -508,7 +514,7 @@ impl PegInHoleEnvParallel {
                 // Reset the reward-related variables
                 self.initial_peg_to_hole_bottom_distances[i] = -1.0;
                 self.completion_factor_peg_to_hole_bottom[i] = 0.0;
-                self.reached_success[i] = false;
+                // self.reached_success[i] = false;
 
                 // Randomize poses of pegs
                 self.randomize_peg_pose(i);
@@ -629,13 +635,24 @@ impl PegInHoleEnvParallel {
 
         // Set the initial distance if it has not been set yet (marked as negative)
         if self.initial_peg_to_hole_bottom_distances[i].is_sign_negative() {
-            self.initial_peg_to_hole_bottom_distances[i] = current_distance.max(0.25);
+            self.initial_peg_to_hole_bottom_distances[i] = current_distance;
+            // self.initial_peg_to_hole_bottom_distances[i] = current_distance.max(0.25);
         }
 
         // Compute the current completion percentage compared to the initial distance
         let current_completion_percentage =
             1.0 - (current_distance / self.initial_peg_to_hole_bottom_distances[i]).sqrt();
-        let current_completion_percentage = current_completion_percentage.max(0.0);
+        let current_completion_percentage = current_completion_percentage.min(1.0);
+
+        // Compute difference to previous completion percentage
+        let completion_percentage_delta =
+            current_completion_percentage - self.completion_factor_peg_to_hole_bottom[i];
+
+        // Update the completion percentage if it has increased
+        self.completion_factor_peg_to_hole_bottom[i] = current_completion_percentage;
+
+        // Return reward equal to progress towards the goal
+        completion_percentage_delta
 
         // // Compute difference to previous completion percentage
         // let completion_percentage_delta =
@@ -649,7 +666,7 @@ impl PegInHoleEnvParallel {
         // // Return reward equal to progress towards the goal (only positive rewards)
         // completion_percentage_delta.max(0.0)
 
-        current_completion_percentage
+        // current_completion_percentage
     }
 
     fn compute_distance_to_target(transform_to_target: nalgebra::IsometryMatrix3<f32>) -> f32 {
@@ -671,13 +688,13 @@ impl PegInHoleEnvParallel {
 
         if translation_distance < SUCCESS_DISTANCE_THRESHOLD {
             // Terminate as success if the distance between the bottom of the peg and the bottom of the hole is below a threshold
-            // // ! For training Mk1
-            // (true, true)
-            // // ~! For training Mk1
+            // ! For training Mk1
+            (true, true)
+            // ~! For training Mk1
 
-            // ! For training Mk2
-            (false, true)
-            // ~! For training Mk2
+            // // ! For training Mk2
+            // (false, true)
+            // // ~! For training Mk2
         } else {
             let offset = transform_peg_to_hole_entrance.translation.vector;
 
@@ -1249,7 +1266,7 @@ impl PegInHoleEnvParallel {
         if self.curriculum.curriculum_active {
             if self.curriculum.curriculum_inside_hole_active {
                 let curriculum_progress_factor = self.curriculum.episode_counter as f32
-                    / self.curriculum.curriculum_inside_hole_n_episodes as f32;
+                    / CURRICULUM_INSIDE_HOLE_N_EPISODES as f32;
 
                 position = (1.0 - curriculum_progress_factor)
                     * transform_hole_bottom.translation.vector
@@ -1257,12 +1274,9 @@ impl PegInHoleEnvParallel {
                 orientation =
                     nalgebra::UnitQuaternion::from_rotation_matrix(&transform_hole_bottom.rotation);
             } else {
-                let curriculum_progress_factor = (self.curriculum.episode_counter
-                    - self.curriculum.curriculum_inside_hole_n_episodes)
-                    as f32
-                    / (self.curriculum.curriculum_n_episode
-                        - self.curriculum.curriculum_inside_hole_n_episodes)
-                        as f32;
+                let curriculum_progress_factor =
+                    (self.curriculum.episode_counter - CURRICULUM_INSIDE_HOLE_N_EPISODES) as f32
+                        / (CURRICULUM_N_EPISODES - CURRICULUM_INSIDE_HOLE_N_EPISODES) as f32;
 
                 // Add random translation and rotation equivalent to the curriculum progress
                 position = transform_hole_entrance.translation.vector;

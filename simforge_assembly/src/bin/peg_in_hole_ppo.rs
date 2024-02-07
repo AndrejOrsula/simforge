@@ -36,7 +36,7 @@ fn main() -> pyo3::PyResult<()> {
                 let env = wrap_env(py, make_env(py)?, &logdir)?;
 
                 let policy = "MlpPolicy".to_object(py);
-                let learning_rate = 0.0003_f64.into_py(py);
+                let learning_rate = 0.0001_f64.into_py(py);
                 let clip_range = 0.2_f64.into_py(py);
                 let none = py.None();
 
@@ -67,9 +67,9 @@ fn main() -> pyo3::PyResult<()> {
                         policy.as_ref(py),
                         env,
                         learning_rate.as_ref(py),
-                        64,
+                        500,
                         (N_ENVS * 64) as i64,
-                        32,
+                        16,
                         0.99,
                         0.95,
                         clip_range.as_ref(py),
@@ -77,7 +77,7 @@ fn main() -> pyo3::PyResult<()> {
                         true,
                         0.0,
                         0.5,
-                        1.0,
+                        0.5,
                         false,
                         -1,
                         None,
@@ -114,7 +114,15 @@ fn main() -> pyo3::PyResult<()> {
                     1,
                 )?;
                 agent
-                    .learn(py, 500_000_000, checkpoint_callback, 1, "PPO", true, false)
+                    .learn(
+                        py,
+                        1_000_000_000,
+                        checkpoint_callback,
+                        1,
+                        "PPO",
+                        true,
+                        false,
+                    )
                     .map_err(|e| {
                         e.print_and_set_sys_last_vars(py);
                     })
