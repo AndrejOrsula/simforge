@@ -3,7 +3,7 @@ use pyo3::prelude::*;
 use pyo3::{types::PyList, PyAny};
 use simforge_assembly::env::simforge;
 
-const N_ENVS: usize = 5_usize.pow(2);
+const N_ENVS: usize = 2_usize.pow(2);
 const RENDER: bool = true;
 const CURRICULUM_ACTIVE: bool = false;
 

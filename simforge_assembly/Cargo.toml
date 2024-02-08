@@ -23,6 +23,7 @@ omniverse = { workspace = true }
 pxr = { workspace = true }
 pyo3 = { workspace = true }
 rand = { workspace = true }
+rand_distr = { workspace = true }
 # rayon = { workspace = true }
 rustc-hash = { workspace = true }
 stable_baselines3_sys = { workspace = true }

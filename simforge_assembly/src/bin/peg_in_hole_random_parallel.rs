@@ -1,6 +1,6 @@
 use simforge_assembly::env::PegInHoleEnvParallel;
 
-const N_ENVS: usize = 5_usize.pow(2);
+const N_ENVS: usize = 2_usize.pow(2);
 const RENDER: bool = true;
 const CURRICULUM_ACTIVE: bool = false;
 

@@ -7,6 +7,7 @@ use omniverse::{omni, pxr, ToCppString};
 use pxr::{TfToken, VtValue};
 use pyo3::IntoPy;
 use rand::seq::SliceRandom;
+use rand_distr::Distribution;
 
 /// Control of velocity in Cartesian space
 /// - transX, transY, transZ, rotX, rotY, rotZ
@@ -20,6 +21,11 @@ const OBSERVATION_LEN: usize = 18;
 const N_OBSERVATION_STACKS: usize = 4;
 pub type ObservationSpace = [f32; OBSERVATION_LEN];
 pub type ObservationSpaceStacked = [f32; OBSERVATION_LEN * N_OBSERVATION_STACKS];
+
+// Metres
+const OBSERVATION_NOISE_TRANSLATION_STDDEV: f32 = 0.0;
+// Radians
+const OBSERVATION_NOISE_ROTATION_STDDEV: f32 = 0.0;
 
 /// Reward
 pub type RewardType = f32;
@@ -390,7 +396,8 @@ impl PegInHoleEnvParallel {
         for i in 0..env.n_envs {
             // TODO: Try to move into reset and reassign models at each reset
             env.assign_meshes(i);
-            // env.assign_random_materials(i);
+            // env.assign_random_visual_materials(i);
+            env.assign_random_physics_materials(i);
         }
 
         env
@@ -610,28 +617,61 @@ impl PegInHoleEnvParallel {
         transform_peg_to_hole_entrance: nalgebra::IsometryMatrix3<f32>,
         transform_peg_to_hole_bottom: nalgebra::IsometryMatrix3<f32>,
     ) -> ObservationSpace {
-        let rotation6d_peg_to_hole_entrance = transform_peg_to_hole_entrance
-            .rotation
+        let mut translation_peg_to_hole_entrance =
+            transform_peg_to_hole_entrance.translation.vector;
+        let mut translation_peg_to_hole_bottom = transform_peg_to_hole_bottom.translation.vector;
+
+        if OBSERVATION_NOISE_TRANSLATION_STDDEV != 0.0 {
+            let normal =
+                rand_distr::Normal::new(0.0, OBSERVATION_NOISE_TRANSLATION_STDDEV).unwrap();
+            normal
+                .sample_iter(rand::thread_rng())
+                .take(3)
+                .enumerate()
+                .for_each(|(i, noise)| {
+                    translation_peg_to_hole_entrance[i] += noise;
+                    translation_peg_to_hole_bottom[i] += noise;
+                });
+        }
+
+        let mut rotation_peg_to_hole_entrance = transform_peg_to_hole_entrance.rotation;
+        let mut rotation_peg_to_hole_bottom = transform_peg_to_hole_bottom.rotation;
+
+        if OBSERVATION_NOISE_ROTATION_STDDEV != 0.0 {
+            let normal = rand_distr::Normal::new(0.0, OBSERVATION_NOISE_ROTATION_STDDEV).unwrap();
+            let orientation_offset = nalgebra::UnitQuaternion::from_axis_angle(
+                &nalgebra::Unit::new_normalize(nalgebra::Vector3::new(
+                    rand::random::<f32>() - 0.5,
+                    rand::random::<f32>() - 0.5,
+                    rand::random::<f32>() - 0.5,
+                )),
+                normal.sample(&mut rand::thread_rng()),
+            )
+            .to_rotation_matrix();
+            rotation_peg_to_hole_entrance = orientation_offset * rotation_peg_to_hole_entrance;
+            rotation_peg_to_hole_bottom = orientation_offset * rotation_peg_to_hole_bottom;
+        }
+
+        let rotation6d_peg_to_hole_entrance = rotation_peg_to_hole_entrance
             .matrix()
             .fixed_view::<3, 2>(0, 0);
-        let rotation6d_peg_to_hole_bottom = transform_peg_to_hole_bottom
-            .rotation
+        let rotation6d_peg_to_hole_bottom = rotation_peg_to_hole_bottom
             .matrix()
             .fixed_view::<3, 2>(0, 0);
 
         [
-            transform_peg_to_hole_entrance.translation.vector.x,
-            transform_peg_to_hole_entrance.translation.vector.y,
-            transform_peg_to_hole_entrance.translation.vector.z,
+            translation_peg_to_hole_entrance.x,
+            translation_peg_to_hole_entrance.y,
+            translation_peg_to_hole_entrance.z,
             rotation6d_peg_to_hole_entrance[0],
             rotation6d_peg_to_hole_entrance[1],
             rotation6d_peg_to_hole_entrance[2],
             rotation6d_peg_to_hole_entrance[3],
             rotation6d_peg_to_hole_entrance[4],
             rotation6d_peg_to_hole_entrance[5],
-            transform_peg_to_hole_bottom.translation.vector.x,
-            transform_peg_to_hole_bottom.translation.vector.y,
-            transform_peg_to_hole_bottom.translation.vector.z,
+            translation_peg_to_hole_bottom.x,
+            translation_peg_to_hole_bottom.y,
+            translation_peg_to_hole_bottom.z,
             rotation6d_peg_to_hole_bottom[0],
             rotation6d_peg_to_hole_bottom[1],
             rotation6d_peg_to_hole_bottom[2],
@@ -1079,6 +1119,58 @@ impl PegInHoleEnvParallel {
                 &self.peg_prims[i].GetPath().within_box(),
                 pxr::UsdListPosition::UsdListPositionFrontOfPrependList,
             );
+            joint
+                .as_mut()
+                .CreateLocalPos0Attr(
+                    &pxr::VtValue::from(pxr::GfVec3f::new2(0.0, 0.0, 0.0).within_box().deref()),
+                    false,
+                )
+                .within_box()
+                .Set1(
+                    &pxr::VtValue::from(pxr::GfVec3f::new2(0.0, 0.0, 0.0).within_box().deref()),
+                    pxr::UsdTimeCode::Default().within_box(),
+                );
+            joint
+                .as_mut()
+                .CreateLocalRot0Attr(
+                    &pxr::VtValue::from(
+                        pxr::GfQuatf::new2(1.0, 0.0, 0.0, 0.0).within_box().deref(),
+                    ),
+                    false,
+                )
+                .within_box()
+                .Set1(
+                    &pxr::VtValue::from(
+                        pxr::GfQuatf::new2(1.0, 0.0, 0.0, 0.0).within_box().deref(),
+                    ),
+                    pxr::UsdTimeCode::Default().within_box(),
+                );
+            joint
+                .as_mut()
+                .CreateLocalPos1Attr(
+                    &pxr::VtValue::from(pxr::GfVec3f::new2(0.0, 0.0, 0.0).within_box().deref()),
+                    false,
+                )
+                .within_box()
+                .Set1(
+                    &pxr::VtValue::from(pxr::GfVec3f::new2(0.0, 0.0, 0.0).within_box().deref()),
+                    pxr::UsdTimeCode::Default().within_box(),
+                );
+            joint
+                .as_mut()
+                .CreateLocalRot1Attr(
+                    &pxr::VtValue::from(
+                        pxr::GfQuatf::new2(1.0, 0.0, 0.0, 0.0).within_box().deref(),
+                    ),
+                    false,
+                )
+                .within_box()
+                .Set1(
+                    &pxr::VtValue::from(
+                        pxr::GfQuatf::new2(1.0, 0.0, 0.0, 0.0).within_box().deref(),
+                    ),
+                    pxr::UsdTimeCode::Default().within_box(),
+                );
 
             // Enable collisions between the peg and the module (joint has collisions disabled by default)
             joint
@@ -1186,7 +1278,7 @@ impl PegInHoleEnvParallel {
             );
     }
 
-    fn assign_random_materials(&mut self, i: usize) {
+    fn assign_random_visual_materials(&mut self, i: usize) {
         let looks_path = self
             .default_prim
             .GetPath()
@@ -1272,6 +1364,68 @@ impl PegInHoleEnvParallel {
             .within_box()
             .as_mut()
             .bind(&material);
+    }
+
+    fn assign_random_physics_materials(&mut self, i: usize) {
+        let mut hole_physics_material_api =
+            pxr::UsdPhysicsMaterialAPI::Apply(&self.hole_prims[i]).within_box();
+        let mut peg_physics_material_api =
+            pxr::UsdPhysicsMaterialAPI::Apply(&self.peg_prims[i]).within_box();
+
+        let static_friction = rand::random::<f32>();
+        hole_physics_material_api
+            .as_mut()
+            .CreateStaticFrictionAttr(&VtValue::from(static_friction), false)
+            .within_box()
+            .Set1(
+                &VtValue::from(static_friction),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+        peg_physics_material_api
+            .as_mut()
+            .CreateStaticFrictionAttr(&VtValue::from(static_friction), false)
+            .within_box()
+            .Set1(
+                &VtValue::from(static_friction),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+
+        let dynamic_friction = rand::random::<f32>();
+        hole_physics_material_api
+            .as_mut()
+            .CreateDynamicFrictionAttr(&VtValue::from(dynamic_friction), false)
+            .within_box()
+            .Set1(
+                &VtValue::from(dynamic_friction),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+
+        peg_physics_material_api
+            .as_mut()
+            .CreateDynamicFrictionAttr(&VtValue::from(dynamic_friction), false)
+            .within_box()
+            .Set1(
+                &VtValue::from(dynamic_friction),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+
+        let restitution = rand::random::<f32>();
+        peg_physics_material_api
+            .as_mut()
+            .CreateRestitutionAttr(&VtValue::from(restitution), false)
+            .within_box()
+            .Set1(
+                &VtValue::from(restitution),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+        hole_physics_material_api
+            .as_mut()
+            .CreateRestitutionAttr(&VtValue::from(restitution), false)
+            .within_box()
+            .Set1(
+                &VtValue::from(restitution),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
     }
 
     fn randomize_peg_pose(&mut self, i: usize) {
