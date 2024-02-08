@@ -68,16 +68,16 @@ fn main() -> pyo3::PyResult<()> {
         );
         let logger = dreamerv3::embodied::Logger::new(py, step, outputs, 1)?;
 
-        let env = wrap_env(py, make_env(py)?)?;
-
-        let agent = dreamerv3::Agent::new(
-            py,
-            (env.obs_space(py)?, env.act_space(py)?, step, config),
-            pyo3::types::PyDict::new(py),
-        )?;
-
         match MODE {
             Mode::Train => {
+                let env = wrap_env(py, make_env(py, true)?)?;
+
+                let agent = dreamerv3::Agent::new(
+                    py,
+                    (env.obs_space(py)?, env.act_space(py)?, step, config),
+                    pyo3::types::PyDict::new(py),
+                )?;
+
                 let samples_per_insert = py.None();
                 let replay = dreamerv3::embodied::replay::Uniform::new(
                     py,
@@ -96,6 +96,14 @@ fn main() -> pyo3::PyResult<()> {
             }
 
             Mode::Eval => {
+                let env = wrap_env(py, make_env(py, false)?)?;
+
+                let agent = dreamerv3::Agent::new(
+                    py,
+                    (env.obs_space(py)?, env.act_space(py)?, step, config),
+                    pyo3::types::PyDict::new(py),
+                )?;
+
                 dreamerv3::embodied::run::eval_only(py, agent, env, logger, args).map_err(|e| {
                     e.print_and_set_sys_last_vars(py);
                     e
@@ -107,7 +115,10 @@ fn main() -> pyo3::PyResult<()> {
     })
 }
 
-fn make_env(py: pyo3::prelude::Python<'_>) -> pyo3::PyResult<&pyo3::types::PyAny> {
+fn make_env(
+    py: pyo3::prelude::Python<'_>,
+    curriculum_active: bool,
+) -> pyo3::PyResult<&pyo3::types::PyAny> {
     let simforge = PyModule::import(py, "simforge")?;
 
     let env = simforge.getattr("PyPegInHoleEnvParallel")?.call1((
@@ -118,6 +129,7 @@ fn make_env(py: pyo3::prelude::Python<'_>) -> pyo3::PyResult<&pyo3::types::PyAny
             .join("meshes"),
         N_ENVS,
         RENDER,
+        curriculum_active,
     ))?;
 
     // Start the timeline
@@ -163,7 +175,7 @@ fn config_dreamerv3(
     config.set_item("jax.platform", "cpu")?;
     config.set_item("jax.precision", "float32")?;
     config.set_item("jax.prealloc", true)?;
-    config.set_item("imag_horizon", 30)?;
+    config.set_item("imag_horizon", 25)?;
     // encoder/decoder obs keys
     config.set_item("encoder.mlp_keys", "vector")?;
     config.set_item("decoder.mlp_keys", "vector")?;
@@ -200,7 +212,7 @@ fn config_dreamerv3(
         config.set_item("jax.platform", "gpu")?;
         config.set_item("envs.amount", N_ENVS)?;
         config.set_item("run.actor_batch", N_ENVS)?;
-        config.set_item("replay_size", 10_000_000)?;
+        config.set_item("replay_size", 20_000_000)?;
         config.set_item("run.steps", 1_000_000_000)?;
         config.set_item("run.log_every", 1800)?;
         config.set_item("run.expl_until", N_ENVS * 500)?;

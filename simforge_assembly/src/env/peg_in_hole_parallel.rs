@@ -16,7 +16,10 @@ pub type ActionSpace = [f32; 6];
 /// - ent_rel_posX, ent_rel_posY, ent_rel_posZ, ent_rel_rotXX, ent_rel_rotXX, ent_rel_rotZX, ent_rel_rotXY, ent_rel_rotXY, ent_rel_rotZY
 /// Relative pose of the bottom of the peg with respect to the hole bottom (oriented with the hole)
 /// - bot_rel_posX, bot_rel_posY, bot_rel_posZ, bot_rel_rotXX, bot_rel_rotXX, bot_rel_rotZX, bot_rel_rotXY, bot_rel_rotXY, bot_rel_rotZY
-pub type ObservationSpace = [f32; 18];
+const OBSERVATION_LEN: usize = 18;
+const N_OBSERVATION_STACKS: usize = 4;
+pub type ObservationSpace = [f32; OBSERVATION_LEN];
+pub type ObservationSpaceStacked = [f32; OBSERVATION_LEN * N_OBSERVATION_STACKS];
 
 /// Reward
 pub type RewardType = f32;
@@ -36,12 +39,13 @@ pub type TruncationType = bool;
 pub type InfoType = rustc_hash::FxHashMap<String, bool>;
 
 pub type StepReturnType = (
-    ObservationSpace,
+    ObservationSpaceStacked,
     RewardType,
     TerminationType,
     TruncationType,
     InfoType,
 );
+pub type ResetReturnType = (ObservationSpaceStacked, InfoType);
 
 const TIME_STEPS_PER_SECOND: u32 = 200;
 const CONTROL_HZ: u32 = 50;
@@ -66,42 +70,46 @@ const PEG_MASS: f32 = 0.2;
 
 const SUCCESS_DISTANCE_THRESHOLD: f32 = 0.005;
 
-const DISTANCE_TO_TARGET_TRANSLATION_WEIGHT: f32 = 0.9;
-const DISTANCE_TO_TARGET_ROTATION_WEIGHT: f32 = 0.1;
+const DISTANCE_TO_TARGET_TRANSLATION_WEIGHT: f32 = 0.8;
+const DISTANCE_TO_TARGET_ROTATION_WEIGHT: f32 = 0.2;
 
 const WORKSPACE_BOUNDARY_LENGTH: f32 = 0.3;
-const WORKSPACE_BOUNDARY_LENGTH_BELOW_MODULE: f32 = 0.025;
+const WORKSPACE_BOUNDARY_LENGTH_BELOW_MODULE: f32 = 0.03;
 
-const INITIAL_POSITION_RANDOM_RANGE: [f32; 3] = [0.4, 0.4, 0.1];
+const INITIAL_POSITION_RANDOM_RANGE: [f32; 3] = [0.5, 0.5, 0.15];
 const INITIAL_POSITION_RANDOM_OFFSET_Z: f32 = 0.1;
 
 // const REWARD_MULTIPLIER: f32 = 1.0;
 // const REWARD_MULTIPLIER: f32 = 1.0 / EPISODE_STEP_LIMIT as f32;
 
-const USE_CURRICULUM: bool = true;
-const CURRICULUM_N_EPISODES: usize = 100_000;
-const USE_CURRICULUM_INSIDE_HOLE: bool = false;
+const CURRICULUM_N_EPISODES: usize = 200_000;
 const CURRICULUM_INSIDE_HOLE_N_EPISODES: usize = 0;
 
 pub struct Curriculum {
     pub episode_counter: usize,
     pub curriculum_active: bool,
-    // pub curriculum_inside_hole_n_episodes: usize,
     pub curriculum_inside_hole_active: bool,
-    // pub curriculum_n_episode: usize,
 }
 
-impl Default for Curriculum {
-    fn default() -> Self {
+impl Curriculum {
+    pub fn new(curriculum_active: bool, curriculum_inside_hole_active: bool) -> Self {
         Self {
             episode_counter: 0,
-            curriculum_active: USE_CURRICULUM,
-            // curriculum_n_episode: CURRICULUM_N_EPISODES,
-            curriculum_inside_hole_active: USE_CURRICULUM_INSIDE_HOLE,
-            // curriculum_inside_hole_n_episodes: CURRICULUM_INSIDE_HOLE_N_EPISODES,
+            curriculum_active,
+            curriculum_inside_hole_active,
         }
     }
 }
+
+// impl Default for Curriculum {
+//     fn default() -> Self {
+//         Self {
+//             episode_counter: 0,
+//             curriculum_active: true,
+//             curriculum_inside_hole_active: true,
+//         }
+//     }
+// }
 
 pub struct PegInHoleEnvParallel {
     app: isaac_sim::SimulationApp,
@@ -112,6 +120,7 @@ pub struct PegInHoleEnvParallel {
     pub action_space: pyo3::Py<gymnasium::Space>,
     /// Observation space
     pub observation_space: pyo3::Py<gymnasium::Space>,
+    observation_buffer: Vec<[ObservationSpace; N_OBSERVATION_STACKS]>,
 
     /// Paths to all meshes
     mesh_filepaths: Vec<std::path::PathBuf>,
@@ -153,7 +162,12 @@ pub struct PegInHoleEnvParallel {
 unsafe impl Send for PegInHoleEnvParallel {}
 
 impl PegInHoleEnvParallel {
-    pub fn new(mesh_dir: std::path::PathBuf, n_envs: usize, render: bool) -> Self {
+    pub fn new(
+        mesh_dir: std::path::PathBuf,
+        n_envs: usize,
+        render: bool,
+        curriculum_active: bool,
+    ) -> Self {
         assert!(TIME_STEPS_PER_SECOND % CONTROL_HZ == 0);
 
         // Launch the simulation app
@@ -342,6 +356,7 @@ impl PegInHoleEnvParallel {
             stage,
             action_space,
             observation_space,
+            observation_buffer: vec![Default::default(); n_envs],
             mesh_filepaths,
             n_envs,
             step_counters: vec![0; n_envs],
@@ -358,7 +373,7 @@ impl PegInHoleEnvParallel {
             initial_peg_to_hole_bottom_distances: vec![-1.0; n_envs],
             completion_factor_peg_to_hole_bottom: vec![0.0; n_envs],
 
-            curriculum: Curriculum::default(),
+            curriculum: Curriculum::new(curriculum_active, false),
             // reached_success: vec![false; n_envs],
         };
 
@@ -430,6 +445,7 @@ impl PegInHoleEnvParallel {
                 // Extract observations from the transforms
                 let obs =
                     Self::extract_obs(transform_peg_to_hole_entrance, transform_peg_to_hole_bottom);
+                let obs = self.stack_obs(obs, i);
 
                 // Reward
                 let mut reward = self.compute_reward(transform_peg_to_hole_bottom, i);
@@ -479,7 +495,7 @@ impl PegInHoleEnvParallel {
             .collect()
     }
 
-    pub fn reset(&mut self) -> Vec<(ObservationSpace, InfoType)> {
+    pub fn reset(&mut self) -> Vec<ResetReturnType> {
         // let envs_to_process: Vec<_> = (0..self.n_envs)
         //     .filter(|&i| self.env_needs_reset[i])
         //     .collect();
@@ -487,7 +503,7 @@ impl PegInHoleEnvParallel {
         self.reset_envs(&envs_to_process)
     }
 
-    pub fn reset_envs(&mut self, envs_to_process: &[usize]) -> Vec<(ObservationSpace, InfoType)> {
+    pub fn reset_envs(&mut self, envs_to_process: &[usize]) -> Vec<ResetReturnType> {
         // Update curriculum
         if self.curriculum.curriculum_active {
             self.curriculum.episode_counter += envs_to_process.len();
@@ -524,6 +540,7 @@ impl PegInHoleEnvParallel {
                     self.get_peg_transforms(i);
                 let obs =
                     Self::extract_obs(transform_peg_to_hole_entrance, transform_peg_to_hole_bottom);
+                let obs = self.prefill_stacked_obs(obs, i);
 
                 // Dummy info
                 let info = rustc_hash::FxHashMap::default();
@@ -546,7 +563,7 @@ impl PegInHoleEnvParallel {
                 py,
                 low.as_ref(py),
                 high.as_ref(py),
-                Some(vec![18]),
+                Some(vec![(OBSERVATION_LEN * N_OBSERVATION_STACKS) as i64]),
                 t_f32,
                 none.as_ref(py),
             )
@@ -624,6 +641,24 @@ impl PegInHoleEnvParallel {
         ]
     }
 
+    fn prefill_stacked_obs(
+        &mut self,
+        observation: ObservationSpace,
+        i: usize,
+    ) -> ObservationSpaceStacked {
+        for j in 0..N_OBSERVATION_STACKS {
+            self.observation_buffer[i][j] = observation;
+        }
+        self.observation_buffer[i].concat().try_into().unwrap()
+    }
+
+    fn stack_obs(&mut self, observation: ObservationSpace, i: usize) -> ObservationSpaceStacked {
+        let previous_obs = self.observation_buffer[i][..(N_OBSERVATION_STACKS - 1)].to_owned();
+        self.observation_buffer[i][1..].copy_from_slice(&previous_obs);
+        self.observation_buffer[i][0] = observation;
+        self.observation_buffer[i].concat().try_into().unwrap()
+    }
+
     fn compute_reward(
         &mut self,
         transform_peg_to_hole_bottom: nalgebra::IsometryMatrix3<f32>,
@@ -642,8 +677,8 @@ impl PegInHoleEnvParallel {
         // Compute the current completion percentage compared to the initial distance
         let current_completion_percentage =
             1.0 - (current_distance / self.initial_peg_to_hole_bottom_distances[i]).sqrt();
-        let current_completion_percentage = current_completion_percentage;
-        // let current_completion_percentage = current_completion_percentage.min(1.0).max(-1.0);
+        // let current_completion_percentage = current_completion_percentage;
+        let current_completion_percentage = current_completion_percentage.max(-1.0);
 
         // Compute difference to previous completion percentage
         let completion_percentage_delta =
@@ -655,15 +690,7 @@ impl PegInHoleEnvParallel {
         // Return reward equal to progress towards the goal
         completion_percentage_delta
 
-        // // Compute difference to previous completion percentage
-        // let completion_percentage_delta =
-        //     current_completion_percentage - self.completion_factor_peg_to_hole_bottom[i];
-
-        // // Update the completion percentage if it has increased
-        // if completion_percentage_delta.is_sign_positive() {
-        //     self.completion_factor_peg_to_hole_bottom[i] = current_completion_percentage;
-        // }
-
+        // // Compute difference to previous completion percentagemin(
         // // Return reward equal to progress towards the goal (only positive rewards)
         // completion_percentage_delta.max(0.0)
 
@@ -1278,6 +1305,9 @@ impl PegInHoleEnvParallel {
                 let curriculum_progress_factor =
                     (self.curriculum.episode_counter - CURRICULUM_INSIDE_HOLE_N_EPISODES) as f32
                         / (CURRICULUM_N_EPISODES - CURRICULUM_INSIDE_HOLE_N_EPISODES) as f32;
+
+                // Make the factor increase exponentially (slower at the beginning, faster at the end)
+                let curriculum_progress_factor = curriculum_progress_factor.powi(2);
 
                 // Add random translation and rotation equivalent to the curriculum progress
                 position = transform_hole_entrance.translation.vector;

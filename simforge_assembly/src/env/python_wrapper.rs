@@ -74,9 +74,17 @@ pub struct PyPegInHoleEnvParallel(peg_in_hole_parallel::PegInHoleEnvParallel);
 #[pymethods]
 impl PyPegInHoleEnvParallel {
     #[new]
-    pub fn py_new(mesh_dir: std::path::PathBuf, n_envs: usize, render: bool) -> PyResult<Self> {
+    pub fn py_new(
+        mesh_dir: std::path::PathBuf,
+        n_envs: usize,
+        render: bool,
+        curriculum_active: bool,
+    ) -> PyResult<Self> {
         Ok(Self(peg_in_hole_parallel::PegInHoleEnvParallel::new(
-            mesh_dir, n_envs, render,
+            mesh_dir,
+            n_envs,
+            render,
+            curriculum_active,
         )))
     }
 
@@ -113,7 +121,7 @@ impl PyPegInHoleEnvParallel {
     pub fn reset(
         &mut self,
     ) -> Vec<(
-        peg_in_hole_parallel::ObservationSpace,
+        peg_in_hole_parallel::ObservationSpaceStacked,
         peg_in_hole_parallel::InfoType,
     )> {
         self.0.reset()
@@ -123,7 +131,7 @@ impl PyPegInHoleEnvParallel {
         &mut self,
         envs_to_process: Vec<usize>,
     ) -> Vec<(
-        peg_in_hole_parallel::ObservationSpace,
+        peg_in_hole_parallel::ObservationSpaceStacked,
         peg_in_hole_parallel::InfoType,
     )> {
         self.0.reset_envs(&envs_to_process)

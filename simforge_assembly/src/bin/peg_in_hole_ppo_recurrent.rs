@@ -34,7 +34,7 @@ fn main() -> pyo3::PyResult<()> {
 
         match MODE {
             Mode::Train => {
-                let env = wrap_env(py, make_env(py)?, &logdir)?;
+                let env = wrap_env(py, make_env(py, true)?, &logdir)?;
 
                 let policy = "MlpLstmPolicy".to_object(py);
                 let learning_rate = 0.0001_f64.into_py(py);
@@ -69,8 +69,8 @@ fn main() -> pyo3::PyResult<()> {
                         env,
                         learning_rate.as_ref(py),
                         512,
-                        Some((N_ENVS * 8) as i64),
-                        16,
+                        Some((N_ENVS * 16) as i64),
+                        8,
                         0.99,
                         0.95,
                         clip_range.as_ref(py),
@@ -105,7 +105,7 @@ fn main() -> pyo3::PyResult<()> {
 
                 let checkpoint_callback = sb3::common::callbacks::CheckpointCallback::new(
                     py,
-                    10_000,
+                    5_000,
                     logdir.to_str().unwrap(),
                     "rl_model",
                     false,
@@ -131,7 +131,7 @@ fn main() -> pyo3::PyResult<()> {
             }
 
             Mode::Eval => {
-                let env = wrap_env(py, make_env(py)?, &logdir)?;
+                let env = wrap_env(py, make_env(py, false)?, &logdir)?;
                 let load_model_path = find_last_checkpoint(&logdir).expect("No model to evaluate");
                 let model = sb3::contrib::ppo_recurrent::RecurrentPPO::load(
                     py,
@@ -161,7 +161,7 @@ fn main() -> pyo3::PyResult<()> {
             }
 
             Mode::Enjoy => {
-                let env = wrap_env(py, make_env(py)?, &logdir)?;
+                let env = wrap_env(py, make_env(py, false)?, &logdir)?;
                 let load_model_path = find_last_checkpoint(&logdir).expect("No model to evaluate");
                 let model = sb3::contrib::ppo_recurrent::RecurrentPPO::load(
                     py,
@@ -235,7 +235,10 @@ fn find_last_checkpoint(logdir: &std::path::Path) -> Option<std::path::PathBuf> 
     Some(logdir.join(format!("rl_model_{last_checkpoint}_steps.zip")))
 }
 
-fn make_env(py: pyo3::prelude::Python<'_>) -> pyo3::PyResult<&pyo3::types::PyAny> {
+fn make_env(
+    py: pyo3::prelude::Python<'_>,
+    curriculum_active: bool,
+) -> pyo3::PyResult<&pyo3::types::PyAny> {
     let simforge = PyModule::import(py, "simforge")?;
 
     let env = simforge.getattr("PyPegInHoleEnvParallel")?.call1((
@@ -246,6 +249,7 @@ fn make_env(py: pyo3::prelude::Python<'_>) -> pyo3::PyResult<&pyo3::types::PyAny
             .join("meshes"),
         N_ENVS,
         RENDER,
+        curriculum_active,
     ))?;
 
     // Start the timeline

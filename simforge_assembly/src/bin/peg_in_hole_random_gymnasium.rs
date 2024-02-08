@@ -3,8 +3,9 @@ use pyo3::prelude::*;
 use pyo3::{types::PyList, PyAny};
 use simforge_assembly::env::simforge;
 
-const N_ENVS: usize = 2_usize.pow(2);
+const N_ENVS: usize = 5_usize.pow(2);
 const RENDER: bool = true;
+const CURRICULUM_ACTIVE: bool = false;
 
 fn main() -> pyo3::PyResult<()> {
     pyo3::append_to_inittab!(simforge);
@@ -50,6 +51,7 @@ fn make_env(py: pyo3::prelude::Python<'_>) -> pyo3::PyResult<&pyo3::types::PyAny
             .join("meshes"),
         N_ENVS,
         RENDER,
+        CURRICULUM_ACTIVE,
     ))?;
 
     // Start the timeline

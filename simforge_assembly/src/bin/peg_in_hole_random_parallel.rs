@@ -1,6 +1,8 @@
 use simforge_assembly::env::PegInHoleEnvParallel;
 
 const N_ENVS: usize = 5_usize.pow(2);
+const RENDER: bool = true;
+const CURRICULUM_ACTIVE: bool = false;
 
 fn main() {
     let mut env = PegInHoleEnvParallel::new(
@@ -10,7 +12,8 @@ fn main() {
             .join("assets")
             .join("meshes"),
         N_ENVS,
-        true,
+        RENDER,
+        CURRICULUM_ACTIVE,
     );
 
     // Start the timeline
