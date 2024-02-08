@@ -10,6 +10,7 @@ const MODE: Mode = Mode::Train;
 const RENDER: bool = false;
 const N_ENVS: usize = 32_usize.pow(2);
 const CONTINUE_TRAINING: bool = true;
+const DETERMINISTIC_EVAL: bool = false;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -36,7 +37,7 @@ fn main() -> pyo3::PyResult<()> {
                 let env = wrap_env(py, make_env(py)?, &logdir)?;
 
                 let policy = "MlpPolicy".to_object(py);
-                let learning_rate = 0.0002_f64.into_py(py);
+                let learning_rate = 0.0001_f64.into_py(py);
 
                 let policy_kwargs = PyDict::new(py);
                 policy_kwargs.set_item("share_features_extractor", false)?;
@@ -144,7 +145,16 @@ fn main() -> pyo3::PyResult<()> {
                 )?;
                 let (mean_reward, std_reward): (f64, f64) =
                     sb3::common::evaluation::evaluate_policy(
-                        py, model, env, 10, true, false, None, None, false, true,
+                        py,
+                        model,
+                        env,
+                        10,
+                        DETERMINISTIC_EVAL,
+                        false,
+                        None,
+                        None,
+                        false,
+                        true,
                     )?
                     .extract()?;
                 println!("Mean reward: {mean_reward}, Std reward: {std_reward}");
@@ -165,7 +175,7 @@ fn main() -> pyo3::PyResult<()> {
                 )?;
 
                 let predict_kwargs = PyDict::new(py);
-                predict_kwargs.set_item("deterministic", true)?;
+                predict_kwargs.set_item("deterministic", DETERMINISTIC_EVAL)?;
 
                 let mut observation = env.call_method0("reset")?;
                 loop {
