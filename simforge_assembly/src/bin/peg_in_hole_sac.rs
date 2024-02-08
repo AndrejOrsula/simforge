@@ -69,7 +69,7 @@ fn main() -> pyo3::PyResult<()> {
                         policy.as_ref(py),
                         env,
                         learning_rate.as_ref(py),
-                        50_000_000,
+                        10_000_000,
                         (N_ENVS * 500) as i64,
                         (N_ENVS * 4) as i64,
                         0.005,
@@ -117,7 +117,15 @@ fn main() -> pyo3::PyResult<()> {
                     1,
                 )?;
                 agent
-                    .learn(py, 1_000_000_000, checkpoint_callback, 20, "SAC", true, false)
+                    .learn(
+                        py,
+                        1_000_000_000,
+                        checkpoint_callback,
+                        20,
+                        "SAC",
+                        true,
+                        false,
+                    )
                     .map_err(|e| {
                         e.print_and_set_sys_last_vars(py);
                     })

@@ -642,7 +642,8 @@ impl PegInHoleEnvParallel {
         // Compute the current completion percentage compared to the initial distance
         let current_completion_percentage =
             1.0 - (current_distance / self.initial_peg_to_hole_bottom_distances[i]).sqrt();
-        let current_completion_percentage = current_completion_percentage.min(1.0);
+        let current_completion_percentage = current_completion_percentage;
+        // let current_completion_percentage = current_completion_percentage.min(1.0).max(-1.0);
 
         // Compute difference to previous completion percentage
         let completion_percentage_delta =

@@ -163,7 +163,7 @@ fn config_dreamerv3(
     config.set_item("jax.platform", "cpu")?;
     config.set_item("jax.precision", "float32")?;
     config.set_item("jax.prealloc", true)?;
-    config.set_item("imag_horizon", 20)?;
+    config.set_item("imag_horizon", 30)?;
     // encoder/decoder obs keys
     config.set_item("encoder.mlp_keys", "vector")?;
     config.set_item("decoder.mlp_keys", "vector")?;
@@ -200,7 +200,7 @@ fn config_dreamerv3(
         config.set_item("jax.platform", "gpu")?;
         config.set_item("envs.amount", N_ENVS)?;
         config.set_item("run.actor_batch", N_ENVS)?;
-        config.set_item("replay_size", 50_000_000)?;
+        config.set_item("replay_size", 10_000_000)?;
         config.set_item("run.steps", 1_000_000_000)?;
         config.set_item("run.log_every", 1800)?;
         config.set_item("run.expl_until", N_ENVS * 500)?;

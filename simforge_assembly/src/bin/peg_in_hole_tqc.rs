@@ -68,7 +68,7 @@ fn main() -> pyo3::PyResult<()> {
                         policy.as_ref(py),
                         env,
                         learning_rate.as_ref(py),
-                        50_000_000,
+                        10_000_000,
                         (N_ENVS * 500) as i64,
                         (N_ENVS * 4) as i64,
                         0.005,

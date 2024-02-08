@@ -65,7 +65,7 @@ fn main() -> pyo3::PyResult<()> {
                         policy.as_ref(py),
                         env,
                         learning_rate.as_ref(py),
-                        64,
+                        512,
                         (N_ENVS * 64) as i64,
                         0.99,
                         15,
@@ -112,7 +112,15 @@ fn main() -> pyo3::PyResult<()> {
                     1,
                 )?;
                 agent
-                    .learn(py, 1_000_000_000, checkpoint_callback, 1, "TRPO", true, false)
+                    .learn(
+                        py,
+                        1_000_000_000,
+                        checkpoint_callback,
+                        1,
+                        "TRPO",
+                        true,
+                        false,
+                    )
                     .map_err(|e| {
                         e.print_and_set_sys_last_vars(py);
                     })
