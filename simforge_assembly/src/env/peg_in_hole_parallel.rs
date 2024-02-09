@@ -18,7 +18,7 @@ pub type ActionSpace = [f32; 6];
 /// Relative pose of the bottom of the peg with respect to the hole bottom (oriented with the hole)
 /// - bot_rel_posX, bot_rel_posY, bot_rel_posZ, bot_rel_rotXX, bot_rel_rotXX, bot_rel_rotZX, bot_rel_rotXY, bot_rel_rotXY, bot_rel_rotZY
 const OBSERVATION_LEN: usize = 18;
-const N_OBSERVATION_STACKS: usize = 4;
+const N_OBSERVATION_STACKS: usize = 1;
 pub type ObservationSpace = [f32; OBSERVATION_LEN];
 pub type ObservationSpaceStacked = [f32; OBSERVATION_LEN * N_OBSERVATION_STACKS];
 
@@ -393,11 +393,13 @@ impl PegInHoleEnvParallel {
         env.create_peg_xform_ops();
         env.create_joints();
 
+        if render {
+            env.assign_random_visual_materials();
+        }
+
         for i in 0..env.n_envs {
             // TODO: Try to move into reset and reassign models at each reset
             env.assign_meshes(i);
-            // env.assign_random_visual_materials(i);
-            env.assign_random_physics_materials(i);
         }
 
         env
@@ -409,7 +411,7 @@ impl PegInHoleEnvParallel {
 
     pub fn start_timeline(&mut self) {
         let start_time = self.timeline.timeToTimeCode(0.0);
-        let end_time = self.timeline.timeToTimeCode(2419200.0);
+        let end_time = self.timeline.timeToTimeCode(0.0);
         self.timeline.as_mut().play(start_time, end_time, false);
 
         // Run a single update step to initialize the simulation
@@ -538,6 +540,12 @@ impl PegInHoleEnvParallel {
                 self.initial_peg_to_hole_bottom_distances[i] = -1.0;
                 self.completion_factor_peg_to_hole_bottom[i] = 0.0;
                 // self.reached_success[i] = false;
+
+                // TODO: Try to reassign models at each reset (currently does not update colliders)
+                // self.assign_meshes(i);
+
+                // Randomize the physics materials
+                self.randomize_physics_material(i);
 
                 // Randomize poses of pegs
                 self.randomize_peg_pose(i);
@@ -693,8 +701,10 @@ impl PegInHoleEnvParallel {
     }
 
     fn stack_obs(&mut self, observation: ObservationSpace, i: usize) -> ObservationSpaceStacked {
-        let previous_obs = self.observation_buffer[i][..(N_OBSERVATION_STACKS - 1)].to_owned();
-        self.observation_buffer[i][1..].copy_from_slice(&previous_obs);
+        if N_OBSERVATION_STACKS > 1 {
+            let previous_obs = self.observation_buffer[i][..(N_OBSERVATION_STACKS - 1)].to_owned();
+            self.observation_buffer[i][1..].copy_from_slice(&previous_obs);
+        }
         self.observation_buffer[i][0] = observation;
         self.observation_buffer[i].concat().try_into().unwrap()
     }
@@ -927,6 +937,10 @@ impl PegInHoleEnvParallel {
             // Add collision APIs for hole
             let _hole_collision_api =
                 pxr::UsdPhysicsCollisionAPI::Apply(&self.hole_prims[i]).within_box();
+
+            // Add physics material API for the hole
+            let _hole_physics_material_api =
+                pxr::UsdPhysicsMaterialAPI::Apply(&self.hole_prims[i]).within_box();
         }
     }
 
@@ -1019,6 +1033,10 @@ impl PegInHoleEnvParallel {
                         pxr::UsdTimeCode::Default().within_box(),
                     );
             }
+
+            // Add physics material API for the peg
+            let _peg_physics_material_api =
+                pxr::UsdPhysicsMaterialAPI::Apply(&self.peg_prims[i]).within_box();
 
             // Add rigid body APIs for the peg
             let _peg_rigid_body_api =
@@ -1244,6 +1262,11 @@ impl PegInHoleEnvParallel {
         };
 
         // Create and add a (mesh) reference for the hole
+        self.hole_prims[i]
+            .GetReferences()
+            .within_box()
+            .as_mut()
+            .ClearReferences();
         let hole_reference = pxr::SdfReference::new(
             &mesh_path.to_string_lossy().into_cpp(),
             &pxr::SdfPath::new1(&"/module/hole".into_cpp()).within_box(),
@@ -1261,6 +1284,11 @@ impl PegInHoleEnvParallel {
             );
 
         // Create and add a (mesh) reference for the peg
+        self.peg_prims[i]
+            .GetReferences()
+            .within_box()
+            .as_mut()
+            .ClearReferences();
         let peg_reference = pxr::SdfReference::new(
             &mesh_path.to_string_lossy().into_cpp(),
             &pxr::SdfPath::new1(&"/module/peg".into_cpp()).within_box(),
@@ -1278,99 +1306,102 @@ impl PegInHoleEnvParallel {
             );
     }
 
-    fn assign_random_visual_materials(&mut self, i: usize) {
-        let looks_path = self
-            .default_prim
-            .GetPath()
-            .within_box()
-            .AppendPath(&pxr::SdfPath::new1(&"Looks".into_cpp()).within_box())
-            .within_box();
+    fn assign_random_visual_materials(&mut self) {
+        for i in 0..self.n_envs {
+            let looks_path = self
+                .default_prim
+                .GetPath()
+                .within_box()
+                .AppendPath(&pxr::SdfPath::new1(&"Looks".into_cpp()).within_box())
+                .within_box();
 
-        let material_path = looks_path
-            .AppendPath(&pxr::SdfPath::new1(&format!("material_{i}").into_cpp()).within_box())
-            .within_box();
-        let material =
-            pxr::UsdShadeMaterial::Define(AsRef::as_ref(&self.stage), &material_path).within_box();
+            let material_path = looks_path
+                .AppendPath(&pxr::SdfPath::new1(&format!("material_{i}").into_cpp()).within_box())
+                .within_box();
+            let material =
+                pxr::UsdShadeMaterial::Define(AsRef::as_ref(&self.stage), &material_path)
+                    .within_box();
 
-        let shared_path = material_path
-            .AppendPath(&pxr::SdfPath::new1(&"shader".into_cpp()).within_box())
-            .within_box();
-        let mut shader =
-            pxr::UsdShadeShader::Define(AsRef::as_ref(&self.stage), &shared_path).within_box();
+            let shared_path = material_path
+                .AppendPath(&pxr::SdfPath::new1(&"shader".into_cpp()).within_box())
+                .within_box();
+            let mut shader =
+                pxr::UsdShadeShader::Define(AsRef::as_ref(&self.stage), &shared_path).within_box();
 
-        shader
-            .CreateIdAttr(
-                &VtValue::from(
-                    TfToken::new3(&"UsdPreviewSurface".into_cpp())
-                        .within_box()
-                        .deref(),
-                ),
-                false,
-            )
-            .within_box();
-        shader
-            .as_mut()
-            .CreateInput(
-                &pxr::TfToken::new3(&"diffuseColor".into_cpp()).within_box(),
-                &pxr::SdfValueTypeNames::Color3f.into_value_type_name(),
-            )
-            .within_box()
-            .Set(
-                &pxr::VtValue::from([
-                    rand::random::<f32>(),
-                    rand::random::<f32>(),
-                    rand::random::<f32>(),
-                ]),
-                pxr::UsdTimeCode::Default().within_box(),
+            shader
+                .CreateIdAttr(
+                    &VtValue::from(
+                        TfToken::new3(&"UsdPreviewSurface".into_cpp())
+                            .within_box()
+                            .deref(),
+                    ),
+                    false,
+                )
+                .within_box();
+            shader
+                .as_mut()
+                .CreateInput(
+                    &pxr::TfToken::new3(&"diffuseColor".into_cpp()).within_box(),
+                    &pxr::SdfValueTypeNames::Color3f.into_value_type_name(),
+                )
+                .within_box()
+                .Set(
+                    &pxr::VtValue::from([
+                        rand::random::<f32>(),
+                        rand::random::<f32>(),
+                        rand::random::<f32>(),
+                    ]),
+                    pxr::UsdTimeCode::Default().within_box(),
+                );
+            shader
+                .as_mut()
+                .CreateInput(
+                    &pxr::TfToken::new3(&"roughness".into_cpp()).within_box(),
+                    &pxr::SdfValueTypeNames::Float.into_value_type_name(),
+                )
+                .within_box()
+                .Set(
+                    &pxr::VtValue::from(0.5_f32),
+                    pxr::UsdTimeCode::Default().within_box(),
+                );
+            shader
+                .as_mut()
+                .CreateInput(
+                    &pxr::TfToken::new3(&"metallic".into_cpp()).within_box(),
+                    &pxr::SdfValueTypeNames::Float.into_value_type_name(),
+                )
+                .within_box()
+                .Set(
+                    &pxr::VtValue::from(0.0_f32),
+                    pxr::UsdTimeCode::Default().within_box(),
+                );
+
+            let surface_output = material
+                .CreateSurfaceOutput(&pxr::TfToken::new().within_box())
+                .within_box();
+            surface_output.ConnectToSource1(
+                &shader.ConnectableAPI().within_box(),
+                &pxr::TfToken::new3(&"surface".into_cpp()).within_box(),
+                pxr::UsdShadeAttributeType::Output,
+                &pxr::SdfValueTypeName::new().within_box(),
             );
-        shader
-            .as_mut()
-            .CreateInput(
-                &pxr::TfToken::new3(&"roughness".into_cpp()).within_box(),
-                &pxr::SdfValueTypeNames::Float.into_value_type_name(),
-            )
-            .within_box()
-            .Set(
-                &pxr::VtValue::from(0.5_f32),
-                pxr::UsdTimeCode::Default().within_box(),
-            );
-        shader
-            .as_mut()
-            .CreateInput(
-                &pxr::TfToken::new3(&"metallic".into_cpp()).within_box(),
-                &pxr::SdfValueTypeNames::Float.into_value_type_name(),
-            )
-            .within_box()
-            .Set(
-                &pxr::VtValue::from(0.0_f32),
-                pxr::UsdTimeCode::Default().within_box(),
-            );
 
-        let surface_output = material
-            .CreateSurfaceOutput(&pxr::TfToken::new().within_box())
-            .within_box();
-        surface_output.ConnectToSource1(
-            &shader.ConnectableAPI().within_box(),
-            &pxr::TfToken::new3(&"surface".into_cpp()).within_box(),
-            pxr::UsdShadeAttributeType::Output,
-            &pxr::SdfValueTypeName::new().within_box(),
-        );
-
-        pxr::UsdShadeMaterialBindingAPI::Apply(&self.hole_prims[i])
-            .within_box()
-            .as_mut()
-            .bind(&material);
-        pxr::UsdShadeMaterialBindingAPI::Apply(&self.peg_prims[i])
-            .within_box()
-            .as_mut()
-            .bind(&material);
+            pxr::UsdShadeMaterialBindingAPI::Apply(&self.hole_prims[i])
+                .within_box()
+                .as_mut()
+                .bind(&material);
+            pxr::UsdShadeMaterialBindingAPI::Apply(&self.peg_prims[i])
+                .within_box()
+                .as_mut()
+                .bind(&material);
+        }
     }
 
-    fn assign_random_physics_materials(&mut self, i: usize) {
+    fn randomize_physics_material(&mut self, i: usize) {
         let mut hole_physics_material_api =
-            pxr::UsdPhysicsMaterialAPI::Apply(&self.hole_prims[i]).within_box();
+            pxr::UsdPhysicsMaterialAPI::new(&self.hole_prims[i]).within_box();
         let mut peg_physics_material_api =
-            pxr::UsdPhysicsMaterialAPI::Apply(&self.peg_prims[i]).within_box();
+            pxr::UsdPhysicsMaterialAPI::new(&self.peg_prims[i]).within_box();
 
         let static_friction = rand::random::<f32>();
         hole_physics_material_api

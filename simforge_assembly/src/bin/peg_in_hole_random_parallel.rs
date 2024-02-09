@@ -23,6 +23,7 @@ fn main() {
     let mut envs_to_reset = Vec::with_capacity(N_ENVS);
     while env.is_running() {
         if !env.is_playing() {
+            env.update();
             continue;
         }
 

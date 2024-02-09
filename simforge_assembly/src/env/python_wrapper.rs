@@ -103,6 +103,10 @@ impl PyPegInHoleEnvParallel {
         Ok(self.0.n_envs)
     }
 
+    pub fn update(&mut self) {
+        self.0.update()
+    }
+
     pub fn step(
         &mut self,
         action: Vec<peg_in_hole_parallel::ActionSpace>,

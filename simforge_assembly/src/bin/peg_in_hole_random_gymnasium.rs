@@ -15,6 +15,7 @@ fn main() -> pyo3::PyResult<()> {
         let _reset_ret: &PyList = env.call_method0("reset")?.extract().unwrap();
         while env.call_method0("is_running")?.is_true()? {
             if !env.call_method0("is_playing")?.is_true()? {
+                env.call_method0("update")?;
                 continue;
             }
             let action_space: &gymnasium::Space =
