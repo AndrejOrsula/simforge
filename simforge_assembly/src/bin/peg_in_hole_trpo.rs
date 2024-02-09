@@ -37,7 +37,7 @@ fn main() -> pyo3::PyResult<()> {
                 let env = wrap_env(py, make_env(py, true)?, &logdir)?;
 
                 let policy = "MlpPolicy".to_object(py);
-                let learning_rate = 0.0001_f64.into_py(py);
+                let learning_rate = 0.0002_f64.into_py(py);
 
                 let policy_kwargs = PyDict::new(py);
                 policy_kwargs.set_item("share_features_extractor", false)?;
@@ -66,8 +66,8 @@ fn main() -> pyo3::PyResult<()> {
                         policy.as_ref(py),
                         env,
                         learning_rate.as_ref(py),
-                        512,
-                        (N_ENVS * 64) as i64,
+                        256,
+                        (N_ENVS * 32) as i64,
                         0.99,
                         15,
                         0.1,
@@ -75,7 +75,7 @@ fn main() -> pyo3::PyResult<()> {
                         10,
                         8,
                         0.95,
-                        false,
+                        true,
                         -1,
                         None,
                         None,

@@ -1435,7 +1435,7 @@ mod sb3_contrib {
                     batch_size: i64,
                     tau: f64,
                     gamma: f64,
-                    train_freq: i64,
+                    train_freq: &'py ::pyo3::types::PyAny,
                     gradient_steps: i64,
                     action_noise: ::std::option::Option<&'py ::pyo3::types::PyAny>,
                     replay_buffer_class: ::std::option::Option<&'py ::pyo3::types::PyType>,

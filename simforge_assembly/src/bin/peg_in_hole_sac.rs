@@ -37,8 +37,9 @@ fn main() -> pyo3::PyResult<()> {
                 let env = wrap_env(py, make_env(py, true)?, &logdir)?;
 
                 let policy = "MlpPolicy".to_object(py);
-                let learning_rate = 0.0001_f64.into_py(py);
-                let train_freq = 1_i64.into_py(py);
+                let learning_rate = 0.0002_f64.into_py(py);
+                let train_freq =
+                    pyo3::types::PyTuple::new(py, [32_i64.into_py(py), "step".into_py(py)]);
                 let ent_coef = "auto".to_object(py);
                 let target_entropy = "auto".to_object(py);
                 let device = "auto".to_object(py);
@@ -72,11 +73,11 @@ fn main() -> pyo3::PyResult<()> {
                         learning_rate.as_ref(py),
                         20_000_000,
                         (N_ENVS * 500) as i64,
-                        (N_ENVS * 4) as i64,
+                        (N_ENVS * 8) as i64,
                         0.005,
                         0.99,
-                        train_freq.as_ref(py),
-                        8,
+                        train_freq.as_ref(),
+                        64,
                         None,
                         None,
                         None,
@@ -84,7 +85,7 @@ fn main() -> pyo3::PyResult<()> {
                         ent_coef.as_ref(py),
                         1,
                         target_entropy.as_ref(py),
-                        false,
+                        true,
                         -1,
                         false,
                         100,
