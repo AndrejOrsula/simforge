@@ -55,7 +55,7 @@ pub fn main() -> pyo3::PyResult<()> {
                 py,
                 logdir.to_object(py).as_ref(py),
                 20,
-                1_000_000_000,
+                250_000_000,
                 true,
             )?],
         );

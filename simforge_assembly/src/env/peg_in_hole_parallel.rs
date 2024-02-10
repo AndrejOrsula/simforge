@@ -13,6 +13,11 @@ use rand_distr::Distribution;
 /// - transX, transY, transZ, rotX, rotY, rotZ
 pub type ActionSpace = [f32; 6];
 
+// Metres
+const ACTION_NOISE_TRANSLATION_STDDEV: f32 = 0.0005;
+// Degrees
+const ACTION_NOISE_ROTATION_STDDEV: f32 = 0.5;
+
 /// Relative pose of the bottom of the peg with respect to the hole entrance (oriented with the flat surface of he module)
 /// - ent_rel_posX, ent_rel_posY, ent_rel_posZ, ent_rel_rotXX, ent_rel_rotXX, ent_rel_rotZX, ent_rel_rotXY, ent_rel_rotXY, ent_rel_rotZY
 /// Relative pose of the bottom of the peg with respect to the hole bottom (oriented with the hole)
@@ -23,9 +28,9 @@ pub type ObservationSpace = [f32; OBSERVATION_LEN];
 pub type ObservationSpaceStacked = [f32; OBSERVATION_LEN * N_OBSERVATION_STACKS];
 
 // Metres
-const OBSERVATION_NOISE_TRANSLATION_STDDEV: f32 = 0.0;
+const OBSERVATION_NOISE_TRANSLATION_STDDEV: f32 = 0.0005;
 // Radians
-const OBSERVATION_NOISE_ROTATION_STDDEV: f32 = 0.0;
+const OBSERVATION_NOISE_ROTATION_STDDEV: f32 = 0.5 * (std::f32::consts::PI / 180.0);
 
 /// Reward
 pub type RewardType = f32;
@@ -88,7 +93,7 @@ const INITIAL_POSITION_RANDOM_OFFSET_Z: f32 = 0.1;
 // const REWARD_MULTIPLIER: f32 = 1.0;
 // const REWARD_MULTIPLIER: f32 = 1.0 / EPISODE_STEP_LIMIT as f32;
 
-const CURRICULUM_N_EPISODES: usize = 200_000;
+const CURRICULUM_N_EPISODES: usize = 100_000;
 const CURRICULUM_INSIDE_HOLE_N_EPISODES: usize = 0;
 
 pub struct Curriculum {
@@ -605,18 +610,32 @@ impl PegInHoleEnvParallel {
     fn apply_actions(&mut self, actions: &[ActionSpace], envs_to_process: &[usize]) {
         envs_to_process.iter().for_each(|&i| {
             for axis_i in 0..6 {
-                let scaling_factor = if axis_i < 3 {
-                    ACTION_SCALING_FACTOR_TRANSLATION
-                } else {
-                    ACTION_SCALING_FACTOR_ROTATION
-                };
-                let action = scaling_factor * actions[i][axis_i].max(-1.0).min(1.0);
+                let mut action = actions[i][axis_i].max(-1.0).min(1.0);
+                if axis_i < 3 {
+                    action *= ACTION_SCALING_FACTOR_TRANSLATION;
 
-                let drive = &self.peg_drives[i][axis_i];
-                drive.GetTargetVelocityAttr().within_box().Set1(
-                    &pxr::VtValue::from(action),
-                    pxr::UsdTimeCode::Default().within_box(),
-                );
+                    if ACTION_NOISE_TRANSLATION_STDDEV != 0.0 {
+                        let normal =
+                            rand_distr::Normal::new(0.0, ACTION_NOISE_TRANSLATION_STDDEV).unwrap();
+                        action += normal.sample(&mut rand::thread_rng());
+                    }
+                } else {
+                    action *= ACTION_SCALING_FACTOR_ROTATION;
+
+                    if ACTION_NOISE_ROTATION_STDDEV != 0.0 {
+                        let normal =
+                            rand_distr::Normal::new(0.0, ACTION_NOISE_ROTATION_STDDEV).unwrap();
+                        action += normal.sample(&mut rand::thread_rng());
+                    }
+                };
+
+                self.peg_drives[i][axis_i]
+                    .GetTargetVelocityAttr()
+                    .within_box()
+                    .Set1(
+                        &pxr::VtValue::from(action),
+                        pxr::UsdTimeCode::Default().within_box(),
+                    );
             }
         });
     }

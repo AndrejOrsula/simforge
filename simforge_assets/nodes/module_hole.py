@@ -1038,14 +1038,6 @@ def assemblymodulehole_node_group():
     # Epsilon
     compare.inputs[12].default_value = 0.10000000149011612
 
-    # node Extrude Mesh
-    extrude_mesh = assemblymodulehole.nodes.new("GeometryNodeExtrudeMesh")
-    extrude_mesh.mode = "FACES"
-    # Offset Scale
-    extrude_mesh.inputs[3].default_value = 1.0
-    # Individual
-    extrude_mesh.inputs[4].default_value = False
-
     # node Transform Geometry.003
     transform_geometry_003 = assemblymodulehole.nodes.new("GeometryNodeTransform")
     transform_geometry_003.inputs[3].hide = True
@@ -2421,28 +2413,9 @@ def assemblymodulehole_node_group():
     # node Set Shade Smooth
     set_shade_smooth = assemblymodulehole.nodes.new("GeometryNodeSetShadeSmooth")
 
-    # node Extrude Mesh.001
-    extrude_mesh_001 = assemblymodulehole.nodes.new("GeometryNodeExtrudeMesh")
-    extrude_mesh_001.mode = "FACES"
-    # Offset Scale
-    extrude_mesh_001.inputs[3].default_value = 1.0
-    # Individual
-    extrude_mesh_001.inputs[4].default_value = False
-
     # node Boolean Math
     boolean_math = assemblymodulehole.nodes.new("FunctionNodeBooleanMath")
     boolean_math.operation = "NOR"
-
-    # node Boolean Math.001
-    boolean_math_001 = assemblymodulehole.nodes.new("FunctionNodeBooleanMath")
-    boolean_math_001.operation = "OR"
-
-    # node Set Position
-    set_position_1 = assemblymodulehole.nodes.new("GeometryNodeSetPosition")
-    # Selection
-    set_position_1.inputs[1].default_value = True
-    # Position
-    set_position_1.inputs[2].default_value = (0.0, 0.0, 0.0)
 
     # node Switch.001
     switch_001 = assemblymodulehole.nodes.new("GeometryNodeSwitch")
@@ -2810,6 +2783,26 @@ def assemblymodulehole_node_group():
     # Ray Length
     raycast.inputs[8].default_value = 100.0
 
+    # node Extrude Mesh
+    extrude_mesh = assemblymodulehole.nodes.new("GeometryNodeExtrudeMesh")
+    extrude_mesh.mode = "FACES"
+    # Offset Scale
+    extrude_mesh.inputs[3].default_value = 1.0
+    # Individual
+    extrude_mesh.inputs[4].default_value = False
+
+    # node Set Position
+    set_position_1 = assemblymodulehole.nodes.new("GeometryNodeSetPosition")
+    # Selection
+    set_position_1.inputs[1].default_value = True
+    # Position
+    set_position_1.inputs[2].default_value = (0.0, 0.0, 0.0)
+
+    # node Set Position.003
+    set_position_003 = assemblymodulehole.nodes.new("GeometryNodeSetPosition")
+    # Position
+    set_position_003.inputs[2].default_value = (0.0, 0.0, 0.0)
+
     # Set parents
     frame_003.parent = frame_002
     frame_004.parent = frame_002
@@ -2889,7 +2882,6 @@ def assemblymodulehole_node_group():
     group_input_013.parent = frame_009
     vector_math_013.parent = frame_009
     compare.parent = frame_009
-    extrude_mesh.parent = frame_009
     transform_geometry_003.parent = frame_009
     reroute_016.parent = frame_011
     vector_math_014.parent = frame_011
@@ -2932,10 +2924,7 @@ def assemblymodulehole_node_group():
     vector_math_019.parent = frame_012
     group_001.parent = frame_008
     set_shade_smooth.parent = frame_005
-    extrude_mesh_001.parent = frame_005
     boolean_math.parent = frame_005
-    boolean_math_001.parent = frame_005
-    set_position_1.parent = frame_006
     switch_001.parent = frame_009
     set_position_001.parent = frame_011
     set_position_002.parent = frame_012
@@ -2955,6 +2944,9 @@ def assemblymodulehole_node_group():
     switch.parent = frame
     group_input_2.parent = frame
     mesh_boolean_002.parent = frame
+    extrude_mesh.parent = frame_009
+    set_position_1.parent = frame_006
+    set_position_003.parent = frame_005
 
     # Set locations
     frame_001.location = (513.515625, 190.8028564453125)
@@ -3047,7 +3039,6 @@ def assemblymodulehole_node_group():
     group_input_013.location = (-1936.98779296875, -388.0589294433594)
     vector_math_013.location = (-2664.212890625, -698.5078735351562)
     compare.location = (-2664.212890625, -482.50787353515625)
-    extrude_mesh.location = (-2232.50830078125, -384.2890625)
     transform_geometry_003.location = (-4407.046875, -422.1256103515625)
     reroute_016.location = (-654.991943359375, -655.7918701171875)
     vector_math_014.location = (-741.909912109375, -793.4281005859375)
@@ -3090,10 +3081,7 @@ def assemblymodulehole_node_group():
     vector_math_019.location = (-929.314697265625, 100.5137939453125)
     group_001.location = (-507.099609375, 420.97442626953125)
     set_shade_smooth.location = (-303.943359375, 283.190185546875)
-    extrude_mesh_001.location = (-702.07763671875, 290.9495849609375)
     boolean_math.location = (-696.56982421875, 448.9088134765625)
-    boolean_math_001.location = (-509.51708984375, 212.47186279296875)
-    set_position_1.location = (-1420.84423828125, 61.22772216796875)
     switch_001.location = (-1746.98779296875, -368.21966552734375)
     set_position_001.location = (-551.909912109375, -787.4281005859375)
     set_position_002.location = (-750.6748046875, 256.76806640625)
@@ -3125,6 +3113,9 @@ def assemblymodulehole_node_group():
     vector_math_023.location = (795.4451904296875, -739.8052368164062)
     group_input_022.location = (795.4451904296875, -656.651123046875)
     raycast.location = (1094.5030517578125, -500.71923828125)
+    extrude_mesh.location = (-2232.50830078125, -384.2890625)
+    set_position_1.location = (-1420.84423828125, 61.22772216796875)
+    set_position_003.location = (-692.2578125, 253.62841796875)
 
     # Set dimensions
     frame_001.width, frame_001.height = 8341.841796875, 813.1052856445312
@@ -3217,7 +3208,6 @@ def assemblymodulehole_node_group():
     group_input_013.width, group_input_013.height = 140.0, 100.0
     vector_math_013.width, vector_math_013.height = 140.0, 100.0
     compare.width, compare.height = 140.0, 100.0
-    extrude_mesh.width, extrude_mesh.height = 140.0, 100.0
     transform_geometry_003.width, transform_geometry_003.height = 140.0, 100.0
     reroute_016.width, reroute_016.height = 16.0, 100.0
     vector_math_014.width, vector_math_014.height = 140.0, 100.0
@@ -3260,10 +3250,7 @@ def assemblymodulehole_node_group():
     vector_math_019.width, vector_math_019.height = 140.0, 100.0
     group_001.width, group_001.height = 140.0, 100.0
     set_shade_smooth.width, set_shade_smooth.height = 140.0, 100.0
-    extrude_mesh_001.width, extrude_mesh_001.height = 140.0, 100.0
     boolean_math.width, boolean_math.height = 140.0, 100.0
-    boolean_math_001.width, boolean_math_001.height = 140.0, 100.0
-    set_position_1.width, set_position_1.height = 140.0, 100.0
     switch_001.width, switch_001.height = 140.0, 100.0
     set_position_001.width, set_position_001.height = 140.0, 100.0
     set_position_002.width, set_position_002.height = 140.0, 100.0
@@ -3295,6 +3282,9 @@ def assemblymodulehole_node_group():
     vector_math_023.width, vector_math_023.height = 140.0, 100.0
     group_input_022.width, group_input_022.height = 140.0, 100.0
     raycast.width, raycast.height = 150.0, 100.0
+    extrude_mesh.width, extrude_mesh.height = 140.0, 100.0
+    set_position_1.width, set_position_1.height = 140.0, 100.0
+    set_position_003.width, set_position_003.height = 140.0, 100.0
 
     # initialize assemblymodulehole links
     # group_input_001.peg -> object_info.Object
@@ -3389,14 +3379,6 @@ def assemblymodulehole_node_group():
     assemblymodulehole.links.new(normal.outputs[0], capture_attribute.inputs[1])
     # capture_attribute.Attribute -> compare_003.A
     assemblymodulehole.links.new(capture_attribute.outputs[1], compare_003.inputs[4])
-    # capture_attribute.Geometry -> extrude_mesh_001.Mesh
-    assemblymodulehole.links.new(
-        capture_attribute.outputs[0], extrude_mesh_001.inputs[0]
-    )
-    # compare_003.Result -> extrude_mesh_001.Selection
-    assemblymodulehole.links.new(compare_003.outputs[0], extrude_mesh_001.inputs[1])
-    # vector_math_020.Vector -> extrude_mesh_001.Offset
-    assemblymodulehole.links.new(vector_math_020.outputs[0], extrude_mesh_001.inputs[2])
     # transform_geometry_001.Geometry -> capture_attribute.Geometry
     assemblymodulehole.links.new(
         transform_geometry_001.outputs[0], capture_attribute.inputs[0]
@@ -3665,10 +3647,6 @@ def assemblymodulehole_node_group():
     assemblymodulehole.links.new(
         align_euler_to_vector.outputs[0], transform_geometry_003.inputs[2]
     )
-    # extrude_mesh_001.Mesh -> set_shade_smooth.Geometry
-    assemblymodulehole.links.new(
-        extrude_mesh_001.outputs[0], set_shade_smooth.inputs[0]
-    )
     # is_shade_smooth.Smooth -> attribute_statistic_001.Attribute
     assemblymodulehole.links.new(
         is_shade_smooth.outputs[0], attribute_statistic_001.inputs[2]
@@ -3771,16 +3749,6 @@ def assemblymodulehole_node_group():
     assemblymodulehole.links.new(reroute_019.outputs[0], vector_math_019.inputs[0])
     # vector_math_019.Vector -> set_position_002.Offset
     assemblymodulehole.links.new(vector_math_019.outputs[0], set_position_002.inputs[3])
-    # boolean_math.Boolean -> boolean_math_001.Boolean
-    assemblymodulehole.links.new(boolean_math.outputs[0], boolean_math_001.inputs[0])
-    # extrude_mesh_001.Side -> boolean_math_001.Boolean
-    assemblymodulehole.links.new(
-        extrude_mesh_001.outputs[2], boolean_math_001.inputs[1]
-    )
-    # boolean_math_001.Boolean -> set_shade_smooth.Selection
-    assemblymodulehole.links.new(
-        boolean_math_001.outputs[0], set_shade_smooth.inputs[1]
-    )
     # reroute_026.Output -> vector_math_022.Vector
     assemblymodulehole.links.new(reroute_026.outputs[0], vector_math_022.inputs[1])
     # vector_math_002.Vector -> reroute_024.Input
@@ -3829,6 +3797,20 @@ def assemblymodulehole_node_group():
     )
     # raycast_001.Hit Position -> group_output_2.bottom_position
     assemblymodulehole.links.new(raycast_001.outputs[1], group_output_2.inputs[3])
+    # capture_attribute.Geometry -> set_position_003.Geometry
+    assemblymodulehole.links.new(
+        capture_attribute.outputs[0], set_position_003.inputs[0]
+    )
+    # compare_003.Result -> set_position_003.Selection
+    assemblymodulehole.links.new(compare_003.outputs[0], set_position_003.inputs[1])
+    # vector_math_020.Vector -> set_position_003.Offset
+    assemblymodulehole.links.new(vector_math_020.outputs[0], set_position_003.inputs[3])
+    # set_position_003.Geometry -> set_shade_smooth.Geometry
+    assemblymodulehole.links.new(
+        set_position_003.outputs[0], set_shade_smooth.inputs[0]
+    )
+    # boolean_math.Boolean -> set_shade_smooth.Selection
+    assemblymodulehole.links.new(boolean_math.outputs[0], set_shade_smooth.inputs[1])
     return assemblymodulehole
 
 

@@ -70,7 +70,7 @@ fn main() {
             .set_input_attribute(py, "taper_factor_min", 0.0)
             .unwrap();
         modifier_module_peg
-            .set_input_attribute(py, "taper_factor_max", 0.2)
+            .set_input_attribute(py, "taper_factor_max", 0.25)
             .unwrap();
 
         let _modifier_triangulate_peg =
@@ -117,10 +117,10 @@ fn main() {
             .set_input_attribute(py, "hole_depth_factor_max", 0.8)
             .unwrap();
         modifier_module_hole
-            .set_input_attribute(py, "hole_position_offset_min", [-0.02, -0.02, -0.02])
+            .set_input_attribute(py, "hole_position_offset_min", [-0.025, -0.025, -0.025])
             .unwrap();
         modifier_module_hole
-            .set_input_attribute(py, "hole_position_offset_max", [0.02, 0.02, 0.02])
+            .set_input_attribute(py, "hole_position_offset_max", [0.025, 0.025, 0.025])
             .unwrap();
         modifier_module_hole
             .set_input_attribute(
@@ -143,7 +143,7 @@ fn main() {
             .set_input_attribute(py, "hole_insertion_angle_max", PI)
             .unwrap();
         modifier_module_hole
-            .set_input_attribute(py, "hole_size_tolerance", 0.0025)
+            .set_input_attribute(py, "hole_size_tolerance", 0.002)
             .unwrap();
         modifier_module_hole
             .set_input_attribute(py, "wall_thickness", 0.005)

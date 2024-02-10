@@ -37,7 +37,7 @@ fn main() -> pyo3::PyResult<()> {
                 let env = wrap_env(py, make_env(py, true)?, &logdir)?;
 
                 let policy = "MlpLstmPolicy".to_object(py);
-                let learning_rate = 0.0002_f64.into_py(py);
+                let learning_rate = 0.0001_f64.into_py(py);
                 let clip_range = 0.2_f64.into_py(py);
                 let none = py.None();
 
@@ -115,7 +115,7 @@ fn main() -> pyo3::PyResult<()> {
                 agent
                     .learn(
                         py,
-                        1_000_000_000,
+                        250_000_000,
                         checkpoint_callback,
                         1,
                         "PPO_RECURRENT",

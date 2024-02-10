@@ -212,8 +212,8 @@ fn config_dreamerv3(
         config.set_item("jax.platform", "gpu")?;
         config.set_item("envs.amount", N_ENVS)?;
         config.set_item("run.actor_batch", N_ENVS)?;
-        config.set_item("replay_size", 20_000_000)?;
-        config.set_item("run.steps", 1_000_000_000)?;
+        config.set_item("replay_size", 40_000_000)?;
+        config.set_item("run.steps", 250_000_000)?;
         config.set_item("run.log_every", 1800)?;
         config.set_item("expl_behavior", "Explore")?;
         config.set_item("run.expl_until", N_ENVS * 1000)?;
