@@ -87,27 +87,30 @@ const DISTANCE_TO_TARGET_ROTATION_WEIGHT: f32 = 0.2;
 const WORKSPACE_BOUNDARY_LENGTH: f32 = 0.3;
 const WORKSPACE_BOUNDARY_LENGTH_BELOW_MODULE: f32 = 0.03;
 
-const INITIAL_POSITION_RANDOM_RANGE: [f32; 3] = [0.5, 0.5, 0.15];
-const INITIAL_POSITION_RANDOM_OFFSET_Z: f32 = 0.1;
+const INITIAL_POSITION_RANDOM_RANGE: [f32; 3] = [0.5, 0.5, 0.1];
+const INITIAL_POSITION_RANDOM_OFFSET_Z: f32 = 0.15;
 
 // const REWARD_MULTIPLIER: f32 = 1.0;
 // const REWARD_MULTIPLIER: f32 = 1.0 / EPISODE_STEP_LIMIT as f32;
 
-const CURRICULUM_N_EPISODES: usize = 100_000;
-const CURRICULUM_INSIDE_HOLE_N_EPISODES: usize = 0;
+// const CURRICULUM_N_EPISODES: usize = 100_000;
+// const CURRICULUM_INSIDE_HOLE_N_EPISODES: usize = 0;
+const CURRICULUM_N_STEPS: usize = 50_000_000;
 
 pub struct Curriculum {
-    pub episode_counter: usize,
+    // pub episode_counter: usize,
+    pub step_counter: usize,
     pub curriculum_active: bool,
-    pub curriculum_inside_hole_active: bool,
+    // pub curriculum_inside_hole_active: bool,
 }
 
 impl Curriculum {
-    pub fn new(curriculum_active: bool, curriculum_inside_hole_active: bool) -> Self {
+    pub fn new(curriculum_active: bool, _curriculum_inside_hole_active: bool) -> Self {
         Self {
-            episode_counter: 0,
+            // episode_counter: 0,
+            step_counter: 0,
             curriculum_active,
-            curriculum_inside_hole_active,
+            // curriculum_inside_hole_active,
         }
     }
 }
@@ -441,6 +444,14 @@ impl PegInHoleEnvParallel {
         action: &[ActionSpace],
         envs_to_process: &[usize],
     ) -> Vec<StepReturnType> {
+        // Update curriculum
+        if self.curriculum.curriculum_active {
+            self.curriculum.step_counter += envs_to_process.len();
+            if self.curriculum.step_counter >= CURRICULUM_N_STEPS {
+                self.curriculum.curriculum_active = false;
+            }
+        }
+
         // Apply actions
         self.apply_actions(action, envs_to_process);
 
@@ -518,17 +529,17 @@ impl PegInHoleEnvParallel {
     }
 
     pub fn reset_envs(&mut self, envs_to_process: &[usize]) -> Vec<ResetReturnType> {
-        // Update curriculum
-        if self.curriculum.curriculum_active {
-            self.curriculum.episode_counter += envs_to_process.len();
-            if self.curriculum.curriculum_inside_hole_active {
-                if self.curriculum.episode_counter >= CURRICULUM_INSIDE_HOLE_N_EPISODES {
-                    self.curriculum.curriculum_inside_hole_active = false;
-                }
-            } else if self.curriculum.episode_counter >= CURRICULUM_N_EPISODES {
-                self.curriculum.curriculum_active = false;
-            }
-        }
+        // // Update curriculum
+        // if self.curriculum.curriculum_active {
+        //     self.curriculum.episode_counter += envs_to_process.len();
+        //     if self.curriculum.curriculum_inside_hole_active {
+        //         if self.curriculum.episode_counter >= CURRICULUM_INSIDE_HOLE_N_EPISODES {
+        //             self.curriculum.curriculum_inside_hole_active = false;
+        //         }
+        //     } else if self.curriculum.episode_counter >= CURRICULUM_N_EPISODES {
+        //         self.curriculum.curriculum_active = false;
+        //     }
+        // }
 
         // Disable velocities for environments that are to be reset
         self.apply_actions(&vec![[0.0; 6]; self.n_envs], envs_to_process);
@@ -1496,47 +1507,50 @@ impl PegInHoleEnvParallel {
         let orientation;
 
         if self.curriculum.curriculum_active {
-            if self.curriculum.curriculum_inside_hole_active {
-                let curriculum_progress_factor = self.curriculum.episode_counter as f32
-                    / CURRICULUM_INSIDE_HOLE_N_EPISODES as f32;
+            // if self.curriculum.curriculum_inside_hole_active {
+            //     let curriculum_progress_factor = self.curriculum.episode_counter as f32
+            //         / CURRICULUM_INSIDE_HOLE_N_EPISODES as f32;
 
-                position = (1.0 - curriculum_progress_factor)
-                    * transform_hole_bottom.translation.vector
-                    + curriculum_progress_factor * transform_hole_entrance.translation.vector;
-                orientation =
-                    nalgebra::UnitQuaternion::from_rotation_matrix(&transform_hole_bottom.rotation);
-            } else {
-                let curriculum_progress_factor =
-                    (self.curriculum.episode_counter - CURRICULUM_INSIDE_HOLE_N_EPISODES) as f32
-                        / (CURRICULUM_N_EPISODES - CURRICULUM_INSIDE_HOLE_N_EPISODES) as f32;
+            //     position = (1.0 - curriculum_progress_factor)
+            //         * transform_hole_bottom.translation.vector
+            //         + curriculum_progress_factor * transform_hole_entrance.translation.vector;
+            //     orientation =
+            //         nalgebra::UnitQuaternion::from_rotation_matrix(&transform_hole_bottom.rotation);
+            // } else {
+            // let curriculum_progress_factor =
+            //     (self.curriculum.episode_counter - CURRICULUM_INSIDE_HOLE_N_EPISODES) as f32
+            //         / (CURRICULUM_N_EPISODES - CURRICULUM_INSIDE_HOLE_N_EPISODES) as f32;
 
-                // Make the factor increase exponentially (slower at the beginning, faster at the end)
-                let curriculum_progress_factor = curriculum_progress_factor.powi(2);
+            let curriculum_progress_factor =
+                self.curriculum.step_counter as f32 / CURRICULUM_N_STEPS as f32;
 
-                // Add random translation and rotation equivalent to the curriculum progress
-                position = transform_hole_entrance.translation.vector;
-                position.x += (rand::random::<f32>() - 0.5)
-                    * curriculum_progress_factor
-                    * INITIAL_POSITION_RANDOM_RANGE[0];
-                position.y += (rand::random::<f32>() - 0.5)
-                    * curriculum_progress_factor
-                    * INITIAL_POSITION_RANDOM_RANGE[1];
-                position.z += (rand::random::<f32>())
-                    * curriculum_progress_factor
-                    * (INITIAL_POSITION_RANDOM_RANGE[2] + INITIAL_POSITION_RANDOM_OFFSET_Z);
+            // Make the factor increase exponentially (slower at the beginning, faster at the end)
+            let curriculum_progress_factor = curriculum_progress_factor.powi(2);
 
-                let orientation_offset = nalgebra::UnitQuaternion::from_axis_angle(
-                    &nalgebra::Unit::new_normalize(nalgebra::Vector3::new(
-                        rand::random::<f32>() - 0.5,
-                        rand::random::<f32>() - 0.5,
-                        rand::random::<f32>() - 0.5,
-                    )),
-                    curriculum_progress_factor * std::f32::consts::PI,
-                );
-                orientation =
-                    nalgebra::UnitQuaternion::from_rotation_matrix(&transform_hole_bottom.rotation)
-                        * orientation_offset;
-            }
+            // Add random translation and rotation equivalent to the curriculum progress
+            position = transform_hole_entrance.translation.vector;
+            position.x += (rand::random::<f32>() - 0.5)
+                * curriculum_progress_factor
+                * INITIAL_POSITION_RANDOM_RANGE[0];
+            position.y += (rand::random::<f32>() - 0.5)
+                * curriculum_progress_factor
+                * INITIAL_POSITION_RANDOM_RANGE[1];
+            position.z += (rand::random::<f32>())
+                * curriculum_progress_factor
+                * (INITIAL_POSITION_RANDOM_RANGE[2] + INITIAL_POSITION_RANDOM_OFFSET_Z);
+
+            let orientation_offset = nalgebra::UnitQuaternion::from_axis_angle(
+                &nalgebra::Unit::new_normalize(nalgebra::Vector3::new(
+                    rand::random::<f32>() - 0.5,
+                    rand::random::<f32>() - 0.5,
+                    rand::random::<f32>() - 0.5,
+                )),
+                curriculum_progress_factor * std::f32::consts::PI,
+            );
+            orientation =
+                nalgebra::UnitQuaternion::from_rotation_matrix(&transform_hole_bottom.rotation)
+                    * orientation_offset;
+            // }
         } else {
             position = transform_hole_entrance.translation.vector;
             position.x += (rand::random::<f32>() - 0.5) * INITIAL_POSITION_RANDOM_RANGE[0];

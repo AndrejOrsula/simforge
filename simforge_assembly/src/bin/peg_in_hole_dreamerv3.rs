@@ -207,8 +207,8 @@ fn config_dreamerv3(
     config.set_item("disag_head.units", 512)?;
     // Learning rates
     config.set_item("model_opt.lr", 0.0001)?;
-    config.set_item("actor_opt.lr", 0.00005)?;
-    config.set_item("critic_opt.lr", 0.00005)?;
+    config.set_item("actor_opt.lr", 0.000025)?;
+    config.set_item("critic_opt.lr", 0.000025)?;
 
     config.set_item("run.log_keys_max", "is_success")?;
 
@@ -220,7 +220,7 @@ fn config_dreamerv3(
         config.set_item("run.steps", 250_000_000)?;
         config.set_item("run.log_every", 1800)?;
         config.set_item("expl_behavior", "Random")?;
-        config.set_item("run.expl_until", N_ENVS * 1000)?;
+        config.set_item("run.expl_until", N_ENVS * 500)?;
         config.set_item("run.train_ratio", 32)?;
         config.set_item("batch_size", 16)?;
         config.set_item("batch_length", 64)?;
