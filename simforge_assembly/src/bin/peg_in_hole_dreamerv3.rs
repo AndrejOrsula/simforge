@@ -218,7 +218,7 @@ fn config_dreamerv3(
         config.set_item("run.actor_batch", N_ENVS)?;
         config.set_item("replay_size", 20_000_000)?;
         config.set_item("run.steps", 250_000_000)?;
-        config.set_item("run.log_every", 1800)?;
+        config.set_item("run.log_every", 600)?;
         config.set_item("expl_behavior", "Random")?;
         config.set_item("run.expl_until", N_ENVS * 500)?;
         config.set_item("run.train_ratio", 32)?;
