@@ -37,7 +37,7 @@ fn main() -> pyo3::PyResult<()> {
                 let env = wrap_env(py, make_env(py, true)?, &logdir)?;
 
                 let policy = "MlpPolicy".to_object(py);
-                let learning_rate = 0.0001_f64.into_py(py);
+                let learning_rate = 0.0002_f64.into_py(py);
 
                 let policy_kwargs = PyDict::new(py);
                 policy_kwargs.set_item("share_features_extractor", false)?;

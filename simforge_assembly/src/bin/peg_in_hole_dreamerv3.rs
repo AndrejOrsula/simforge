@@ -175,7 +175,7 @@ fn config_dreamerv3(
     config.set_item("jax.platform", "cpu")?;
     config.set_item("jax.precision", "float16")?;
     config.set_item("jax.prealloc", true)?;
-    config.set_item("imag_horizon", 20)?;
+    config.set_item("imag_horizon", 25)?;
     // encoder/decoder obs keys
     config.set_item("encoder.mlp_keys", "vector")?;
     config.set_item("decoder.mlp_keys", "vector")?;
@@ -187,7 +187,7 @@ fn config_dreamerv3(
     config.set_item("decoder.mlp_units", 512)?;
     // rssm
     config.set_item("rssm.deter", 2048)?;
-    config.set_item("rssm.units", 512)?;
+    config.set_item("rssm.units", 1024)?;
     config.set_item("rssm.stoch", 32)?;
     config.set_item("rssm.classes", 32)?;
     // actor
@@ -205,6 +205,10 @@ fn config_dreamerv3(
     // disag
     config.set_item("disag_head.layers", 2)?;
     config.set_item("disag_head.units", 512)?;
+    // Learning rates
+    config.set_item("model_opt.lr", 0.0001)?;
+    config.set_item("actor_opt.lr", 0.00005)?;
+    config.set_item("critic_opt.lr", 0.00005)?;
 
     config.set_item("run.log_keys_max", "is_success")?;
 
@@ -212,13 +216,13 @@ fn config_dreamerv3(
         config.set_item("jax.platform", "gpu")?;
         config.set_item("envs.amount", N_ENVS)?;
         config.set_item("run.actor_batch", N_ENVS)?;
-        config.set_item("replay_size", 40_000_000)?;
+        config.set_item("replay_size", 20_000_000)?;
         config.set_item("run.steps", 250_000_000)?;
         config.set_item("run.log_every", 1800)?;
-        config.set_item("expl_behavior", "Explore")?;
+        config.set_item("expl_behavior", "Random")?;
         config.set_item("run.expl_until", N_ENVS * 1000)?;
-        config.set_item("run.train_ratio", 64)?;
-        config.set_item("batch_size", 32)?;
+        config.set_item("run.train_ratio", 32)?;
+        config.set_item("batch_size", 16)?;
         config.set_item("batch_length", 64)?;
     } else {
         config.set_item("run.steps", 100_000)?;
