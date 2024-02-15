@@ -1,4 +1,4 @@
-use std::{ops::Deref, pin::Pin};
+use std::{io::Write, ops::Deref, pin::Pin};
 
 use ::pxr::pxr::UsdTimeCode;
 use autocxx::WithinBox;
@@ -8,6 +8,9 @@ use pxr::{TfToken, VtValue};
 use pyo3::IntoPy;
 use rand::seq::SliceRandom;
 use rand_distr::Distribution;
+
+const EVAL: bool = false;
+const EVAL_EPISODES_PER_ENV: usize = 20;
 
 /// Control of velocity in Cartesian space
 /// - transX, transY, transZ, rotX, rotY, rotZ
@@ -125,6 +128,54 @@ impl Curriculum {
 //     }
 // }
 
+#[derive(Debug)]
+pub struct EvalLogger {
+    pub log_writer: Option<std::io::BufWriter<std::fs::File>>,
+
+    pub n_resets: usize,
+
+    pub current_episode_stats: Vec<EpisodeStats>,
+    pub historical_episode_stats: Vec<Vec<EpisodeStats>>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct EpisodeStats {
+    pub is_success: bool,
+    pub is_truncated: bool,
+    pub steps_until_success: usize,
+}
+
+impl Default for EpisodeStats {
+    fn default() -> Self {
+        Self {
+            is_success: false,
+            is_truncated: false,
+            steps_until_success: 0,
+        }
+    }
+}
+
+impl EvalLogger {
+    pub fn new(n_envs: usize) -> Self {
+        let log_file_unique = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "eval_log_{}.csv",
+            chrono::Local::now().format("%Y%m%d_%H%M%S")
+        ));
+        let log_file = std::fs::File::create(log_file_unique).unwrap();
+        let mut log_writer = std::io::BufWriter::new(log_file);
+        log_writer
+            .write_all(b"env_id,is_success,is_truncated,steps_until_success\n")
+            .unwrap();
+
+        Self {
+            log_writer: Some(log_writer),
+            n_resets: 0,
+            current_episode_stats: vec![Default::default(); n_envs],
+            historical_episode_stats: vec![Default::default(); n_envs],
+        }
+    }
+}
+
 pub struct PegInHoleEnvParallel {
     app: isaac_sim::SimulationApp,
     timeline: Pin<Box<omni::timeline::Timeline>>,
@@ -171,6 +222,7 @@ pub struct PegInHoleEnvParallel {
 
     curriculum: Curriculum,
     // reached_success: Vec<bool>,
+    eval_logger: Option<EvalLogger>,
 }
 
 unsafe impl Send for PegInHoleEnvParallel {}
@@ -438,6 +490,12 @@ impl PegInHoleEnvParallel {
         // Create observation and action spaces
         let (observation_space, action_space) = Self::define_spaces();
 
+        let eval_logger = if EVAL {
+            Some(EvalLogger::new(n_envs))
+        } else {
+            None
+        };
+
         let mut env = Self {
             app,
             timeline,
@@ -463,6 +521,7 @@ impl PegInHoleEnvParallel {
 
             curriculum: Curriculum::new(curriculum_active, false),
             // reached_success: vec![false; n_envs],
+            eval_logger,
         };
 
         env.define_modules();
@@ -534,6 +593,16 @@ impl PegInHoleEnvParallel {
             self.update();
         }
 
+        let are_all_envs_done = if EVAL {
+            let eval_logger = self.eval_logger.as_mut().unwrap();
+            eval_logger
+                .current_episode_stats
+                .iter()
+                .all(|stats| stats.is_success || stats.is_truncated)
+        } else {
+            false
+        };
+
         // Extract states
         envs_to_process
             .iter()
@@ -550,7 +619,7 @@ impl PegInHoleEnvParallel {
                 let mut reward = self.compute_reward(transform_peg_to_hole_bottom, i);
 
                 // Termination (success or failure)
-                let (terminated, is_success) = self.check_if_terminated(
+                let (mut terminated, is_success) = self.check_if_terminated(
                     transform_peg_to_hole_entrance,
                     transform_peg_to_hole_bottom,
                 );
@@ -595,6 +664,27 @@ impl PegInHoleEnvParallel {
                 let mut info = rustc_hash::FxHashMap::default();
                 info.insert("is_success".to_string(), is_success);
 
+                if EVAL {
+                    let eval_logger = self.eval_logger.as_mut().unwrap();
+                    let current_episode_stats = &mut eval_logger.current_episode_stats[i];
+
+                    if is_success {
+                        if !current_episode_stats.is_success {
+                            current_episode_stats.is_success = true;
+                            current_episode_stats.steps_until_success = self.step_counters[i];
+                        }
+                    }
+
+                    if truncated && !current_episode_stats.is_success {
+                        current_episode_stats.is_truncated = true;
+                    }
+
+                    // Do not stop immediate if the episode terminates
+                    if !are_all_envs_done {
+                        terminated = false;
+                    }
+                }
+
                 // Update reset flag
                 // self.env_needs_reset[i] = terminated || truncated;
 
@@ -624,13 +714,28 @@ impl PegInHoleEnvParallel {
         //     }
         // }
 
+        // TODO: Remove from here to clean up
+        let mut episodes_to_write = Vec::default();
+
         // Disable velocities for environments that are to be reset
         self.apply_actions(&vec![[0.0; 6]; self.n_envs], envs_to_process);
 
-        envs_to_process
+        let ret = envs_to_process
             .iter()
             .map(|&i| {
                 // self.env_needs_reset[i] = false;
+
+                if EVAL {
+                    let eval_logger = self.eval_logger.as_mut().unwrap();
+                    let current_episode_stats = &mut eval_logger.current_episode_stats[i];
+                    let historical_episode_stats = &mut eval_logger.historical_episode_stats[i];
+
+                    if current_episode_stats.is_success || current_episode_stats.is_truncated {
+                        historical_episode_stats.push(*current_episode_stats);
+                        episodes_to_write.push((i, *current_episode_stats));
+                        *current_episode_stats = Default::default();
+                    }
+                }
 
                 // Reset step counter
                 self.step_counters[i] = 0;
@@ -661,7 +766,104 @@ impl PegInHoleEnvParallel {
 
                 (obs, info)
             })
-            .collect()
+            .collect();
+
+        if EVAL {
+            let eval_logger = self.eval_logger.as_mut().unwrap();
+            let historical_episode_stats = &eval_logger.historical_episode_stats;
+            let n_episodes = historical_episode_stats
+                .iter()
+                .map(|stats| stats.len() as u32)
+                .sum::<u32>();
+            if n_episodes > 0 {
+                let log_writer = eval_logger.log_writer.as_mut().unwrap();
+                for (i, episode_stats) in episodes_to_write.iter() {
+                    log_writer
+                        .write_all(
+                            format!(
+                                "{},{},{},{}\n",
+                                i,
+                                episode_stats.is_success as u8,
+                                episode_stats.is_truncated as u8,
+                                episode_stats.steps_until_success
+                            )
+                            .as_bytes(),
+                        )
+                        .unwrap();
+                }
+                log_writer.flush().unwrap();
+                eval_logger.n_resets += 1;
+                let n_successes = historical_episode_stats
+                    .iter()
+                    .map(|stats| stats.iter().filter(|stats| stats.is_success).count() as u32)
+                    .sum::<u32>();
+                let n_truncated = historical_episode_stats
+                    .iter()
+                    .map(|stats| stats.iter().filter(|stats| stats.is_truncated).count() as u32)
+                    .sum::<u32>();
+
+                let success_rate = n_successes as f32 / n_episodes as f32;
+                let truncated_rate = n_truncated as f32 / n_episodes as f32;
+                let mean_steps_until_success = if n_successes == 0 {
+                    0.0
+                } else {
+                    historical_episode_stats
+                        .iter()
+                        .map(|stats| {
+                            stats
+                                .iter()
+                                .filter(|stats| stats.is_success)
+                                .map(|stats| stats.steps_until_success as f32)
+                                .sum::<f32>()
+                        })
+                        .sum::<f32>()
+                        / n_successes as f32
+                };
+
+                println!(
+                "Episode {}/{} | Success rate: {:.2}%, Truncated rate: {:.2}%, Mean steps until success: {:.2} ({:.2} s)",
+                eval_logger.n_resets,
+                EVAL_EPISODES_PER_ENV,
+                success_rate * 100.0,
+                truncated_rate * 100.0,
+                mean_steps_until_success,
+                mean_steps_until_success / CONTROL_HZ as f32
+            );
+                if eval_logger.n_resets == EVAL_EPISODES_PER_ENV {
+                    log_writer.write_all(b"\n").unwrap();
+                    log_writer.flush().unwrap();
+
+                    // Write success rate to another file
+                    let success_rate_file_unique = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join(format!(
+                            "success_rate_{}.csv",
+                            chrono::Local::now().format("%Y%m%d_%H%M%S")
+                        ));
+                    let success_rate_file =
+                        std::fs::File::create(success_rate_file_unique).unwrap();
+                    let mut success_rate_writer = std::io::BufWriter::new(success_rate_file);
+                    success_rate_writer
+                        .write_all(
+                            format!(
+                                "Total episodes: {}\nSuccess rate: {:.2}%\nTruncated rate: {:.2}%\nMean steps until success: {:.2} ({:.2} s)",
+                                EVAL_EPISODES_PER_ENV,
+                                success_rate * 100.0,
+                                truncated_rate * 100.0,
+                                mean_steps_until_success,
+                                mean_steps_until_success / CONTROL_HZ as f32
+                            )
+                            .as_bytes(),
+                        )
+                        .unwrap();
+                    success_rate_writer.flush().unwrap();
+
+                    println!("All episodes done");
+                    std::process::exit(0);
+                }
+            }
+        }
+
+        ret
     }
 
     fn define_spaces() -> (
@@ -886,6 +1088,9 @@ impl PegInHoleEnvParallel {
             // // ! For training Mk2
             // (false, true)
             // // ~! For training Mk2
+        } else if EVAL {
+            // Keep running
+            (false, false)
         } else {
             let offset = transform_peg_to_hole_entrance.translation.vector;
 

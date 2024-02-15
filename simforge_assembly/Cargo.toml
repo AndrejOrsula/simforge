@@ -28,6 +28,7 @@ rand_distr = { workspace = true }
 # rayon = { workspace = true }
 rustc-hash = { workspace = true }
 stable_baselines3_sys = { workspace = true }
+chrono = { version = "0.4" }
 
 [lib]
 name = "simforge_assembly"
