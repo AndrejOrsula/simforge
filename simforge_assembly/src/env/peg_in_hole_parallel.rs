@@ -329,7 +329,7 @@ impl PegInHoleEnvParallel {
             )
             .within_box()
             .Set1(
-                &VtValue::from(0.002_f32),
+                &VtValue::from(0.005_f32),
                 pxr::UsdTimeCode::Default().within_box(),
             );
 
@@ -345,6 +345,58 @@ impl PegInHoleEnvParallel {
                 pxr::UsdTimeCode::Default().within_box(),
             );
 
+        // Set GPU capacities
+        physics_scene_as_prim
+            .as_mut()
+            .GetAttribute(
+                &TfToken::new3(&"physxScene:gpuTotalAggregatePairsCapacity".into_cpp())
+                    .within_box(),
+            )
+            .within_box()
+            .Set1(
+                &VtValue::from(10 * 1024_u32),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+        physics_scene_as_prim
+            .as_mut()
+            .GetAttribute(
+                &TfToken::new3(&"physxScene:gpuFoundLostPairsCapacity".into_cpp()).within_box(),
+            )
+            .within_box()
+            .Set1(
+                &VtValue::from(10 * 1024_u32),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+        physics_scene_as_prim
+            .as_mut()
+            .GetAttribute(&TfToken::new3(&"physxScene:gpuHeapCapacity".into_cpp()).within_box())
+            .within_box()
+            .Set1(
+                &VtValue::from(64 * 1024 * 1024_u32),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+        physics_scene_as_prim
+            .as_mut()
+            .GetAttribute(
+                &TfToken::new3(&"physxScene:gpuFoundLostAggregatePairsCapacity".into_cpp())
+                    .within_box(),
+            )
+            .within_box()
+            .Set1(
+                &VtValue::from(10 * 1024_u32),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+        physics_scene_as_prim
+            .as_mut()
+            .GetAttribute(
+                &TfToken::new3(&"physxScene:gpuCollisionStackSize".into_cpp()).within_box(),
+            )
+            .within_box()
+            .Set1(
+                &VtValue::from(64 * 1024 * 1024_u32),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+
         // Set time step
         physics_scene_as_prim
             .as_mut()
@@ -352,6 +404,28 @@ impl PegInHoleEnvParallel {
             .within_box()
             .Set1(
                 &VtValue::from(TIME_STEPS_PER_SECOND),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+
+        // Set min iteration count for position and velocity
+        physics_scene_as_prim
+            .as_mut()
+            .GetAttribute(
+                &TfToken::new3(&"physxScene:minPositionIterationCount".into_cpp()).within_box(),
+            )
+            .within_box()
+            .Set1(
+                &VtValue::from(4_u32),
+                pxr::UsdTimeCode::Default().within_box(),
+            );
+        physics_scene_as_prim
+            .as_mut()
+            .GetAttribute(
+                &TfToken::new3(&"physxScene:minVelocityIterationCount".into_cpp()).within_box(),
+            )
+            .within_box()
+            .Set1(
+                &VtValue::from(1_u32),
                 pxr::UsdTimeCode::Default().within_box(),
             );
 
@@ -481,9 +555,18 @@ impl PegInHoleEnvParallel {
                     transform_peg_to_hole_bottom,
                 );
 
-                if is_success {
-                    // self.reached_success[i] = true;
-                    reward += 1.0 - self.completion_factor_peg_to_hole_bottom[i];
+                // if self.completion_factor_peg_to_hole_bottom[i] == -1.0 {
+                //     terminated = true;
+                // }
+
+                if terminated {
+                    if is_success {
+                        // self.reached_success[i] = true;
+                        reward += 1.0 - self.completion_factor_peg_to_hole_bottom[i];
+                    } else {
+                        reward -= 1.0;
+                        // reward -= 1.0 + self.completion_factor_peg_to_hole_bottom[i];
+                    }
                 }
 
                 // if terminated {
@@ -757,8 +840,8 @@ impl PegInHoleEnvParallel {
         // Compute the current completion percentage compared to the initial distance
         let current_completion_percentage =
             1.0 - (current_distance / self.initial_peg_to_hole_bottom_distances[i]).sqrt();
-        // let current_completion_percentage = current_completion_percentage;
-        let current_completion_percentage = current_completion_percentage.max(-1.0);
+        // // let current_completion_percentage = current_completion_percentage;
+        // let current_completion_percentage = current_completion_percentage.max(-1.0);
 
         // Compute difference to previous completion percentage
         let completion_percentage_delta =
@@ -1012,6 +1095,18 @@ impl PegInHoleEnvParallel {
                         pxr::UsdTimeCode::Default().within_box(),
                     );
 
+                // Set SDF remeshing
+                self.peg_prims[i]
+                    .GetAttribute(
+                        &TfToken::new3(&"physxSDFMeshCollision:sdfEnableRemeshing".into_cpp())
+                            .within_box(),
+                    )
+                    .within_box()
+                    .Set1(
+                        &VtValue::from(false),
+                        pxr::UsdTimeCode::Default().within_box(),
+                    );
+
                 // Set SDF margin
                 self.peg_prims[i]
                     .GetAttribute(
@@ -1047,7 +1142,7 @@ impl PegInHoleEnvParallel {
                     )
                     .within_box()
                     .Set1(
-                        &VtValue::from(0.001_f32),
+                        &VtValue::from(0.0_f32),
                         pxr::UsdTimeCode::Default().within_box(),
                     );
 
@@ -1524,8 +1619,8 @@ impl PegInHoleEnvParallel {
             let curriculum_progress_factor =
                 self.curriculum.step_counter as f32 / CURRICULUM_N_STEPS as f32;
 
-            // Make the factor increase exponentially (slower at the beginning, faster at the end)
-            let curriculum_progress_factor = curriculum_progress_factor.powi(2);
+            // // Make the factor increase exponentially (slower at the beginning, faster at the end)
+            // let curriculum_progress_factor = curriculum_progress_factor.powi(2);
 
             // Add random translation and rotation equivalent to the curriculum progress
             position = transform_hole_entrance.translation.vector;

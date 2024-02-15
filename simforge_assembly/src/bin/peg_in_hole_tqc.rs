@@ -37,7 +37,7 @@ fn main() -> pyo3::PyResult<()> {
                 let env = wrap_env(py, make_env(py, true)?, &logdir)?;
 
                 let policy = "MlpPolicy".to_object(py);
-                let learning_rate = 0.00005_f64.into_py(py);
+                let learning_rate = 0.0001_f64.into_py(py);
                 let train_freq =
                     pyo3::types::PyTuple::new(py, [16_i64.into_py(py), "step".into_py(py)]);
                 let ent_coef = "auto".to_object(py);
@@ -50,7 +50,7 @@ fn main() -> pyo3::PyResult<()> {
                 net_arch.set_item("pi", vec![512, 512])?;
                 net_arch.set_item("qf", vec![512, 512])?;
                 policy_kwargs.set_item("net_arch", net_arch)?;
-                policy_kwargs.set_item("activation_fn", py.import("torch.nn")?.getattr("Tanh")?)?;
+                // policy_kwargs.set_item("activation_fn", py.import("torch.nn")?.getattr("ReLU")?)?;
 
                 let agent = if let Some(load_model_path) = find_last_checkpoint(&logdir) {
                     println!("Loading model from {}", load_model_path.display());
@@ -71,7 +71,7 @@ fn main() -> pyo3::PyResult<()> {
                         policy.as_ref(py),
                         env,
                         learning_rate.as_ref(py),
-                        50_000_000,
+                        20_000_000,
                         (N_ENVS * 500) as i64,
                         (N_ENVS * 4) as i64,
                         0.005,
@@ -122,7 +122,7 @@ fn main() -> pyo3::PyResult<()> {
                 agent
                     .learn(
                         py,
-                        250_000_000,
+                        100_000_000,
                         checkpoint_callback,
                         128,
                         "TQC",

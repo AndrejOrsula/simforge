@@ -26,7 +26,7 @@ fn main() -> pyo3::PyResult<()> {
         .parent()
         .unwrap()
         .join("logdir")
-        .join("ppo")
+        .join("ppo_final")
         .join("peg_in_hole");
 
     pyo3::Python::with_gil(|py| {
@@ -37,7 +37,7 @@ fn main() -> pyo3::PyResult<()> {
                 let env = wrap_env(py, make_env(py, true)?, &logdir)?;
 
                 let policy = "MlpPolicy".to_object(py);
-                let learning_rate = 0.0002_f64.into_py(py);
+                let learning_rate = 0.0003_f64.into_py(py);
                 let clip_range = 0.2_f64.into_py(py);
                 let none = py.None();
 
@@ -47,7 +47,7 @@ fn main() -> pyo3::PyResult<()> {
                 net_arch.set_item("pi", vec![512, 512])?;
                 net_arch.set_item("vf", vec![512, 512])?;
                 policy_kwargs.set_item("net_arch", net_arch)?;
-                policy_kwargs.set_item("activation_fn", py.import("torch.nn")?.getattr("Tanh")?)?;
+                // policy_kwargs.set_item("activation_fn", py.import("torch.nn")?.getattr("ReLU")?)?;
 
                 let agent = if let Some(load_model_path) = find_last_checkpoint(&logdir) {
                     println!("Loading model from {}", load_model_path.display());
@@ -68,15 +68,15 @@ fn main() -> pyo3::PyResult<()> {
                         policy.as_ref(py),
                         env,
                         learning_rate.as_ref(py),
-                        512,
+                        128,
                         (N_ENVS * 8) as i64,
                         8,
-                        0.99,
+                        0.997,
                         0.95,
                         clip_range.as_ref(py),
                         none.as_ref(py),
                         true,
-                        0.01,
+                        0.0003,
                         0.5,
                         0.5,
                         false,
@@ -115,7 +115,7 @@ fn main() -> pyo3::PyResult<()> {
                     1,
                 )?;
                 agent
-                    .learn(py, 250_000_000, checkpoint_callback, 1, "PPO", true, false)
+                    .learn(py, 100_000_000, checkpoint_callback, 1, "PPO", true, false)
                     .map_err(|e| {
                         e.print_and_set_sys_last_vars(py);
                     })

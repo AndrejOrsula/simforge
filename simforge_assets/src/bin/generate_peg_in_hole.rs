@@ -117,11 +117,12 @@ fn main() {
             .set_input_attribute(py, "hole_depth_factor_max", 0.8)
             .unwrap();
         modifier_module_hole
-            .set_input_attribute(py, "hole_position_offset_min", [-0.025, -0.025, -0.025])
+            .set_input_attribute(py, "hole_position_offset_min", [-0.025, -0.025, 0.0])
             .unwrap();
         modifier_module_hole
-            .set_input_attribute(py, "hole_position_offset_max", [0.025, 0.025, 0.025])
+            .set_input_attribute(py, "hole_position_offset_max", [0.025, 0.025, 0.0])
             .unwrap();
+        // TODO: Revert to  PI / 12.0
         modifier_module_hole
             .set_input_attribute(
                 py,
@@ -143,7 +144,7 @@ fn main() {
             .set_input_attribute(py, "hole_insertion_angle_max", PI)
             .unwrap();
         modifier_module_hole
-            .set_input_attribute(py, "hole_size_tolerance", 0.002)
+            .set_input_attribute(py, "hole_size_tolerance", 0.004)
             .unwrap();
         modifier_module_hole
             .set_input_attribute(py, "wall_thickness", 0.005)
