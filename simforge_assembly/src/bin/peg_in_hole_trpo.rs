@@ -140,7 +140,7 @@ fn main() -> pyo3::PyResult<()> {
                         py,
                         model,
                         env,
-                        10,
+                        1_000_000,
                         DETERMINISTIC_EVAL,
                         false,
                         None,
@@ -190,6 +190,11 @@ fn main() -> pyo3::PyResult<()> {
 fn find_last_checkpoint(logdir: &std::path::Path) -> Option<std::path::PathBuf> {
     if !CONTINUE_TRAINING || !logdir.is_dir() {
         return None;
+    }
+
+    // Load logdir/model.zip if exists
+    if logdir.join("model.zip").exists() {
+        return Some(logdir.join("model.zip"));
     }
 
     let checkpoints = logdir

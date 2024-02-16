@@ -53,6 +53,9 @@ fn main() -> pyo3::PyResult<()> {
                 policy_kwargs.set_item("net_arch", net_arch)?;
                 // policy_kwargs.set_item("activation_fn", py.import("torch.nn")?.getattr("ReLU")?)?;
 
+                let model_checkpoint = find_last_checkpoint(&logdir);
+                // TODO: Fix reset_num_timesteps everywhere like here
+                let reset_num_timesteps = model_checkpoint.is_none();
                 let agent = if let Some(load_model_path) = find_last_checkpoint(&logdir) {
                     println!("Loading model from {}", load_model_path.display());
                     sb3::sac::SAC::load(
@@ -126,7 +129,7 @@ fn main() -> pyo3::PyResult<()> {
                         checkpoint_callback,
                         128,
                         "SAC",
-                        true,
+                        reset_num_timesteps,
                         false,
                     )
                     .map_err(|e| {
@@ -155,7 +158,7 @@ fn main() -> pyo3::PyResult<()> {
                         py,
                         model,
                         env,
-                        1000,
+                        1_000_000,
                         DETERMINISTIC_EVAL,
                         false,
                         None,
@@ -205,6 +208,11 @@ fn main() -> pyo3::PyResult<()> {
 fn find_last_checkpoint(logdir: &std::path::Path) -> Option<std::path::PathBuf> {
     if !CONTINUE_TRAINING || !logdir.is_dir() {
         return None;
+    }
+
+    // Load logdir/model.zip if exists
+    if logdir.join("model.zip").exists() {
+        return Some(logdir.join("model.zip"));
     }
 
     let checkpoints = logdir

@@ -10,7 +10,7 @@ use rand::seq::SliceRandom;
 use rand_distr::Distribution;
 
 const EVAL: bool = false;
-const EVAL_EPISODES_PER_ENV: usize = 20;
+const EVAL_EPISODES_PER_ENV: usize = 10;
 
 /// Control of velocity in Cartesian space
 /// - transX, transY, transZ, rotX, rotY, rotZ
@@ -158,9 +158,14 @@ impl Default for EpisodeStats {
 impl EvalLogger {
     pub fn new(n_envs: usize) -> Self {
         let log_file_unique = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-            "eval_log_{}.csv",
-            chrono::Local::now().format("%Y%m%d_%H%M%S")
+            "eval_log_{}-{}.csv",
+            chrono::Local::now().format("%Y%m%d_%H%M%S"),
+            rand::random::<u64>()
         ));
+        println!(
+            "Creating evaluation log file: {}",
+            log_file_unique.display()
+        );
         let log_file = std::fs::File::create(log_file_unique).unwrap();
         let mut log_writer = std::io::BufWriter::new(log_file);
         log_writer
@@ -834,13 +839,17 @@ impl PegInHoleEnvParallel {
                     log_writer.flush().unwrap();
 
                     // Write success rate to another file
-                    let success_rate_file_unique = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join(format!(
-                            "success_rate_{}.csv",
-                            chrono::Local::now().format("%Y%m%d_%H%M%S")
-                        ));
                     let success_rate_file =
-                        std::fs::File::create(success_rate_file_unique).unwrap();
+                        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+                            "success_rate_{}-{}.csv",
+                            chrono::Local::now().format("%Y%m%d_%H%M%S"),
+                            rand::random::<u64>()
+                        ));
+                    println!(
+                        "Creating success rate file: {}",
+                        success_rate_file.display()
+                    );
+                    let success_rate_file = std::fs::File::create(success_rate_file).unwrap();
                     let mut success_rate_writer = std::io::BufWriter::new(success_rate_file);
                     success_rate_writer
                         .write_all(

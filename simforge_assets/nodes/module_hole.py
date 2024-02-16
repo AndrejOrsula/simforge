@@ -1476,14 +1476,6 @@ def assemblymodulehole_node_group():
 
     # node Reroute.019
     reroute_019 = assemblymodulehole.nodes.new("NodeReroute")
-    # node Math.003
-    math_003 = assemblymodulehole.nodes.new("ShaderNodeMath")
-    math_003.operation = "DIVIDE"
-    # Value_001
-    math_003.inputs[1].default_value = 2.0
-    # Value_002
-    math_003.inputs[2].default_value = 0.5
-
     # node Group Input.020
     group_input_020 = assemblymodulehole.nodes.new("NodeGroupInput")
     group_input_020.outputs[0].hide = True
@@ -1901,10 +1893,10 @@ def assemblymodulehole_node_group():
         math_002_1.inputs[2].default_value = 0.0
 
         # node Math.003
-        math_003_1 = _decimate_planar.nodes.new("ShaderNodeMath")
-        math_003_1.operation = "WRAP"
+        math_003 = _decimate_planar.nodes.new("ShaderNodeMath")
+        math_003.operation = "WRAP"
         # Value_002
-        math_003_1.inputs[2].default_value = 0.0
+        math_003.inputs[2].default_value = 0.0
 
         # node Curve Circle
         curve_circle = _decimate_planar.nodes.new("GeometryNodeCurvePrimitiveCircle")
@@ -2071,7 +2063,7 @@ def assemblymodulehole_node_group():
         math_001_2.parent = frame_007_1
         accumulate_field.parent = frame_007_1
         math_002_1.parent = frame_007_1
-        math_003_1.parent = frame_007_1
+        math_003.parent = frame_007_1
         curve_circle.parent = frame_003_1
         math_004.parent = frame_007_1
         math_005.parent = frame_007_1
@@ -2138,7 +2130,7 @@ def assemblymodulehole_node_group():
         math_001_2.location = (-2630.0, -663.0)
         accumulate_field.location = (-2430.0, -543.0)
         math_002_1.location = (-2430.0, -403.0)
-        math_003_1.location = (-2430.0, -703.0)
+        math_003.location = (-2430.0, -703.0)
         curve_circle.location = (-1220.0, -380.0)
         reroute_007_1.location = (-1620.0, -160.0)
         math_004.location = (-2250.0, -483.0)
@@ -2208,7 +2200,7 @@ def assemblymodulehole_node_group():
         math_001_2.width, math_001_2.height = 140.0, 100.0
         accumulate_field.width, accumulate_field.height = 140.0, 100.0
         math_002_1.width, math_002_1.height = 140.0, 100.0
-        math_003_1.width, math_003_1.height = 140.0, 100.0
+        math_003.width, math_003.height = 140.0, 100.0
         curve_circle.width, curve_circle.height = 140.0, 100.0
         reroute_007_1.width, reroute_007_1.height = 100.0, 100.0
         math_004.width, math_004.height = 140.0, 100.0
@@ -2258,12 +2250,12 @@ def assemblymodulehole_node_group():
         )
         # spline_parameter.Index -> math_001_2.Value
         _decimate_planar.links.new(spline_parameter.outputs[2], math_001_2.inputs[0])
-        # math_001_2.Value -> math_003_1.Value
-        _decimate_planar.links.new(math_001_2.outputs[0], math_003_1.inputs[0])
-        # math_003_1.Value -> math_005.Value
-        _decimate_planar.links.new(math_003_1.outputs[0], math_005.inputs[1])
-        # spline_length_001.Point Count -> math_003_1.Value
-        _decimate_planar.links.new(spline_length_001.outputs[1], math_003_1.inputs[1])
+        # math_001_2.Value -> math_003.Value
+        _decimate_planar.links.new(math_001_2.outputs[0], math_003.inputs[0])
+        # math_003.Value -> math_005.Value
+        _decimate_planar.links.new(math_003.outputs[0], math_005.inputs[1])
+        # spline_length_001.Point Count -> math_003.Value
+        _decimate_planar.links.new(spline_length_001.outputs[1], math_003.inputs[1])
         # spline_length_001.Point Count -> accumulate_field.Value
         _decimate_planar.links.new(
             spline_length_001.outputs[1], accumulate_field.inputs[2]
@@ -2919,7 +2911,6 @@ def assemblymodulehole_node_group():
     group_input_019.parent = frame_005
     compare_004.parent = frame_005
     reroute_019.parent = frame_012
-    math_003.parent = frame_012
     group_input_020.parent = frame_012
     vector_math_019.parent = frame_012
     group_001.parent = frame_008
@@ -3076,7 +3067,6 @@ def assemblymodulehole_node_group():
     group_input_019.location = (-873.6982421875, -72.11468505859375)
     compare_004.location = (-1048.46484375, 459.92205810546875)
     reroute_019.location = (-1457.640625, -127.03033447265625)
-    math_003.location = (-1119.314697265625, -30.39727783203125)
     group_input_020.location = (-1309.314697265625, -110.83929443359375)
     vector_math_019.location = (-929.314697265625, 100.5137939453125)
     group_001.location = (-507.099609375, 420.97442626953125)
@@ -3118,7 +3108,7 @@ def assemblymodulehole_node_group():
     set_position_003.location = (-692.2578125, 253.62841796875)
 
     # Set dimensions
-    frame_001.width, frame_001.height = 8341.841796875, 813.1052856445312
+    frame_001.width, frame_001.height = 8341.841796875, 793.2105102539062
     frame_002.width, frame_002.height = 6330.10498046875, 791.3158569335938
     frame_003.width, frame_003.height = 2056.3369140625, 506.76824951171875
     frame_004.width, frame_004.height = 960.42138671875, 395.65789794921875
@@ -3129,7 +3119,7 @@ def assemblymodulehole_node_group():
     frame_009.width, frame_009.height = 3267.73681640625, 526.394775390625
     frame_010.width, frame_010.height = 199.68359375, 143.65789794921875
     frame_011.width, frame_011.height = 1529.78955078125, 546.2894287109375
-    frame_012.width, frame_012.height = 1715.4736328125, 743.3421020507812
+    frame_012.width, frame_012.height = 1715.4736328125, 723.4473876953125
     frame_013.width, frame_013.height = 1050.4210205078125, 701.6578369140625
     frame_014.width, frame_014.height = 434.631591796875, 275.34210205078125
     frame.width, frame.height = 763.368408203125, 589.66259765625
@@ -3245,7 +3235,6 @@ def assemblymodulehole_node_group():
     group_input_019.width, group_input_019.height = 140.0, 100.0
     compare_004.width, compare_004.height = 140.0, 100.0
     reroute_019.width, reroute_019.height = 16.0, 100.0
-    math_003.width, math_003.height = 140.0, 100.0
     group_input_020.width, group_input_020.height = 140.0, 100.0
     vector_math_019.width, vector_math_019.height = 140.0, 100.0
     group_001.width, group_001.height = 140.0, 100.0
@@ -3741,10 +3730,8 @@ def assemblymodulehole_node_group():
     )
     # compare_001.Result -> set_position_002.Selection
     assemblymodulehole.links.new(compare_001.outputs[0], set_position_002.inputs[1])
-    # group_input_020.wall_thickness -> math_003.Value
-    assemblymodulehole.links.new(group_input_020.outputs[15], math_003.inputs[0])
-    # math_003.Value -> vector_math_019.Scale
-    assemblymodulehole.links.new(math_003.outputs[0], vector_math_019.inputs[3])
+    # group_input_020.wall_thickness -> vector_math_019.Scale
+    assemblymodulehole.links.new(group_input_020.outputs[15], vector_math_019.inputs[3])
     # reroute_019.Output -> vector_math_019.Vector
     assemblymodulehole.links.new(reroute_019.outputs[0], vector_math_019.inputs[0])
     # vector_math_019.Vector -> set_position_002.Offset
