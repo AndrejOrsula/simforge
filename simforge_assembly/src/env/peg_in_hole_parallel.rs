@@ -529,6 +529,8 @@ impl PegInHoleEnvParallel {
             eval_logger,
         };
 
+        // env.add_iss();
+
         env.define_modules();
         env.filter_collisions();
         env.set_module_origins();
@@ -549,6 +551,42 @@ impl PegInHoleEnvParallel {
         }
 
         env
+    }
+
+    fn add_iss(&mut self) {
+        let xform_type_name = pxr::TfToken::new3(&"Xform".into_cpp()).within_box();
+        // Define iss
+        let iss_path = self
+            .default_prim
+            .GetPath()
+            .within_box()
+            .AppendPath(&pxr::SdfPath::new1(&"iss".into_cpp()).within_box())
+            .within_box();
+        let iss_prim = self
+            .stage
+            .as_deref_mut()
+            .DefinePrim(&iss_path, &xform_type_name)
+            .within_box();
+
+        let mesh_path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/iss.usdc"));
+
+        // Create and add a (mesh) reference for the hole
+        iss_prim
+            .GetReferences()
+            .within_box()
+            .as_mut()
+            .ClearReferences();
+        let hole_reference = pxr::SdfReference::new(
+            &mesh_path.to_string_lossy().into_cpp(),
+            &pxr::SdfPath::new1(&"".into_cpp()).within_box(),
+            &pxr::SdfLayerOffset::new(0.0, 1.0).within_box(),
+            &pxr::VtDictionary::new(),
+        )
+        .within_box();
+        iss_prim.GetReferences().within_box().as_mut().AddReference(
+            &hole_reference,
+            pxr::UsdListPosition::UsdListPositionFrontOfAppendList,
+        );
     }
 
     pub fn update(&mut self) {

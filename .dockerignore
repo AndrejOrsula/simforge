@@ -54,4 +54,5 @@ target/
 
 # TODO: Remove after clean up
 assets
+assets_eval
 logdir
