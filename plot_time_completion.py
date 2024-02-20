@@ -150,9 +150,9 @@ def main():
         )
 
         valid_time_until_success = data[data["time_until_success_seconds"] <= 10.0]
-        mean_time_until_success = valid_time_until_success[
+        median_time_until_success = valid_time_until_success[
             "time_until_success_seconds"
-        ].mean()
+        ].median()
 
         highest_success_rate = success_rates.max()
         envs_with_highest_success_rate = success_rates[
@@ -168,7 +168,7 @@ def main():
 
         print(f"Agent: {agent}")
         print(f"Total Success Rate: {total_success_rate:.2%}")
-        print(f"Mean Time Until Success: {mean_time_until_success:.2f} seconds")
+        print(f"Median Time Until Success: {median_time_until_success:.2f} seconds")
         print(
             f"Best Performing Environment: Env {best_env_id} with Success Rate: {success_rates[best_env_id]:.2%} and Time: {time_until_success[best_env_id]:.2f} seconds"
         )
