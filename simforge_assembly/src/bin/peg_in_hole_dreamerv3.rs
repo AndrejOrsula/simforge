@@ -7,9 +7,10 @@ use pyo3::{
 use simforge_assembly::env::simforge;
 use std::path::PathBuf;
 
-const MODE: Mode = Mode::Train;
-const RENDER: bool = false;
-const N_ENVS: usize = 32_usize.pow(2);
+const MODE: Mode = Mode::Eval;
+const RENDER: bool = true;
+const N_ENVS: usize = 4_usize.pow(2);
+const DATASET: &str = "assets_eval";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -41,14 +42,13 @@ fn main() -> pyo3::PyResult<()> {
         if MODE == Mode::Eval {
             args.set_item("from_checkpoint", logdir.join("checkpoint.ckpt"))?;
         }
-        let args =
-            dreamerv3::embodied::config::Config::new(py, (args,), pyo3::types::PyDict::new(py))?;
+        let args = dreamerv3::embodied::config::Config::new(py, (args,), None)?;
 
         let step = dreamerv3::embodied::Counter::new(py, 0)?;
         let outputs = PyList::new(
             py,
             [
-                dreamerv3::embodied::TensorBoardOutput::new(
+                dreamerv3::embodied::logger::TensorBoardOutput::new(
                     py,
                     logdir.to_object(py).as_ref(py),
                     20,
@@ -56,7 +56,7 @@ fn main() -> pyo3::PyResult<()> {
                     true,
                 )?
                 .extract::<&PyAny>()?,
-                dreamerv3::embodied::JSONLOutput::new(
+                dreamerv3::embodied::logger::JSONLOutput::new(
                     py,
                     logdir.to_object(py).as_ref(py),
                     "metrics.jsonl",
@@ -75,16 +75,16 @@ fn main() -> pyo3::PyResult<()> {
                 let agent = dreamerv3::Agent::new(
                     py,
                     (env.obs_space(py)?, env.act_space(py)?, step, config),
-                    pyo3::types::PyDict::new(py),
+                    None,
                 )?;
 
                 let samples_per_insert = py.None();
                 let replay = dreamerv3::embodied::replay::Uniform::new(
                     py,
-                    config.get_item("batch_length")?.extract::<u64>()?,
-                    config.get_item("replay_size")?.extract::<u64>()?,
+                    config.get_item("batch_length")?,
+                    config.get_item("replay_size")?,
                     &logdir.join("replay"),
-                    config.get_item("replay_online")?.extract()?,
+                    config.get_item("replay_online")?,
                     4096,
                     1,
                     samples_per_insert.as_ref(py),
@@ -101,7 +101,7 @@ fn main() -> pyo3::PyResult<()> {
                 let agent = dreamerv3::Agent::new(
                     py,
                     (env.obs_space(py)?, env.act_space(py)?, step, config),
-                    pyo3::types::PyDict::new(py),
+                    None,
                 )?;
 
                 dreamerv3::embodied::run::eval_only(py, agent, env, logger, args).map_err(|e| {
@@ -125,7 +125,7 @@ fn make_env(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
-            .join("assets")
+            .join(DATASET)
             .join("meshes"),
         N_ENVS,
         RENDER,
@@ -142,13 +142,8 @@ fn wrap_env<'py>(
     py: pyo3::prelude::Python<'py>,
     env: &'py pyo3::types::PyAny,
 ) -> pyo3::PyResult<&'py dreamerv3::embodied::extracted_batch::ExtractedBatchEnv> {
-    let env = dreamerv3::embodied::envs::FromGymnasiumParallel::new(
-        py,
-        env,
-        "vector",
-        "action",
-        pyo3::types::PyDict::new(py),
-    )?;
+    let env =
+        dreamerv3::embodied::envs::FromGymnasiumParallel::new(py, env, "vector", "action", None)?;
     dreamerv3::embodied::extracted_batch::ExtractedBatchEnv::new(py, env)
 }
 
@@ -159,7 +154,7 @@ fn config_dreamerv3(
     let config: &PyDict = dreamerv3::embodied::config::Config::new(
         py,
         (dreamerv3::configs(py)?.get_item("defaults")?.unwrap(),),
-        pyo3::types::PyDict::new(py),
+        None,
     )?
     .extract()?;
 
@@ -170,7 +165,7 @@ fn config_dreamerv3(
             .unwrap()
             .join("logdir")
             .join("dreamerv3")
-            .join("peg_in_hole"),
+            .join("peg_in_hole1"),
     )?;
     config.set_item("jax.platform", "cpu")?;
     config.set_item("jax.precision", "float16")?;
@@ -228,7 +223,7 @@ fn config_dreamerv3(
         config.set_item("run.steps", 1_000_000_000)?;
     }
 
-    let config = dreamerv3::embodied::Flags::new(py, (config,), pyo3::types::PyDict::new(py))?;
+    let config = dreamerv3::embodied::Flags::new(py, (config,), None)?;
     let config = config.parse(py, PyList::empty(py), PyBool::new(py, true))?;
     config.extract()
 }

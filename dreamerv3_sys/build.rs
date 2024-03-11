@@ -1,8 +1,9 @@
-fn main() {
-    // // Generate Rust bindings to the Python module
-    // pyo3_bindgen::build_bindings(
-    //     "dreamerv3",
-    //     std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("bindings.rs"),
-    // )
-    // .unwrap();
+use pyo3_bindgen::Codegen;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Generate Rust bindings to the Python module
+    Codegen::default()
+        .module_name("dreamerv3")?
+        .build(std::path::Path::new(&std::env::var("OUT_DIR")?).join("bindings.rs"))?;
+    Ok(())
 }

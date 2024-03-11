@@ -56,7 +56,7 @@ itertools = { version = "0.12" }
 omniverse = { version = "0.1" }
 pxr = { version = "0.1" }
 pyo3 = { version = "0.20", features = ["abi3-py310", "auto-initialize"] }
-pyo3_bindgen = { version = "0.2" }
+pyo3_bindgen = { version = "0.4" }
 rand = { version = "0.8" }
 rand_distr = { version = "0.4" }
 # rayon = { version = "1.5" }
@@ -125,23 +125,17 @@ autocxx-engine = { git = "https://github.com/AndrejOrsula/autocxx", branch = "de
 ### Local
 # blr = { path = "../blr/blr" }
 # gymnasium = { path = "../gymnasium_rs/gymnasium" }
-# gymnasium_sys = { path = "../gymnasium_rs/gymnasium_sys" }
 # isaac_sim = { path = "../isaac_sim_rs/isaac_sim" }
 # omniverse = { path = "../omniverse_rs/omniverse" }
-# omniverse_sys = { path = "../omniverse_rs/omniverse_sys" }
 # pxr = { path = "../pxr_rs/pxr" }
-# pxr_sys = { path = "../pxr_rs/pxr_sys" }
 # pyo3_bindgen = { path = "../pyo3_bindgen/pyo3_bindgen" }
-# pyo3_bindgen_engine = { path = "../pyo3_bindgen/pyo3_bindgen_engine" }
 
 ### Git
 # blr = { git = "https://github.com/AndrejOrsula/blr.git", branch = "dev" }
 gymnasium = { git = "https://github.com/AndrejOrsula/gymnasium_rs.git", branch = "space" }
-gymnasium_sys = { git = "https://github.com/AndrejOrsula/gymnasium_rs.git", branch = "space" }
 isaac_sim = { git = "https://github.com/AndrejOrsula/isaac_sim_rs.git", branch = "dev" }
 omniverse = { git = "https://github.com/AndrejOrsula/omniverse_rs.git", branch = "dev" }
 omniverse_sys = { git = "https://github.com/AndrejOrsula/omniverse_rs.git", branch = "dev" }
 pxr = { git = "https://github.com/AndrejOrsula/pxr_rs.git", branch = "dev" }
 pxr_sys = { git = "https://github.com/AndrejOrsula/pxr_rs.git", branch = "dev" }
 pyo3_bindgen = { git = "https://github.com/AndrejOrsula/pyo3_bindgen.git", branch = "dev" }
-pyo3_bindgen_engine = { git = "https://github.com/AndrejOrsula/pyo3_bindgen.git", branch = "dev" }

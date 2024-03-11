@@ -6,9 +6,10 @@ use simforge_assembly::env::simforge;
 use stable_baselines3_sys as sb3;
 use std::path::PathBuf;
 
-const MODE: Mode = Mode::Train;
-const RENDER: bool = false;
-const N_ENVS: usize = 32_usize.pow(2);
+const MODE: Mode = Mode::Eval;
+const RENDER: bool = true;
+const N_ENVS: usize = 4_usize.pow(2);
+const DATASET: &str = "assets";
 const CONTINUE_TRAINING: bool = true;
 const DETERMINISTIC_EVAL: bool = false;
 
@@ -26,8 +27,8 @@ fn main() -> pyo3::PyResult<()> {
         .parent()
         .unwrap()
         .join("logdir")
-        .join("sac_final")
-        .join("peg_in_hole");
+        .join("sac")
+        .join("peg_in_hole1");
 
     pyo3::Python::with_gil(|py| {
         let device = "auto".to_object(py);
@@ -66,7 +67,7 @@ fn main() -> pyo3::PyResult<()> {
                         None,
                         false,
                         true,
-                        PyDict::new(py),
+                        None,
                     )?
                     .extract()?
                 } else {
@@ -151,7 +152,7 @@ fn main() -> pyo3::PyResult<()> {
                     None,
                     false,
                     true,
-                    PyDict::new(py),
+                    None,
                 )?;
                 let (mean_reward, std_reward): (f64, f64) =
                     sb3::common::evaluation::evaluate_policy(
@@ -181,7 +182,7 @@ fn main() -> pyo3::PyResult<()> {
                     None,
                     false,
                     true,
-                    PyDict::new(py),
+                    None,
                 )?;
 
                 let predict_kwargs = PyDict::new(py);
@@ -248,7 +249,7 @@ fn make_env(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
-            .join("assets")
+            .join(DATASET)
             .join("meshes"),
         N_ENVS,
         RENDER,

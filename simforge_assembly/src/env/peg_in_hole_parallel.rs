@@ -10,7 +10,8 @@ use rand::seq::SliceRandom;
 use rand_distr::Distribution;
 
 const EVAL: bool = false;
-const EVAL_EPISODES_PER_ENV: usize = 10;
+const EVAL_SHOWCASE: bool = false;
+const EVAL_EPISODES_PER_ENV: usize = 10000;
 
 /// Control of velocity in Cartesian space
 /// - transX, transY, transZ, rotX, rotY, rotZ
@@ -66,12 +67,12 @@ const CONTROL_HZ: u32 = 50;
 const UPDATES_PER_STEP: u32 = TIME_STEPS_PER_SECOND / CONTROL_HZ;
 
 /// Time limit of episode
-const EPISODE_STEP_LIMIT: usize = 500;
+const EPISODE_STEP_LIMIT: usize = 150;
 
 const MODULE_SPACING: f32 = 0.15;
 
 const USE_SDF_COLLISION_API: bool = true;
-const SDF_RESOLUTION: i32 = 64;
+const SDF_RESOLUTION: i32 = 8;
 
 const PHYSICS_DRIVE_AXES: [&str; 6] = ["transX", "transY", "transZ", "rotX", "rotY", "rotZ"];
 
@@ -89,6 +90,7 @@ const DISTANCE_TO_TARGET_ROTATION_WEIGHT: f32 = 0.2;
 
 const WORKSPACE_BOUNDARY_LENGTH: f32 = 0.3;
 const WORKSPACE_BOUNDARY_LENGTH_BELOW_MODULE: f32 = 0.03;
+const WORKSPACE_MAX_DISTANCE_BELOW_MODULE: f32 = 0.1;
 
 const INITIAL_POSITION_RANDOM_RANGE: [f32; 3] = [0.5, 0.5, 0.1];
 const INITIAL_POSITION_RANDOM_OFFSET_Z: f32 = 0.15;
@@ -636,12 +638,18 @@ impl PegInHoleEnvParallel {
             self.update();
         }
 
-        let are_all_envs_done = if EVAL {
+        let are_all_envs_done = if EVAL && !EVAL_SHOWCASE {
             let eval_logger = self.eval_logger.as_mut().unwrap();
             eval_logger
                 .current_episode_stats
                 .iter()
                 .all(|stats| stats.is_success || stats.is_truncated)
+        } else if EVAL_SHOWCASE {
+            let eval_logger = self.eval_logger.as_mut().unwrap();
+            eval_logger
+                .current_episode_stats
+                .iter()
+                .any(|stats| stats.is_truncated)
         } else {
             false
         };
@@ -711,11 +719,9 @@ impl PegInHoleEnvParallel {
                     let eval_logger = self.eval_logger.as_mut().unwrap();
                     let current_episode_stats = &mut eval_logger.current_episode_stats[i];
 
-                    if is_success {
-                        if !current_episode_stats.is_success {
-                            current_episode_stats.is_success = true;
-                            current_episode_stats.steps_until_success = self.step_counters[i];
-                        }
+                    if is_success && !current_episode_stats.is_success {
+                        current_episode_stats.is_success = true;
+                        current_episode_stats.steps_until_success = self.step_counters[i];
                     }
 
                     if truncated && !current_episode_stats.is_success {
@@ -723,7 +729,13 @@ impl PegInHoleEnvParallel {
                     }
 
                     // Do not stop immediate if the episode terminates
-                    if !are_all_envs_done {
+                    if EVAL_SHOWCASE {
+                        if are_all_envs_done {
+                            terminated = true;
+                        } else if is_success {
+                            terminated = false;
+                        }
+                    } else if !are_all_envs_done {
                         terminated = false;
                     }
                 }
@@ -1135,7 +1147,7 @@ impl PegInHoleEnvParallel {
             // // ! For training Mk2
             // (false, true)
             // // ~! For training Mk2
-        } else if EVAL {
+        } else if EVAL && !EVAL_SHOWCASE {
             // Keep running
             (false, false)
         } else {
@@ -1147,7 +1159,7 @@ impl PegInHoleEnvParallel {
             {
                 // Terminate if the positional offset is too large (too far away from the hole entrance)
                 (true, false)
-            } else if offset.z.is_sign_negative()
+            } else if offset.z < -WORKSPACE_MAX_DISTANCE_BELOW_MODULE
                 && (offset.x.abs() > WORKSPACE_BOUNDARY_LENGTH_BELOW_MODULE
                     || offset.y.abs() > WORKSPACE_BOUNDARY_LENGTH_BELOW_MODULE)
             {
@@ -1727,6 +1739,7 @@ impl PegInHoleEnvParallel {
                         rand::random::<f32>(),
                         rand::random::<f32>(),
                         rand::random::<f32>(),
+                        // 0.475_f32, 0.475_f32, 0.512_f32,
                     ]),
                     pxr::UsdTimeCode::Default().within_box(),
                 );
@@ -1739,6 +1752,7 @@ impl PegInHoleEnvParallel {
                 .within_box()
                 .Set(
                     &pxr::VtValue::from(0.5_f32),
+                    // &pxr::VtValue::from(0.6_f32),
                     pxr::UsdTimeCode::Default().within_box(),
                 );
             shader
@@ -1750,6 +1764,7 @@ impl PegInHoleEnvParallel {
                 .within_box()
                 .Set(
                     &pxr::VtValue::from(0.0_f32),
+                    // &pxr::VtValue::from(1.0_f32),
                     pxr::UsdTimeCode::Default().within_box(),
                 );
 
@@ -1912,6 +1927,7 @@ impl PegInHoleEnvParallel {
                     rand::random::<f32>() - 0.5,
                 )),
                 rand::random::<f32>() * std::f32::consts::PI,
+                // 0.25 * rand::random::<f32>() * std::f32::consts::PI,
             );
             // orientation = nalgebra::UnitQuaternion::from_rotation_matrix(&transform_hole_bottom.rotation) * orientation_offset;
             orientation = orientation_offset;

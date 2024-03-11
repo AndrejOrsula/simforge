@@ -1,6 +1,6 @@
 use simforge_assembly::env::PegInHoleEnvParallel;
 
-const N_ENVS: usize = 2_usize.pow(2);
+const N_ENVS: usize = 4_usize.pow(2);
 const RENDER: bool = true;
 const CURRICULUM_ACTIVE: bool = false;
 
@@ -9,7 +9,7 @@ fn main() {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
-            .join("assets")
+            .join("assets_eval")
             .join("meshes"),
         N_ENVS,
         RENDER,
