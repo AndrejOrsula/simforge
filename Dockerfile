@@ -416,22 +416,22 @@ ARG WORKSPACE="/root/ws"
 ENV WORKSPACE="${WORKSPACE}"
 WORKDIR ${WORKSPACE}
 
-### Install RL dependencies
-# NOTE: gymnasium is installed both for Isaac and system. Isaac is used during runtime and system installation is used while building gymnasium_sys
-RUN $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir setuptools==65.5.0 && \
-    $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir bpy=="$BPY_VERSION" && \
-    $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir gymnasium==0.29.1 && \
-    $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir stable-baselines3[extra]==2.2.1 sb3-contrib==2.2.1 && \
-    $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir git+https://github.com/AndrejOrsula/dreamerv3.git && \
-    $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir --upgrade "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html
+# ### Install RL dependencies
+# # NOTE: gymnasium is installed both for Isaac and system. Isaac is used during runtime and system installation is used while building gymnasium_sys
+# RUN $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir setuptools==65.5.0 && \
+#     $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir bpy=="$BPY_VERSION" && \
+#     $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir gymnasium==0.29.1 && \
+#     $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir stable-baselines3[extra]==2.2.1 sb3-contrib==2.2.1 && \
+#     $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir git+https://github.com/AndrejOrsula/dreamerv3.git && \
+#     $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir --upgrade "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html
 
-# This should not be necessary, but ...
-RUN pip install --no-cache-dir setuptools==65.5.0 && \
-    pip install --no-cache-dir bpy=="$BPY_VERSION" && \
-    pip install --no-cache-dir gymnasium==0.29.1 && \
-    pip install --no-cache-dir stable-baselines3[extra]==2.2.1 sb3-contrib==2.2.1 && \
-    pip install --no-cache-dir git+https://github.com/AndrejOrsula/dreamerv3.git && \
-    pip install --no-cache-dir --upgrade "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html
+# # This should not be necessary, but ...
+# RUN pip install --no-cache-dir setuptools==65.5.0 && \
+#     pip install --no-cache-dir bpy=="$BPY_VERSION" && \
+#     pip install --no-cache-dir gymnasium==0.29.1 && \
+#     pip install --no-cache-dir stable-baselines3[extra]==2.2.1 sb3-contrib==2.2.1 && \
+#     pip install --no-cache-dir git+https://github.com/AndrejOrsula/dreamerv3.git && \
+#     pip install --no-cache-dir --upgrade "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html
 
 ### Copy the source
 COPY . "${WORKSPACE}"

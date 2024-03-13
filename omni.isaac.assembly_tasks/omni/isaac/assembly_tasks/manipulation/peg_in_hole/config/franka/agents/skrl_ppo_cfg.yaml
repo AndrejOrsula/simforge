@@ -4,7 +4,7 @@ seed: 42
 # https://skrl.readthedocs.io/en/develop/modules/skrl.utils.model_instantiators.html
 models:
   separate: True
-  policy:  # see skrl.utils.model_instantiators.gaussian_model for parameter details
+  policy: # see skrl.utils.model_instantiators.gaussian_model for parameter details
     clip_actions: False
     clip_log_std: True
     initial_log_std: 0
@@ -16,7 +16,7 @@ models:
     output_shape: "Shape.ACTIONS"
     output_activation: ""
     output_scale: 1.0
-  value:  # see skrl.utils.model_instantiators.deterministic_model for parameter details
+  value: # see skrl.utils.model_instantiators.deterministic_model for parameter details
     clip_actions: False
     input_shape: "Shape.STATES"
     hiddens: [256, 128, 64]
@@ -24,7 +24,6 @@ models:
     output_shape: "Shape.ONE"
     output_activation: ""
     output_scale: 1.0
-
 
 # PPO agent configuration (field names are from PPO_DEFAULT_CONFIG)
 # https://skrl.readthedocs.io/en/latest/modules/skrl.agents.ppo.html
@@ -54,11 +53,10 @@ agent:
   rewards_shaper_scale: 0.01
   # logging and checkpoint
   experiment:
-    directory: "franka_lift"
+    directory: "franka_peg_in_hole"
     experiment_name: ""
     write_interval: 120
     checkpoint_interval: 1200
-
 
 # Sequential trainer
 # https://skrl.readthedocs.io/en/latest/modules/skrl.trainers.sequential.html

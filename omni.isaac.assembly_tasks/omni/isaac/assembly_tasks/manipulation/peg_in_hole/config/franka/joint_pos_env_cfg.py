@@ -11,8 +11,8 @@ from omni.isaac.orbit.sim.spawners.from_files.from_files_cfg import UsdFileCfg
 from omni.isaac.orbit.utils import configclass
 from omni.isaac.orbit.utils.assets import ISAAC_NUCLEUS_DIR
 
-from omni.isaac.orbit_tasks.manipulation.lift import mdp
-from omni.isaac.orbit_tasks.manipulation.lift.lift_env_cfg import LiftEnvCfg
+from omni.isaac.assembly_tasks.manipulation.peg_in_hole import mdp
+from omni.isaac.assembly_tasks.manipulation.peg_in_hole.peg_in_hole_env_cfg import PegInHoleEnvCfg
 
 ##
 # Pre-defined configs
@@ -22,7 +22,7 @@ from omni.isaac.orbit_assets.franka import FRANKA_PANDA_CFG  # isort: skip
 
 
 @configclass
-class FrankaCubeLiftEnvCfg(LiftEnvCfg):
+class FrankaCubePegInHoleEnvCfg(PegInHoleEnvCfg):
     def __post_init__(self):
         # post init of parent
         super().__post_init__()
@@ -82,7 +82,7 @@ class FrankaCubeLiftEnvCfg(LiftEnvCfg):
 
 
 @configclass
-class FrankaCubeLiftEnvCfg_PLAY(FrankaCubeLiftEnvCfg):
+class FrankaCubePegInHoleEnvCfg_PLAY(FrankaCubePegInHoleEnvCfg):
     def __post_init__(self):
         # post init of parent
         super().__post_init__()

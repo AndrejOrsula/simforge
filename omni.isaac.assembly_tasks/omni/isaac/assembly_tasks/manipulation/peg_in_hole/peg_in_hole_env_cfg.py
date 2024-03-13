@@ -33,7 +33,7 @@ from . import mdp
 
 @configclass
 class ObjectTableSceneCfg(InteractiveSceneCfg):
-    """Configuration for the lift scene with a robot and a object.
+    """Configuration for the peg_in_hole scene with a robot and a object.
     This is the abstract base implementation, the exact scene is defined in the derived classes
     which need to set the target object, robot and end-effector frames
     """
@@ -140,7 +140,7 @@ class RewardsCfg:
 
     reaching_object = RewTerm(func=mdp.object_ee_distance, params={"std": 0.1}, weight=1.0)
 
-    lifting_object = RewTerm(func=mdp.object_is_lifted, params={"minimal_height": 0.06}, weight=15.0)
+    peg_in_holeing_object = RewTerm(func=mdp.object_is_peg_in_holeed, params={"minimal_height": 0.06}, weight=15.0)
 
     object_goal_tracking = RewTerm(
         func=mdp.object_goal_distance,
@@ -194,8 +194,8 @@ class CurriculumCfg:
 
 
 @configclass
-class LiftEnvCfg(RLTaskEnvCfg):
-    """Configuration for the lifting environment."""
+class PegInHoleEnvCfg(RLTaskEnvCfg):
+    """Configuration for the peg_in_holeing environment."""
 
     # Scene settings
     scene: ObjectTableSceneCfg = ObjectTableSceneCfg(num_envs=4096, env_spacing=2.5)
