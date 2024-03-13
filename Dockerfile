@@ -133,6 +133,7 @@ RUN OPENUSD_DL_PATH="/tmp/OpenUSD-${OPENUSD_VERSION}.tar.gz" && \
 ### Copy Isaac Sim into the base image
 ARG ISAAC_SIM_PATH="/root/isaac_sim"
 ARG CARB_APP_PATH="${ISAAC_SIM_PATH}/kit"
+ENV ISAAC_SIM_PYTHON_EXE="${ISAAC_SIM_PATH}/python.sh"
 COPY --from=isaac_sim /isaac-sim "${ISAAC_SIM_PATH}"
 COPY --from=isaac_sim /root/.nvidia-omniverse/config /root/.nvidia-omniverse/config
 COPY --from=isaac_sim /etc/vulkan/icd.d/nvidia_icd.json /etc/vulkan/icd.d/nvidia_icd.json
@@ -140,6 +141,9 @@ RUN ISAAC_SIM_VERSION="$(cut -d'-' -f1 < "${ISAAC_SIM_PATH}/VERSION")" && \
     echo -e "\n# Isaac Sim ${ISAAC_SIM_VERSION}" >> /entrypoint.bash && \
     echo "export ISAAC_SIM_VERSION=\"${ISAAC_SIM_VERSION}\"" >> /entrypoint.bash && \
     echo "export ISAAC_SIM_PATH=\"${ISAAC_SIM_PATH}\"" >> /entrypoint.bash && \
+    echo "export ISAACSIM_PATH=\"${ISAAC_SIM_PATH}\"" >> /entrypoint.bash && \
+    echo "export ISAAC_SIM_PYTHON_EXE=\"${ISAAC_SIM_PYTHON_EXE}\"" >> /entrypoint.bash && \
+    echo "export ISAACSIM_PYTHON_EXE=\"${ISAAC_SIM_PYTHON_EXE}\"" >> /entrypoint.bash && \
     echo "export CARB_APP_PATH=\"${CARB_APP_PATH}\"" >> /entrypoint.bash && \
     echo "export OMNI_SERVER=\"http://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/${ISAAC_SIM_VERSION}\"" >> /entrypoint.bash && \
     echo "export OMNI_KIT_ALLOW_ROOT=\"1\"" >> /entrypoint.bash && \
@@ -169,12 +173,36 @@ RUN if [[ "${CARB_APP_REDOWNLOAD,,}" = true ]]; then \
     rm "${CARB_APP_DL_PATH}" ; \
     fi
 
+### Install Orbit
+ARG INSTALL_ORBIT=true
+ARG INSTALL_ORBIT_HASH="e444df7d75094dfd1339e9bfea7e2ac24448c4f4"
+ARG ORBIT_PATH="/root/isaac_sim_orbit"
+RUN if [[ "${INSTALL_ORBIT,,}" = true ]]; then \
+    echo -e "\n# Orbit ${INSTALL_ORBIT_HASH}" >> /entrypoint.bash && \
+    echo "export ORBIT_PATH=\"${ORBIT_PATH}\"" >> /entrypoint.bash && \
+    apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
+    build-essential \
+    cmake \
+    git && \
+    rm -rf /var/lib/apt/lists/* && \
+    git clone https://github.com/NVIDIA-Omniverse/orbit.git "${ORBIT_PATH}" && \
+    git -C "${ORBIT_PATH}" reset --hard "${INSTALL_ORBIT_HASH}" && \
+    for extension in $(find -L "${ORBIT_PATH}/source/extensions" -mindepth 1 -maxdepth 1 -type d); do \
+    if [ -f "${extension}/setup.py" ]; then \
+    ${ISAAC_SIM_PYTHON_EXE} -m pip install --editable "${extension}" ; \
+    fi ; \
+    done && \
+    ${ISAAC_SIM_PYTHON_EXE} -m pip install --editable "${ORBIT_PATH}/source/extensions/omni.isaac.orbit_tasks[all]" ; \
+    fi
+
 ### Install dependencies
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
     build-essential \
     clang \
     cmake \
+    git \
     libarchive-dev \
     libgl-dev \
     libglu-dev \
@@ -350,12 +378,13 @@ RUN if [[ "${INSTALL_BPY,,}" = true ]]; then \
 #     echo "# source \"${ROS_INSTALL_DIR}/setup.bash\" --" >> /entrypoint.bash ; \
 #     else \
 #     apt-get update && \
-#     DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends "ros-${ROS_DISTRO}-desktop" && \
+#     DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
+#     "ros-${ROS_DISTRO}-desktop" \
+#     "ros-${ROS_DISTRO}-vision-msgs" && \
 #     rm -rf /var/lib/apt/lists/* && \
 #     echo "# source \"/opt/ros/${ROS_DISTRO}/setup.bash\" --" >> /entrypoint.bash ; \
 #     fi ; \
 #     fi
-
 
 ### Install Rust
 ARG RUST_VERSION="1.75"
@@ -371,6 +400,9 @@ RUN apt-get update && \
     echo "export CARGO_TARGET_DIR=\"${HOME}/ws_target\"" >> /entrypoint.bash && \
     echo "export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=\"-Clink-arg=-fuse-ld=mold -Ctarget-cpu=native\"" >> /entrypoint.bash
 
+### Use Python embedded inside Isaac Sim
+RUN echo "export PYO3_PYTHON=\"${ISAAC_SIM_PYTHON_EXE}\"" >> /entrypoint.bash
+
 ### Finalize the entrypoint and source it in the ~/.bashrc
 # hadolint ignore=SC2016
 RUN echo -e "\n# Execute the command" >> /entrypoint.bash && \
@@ -384,26 +416,16 @@ ARG WORKSPACE="/root/ws"
 ENV WORKSPACE="${WORKSPACE}"
 WORKDIR ${WORKSPACE}
 
-### Use Python embedded inside Isaac Sim
-ENV PYO3_PYTHON=/root/isaac_sim/python.sh
-
-RUN apt-get update && \
-    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
-    git && \
-    rm -rf /var/lib/apt/lists/*
-
-# TODO: Find a better approach for resetting cache from this step
-ARG SIMFORGE_VERSION="0.2.0"
-
 ### Install RL dependencies
 # NOTE: gymnasium is installed both for Isaac and system. Isaac is used during runtime and system installation is used while building gymnasium_sys
-RUN $PYO3_PYTHON -m pip install --no-cache-dir setuptools==65.5.0 && \
-    $PYO3_PYTHON -m pip install --no-cache-dir bpy=="$BPY_VERSION" && \
-    $PYO3_PYTHON -m pip install --no-cache-dir gymnasium==0.29.1 && \
-    $PYO3_PYTHON -m pip install --no-cache-dir stable-baselines3[extra]==2.2.1 sb3-contrib==2.2.1 && \
-    $PYO3_PYTHON -m pip install --no-cache-dir git+https://github.com/AndrejOrsula/dreamerv3.git && \
-    $PYO3_PYTHON -m pip install --no-cache-dir --upgrade "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html
+RUN $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir setuptools==65.5.0 && \
+    $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir bpy=="$BPY_VERSION" && \
+    $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir gymnasium==0.29.1 && \
+    $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir stable-baselines3[extra]==2.2.1 sb3-contrib==2.2.1 && \
+    $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir git+https://github.com/AndrejOrsula/dreamerv3.git && \
+    $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir --upgrade "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html
 
+# This should not be necessary, but ...
 RUN pip install --no-cache-dir setuptools==65.5.0 && \
     pip install --no-cache-dir bpy=="$BPY_VERSION" && \
     pip install --no-cache-dir gymnasium==0.29.1 && \
@@ -414,14 +436,14 @@ RUN pip install --no-cache-dir setuptools==65.5.0 && \
 ### Copy the source
 COPY . "${WORKSPACE}"
 
-### Build the project
-RUN source /entrypoint.bash -- && \
-    cargo build --release --all-targets
+# ### Build the project
+# RUN source /entrypoint.bash -- && \
+#     cargo build --release --all-targets
 
-RUN source /entrypoint.bash -- && \
-    cargo build --release --bin peg_in_hole_dreamerv3 && \
-    cargo build --release --bin peg_in_hole_ppo && \
-    cargo build --release --bin peg_in_hole_sac
+# RUN source /entrypoint.bash -- && \
+#     cargo build --release --bin peg_in_hole_dreamerv3 && \
+#     cargo build --release --bin peg_in_hole_ppo && \
+#     cargo build --release --bin peg_in_hole_sac
 
 ### Set the default command
 CMD ["bash"]
