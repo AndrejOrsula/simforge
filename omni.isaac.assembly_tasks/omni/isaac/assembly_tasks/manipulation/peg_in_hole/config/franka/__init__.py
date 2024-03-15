@@ -17,7 +17,7 @@ from . import agents, ik_abs_env_cfg, ik_rel_env_cfg, joint_pos_env_cfg
 ##
 
 gym.register(
-    id="Custom-Isaac-PegInHole-Cube-Franka-v0",
+    id="Isaac-PegInHole-Franka-v0",
     entry_point="omni.isaac.orbit.envs:RLTaskEnv",
     kwargs={
         "env_cfg_entry_point": joint_pos_env_cfg.FrankaCubePegInHoleEnvCfg,
@@ -29,25 +29,25 @@ gym.register(
     disable_env_checker=True,
 )
 
-gym.register(
-    id="Custom-Isaac-PegInHole-Cube-Franka-Play-v0",
-    entry_point="omni.isaac.orbit.envs:RLTaskEnv",
-    kwargs={
-        "env_cfg_entry_point": joint_pos_env_cfg.FrankaCubePegInHoleEnvCfg_PLAY,
-        "rl_games_cfg_entry_point": f"{agents.__name__}:rl_games_ppo_cfg.yaml",
-        "rsl_rl_cfg_entry_point": agents.rsl_rl_cfg.PegInHoleCubePPORunnerCfg,
-        "sb3_cfg_entry_point": f"{agents.__name__}:sb3_ppo_cfg.yaml",
-        "skrl_cfg_entry_point": f"{agents.__name__}:skrl_ppo_cfg.yaml",
-    },
-    disable_env_checker=True,
-)
+# gym.register(
+#     id="Isaac-PegInHole-Franka-Play-v0",
+#     entry_point="omni.isaac.orbit.envs:RLTaskEnv",
+#     kwargs={
+#         "env_cfg_entry_point": joint_pos_env_cfg.FrankaCubePegInHoleEnvCfg_PLAY,
+#         "rl_games_cfg_entry_point": f"{agents.__name__}:rl_games_ppo_cfg.yaml",
+#         "rsl_rl_cfg_entry_point": agents.rsl_rl_cfg.PegInHoleCubePPORunnerCfg,
+#         "sb3_cfg_entry_point": f"{agents.__name__}:sb3_ppo_cfg.yaml",
+#         "skrl_cfg_entry_point": f"{agents.__name__}:skrl_ppo_cfg.yaml",
+#     },
+#     disable_env_checker=True,
+# )
 
 ##
 # Inverse Kinematics - Absolute Pose Control
 ##
 
 gym.register(
-    id="Custom-Isaac-PegInHole-Cube-Franka-IK-Abs-v0",
+    id="Isaac-PegInHole-Franka-IK-Abs-v0",
     entry_point="omni.isaac.orbit.envs:RLTaskEnv",
     kwargs={
         "env_cfg_entry_point": ik_abs_env_cfg.FrankaCubePegInHoleEnvCfg,
@@ -59,25 +59,25 @@ gym.register(
     disable_env_checker=True,
 )
 
-gym.register(
-    id="Custom-Isaac-PegInHole-Cube-Franka-IK-Abs-Play-v0",
-    entry_point="omni.isaac.orbit.envs:RLTaskEnv",
-    kwargs={
-        "env_cfg_entry_point": ik_abs_env_cfg.FrankaCubePegInHoleEnvCfg_PLAY,
-        "rl_games_cfg_entry_point": f"{agents.__name__}:rl_games_ppo_cfg.yaml",
-        "rsl_rl_cfg_entry_point": agents.rsl_rl_cfg.PegInHoleCubePPORunnerCfg,
-        "sb3_cfg_entry_point": f"{agents.__name__}:sb3_ppo_cfg.yaml",
-        "skrl_cfg_entry_point": f"{agents.__name__}:skrl_ppo_cfg.yaml",
-    },
-    disable_env_checker=True,
-)
+# gym.register(
+#     id="Isaac-PegInHole-Franka-IK-Abs-Play-v0",
+#     entry_point="omni.isaac.orbit.envs:RLTaskEnv",
+#     kwargs={
+#         "env_cfg_entry_point": ik_abs_env_cfg.FrankaCubePegInHoleEnvCfg_PLAY,
+#         "rl_games_cfg_entry_point": f"{agents.__name__}:rl_games_ppo_cfg.yaml",
+#         "rsl_rl_cfg_entry_point": agents.rsl_rl_cfg.PegInHoleCubePPORunnerCfg,
+#         "sb3_cfg_entry_point": f"{agents.__name__}:sb3_ppo_cfg.yaml",
+#         "skrl_cfg_entry_point": f"{agents.__name__}:skrl_ppo_cfg.yaml",
+#     },
+#     disable_env_checker=True,
+# )
 
 ##
 # Inverse Kinematics - Relative Pose Control
 ##
 
 gym.register(
-    id="Custom-Isaac-PegInHole-Cube-Franka-IK-Rel-v0",
+    id="Isaac-PegInHole-Franka-IK-Rel-v0",
     entry_point="omni.isaac.orbit.envs:RLTaskEnv",
     kwargs={
         "env_cfg_entry_point": ik_rel_env_cfg.FrankaCubePegInHoleEnvCfg,
@@ -89,15 +89,15 @@ gym.register(
     disable_env_checker=True,
 )
 
-gym.register(
-    id="Custom-Isaac-PegInHole-Cube-Franka-IK-Rel-Play-v0",
-    entry_point="omni.isaac.orbit.envs:RLTaskEnv",
-    kwargs={
-        "env_cfg_entry_point": ik_rel_env_cfg.FrankaCubePegInHoleEnvCfg_PLAY,
-        "rl_games_cfg_entry_point": f"{agents.__name__}:rl_games_ppo_cfg.yaml",
-        "rsl_rl_cfg_entry_point": agents.rsl_rl_cfg.PegInHoleCubePPORunnerCfg,
-        "sb3_cfg_entry_point": f"{agents.__name__}:sb3_ppo_cfg.yaml",
-        "skrl_cfg_entry_point": f"{agents.__name__}:skrl_ppo_cfg.yaml",
-    },
-    disable_env_checker=True,
-)
+# gym.register(
+#     id="Isaac-PegInHole-Franka-IK-Rel-Play-v0",
+#     entry_point="omni.isaac.orbit.envs:RLTaskEnv",
+#     kwargs={
+#         "env_cfg_entry_point": ik_rel_env_cfg.FrankaCubePegInHoleEnvCfg_PLAY,
+#         "rl_games_cfg_entry_point": f"{agents.__name__}:rl_games_ppo_cfg.yaml",
+#         "rsl_rl_cfg_entry_point": agents.rsl_rl_cfg.PegInHoleCubePPORunnerCfg,
+#         "sb3_cfg_entry_point": f"{agents.__name__}:sb3_ppo_cfg.yaml",
+#         "skrl_cfg_entry_point": f"{agents.__name__}:skrl_ppo_cfg.yaml",
+#     },
+#     disable_env_checker=True,
+# )

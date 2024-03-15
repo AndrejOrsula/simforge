@@ -418,11 +418,17 @@ WORKDIR ${WORKSPACE}
 
 # ### Install RL dependencies
 # # NOTE: gymnasium is installed both for Isaac and system. Isaac is used during runtime and system installation is used while building gymnasium_sys
-# RUN $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir setuptools==65.5.0 && \
-#     $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir bpy=="$BPY_VERSION" && \
-#     $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir gymnasium==0.29.1 && \
-#     $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir stable-baselines3[extra]==2.2.1 sb3-contrib==2.2.1 && \
-#     $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir git+https://github.com/AndrejOrsula/dreamerv3.git && \
+RUN $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir setuptools==65.5.0 && \
+    # $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir bpy=="$BPY_VERSION" && \
+    # $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir gymnasium==0.29.1 && \
+    # $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir stable-baselines3[extra]==2.2.1 sb3-contrib==2.2.1 && \
+    $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir git+https://github.com/AndrejOrsula/dreamerv3.git && \
+    $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir --upgrade "jax[cuda11_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html
+# $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir --upgrade "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html
+# $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir typing_extensions==4.3.0
+
+
+# RUN $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir git+https://github.com/AndrejOrsula/dreamerv3.git && \
 #     $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir --upgrade "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html
 
 # # This should not be necessary, but ...
@@ -436,6 +442,11 @@ WORKDIR ${WORKSPACE}
 ### Copy the source
 COPY . "${WORKSPACE}"
 
+RUN ${ISAAC_SIM_PYTHON_EXE} -m pip install --editable "${WORKSPACE}/omni.isaac.assembly_tasks"
+
+ENV python="${ISAAC_SIM_PYTHON_EXE}"
+WORKDIR "${WORKSPACE}/omni.isaac.assembly_tasks/scripts"
+
 # ### Build the project
 # RUN source /entrypoint.bash -- && \
 #     cargo build --release --all-targets
@@ -444,6 +455,9 @@ COPY . "${WORKSPACE}"
 #     cargo build --release --bin peg_in_hole_dreamerv3 && \
 #     cargo build --release --bin peg_in_hole_ppo && \
 #     cargo build --release --bin peg_in_hole_sac
+
+RUN $ISAAC_SIM_PYTHON_EXE -m pip uninstall -y typing_extensions
+RUN $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir typing_extensions==4.10.0
 
 ### Set the default command
 CMD ["bash"]

@@ -14,7 +14,8 @@ params:
 
   network:
     name: actor_critic
-    separate: False
+    # separate: False
+    separate: True
     space:
       continuous:
         mu_activation: None
@@ -27,7 +28,8 @@ params:
           val: 0
         fixed_sigma: True
     mlp:
-      units: [256, 128, 64]
+      # units: [256, 128, 64]
+      units: [1024, 1024, 1024]
       activation: elu
       d2rl: False
 
@@ -37,13 +39,13 @@ params:
         name: None
 
   load_checkpoint: False # flag which sets whether to load the checkpoint
-  load_path: '' # path to the checkpoint to load
+  load_path: "" # path to the checkpoint to load
 
   config:
-    name: reach
+    name: peg_in_hole
     env_name: rlgpu
-    device: 'cuda:0'
-    device_name: 'cuda:0'
+    device: "cuda:0"
+    device_name: "cuda:0"
     multi_gpu: False
     ppo: True
     mixed_precision: False
@@ -56,21 +58,25 @@ params:
     normalize_advantage: True
     gamma: 0.99
     tau: 0.95
-    learning_rate: 3e-4
+    learning_rate: 2e-4
     lr_schedule: adaptive
     schedule_type: legacy
     kl_threshold: 0.008
     score_to_win: 100000000
-    max_epochs: 500
-    save_best_after: 100
-    save_frequency: 50
+    # max_epochs: 500
+    max_epochs: 500000
+    # save_best_after: 100
+    save_best_after: 1000
+    # save_frequency: 50
+    save_frequency: 500
     print_stats: True
     grad_norm: 1.0
     entropy_coef: 0.0
     truncate_grads: True
     e_clip: 0.2
-    horizon_length: 16
-    minibatch_size: 4096 #2048
+    # horizon_length: 16
+    horizon_length: 32
+    minibatch_size: 8192 #2048
     mini_epochs: 8
     critic_coef: 4
     clip_value: True

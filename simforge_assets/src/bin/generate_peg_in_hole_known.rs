@@ -2,7 +2,6 @@
 
 use blr::prelude::*;
 use pyo3::prelude::*;
-use std::f64::consts::PI;
 
 fn main() {
     let blend_project = BlendProject::empty().unwrap();
@@ -98,10 +97,14 @@ fn main() {
             .set_node_group_to(py, "AssemblyModuleBlank")
             .unwrap();
         modifier_module_blank
+            .set_input_attribute(py, "module_size", 1.0)
+            .unwrap();
+        modifier_module_blank
             .set_input_attribute(py, "module_thickness", 0.003)
             .unwrap();
         modifier_module_blank
-            .set_input_attribute(py, "module_size_tolerance", 0.001)
+            // .set_input_attribute(py, "module_size_tolerance", 0.001)
+            .set_input_attribute(py, "module_size_tolerance", 0.0)
             .unwrap();
         modifier_module_blank
             .set_input_attribute(py, "holes_enable", false)
@@ -182,7 +185,7 @@ fn main() {
             .unwrap()
             .join("assets_known")
             .join("meshes")
-            .join(format!("peg_in_hole_module_hole.usdc"));
+            .join("peg_in_hole_module_hole.usdc".to_string());
         println!("Exporting '{}' ...", mesh_path_hole.display());
 
         modifier_module_peg
@@ -241,7 +244,7 @@ fn main() {
             .unwrap()
             .join("assets_known")
             .join("meshes")
-            .join(format!("peg_in_hole_module_hole.usdc"));
+            .join("peg_in_hole_module_hole.usdc".to_string());
         blend_project
             .export(
                 blr::export::UsdExporterBuilder::default()
@@ -250,7 +253,7 @@ fn main() {
                     .export_materials(false)
                     .root_prim_path("/")
                     .build(),
-                &mesh_path_hole,
+                mesh_path_hole,
             )
             .unwrap();
         // Select the peg module
@@ -262,7 +265,7 @@ fn main() {
             .unwrap()
             .join("assets_known")
             .join("meshes")
-            .join(format!("peg_in_hole_module_peg.usdc"));
+            .join("peg_in_hole_module_peg.usdc".to_string());
         blend_project
             .export(
                 blr::export::UsdExporterBuilder::default()
@@ -271,7 +274,7 @@ fn main() {
                     .export_materials(false)
                     .root_prim_path("/")
                     .build(),
-                &mesh_path_peg,
+                mesh_path_peg,
             )
             .unwrap();
     });
