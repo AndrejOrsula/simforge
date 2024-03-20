@@ -444,9 +444,6 @@ COPY . "${WORKSPACE}"
 
 RUN ${ISAAC_SIM_PYTHON_EXE} -m pip install --editable "${WORKSPACE}/omni.isaac.assembly_tasks"
 
-ENV python="${ISAAC_SIM_PYTHON_EXE}"
-WORKDIR "${WORKSPACE}/omni.isaac.assembly_tasks/scripts"
-
 # ### Build the project
 # RUN source /entrypoint.bash -- && \
 #     cargo build --release --all-targets
@@ -458,6 +455,24 @@ WORKDIR "${WORKSPACE}/omni.isaac.assembly_tasks/scripts"
 
 RUN $ISAAC_SIM_PYTHON_EXE -m pip uninstall -y typing_extensions
 RUN $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir typing_extensions==4.10.0
+
+# for singularity usage, have to create the directories that will binded
+RUN mkdir -p ${ISAAC_SIM_PATH}/kit/cache && \
+    mkdir -p root/.cache/ov && \
+    mkdir -p root/.cache/pip && \
+    mkdir -p root/.cache/nvidia/GLCache &&  \
+    mkdir -p root/.nv/ComputeCache && \
+    mkdir -p root/.nvidia-omniverse/logs && \
+    mkdir -p root/.local/share/ov/data && \
+    mkdir -p root/Documents
+
+RUN echo "alias python=${ISAAC_SIM_PYTHON_EXE}" >> ${HOME}/.bashrc && \
+    echo "alias python3=${ISAAC_SIM_PYTHON_EXE}" >> ${HOME}/.bashrc && \
+    echo "alias pip='${ISAAC_SIM_PYTHON_EXE} -m pip'" >> ${HOME}/.bashrc && \
+    echo "alias pip3='${ISAAC_SIM_PYTHON_EXE} -m pip'" >> ${HOME}/.bashrc && \
+    echo "alias tensorboard='${ISAAC_SIM_PYTHON_EXE} ${ISAAC_SIM_PATH}/tensorboard'" >> ${HOME}/.bashrc
+
+WORKDIR "${WORKSPACE}/omni.isaac.assembly_tasks/scripts"
 
 ### Set the default command
 CMD ["bash"]

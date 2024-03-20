@@ -73,6 +73,8 @@ simulation_app = app_launcher.app
 from datetime import datetime
 
 import gymnasium as gym
+import omni.isaac.assembly_tasks  # noqa: F401
+import omni.isaac.contrib_tasks  # noqa: F401
 import omni.isaac.orbit_tasks  # noqa: F401
 from omni.isaac.orbit.utils.dict import print_dict
 from omni.isaac.orbit.utils.io import dump_pickle, dump_yaml

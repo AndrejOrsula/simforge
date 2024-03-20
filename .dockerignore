@@ -1,8 +1,8 @@
 ## Docker
 Dockerfile
 .dockerignore
-.docker/host/
-.docker/*.bash
+.docker/
+!.docker/internal/
 
 ## Docker Compose
 docker-compose.yml
