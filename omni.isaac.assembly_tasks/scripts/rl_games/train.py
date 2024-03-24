@@ -53,14 +53,17 @@ AppLauncher.add_app_launcher_args(parser)
 # parse the arguments
 args_cli = parser.parse_args()
 
-# launch the simulator
-# load cheaper kit config in headless
-if args_cli.headless:
-    app_experience = f"{os.environ['EXP_PATH']}/omni.isaac.sim.python.gym.headless.kit"
-else:
-    app_experience = f"{os.environ['EXP_PATH']}/omni.isaac.sim.python.kit"
+# # launch the simulator
+# config = {"headless": args_cli.headless}
+# # load cheaper kit config in headless
+# if args_cli.headless:
+#     app_experience = f"{os.environ['EXP_PATH']}/omni.isaac.sim.python.gym.headless.kit"
+# else:
+#     app_experience = f"{os.environ['EXP_PATH']}/omni.isaac.sim.python.kit"
+# # launch omniverse app
+# app_launcher = AppLauncher(args_cli, experience=app_experience)
 # launch omniverse app
-app_launcher = AppLauncher(args_cli, experience=app_experience)
+app_launcher = AppLauncher(args_cli)
 simulation_app = app_launcher.app
 
 """Rest everything follows."""
@@ -132,6 +135,13 @@ def main():
     env = gym.make(
         args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None
     )
+
+    from omni.isaac.orbit.sim import SimulationContext
+
+    sim = SimulationContext.instance()
+    for _ in range(256):
+        sim.render()
+
     # wrap for video recording
     if args_cli.video:
         video_kwargs = {

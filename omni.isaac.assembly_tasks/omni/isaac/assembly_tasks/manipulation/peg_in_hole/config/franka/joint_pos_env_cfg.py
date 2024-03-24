@@ -9,6 +9,7 @@ from omni.isaac.assembly_tasks.manipulation.peg_in_hole.peg_in_hole_env_cfg impo
     PegInHoleEnvCfg,
 )
 from omni.isaac.orbit.assets import RigidObjectCfg
+from omni.isaac.orbit.assets.articulation import ArticulationCfg
 from omni.isaac.orbit.sensors import FrameTransformerCfg
 from omni.isaac.orbit.sensors.frame_transformer.frame_transformer_cfg import OffsetCfg
 from omni.isaac.orbit.sim.schemas.schemas_cfg import RigidBodyPropertiesCfg
@@ -30,7 +31,34 @@ class FrankaCubePegInHoleEnvCfg(PegInHoleEnvCfg):
         super().__post_init__()
 
         # Set Franka as robot
-        self.scene.robot = FRANKA_PANDA_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
+        self.scene.robot = FRANKA_PANDA_CFG.replace(
+            prim_path="{ENV_REGEX_NS}/Robot",
+            init_state=ArticulationCfg.InitialStateCfg(
+                joint_pos={
+                    "panda_joint1": 0.0,
+                    "panda_joint2": -0.569,
+                    "panda_joint3": 0.0,
+                    "panda_joint4": -2.810,
+                    "panda_joint5": 0.0,
+                    "panda_joint6": 3.037,
+                    "panda_joint7": 0.741,
+                    "panda_finger_joint.*": 0.02,
+                },
+                joint_vel={
+                    "panda_joint1": 0.0,
+                    "panda_joint2": 0.0,
+                    "panda_joint3": 0.0,
+                    "panda_joint4": 0.0,
+                    "panda_joint5": 0.0,
+                    "panda_joint6": 0.0,
+                    "panda_joint7": 0.0,
+                    "panda_finger_joint.*": -0.2,
+                },
+            ),
+        )
+        self.scene.robot.spawn.activate_contact_sensors = True
+        self.scene.robot.actuators["panda_hand"].stiffness *= 4.0
+        self.scene.robot.actuators["panda_hand"].damping *= 2.0
 
         # Set actions for the specific robot type (franka)
         self.actions.body_joint_pos = mdp.JointPositionActionCfg(

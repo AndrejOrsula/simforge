@@ -416,13 +416,15 @@ ARG WORKSPACE="/root/ws"
 ENV WORKSPACE="${WORKSPACE}"
 WORKDIR ${WORKSPACE}
 
+ARG VERSION="0.2.0"
+
 # ### Install RL dependencies
 # # NOTE: gymnasium is installed both for Isaac and system. Isaac is used during runtime and system installation is used while building gymnasium_sys
 RUN $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir setuptools==65.5.0 && \
     # $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir bpy=="$BPY_VERSION" && \
     # $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir gymnasium==0.29.1 && \
     # $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir stable-baselines3[extra]==2.2.1 sb3-contrib==2.2.1 && \
-    $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir git+https://github.com/AndrejOrsula/dreamerv3.git && \
+    $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir git+https://github.com/AndrejOrsula/dreamerv3.git@no_replay_saver && \
     $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir --upgrade "jax[cuda11_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html
 # $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir --upgrade "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html
 # $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir typing_extensions==4.3.0
@@ -471,6 +473,15 @@ RUN echo "alias python=${ISAAC_SIM_PYTHON_EXE}" >> ${HOME}/.bashrc && \
     echo "alias pip='${ISAAC_SIM_PYTHON_EXE} -m pip'" >> ${HOME}/.bashrc && \
     echo "alias pip3='${ISAAC_SIM_PYTHON_EXE} -m pip'" >> ${HOME}/.bashrc && \
     echo "alias tensorboard='${ISAAC_SIM_PYTHON_EXE} ${ISAAC_SIM_PATH}/tensorboard'" >> ${HOME}/.bashrc
+
+COPY omni.isaac.assembly_tasks/omni/isaac/assembly_tasks/apps/omni.isaac.sim.python.gym.camera.kit /root/isaac_sim/apps/omni.isaac.sim.python.gym.camera.kit
+
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
+    ffmpeg && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN $ISAAC_SIM_PYTHON_EXE -m pip install --no-cache-dir matplotlib
 
 WORKDIR "${WORKSPACE}/omni.isaac.assembly_tasks/scripts"
 

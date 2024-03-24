@@ -50,6 +50,71 @@ from omni.isaac.orbit_tasks.utils import parse_env_cfg
 
 def main():
     """Random actions agent with Orbit environment."""
+
+    # # Retrieve carb settings for modification
+    # import carb
+    # carb_settings = carb.settings.get_settings()
+    # carb_settings.set_int(
+    #     "rtx/descriptorSets",
+    #     30000,
+    # )
+    # carb_settings.set_bool(
+    #     "rtx/newDenoiser/enabled",
+    #     True,
+    # )
+    # carb_settings.set_bool(
+    #     'exts/"omni/renderer/core"/present/enabled',
+    #     False,
+    # )
+    # carb_settings.set_bool(
+    #     "rtx/raytracing/cached/enabled",
+    #     False,
+    # )
+    # carb_settings.set_bool(
+    #     "rtx/raytracing/lightcache/spatialCache/enabled",
+    #     False,
+    # )
+    # carb_settings.set_bool(
+    #     "rtx/ambientOcclusion/enabled",
+    #     False,
+    # )
+    # carb_settings.set_bool(
+    #     "rtx-transient/dlssg/enabled",
+    #     False,
+    # )
+    # carb_settings.set_float(
+    #     "rtx.sceneDb.ambientLightIntensity",
+    #     1.0,
+    # )
+    # carb_settings.set_bool(
+    #     "rtx.directLighting.sampledLighting.enabled",
+    #     True,
+    # )
+    # carb_settings.set_bool(
+    #     "omni/replicator/asyncRendering",
+    #     False,
+    # )
+    # carb_settings.set_bool(
+    #     "app/renderer/waitIdle",
+    #     True,
+    # )
+    # carb_settings.set_bool(
+    #     "app/hydraEngine/waitIdle",
+    #     True,
+    # )
+    # carb_settings.set_bool(
+    #     "app/renderer/skipWhileMinimized",
+    #     False,
+    # )
+    # carb_settings.set_int(
+    #     "app/renderer/sleepMsOnFocus",
+    #     0,
+    # )
+    # carb_settings.set_int(
+    #     "app/renderer/sleepMsOutOfFocus",
+    #     0,
+    # )
+
     # create environment configuration
     env_cfg = parse_env_cfg(
         args_cli.task,
@@ -59,6 +124,12 @@ def main():
     )
     # create environment
     env = gym.make(args_cli.task, cfg=env_cfg)
+
+    from omni.isaac.orbit.sim import SimulationContext
+
+    sim = SimulationContext.instance()
+    for _ in range(128):
+        sim.render()
 
     # print info (this is vectorized environment)
     print(f"[INFO]: Gym observation space: {env.observation_space}")

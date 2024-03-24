@@ -25,6 +25,7 @@ gym.register(
         "rsl_rl_cfg_entry_point": agents.rsl_rl_cfg.PegInHoleCubePPORunnerCfg,
         "sb3_cfg_entry_point": f"{agents.__name__}:sb3_ppo_cfg.yaml",
         "skrl_cfg_entry_point": f"{agents.__name__}:skrl_ppo_cfg.yaml",
+        "dreamerv3_cfg_entry_point": f"{agents.__name__}:dreamerv3_cfg.yaml",
     },
     disable_env_checker=True,
 )
@@ -38,6 +39,7 @@ gym.register(
 #         "rsl_rl_cfg_entry_point": agents.rsl_rl_cfg.PegInHoleCubePPORunnerCfg,
 #         "sb3_cfg_entry_point": f"{agents.__name__}:sb3_ppo_cfg.yaml",
 #         "skrl_cfg_entry_point": f"{agents.__name__}:skrl_ppo_cfg.yaml",
+# "dreamerv3_cfg_entry_point": f"{agents.__name__}:dreamerv3_cfg.yaml",
 #     },
 #     disable_env_checker=True,
 # )
@@ -55,6 +57,7 @@ gym.register(
         "rsl_rl_cfg_entry_point": agents.rsl_rl_cfg.PegInHoleCubePPORunnerCfg,
         "sb3_cfg_entry_point": f"{agents.__name__}:sb3_ppo_cfg.yaml",
         "skrl_cfg_entry_point": f"{agents.__name__}:skrl_ppo_cfg.yaml",
+        "dreamerv3_cfg_entry_point": f"{agents.__name__}:dreamerv3_cfg.yaml",
     },
     disable_env_checker=True,
 )
@@ -68,6 +71,7 @@ gym.register(
 #         "rsl_rl_cfg_entry_point": agents.rsl_rl_cfg.PegInHoleCubePPORunnerCfg,
 #         "sb3_cfg_entry_point": f"{agents.__name__}:sb3_ppo_cfg.yaml",
 #         "skrl_cfg_entry_point": f"{agents.__name__}:skrl_ppo_cfg.yaml",
+# "dreamerv3_cfg_entry_point": f"{agents.__name__}:dreamerv3_cfg.yaml",
 #     },
 #     disable_env_checker=True,
 # )
@@ -85,6 +89,7 @@ gym.register(
         "rsl_rl_cfg_entry_point": agents.rsl_rl_cfg.PegInHoleCubePPORunnerCfg,
         "sb3_cfg_entry_point": f"{agents.__name__}:sb3_ppo_cfg.yaml",
         "skrl_cfg_entry_point": f"{agents.__name__}:skrl_ppo_cfg.yaml",
+        "dreamerv3_cfg_entry_point": f"{agents.__name__}:dreamerv3_cfg.yaml",
     },
     disable_env_checker=True,
 )
@@ -98,6 +103,7 @@ gym.register(
 #         "rsl_rl_cfg_entry_point": agents.rsl_rl_cfg.PegInHoleCubePPORunnerCfg,
 #         "sb3_cfg_entry_point": f"{agents.__name__}:sb3_ppo_cfg.yaml",
 #         "skrl_cfg_entry_point": f"{agents.__name__}:skrl_ppo_cfg.yaml",
+# "dreamerv3_cfg_entry_point": f"{agents.__name__}:dreamerv3_cfg.yaml",
 #     },
 #     disable_env_checker=True,
 # )

@@ -92,6 +92,13 @@ def main():
 
     # create isaac environment
     env = gym.make(args_cli.task, cfg=env_cfg)
+
+    from omni.isaac.orbit.sim import SimulationContext
+
+    sim = SimulationContext.instance()
+    for _ in range(256):
+        sim.render()
+
     # wrap around environment for rl-games
     env = RlGamesVecEnvWrapper(env, rl_device, clip_obs, clip_actions)
 

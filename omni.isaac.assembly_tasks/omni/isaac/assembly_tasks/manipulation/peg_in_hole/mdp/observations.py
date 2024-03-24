@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 import torch
 from omni.isaac.orbit.assets import RigidObject
 from omni.isaac.orbit.managers import SceneEntityCfg
+from omni.isaac.orbit.sensors import Camera
+from omni.isaac.orbit.utils import convert_dict_to_backend
 from omni.isaac.orbit.utils.math import subtract_frame_transforms
 
 if TYPE_CHECKING:
@@ -29,3 +31,20 @@ def object_position_in_robot_root_frame(
         robot.data.root_state_w[:, :3], robot.data.root_state_w[:, 3:7], object_pos_w
     )
     return object_pos_b
+
+
+from omni.isaac.orbit.sim import SimulationContext
+
+
+def rgb_image(
+    env: RLTaskEnv,
+    sensor_name: str = "camera",
+) -> torch.Tensor:
+    # extract the used quantities (to enable type-hinting)
+    sensor: Camera = env.scene.sensors[sensor_name]
+
+    sim = SimulationContext.instance()
+    sim.render()
+
+    # get the RGB image
+    return sensor.data.output["rgb"][..., :3]

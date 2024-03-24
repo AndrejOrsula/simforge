@@ -97,7 +97,7 @@ fn main() {
             .set_node_group_to(py, "AssemblyModuleBlank")
             .unwrap();
         modifier_module_blank
-            .set_input_attribute(py, "module_size", 1.0)
+            .set_input_attribute(py, "module_size", 2.5)
             .unwrap();
         modifier_module_blank
             .set_input_attribute(py, "module_thickness", 0.003)
@@ -144,7 +144,7 @@ fn main() {
             .set_input_attribute(py, "hole_insertion_angle_max", 0.0)
             .unwrap();
         modifier_module_hole
-            .set_input_attribute(py, "hole_size_tolerance", 0.001)
+            .set_input_attribute(py, "hole_size_tolerance", 0.002)
             .unwrap();
         modifier_module_hole
             .set_input_attribute(py, "wall_thickness", 0.003)

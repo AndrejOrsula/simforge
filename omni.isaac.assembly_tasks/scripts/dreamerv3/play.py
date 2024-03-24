@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Script to play a checkpoint if a DreamerV3 agent."""
+"""Script to play a checkpoint for a DreamerV3 agent."""
 
 from __future__ import annotations
 
@@ -102,11 +102,15 @@ def main():
     # create isaac environment
     env = gym.make(args_cli.task, cfg=env_cfg)
 
+    from omni.isaac.orbit.sim import SimulationContext
+
+    sim = SimulationContext.instance()
+    for _ in range(256):
+        sim.render()
+
     # wrap around environment for DreamerV3
     env = EmbodiedEnvWrapper(
         env,
-        obs_key="vector",
-        act_key="action",
     )
 
     # configure the logger
