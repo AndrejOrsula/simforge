@@ -219,12 +219,16 @@ class RandomizationCfg:
                 # "y": (-0.25, 0.25),
                 # "z": (0.0, 0.0),
                 # "yaw": (-3.14, 3.14),
-                "x": (0.4850 - 0.001, 0.4850 + 0.001),
-                "y": (0.0, 0.0),
-                "z": (0.3575 - 0.001, 0.3575 + 0.001),
-                "roll": (-1 * torch.pi / 32, 1 * torch.pi / 32),
-                "pitch": (-4 * torch.pi / 12, -2 * torch.pi / 12),
-                "yaw": (-1 * torch.pi / 32, 1 * torch.pi / 32),
+                # "x": (0.4850 - 0.001, 0.4850 + 0.001),
+                # "y": (0.0, 0.0),
+                # "z": (0.3575 - 0.001, 0.3575 + 0.001),
+                # "roll": (-1 * torch.pi / 32, 1 * torch.pi / 32),
+                # "pitch": (-4 * torch.pi / 12, -2 * torch.pi / 12),
+                # "yaw": (-1 * torch.pi / 32, 1 * torch.pi / 32),
+                "x": (0.4, 0.5),
+                "y": (-0.1, 0.1),
+                "z": (0.0, 0.0),
+                "yaw": (-3.14, 3.14),
             },
             "velocity_range": {},
             # "asset_cfg": SceneEntityCfg("object", body_names="object"),
@@ -297,7 +301,10 @@ class RewardsCfg:
         func=mdp.undesired_contacts,
         params={
             "sensor_cfg": SceneEntityCfg(
-                "contact_sensors", body_names=[".*link.*", ".*_hand"]
+                "contact_sensors",
+                # TODO: Make generic to robot
+                # body_names=[".*link.*", ".*_hand"]
+                body_names=[".*link.*"],
             ),
             "threshold": 1.0,
         },
@@ -366,7 +373,7 @@ class PegInHoleEnvCfg(RLTaskEnvCfg):
     """Configuration for the peg_in_holeing environment."""
 
     # Scene settings
-    scene: ObjectTableSceneCfg = ObjectTableSceneCfg(num_envs=64, env_spacing=2.5)
+    scene: ObjectTableSceneCfg = ObjectTableSceneCfg(num_envs=64, env_spacing=1.5)
     # Basic settings
     observations: ObservationsCfg = ObservationsCfg()
     actions: ActionsCfg = ActionsCfg()
