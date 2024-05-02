@@ -1,3 +1,5 @@
+# TODO: This entire Dockerfile must be reworked for SimForge
+
 ### Isaac Sim image <https://catalog.ngc.nvidia.com/orgs/nvidia/containers/isaac-sim>
 ARG ISAAC_SIM_IMAGE_NAME="nvcr.io/nvidia/isaac-sim"
 ARG ISAAC_SIM_IMAGE_TAG="2023.1.1"
@@ -177,6 +179,7 @@ RUN if [[ "${CARB_APP_REDOWNLOAD,,}" = true ]]; then \
 ARG INSTALL_ORBIT=true
 ARG INSTALL_ORBIT_HASH="e444df7d75094dfd1339e9bfea7e2ac24448c4f4"
 ARG ORBIT_PATH="/root/isaac_sim_orbit"
+# hadolint ignore=SC2044
 RUN if [[ "${INSTALL_ORBIT,,}" = true ]]; then \
     echo -e "\n# Orbit ${INSTALL_ORBIT_HASH}" >> /entrypoint.bash && \
     echo "export ORBIT_PATH=\"${ORBIT_PATH}\"" >> /entrypoint.bash && \
@@ -468,11 +471,11 @@ RUN mkdir -p ${ISAAC_SIM_PATH}/kit/cache && \
     mkdir -p root/.local/share/ov/data && \
     mkdir -p root/Documents
 
-RUN echo "alias python=${ISAAC_SIM_PYTHON_EXE}" >> ${HOME}/.bashrc && \
-    echo "alias python3=${ISAAC_SIM_PYTHON_EXE}" >> ${HOME}/.bashrc && \
-    echo "alias pip='${ISAAC_SIM_PYTHON_EXE} -m pip'" >> ${HOME}/.bashrc && \
-    echo "alias pip3='${ISAAC_SIM_PYTHON_EXE} -m pip'" >> ${HOME}/.bashrc && \
-    echo "alias tensorboard='${ISAAC_SIM_PYTHON_EXE} ${ISAAC_SIM_PATH}/tensorboard'" >> ${HOME}/.bashrc
+RUN echo "alias python=${ISAAC_SIM_PYTHON_EXE}" >> "${HOME}/.bashrc" && \
+    echo "alias python3=${ISAAC_SIM_PYTHON_EXE}" >> "${HOME}/.bashrc" && \
+    echo "alias pip='${ISAAC_SIM_PYTHON_EXE} -m pip'" >> "${HOME}/.bashrc" && \
+    echo "alias pip3='${ISAAC_SIM_PYTHON_EXE} -m pip'" >> "${HOME}/.bashrc" && \
+    echo "alias tensorboard='${ISAAC_SIM_PYTHON_EXE} ${ISAAC_SIM_PATH}/tensorboard'" >> "${HOME}/.bashrc"
 
 COPY omni.isaac.assembly_tasks/omni/isaac/assembly_tasks/apps/omni.isaac.sim.python.gym.camera.kit /root/isaac_sim/apps/omni.isaac.sim.python.gym.camera.kit
 

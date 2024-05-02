@@ -12,25 +12,6 @@ rust-version.workspace = true
 version.workspace = true
 
 [dependencies]
-blend = { workspace = true, optional = true }
-gltf = { workspace = true, optional = true }
-mujoco-rust = { workspace = true, optional = true }
-serde = { workspace = true }
-urdf-rs = { workspace = true, optional = true }
-usd = { workspace = true, optional = true }
 
 [features]
 default = []
-
-blend = ["dep:blend"]
-gltf = ["dep:gltf"]
-mjcf = ["dep:mujoco-rust"]
-sdf = ["urdf"]
-urdf = ["dep:urdf-rs"]
-usd = ["dep:usd"]
-
-
-[lib]
-name = "simforge_format"
-path = "src/lib.rs"
-crate-type = ["rlib"]

@@ -1,4 +1,4 @@
-use super::{DescriptionFormatExport, DescriptionFormatImport};
+use crate::{DescriptionFormatExport, DescriptionFormatImport};
 
 pub mod blend;
 pub mod gltf;
@@ -7,7 +7,7 @@ pub mod sdf;
 pub mod urdf;
 pub mod usd;
 
-pub use self::blend::Blend;
+pub use blend::Blend;
 pub use gltf::Gltf;
 pub use mjcf::Mjcf;
 pub use sdf::Sdf;

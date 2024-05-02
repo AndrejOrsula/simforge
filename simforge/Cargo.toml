@@ -12,46 +12,12 @@ rust-version.workspace = true
 version.workspace = true
 
 [dependencies]
-bevy = { workspace = true, optional = true }
-blr = { workspace = true, optional = true }
-derive_builder = { workspace = true }
-derive_more = { workspace = true }
-figment = { workspace = true }
-futures = { workspace = true }
-gz = { workspace = true, optional = true }
-mujoco-rust = { workspace = true, optional = true }
-nalgebra = { workspace = true }
-num-traits = { workspace = true }
-once_cell = { workspace = true }
-pyo3 = { workspace = true }
-pyo3_derive_more = { workspace = true }
-pyo3_macros_more = { workspace = true }
-r2r = { workspace = true, optional = true }
-rerun = { workspace = true, optional = true }
-semver = { workspace = true }
-serde = { workspace = true }
-simforge_derive = { workspace = true }
-simforge_format = { workspace = true }
-thiserror = { workspace = true }
-which = { workspace = true }
-# zenoh = { workspace = true, optional = true }
+simforge_core = { workspace = true }
+simforge_derive = { workspace = true, optional = true }
 
 [features]
-default = ["blender"]
+default = []
+derive = ["dep:simforge_derive"]
 
-bevy = ["dep:bevy"]
-blender = ["dep:blr", "simforge_format/blend", "pyo3/abi3-py310"]
-gazebo = ["simforge_format/sdf", "dep:gz"]
-isaac_sim = ["simforge_format/sdf", "pyo3/abi3-py37"]
-mujoco = ["simforge_format/mjcf", "dep:mujoco-rust"]
-rerun = ["dep:rerun"]
-ros2 = ["dep:r2r"]
-# zenoh = ["dep:zenoh"]
-
-[dev-dependencies]
-tempfile = { workspace = true }
-
-[lib]
-name = "simforge"
-path = "src/lib.rs"
-crate-type = ["rlib"]
+[package.metadata.docs.rs]
+all-features = true

@@ -52,7 +52,5 @@ target/
 !.vscode/tasks.json
 !.vscode/*.code-snippets
 
-# TODO: Remove after clean up
-assets
-assets_eval
-logdir
+## Singularity
+**/*.sif

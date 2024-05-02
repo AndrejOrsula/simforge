@@ -12,11 +12,12 @@ rust-version.workspace = true
 version.workspace = true
 
 [dependencies]
+simforge = { workspace = true }
+
 pyo3 = { workspace = true, optional = true }
-simforge_assembly = { workspace = true }
 
 [features]
-default = ["python"]
+default = []
 python = ["pyo3"]
 
 [lib]
