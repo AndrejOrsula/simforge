@@ -1,13 +1,674 @@
-//! SimForge is a framework for the procedural generation of simulation environments suitable for
-//! robot learning.
+//! Portable contracts shared by SimForge generators and orchestration crates.
 
-pub mod env;
-pub mod runtime;
-pub mod task;
-pub mod utils;
+use std::{
+    collections::BTreeMap,
+    io,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
-// Internal re-exports for convenience
-use utils::result::Result;
+use serde::{Deserialize, Serialize};
+use simforge_graph::{Graph, GraphLimits};
+use thiserror::Error as ThisError;
 
-// Public API re-exports
-pub use utils::{error::SimforgeError, result::SimforgeResult};
+pub use simforge_graph;
+
+/// Errors returned by portable validation and generation contracts.
+#[derive(Debug, ThisError)]
+pub enum Error {
+    #[error("invalid recipe: {0}")]
+    InvalidRecipe(String),
+    #[error("unsupported: {0}")]
+    Unsupported(String),
+    #[error("backend error: {0}")]
+    Backend(String),
+    #[error("cache error: {0}")]
+    Cache(String),
+    #[error("operation cancelled")]
+    Cancelled,
+    #[error("I/O error: {0}")]
+    Io(#[from] io::Error),
+    #[error("JSON error: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("graph error: {0}")]
+    Graph(#[from] simforge_graph::GraphError),
+}
+
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// Stable asset categories used in recipes and manifests.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetKind {
+    Geometry,
+    Model,
+    Scene,
+    Material,
+    Image,
+    Articulation,
+}
+
+/// Supported output encodings. Capability is determined by each generator.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputFormat {
+    Obj,
+    Stl,
+    Ply,
+    Glb,
+    Gltf,
+    Sdf,
+    Blend,
+    Abc,
+    Fbx,
+    Usd,
+    Usda,
+    Usdc,
+    Usdz,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Transform {
+    pub translation: [f64; 3],
+    pub rotation_xyz: [f64; 3],
+    pub scale: [f64; 3],
+}
+
+impl Default for Transform {
+    fn default() -> Self {
+        Self {
+            translation: [0.0; 3],
+            rotation_xyz: [0.0; 3],
+            scale: [1.0; 3],
+        }
+    }
+}
+
+impl Transform {
+    pub fn validate(&self) -> Result<()> {
+        if self
+            .translation
+            .iter()
+            .chain(&self.rotation_xyz)
+            .chain(&self.scale)
+            .any(|v| !v.is_finite())
+        {
+            return Err(Error::InvalidRecipe(
+                "transform values must be finite".into(),
+            ));
+        }
+        if self.scale.contains(&0.0) {
+            return Err(Error::InvalidRecipe(
+                "transform scale components must be nonzero".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mesh {
+    pub positions: Vec<[f64; 3]>,
+    pub triangles: Vec<[u32; 3]>,
+    #[serde(default)]
+    pub normals: Vec<[f64; 3]>,
+    #[serde(default)]
+    pub uvs: Vec<[f64; 2]>,
+}
+
+impl Mesh {
+    pub fn validate(&self) -> Result<()> {
+        if self.positions.iter().flatten().any(|v| !v.is_finite())
+            || self.normals.iter().flatten().any(|v| !v.is_finite())
+            || self.uvs.iter().flatten().any(|v| !v.is_finite())
+        {
+            return Err(Error::InvalidRecipe("mesh values must be finite".into()));
+        }
+        if !self.normals.is_empty() && self.normals.len() != self.positions.len() {
+            return Err(Error::InvalidRecipe(
+                "mesh normals must be empty or match positions".into(),
+            ));
+        }
+        if !self.uvs.is_empty() && self.uvs.len() != self.positions.len() {
+            return Err(Error::InvalidRecipe(
+                "mesh UVs must be empty or match positions".into(),
+            ));
+        }
+        let vertex_count = u32::try_from(self.positions.len()).map_err(|_| {
+            Error::InvalidRecipe("mesh has more positions than u32 indices can address".into())
+        })?;
+        if let Some(index) = self
+            .triangles
+            .iter()
+            .flatten()
+            .find(|&&i| i >= vertex_count)
+        {
+            return Err(Error::InvalidRecipe(format!(
+                "mesh index {index} is out of bounds for {} positions",
+                self.positions.len()
+            )));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum GeometrySource {
+    Graph { graph: Graph },
+    Mesh { mesh: Mesh },
+    Import { path: PathBuf },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObjectSpec {
+    pub name: String,
+    pub geometry: GeometrySource,
+    #[serde(default)]
+    pub transform: Transform,
+    #[serde(default)]
+    pub material: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Material {
+    pub base_color: [f64; 4],
+    pub metallic: f64,
+    pub roughness: f64,
+}
+
+impl Default for Material {
+    fn default() -> Self {
+        Self {
+            base_color: [0.8, 0.8, 0.8, 1.0],
+            metallic: 0.0,
+            roughness: 0.5,
+        }
+    }
+}
+
+impl Material {
+    pub fn validate(&self) -> Result<()> {
+        if self
+            .base_color
+            .iter()
+            .chain([&self.metallic, &self.roughness])
+            .any(|v| !v.is_finite())
+        {
+            return Err(Error::InvalidRecipe(
+                "material values must be finite".into(),
+            ));
+        }
+        if self.base_color.iter().any(|v| !(0.0..=1.0).contains(v))
+            || !(0.0..=1.0).contains(&self.metallic)
+            || !(0.0..=1.0).contains(&self.roughness)
+        {
+            return Err(Error::InvalidRecipe(
+                "material color, metallic, and roughness must be in [0, 1]".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssetRecipe {
+    pub schema_version: u32,
+    pub name: String,
+    pub kind: AssetKind,
+    pub generator: String,
+    pub objects: Vec<ObjectSpec>,
+    #[serde(default)]
+    pub materials: BTreeMap<String, Material>,
+    #[serde(default)]
+    pub metadata: BTreeMap<String, String>,
+    #[serde(default)]
+    pub extensions: BTreeMap<String, serde_json::Value>,
+}
+
+impl AssetRecipe {
+    pub const SCHEMA_VERSION: u32 = 1;
+
+    pub fn cube(name: impl Into<String>, size: [f64; 3]) -> Self {
+        let name = name.into();
+        let mut nodes = BTreeMap::new();
+        nodes.insert("cube".to_owned(), simforge_graph::Operation::Cube { size });
+        Self {
+            schema_version: Self::SCHEMA_VERSION,
+            name: name.clone(),
+            kind: AssetKind::Model,
+            generator: "native".into(),
+            objects: vec![ObjectSpec {
+                name,
+                geometry: GeometrySource::Graph {
+                    graph: Graph {
+                        schema_version: 1,
+                        nodes,
+                        output: "cube".into(),
+                    },
+                },
+                transform: Transform::default(),
+                material: None,
+            }],
+            materials: BTreeMap::new(),
+            metadata: BTreeMap::new(),
+            extensions: BTreeMap::new(),
+        }
+    }
+
+    pub fn validate(&self, limits: &GenerationLimits) -> Result<()> {
+        if self.schema_version != Self::SCHEMA_VERSION {
+            return Err(Error::InvalidRecipe(format!(
+                "unsupported recipe schema version {}",
+                self.schema_version
+            )));
+        }
+        validate_name("recipe", &self.name)?;
+        if self.generator.trim().is_empty() {
+            return Err(Error::InvalidRecipe(
+                "generator ID must not be empty".into(),
+            ));
+        }
+        if self.objects.len() > limits.max_objects {
+            return Err(Error::InvalidRecipe(
+                "object count exceeds generation limit".into(),
+            ));
+        }
+        let graph_limits = GraphLimits {
+            max_nodes: limits.graph.max_nodes,
+            max_edges: limits.graph.max_edges,
+            max_depth: limits.graph.max_depth,
+            max_vertices: limits.graph.max_vertices.min(limits.max_vertices),
+            max_triangles: limits.graph.max_triangles.min(limits.max_triangles),
+        };
+        let mut object_names = std::collections::BTreeSet::new();
+        let (mut total_vertices, mut total_triangles) = (0usize, 0usize);
+        for object in &self.objects {
+            validate_name("object", &object.name)?;
+            if !object_names.insert(&object.name) {
+                return Err(Error::InvalidRecipe(format!(
+                    "duplicate object name {:?}",
+                    object.name
+                )));
+            }
+            object.transform.validate()?;
+            if let Some(material) = &object.material
+                && !self.materials.contains_key(material)
+            {
+                return Err(Error::InvalidRecipe(format!(
+                    "object {:?} references missing material {material:?}",
+                    object.name
+                )));
+            }
+            let (vertices, triangles) = match &object.geometry {
+                GeometrySource::Graph { graph } => {
+                    let analysis = graph.validate(&graph_limits)?;
+                    (analysis.estimated_vertices, analysis.estimated_triangles)
+                }
+                GeometrySource::Mesh { mesh } => {
+                    mesh.validate()?;
+                    (mesh.positions.len(), mesh.triangles.len())
+                }
+                GeometrySource::Import { path } => {
+                    if path.as_os_str().is_empty() {
+                        return Err(Error::InvalidRecipe("import path must not be empty".into()));
+                    }
+                    (0, 0)
+                }
+            };
+            total_vertices = total_vertices
+                .checked_add(vertices)
+                .ok_or_else(|| Error::InvalidRecipe("recipe vertex count overflow".into()))?;
+            total_triangles = total_triangles
+                .checked_add(triangles)
+                .ok_or_else(|| Error::InvalidRecipe("recipe triangle count overflow".into()))?;
+            if total_vertices > limits.max_vertices {
+                return Err(Error::InvalidRecipe(
+                    "recipe vertex count exceeds generation limit".into(),
+                ));
+            }
+            if total_triangles > limits.max_triangles {
+                return Err(Error::InvalidRecipe(
+                    "recipe triangle count exceeds generation limit".into(),
+                ));
+            }
+        }
+        for material in self.materials.values() {
+            material.validate()?;
+        }
+        for key in self.extensions.keys() {
+            let (namespace, _) = key.split_once(':').ok_or_else(|| {
+                Error::InvalidRecipe(format!(
+                    "extension key {key:?} must be namespaced as 'namespace:name'"
+                ))
+            })?;
+            if namespace.trim().is_empty() || key[namespace.len() + 1..].trim().is_empty() {
+                return Err(Error::InvalidRecipe(format!(
+                    "invalid extension key {key:?}"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Reject extension entries not explicitly claimed by the selected generator.
+    pub fn validate_extensions(&self, supported: &[String]) -> Result<()> {
+        if let Some(key) = self
+            .extensions
+            .keys()
+            .find(|key| !supported.iter().any(|s| s == *key))
+        {
+            return Err(Error::Unsupported(format!(
+                "generator {:?} does not support extension {key:?}",
+                self.generator
+            )));
+        }
+        Ok(())
+    }
+
+    /// Versioned canonical JSON digest; BTreeMap fields provide stable key ordering.
+    pub fn canonical_hash(&self) -> Result<String> {
+        let bytes = serde_json::to_vec(self)?;
+        Ok(versioned_hash(
+            b"simforge.asset-recipe",
+            self.schema_version,
+            &bytes,
+        ))
+    }
+}
+
+fn validate_name(kind: &str, name: &str) -> Result<()> {
+    if name.trim().is_empty() || name.chars().any(char::is_control) {
+        return Err(Error::InvalidRecipe(format!(
+            "{kind} name must be nonempty and contain no control characters"
+        )));
+    }
+    Ok(())
+}
+
+fn versioned_hash(domain: &[u8], version: u32, bytes: &[u8]) -> String {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"simforge\0");
+    hasher.update(&(domain.len() as u64).to_le_bytes());
+    hasher.update(domain);
+    hasher.update(&version.to_le_bytes());
+    hasher.update(&(bytes.len() as u64).to_le_bytes());
+    hasher.update(bytes);
+    hasher.finalize().to_hex().to_string()
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Seed(pub u64);
+
+impl Seed {
+    pub fn derive(self, domain: &str, index: u64) -> Self {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"simforge.seed\0v1\0");
+        hasher.update(&self.0.to_le_bytes());
+        hasher.update(&(domain.len() as u64).to_le_bytes());
+        hasher.update(domain.as_bytes());
+        hasher.update(&index.to_le_bytes());
+        let mut bytes = [0; 8];
+        bytes.copy_from_slice(&hasher.finalize().as_bytes()[..8]);
+        Self(u64::from_le_bytes(bytes))
+    }
+
+    /// Uniform deterministic sample in [0, 1), with 53 bits of precision.
+    pub fn unit_f64(self, domain: &str, index: u64) -> f64 {
+        let derived = self.derive(domain, index);
+        ((derived.0 >> 11) as f64) * (1.0 / ((1_u64 << 53) as f64))
+    }
+
+    pub fn checked_add(self, offset: u64) -> Result<Self> {
+        self.0
+            .checked_add(offset)
+            .map(Self)
+            .ok_or_else(|| Error::InvalidRecipe("seed range overflows u64".into()))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bounds {
+    pub min: [f64; 3],
+    pub max: [f64; 3],
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeometryStats {
+    pub objects: usize,
+    pub vertices: usize,
+    pub triangles: usize,
+    pub bounds: Option<Bounds>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MeshObject {
+    pub name: String,
+    pub mesh: Mesh,
+    pub material: Option<Material>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scene {
+    pub objects: Vec<MeshObject>,
+}
+
+impl Scene {
+    pub fn validate(&self) -> Result<GeometryStats> {
+        let mut stats = GeometryStats::default();
+        let mut min = [f64::INFINITY; 3];
+        let mut max = [f64::NEG_INFINITY; 3];
+        let mut has_points = false;
+        let mut names = std::collections::BTreeSet::new();
+        for object in &self.objects {
+            validate_name("object", &object.name)?;
+            if !names.insert(&object.name) {
+                return Err(Error::InvalidRecipe(format!(
+                    "duplicate scene object name {:?}",
+                    object.name
+                )));
+            }
+            object.mesh.validate()?;
+            if let Some(m) = &object.material {
+                m.validate()?;
+            }
+            stats.objects = stats
+                .objects
+                .checked_add(1)
+                .ok_or_else(|| Error::InvalidRecipe("scene object count overflow".into()))?;
+            stats.vertices = stats
+                .vertices
+                .checked_add(object.mesh.positions.len())
+                .ok_or_else(|| Error::InvalidRecipe("scene vertex count overflow".into()))?;
+            stats.triangles = stats
+                .triangles
+                .checked_add(object.mesh.triangles.len())
+                .ok_or_else(|| Error::InvalidRecipe("scene triangle count overflow".into()))?;
+            for p in &object.mesh.positions {
+                has_points = true;
+                for axis in 0..3 {
+                    min[axis] = min[axis].min(p[axis]);
+                    max[axis] = max[axis].max(p[axis]);
+                }
+            }
+        }
+        stats.bounds = has_points.then_some(Bounds { min, max });
+        Ok(stats)
+    }
+
+    pub fn metrics(&self) -> Result<GeometryStats> {
+        self.validate()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GenerationLimits {
+    pub graph: GraphLimits,
+    pub max_objects: usize,
+    pub max_vertices: usize,
+    pub max_triangles: usize,
+    pub max_artifact_bytes: u64,
+    pub max_input_bytes: u64,
+    pub max_variants: u32,
+}
+
+impl Default for GenerationLimits {
+    fn default() -> Self {
+        Self {
+            graph: GraphLimits {
+                max_nodes: 10_000,
+                max_edges: 100_000,
+                max_depth: 512,
+                max_vertices: 10_000_000,
+                max_triangles: 20_000_000,
+            },
+            max_objects: 10_000,
+            max_vertices: 10_000_000,
+            max_triangles: 20_000_000,
+            max_artifact_bytes: 4 * 1024 * 1024 * 1024,
+            max_input_bytes: 1024 * 1024 * 1024,
+            max_variants: 10_000,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct CancellationToken(Arc<AtomicBool>);
+
+impl CancellationToken {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+    pub fn check(&self) -> Result<()> {
+        if self.is_cancelled() {
+            Err(Error::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExecutionModel {
+    InProcess,
+    IsolatedProcess,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratorDescriptor {
+    pub id: String,
+    pub version: String,
+    pub formats: Vec<OutputFormat>,
+    pub execution: ExecutionModel,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProducedArtifact {
+    pub path: PathBuf,
+    pub format: OutputFormat,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GenerationOutput {
+    pub artifacts: Vec<ProducedArtifact>,
+    pub metrics: GeometryStats,
+    pub metadata: BTreeMap<String, String>,
+}
+
+pub struct GenerationRequest<'a> {
+    pub recipe: &'a AssetRecipe,
+    pub output_dir: &'a Path,
+    pub formats: &'a [OutputFormat],
+    pub seed: Seed,
+    pub limits: &'a GenerationLimits,
+    pub cancellation: &'a CancellationToken,
+}
+
+pub trait Generator {
+    fn descriptor(&self) -> GeneratorDescriptor;
+    fn generate(&self, request: &GenerationRequest<'_>) -> Result<GenerationOutput>;
+
+    /// List every file that may affect this recipe's output.
+    ///
+    /// The default includes direct geometry imports. Backends that read sidecars,
+    /// compound formats, or extension-referenced files must override this method
+    /// and return the complete transitive dependency closure.
+    fn input_files(&self, recipe: &AssetRecipe) -> Result<Vec<PathBuf>> {
+        Ok(recipe
+            .objects
+            .iter()
+            .filter_map(|object| match &object.geometry {
+                GeometrySource::Import { path } => Some(path.clone()),
+                GeometrySource::Graph { .. } | GeometrySource::Mesh { .. } => None,
+            })
+            .collect())
+    }
+
+    /// List input files while allowing cancellation during backend discovery.
+    ///
+    /// The compatibility implementation checks cancellation before and after
+    /// `input_files`. Backends with long-running discovery should override this
+    /// method and check the token while doing that work.
+    fn input_files_cancellable(
+        &self,
+        recipe: &AssetRecipe,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<PathBuf>> {
+        cancellation.check()?;
+        let files = self.input_files(recipe)?;
+        cancellation.check()?;
+        Ok(files)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Artifact {
+    pub path: PathBuf,
+    pub format: OutputFormat,
+    pub bytes: u64,
+    pub blake3: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssetManifest {
+    pub schema_version: u32,
+    pub key: String,
+    pub recipe_hash: String,
+    pub generator: GeneratorDescriptor,
+    pub seed: Seed,
+    pub artifacts: Vec<Artifact>,
+    pub metrics: GeometryStats,
+    pub metadata: BTreeMap<String, String>,
+}
+
+/// Canonical, domain-separated hash for versioned serialized contract data.
+pub fn canonical_hash(domain: &str, version: u32, value: &impl Serialize) -> Result<String> {
+    let bytes = serde_json::to_vec(value)?;
+    Ok(versioned_hash(domain.as_bytes(), version, &bytes))
+}

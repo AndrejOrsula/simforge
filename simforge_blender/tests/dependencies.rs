@@ -1,0 +1,38 @@
+use std::path::PathBuf;
+
+use simforge_blender::BlenderGenerator;
+use simforge_core::{AssetRecipe, Generator, GeometrySource};
+
+#[test]
+#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn obj_closure_includes_source_and_material_library() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let obj = dir.path().join("mesh.obj");
+    let mtl = dir.path().join("material.mtl");
+    let texture = dir.path().join("albedo.ppm");
+    std::fs::write(
+        &obj,
+        "mtllib material.mtl\no Triangle\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl sample\nf 1 2 3\n",
+    )
+    .unwrap();
+    std::fs::write(&mtl, "newmtl sample\nKd 0.8 0.8 0.8\nmap_Kd albedo.ppm\n").unwrap();
+    std::fs::write(&texture, "P3\n1 1\n255\n255 0 0\n").unwrap();
+
+    let mut recipe = AssetRecipe::cube("dependency-obj", [1.0; 3]);
+    recipe.generator = "blender".into();
+    recipe.objects[0].geometry = GeometrySource::Import { path: obj.clone() };
+    let generator = BlenderGenerator::new().expect("initialize Blender runtime");
+    let files = generator
+        .input_files(&recipe)
+        .expect("discover input closure");
+    assert_eq!(
+        files.into_iter().collect::<std::collections::BTreeSet<_>>(),
+        [
+            std::fs::canonicalize(obj).unwrap(),
+            std::fs::canonicalize(mtl).unwrap(),
+            std::fs::canonicalize(texture).unwrap()
+        ]
+        .into_iter()
+        .collect::<std::collections::BTreeSet<PathBuf>>()
+    );
+}

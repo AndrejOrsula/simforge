@@ -1,0 +1,419 @@
+use std::{fs, path::Path};
+
+use simforge_blender::BlenderGenerator;
+use simforge_core::{
+    AssetRecipe, CancellationToken, GenerationLimits, GenerationRequest, Generator, GeometrySource,
+    OutputFormat, Seed,
+};
+
+const FIXTURE: &str = include_str!("../../simforge/tests/fixtures/asymmetric.json");
+
+fn fixture() -> AssetRecipe {
+    let mut recipe: AssetRecipe = serde_json::from_str(FIXTURE).expect("parse asymmetric fixture");
+    recipe.generator = "blender".into();
+    recipe
+}
+
+fn generate(
+    generator: &BlenderGenerator,
+    recipe: &AssetRecipe,
+    output: &Path,
+    formats: &[OutputFormat],
+) -> simforge_core::GenerationOutput {
+    let limits = GenerationLimits::default();
+    let cancellation = CancellationToken::new();
+    generator
+        .generate(&GenerationRequest {
+            recipe,
+            output_dir: output,
+            formats,
+            seed: Seed(31),
+            limits: &limits,
+            cancellation: &cancellation,
+        })
+        .expect("Blender generation succeeds")
+}
+
+fn assert_fixture_metrics(output: &simforge_core::GenerationOutput) {
+    assert_eq!(output.metrics.objects, 2);
+    assert_eq!(output.metrics.vertices, 16);
+    assert_eq!(output.metrics.triangles, 24);
+    let bounds = output.metrics.bounds.expect("evaluated bounds");
+    for (actual, expected) in bounds.min.into_iter().zip([-3.5, -1.5, -5.0]) {
+        assert!((actual - expected).abs() < 1e-5, "min bounds: {bounds:?}");
+    }
+    for (actual, expected) in bounds.max.into_iter().zip([2.0, 4.0, 4.75]) {
+        assert!((actual - expected).abs() < 1e-5, "max bounds: {bounds:?}");
+    }
+}
+
+fn assert_reimported_fixture_metrics(
+    output: &simforge_core::GenerationOutput,
+    format: OutputFormat,
+) {
+    assert!(
+        output.metrics.objects >= 1,
+        "{format:?} importer created no mesh objects"
+    );
+    assert!(
+        output.metrics.vertices >= 16,
+        "{format:?} importer lost fixture geometry: {output:?}"
+    );
+    assert_eq!(
+        output.metrics.triangles, 24,
+        "{format:?} importer changed fixture triangle count"
+    );
+    let bounds = output.metrics.bounds.expect("reimported geometry bounds");
+    let tolerance = 1e-3;
+    for (actual, expected) in bounds.min.into_iter().zip([-3.5, -1.5, -5.0]) {
+        assert!(
+            (actual - expected).abs() < tolerance,
+            "{format:?} reimported min bounds {bounds:?}, expected [-3.5, -1.5, -5.0]"
+        );
+    }
+    for (actual, expected) in bounds.max.into_iter().zip([2.0, 4.0, 4.75]) {
+        assert!(
+            (actual - expected).abs() < tolerance,
+            "{format:?} reimported max bounds {bounds:?}, expected [2.0, 4.0, 4.75]"
+        );
+    }
+}
+
+fn artifact(output: &simforge_core::GenerationOutput, format: OutputFormat) -> &Path {
+    output
+        .artifacts
+        .iter()
+        .find(|artifact| {
+            artifact.format == format
+                && artifact.path.extension().is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case(match format {
+                        OutputFormat::Glb => "glb",
+                        OutputFormat::Gltf => "gltf",
+                        OutputFormat::Blend => "blend",
+                        OutputFormat::Obj => "obj",
+                        OutputFormat::Ply => "ply",
+                        OutputFormat::Stl => "stl",
+                        OutputFormat::Abc => "abc",
+                        OutputFormat::Fbx => "fbx",
+                        OutputFormat::Usd => "usd",
+                        OutputFormat::Usda => "usda",
+                        OutputFormat::Usdc => "usdc",
+                        OutputFormat::Usdz => "usdz",
+                        OutputFormat::Sdf => "sdf",
+                    })
+                })
+        })
+        .map(|artifact| artifact.path.as_path())
+        .unwrap_or_else(|| {
+            panic!(
+                "missing primary {format:?} artifact: {:?}",
+                output.artifacts
+            )
+        })
+}
+
+fn assert_signature(path: &Path, format: OutputFormat) {
+    let bytes = fs::read(path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+    assert!(!bytes.is_empty(), "empty artifact {}", path.display());
+    match format {
+        OutputFormat::Glb => assert_eq!(&bytes[..4], b"glTF"),
+        OutputFormat::Gltf => {
+            let json: serde_json::Value = serde_json::from_slice(&bytes).expect("glTF JSON");
+            assert_eq!(json["asset"]["version"], "2.0");
+            let buffer_uri = json["buffers"][0]["uri"]
+                .as_str()
+                .expect("external buffer URI");
+            assert!(path.parent().unwrap().join(buffer_uri).is_file());
+        }
+        OutputFormat::Blend => assert!(
+            bytes.starts_with(b"BLENDER")
+                || bytes.starts_with(b"\x28\xb5\x2f\xfd")
+                || bytes.starts_with(b"\x1f\x8b"),
+            "unrecognized .blend or compressed container signature"
+        ),
+        OutputFormat::Obj => {
+            let text = std::str::from_utf8(&bytes).expect("OBJ text");
+            assert!(text.lines().any(|line| line.starts_with("v ")));
+            assert!(text.lines().any(|line| line.starts_with("f ")));
+            assert!(text.lines().any(|line| line.starts_with("mtllib ")));
+            let mtl = text
+                .lines()
+                .find_map(|line| line.strip_prefix("mtllib "))
+                .unwrap();
+            assert!(path.parent().unwrap().join(mtl).is_file());
+        }
+        OutputFormat::Ply => assert!(bytes.starts_with(b"ply\n")),
+        OutputFormat::Stl => {
+            assert!(bytes.len() >= 84, "binary STL header and triangle count");
+            let triangles = u32::from_le_bytes(bytes[80..84].try_into().unwrap());
+            assert!(triangles >= 24, "unexpected STL triangle count {triangles}");
+        }
+        OutputFormat::Abc => assert!(bytes.starts_with(b"Ogawa")),
+        OutputFormat::Fbx => assert!(
+            bytes.starts_with(b"Kaydara FBX Binary")
+                || std::str::from_utf8(&bytes).is_ok_and(|text| text.starts_with("; FBX")),
+            "unrecognized FBX signature"
+        ),
+        OutputFormat::Usd => assert!(bytes.starts_with(b"PXR-USDC") || bytes.starts_with(b"#usda")),
+        OutputFormat::Usda => assert!(bytes.starts_with(b"#usda")),
+        OutputFormat::Usdc => assert!(bytes.starts_with(b"PXR-USDC")),
+        OutputFormat::Usdz => assert!(bytes.starts_with(b"PK\x03\x04")),
+        OutputFormat::Sdf => {
+            let text = std::str::from_utf8(&bytes).expect("SDF XML");
+            assert!(text.contains("<sdf"));
+            assert!(path.parent().unwrap().join("meshes/model.glb").is_file());
+        }
+    }
+}
+
+fn assert_pbr_materials(recipe: &AssetRecipe) {
+    use blr::{BlenderSession, pyo3::prelude::*};
+
+    Python::attach(BlenderSession::from_attached)
+        .expect("attach Blender for material inspection")
+        .with_python(|access| {
+            let py = access.raw_python();
+            let bpy = py.import("bpy")?;
+            let objects = bpy
+                .getattr("context")?
+                .getattr("scene")?
+                .getattr("objects")?;
+            for spec in &recipe.objects {
+                let object = objects.get_item(spec.name.as_str())?;
+                let material = object.getattr("active_material")?;
+                assert!(
+                    !material.is_none(),
+                    "{} has no assigned material",
+                    spec.name
+                );
+                let node = material
+                    .getattr("node_tree")?
+                    .getattr("nodes")?
+                    .get_item("Principled BSDF")?;
+                let inputs = node.getattr("inputs")?;
+                let expected = recipe.materials[spec.material.as_ref().unwrap()];
+                let color: [f32; 4] = inputs
+                    .get_item("Base Color")?
+                    .getattr("default_value")?
+                    .extract()?;
+                for (actual, expected) in color.into_iter().zip(expected.base_color) {
+                    assert!((f64::from(actual) - expected).abs() < 1e-5);
+                }
+                let metallic: f32 = inputs
+                    .get_item("Metallic")?
+                    .getattr("default_value")?
+                    .extract()?;
+                let roughness: f32 = inputs
+                    .get_item("Roughness")?
+                    .getattr("default_value")?
+                    .extract()?;
+                assert!((f64::from(metallic) - expected.metallic).abs() < 1e-5);
+                assert!((f64::from(roughness) - expected.roughness).abs() < 1e-5);
+            }
+            Ok(())
+        })
+        .expect("inspect Blender PBR materials");
+}
+
+fn reopen_blend_and_assert_scene(path: &Path, recipe: &AssetRecipe) {
+    use blr::{BlendProject, BlenderSession, pyo3::prelude::*};
+
+    let session = Python::attach(BlenderSession::from_attached)
+        .expect("attach Blender for saved project inspection");
+    let _project = BlendProject::open(&session, path).expect("reopen saved Blender project");
+    session
+        .with_python(|access| {
+            let py = access.raw_python();
+            let bpy = py.import("bpy")?;
+            let objects = bpy
+                .getattr("context")?
+                .getattr("scene")?
+                .getattr("objects")?;
+            let depsgraph = bpy
+                .getattr("context")?
+                .call_method0("evaluated_depsgraph_get")?;
+            for spec in &recipe.objects {
+                let object = objects.get_item(spec.name.as_str())?;
+                assert_eq!(object.getattr("type")?.extract::<String>()?, "MESH");
+                let evaluated = object.call_method1("evaluated_get", (&depsgraph,))?;
+                let mesh = evaluated.call_method0("to_mesh")?;
+                assert_eq!(mesh.getattr("vertices")?.len()?, 8);
+                assert_eq!(mesh.getattr("polygons")?.len()?, 6);
+                evaluated.call_method0("to_mesh_clear")?;
+
+                let material = object.getattr("active_material")?;
+                assert!(
+                    !material.is_none(),
+                    "saved object {} has no material",
+                    spec.name
+                );
+                let node = material
+                    .getattr("node_tree")?
+                    .getattr("nodes")?
+                    .get_item("Principled BSDF")?;
+                let inputs = node.getattr("inputs")?;
+                let expected = recipe.materials[spec.material.as_ref().unwrap()];
+                let color: [f32; 4] = inputs
+                    .get_item("Base Color")?
+                    .getattr("default_value")?
+                    .extract()?;
+                for (actual, expected) in color.into_iter().zip(expected.base_color) {
+                    assert!((f64::from(actual) - expected).abs() < 1e-5);
+                }
+                let metallic: f32 = inputs
+                    .get_item("Metallic")?
+                    .getattr("default_value")?
+                    .extract()?;
+                let roughness: f32 = inputs
+                    .get_item("Roughness")?
+                    .getattr("default_value")?
+                    .extract()?;
+                assert!((f64::from(metallic) - expected.metallic).abs() < 1e-5);
+                assert!((f64::from(roughness) - expected.roughness).abs() < 1e-5);
+            }
+            Ok(())
+        })
+        .expect("inspect reopened Blender project scene");
+}
+
+#[test]
+#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn live_portable_exports_have_real_signatures_geometry_and_materials() {
+    let generator = BlenderGenerator::new().expect("initialize Blender runtime");
+    let recipe = fixture();
+    let root = tempfile::tempdir().expect("output root");
+
+    for format in [OutputFormat::Glb, OutputFormat::Gltf, OutputFormat::Blend] {
+        let output_dir = root.path().join(format!("{format:?}"));
+        fs::create_dir(&output_dir).unwrap();
+        let output = generate(&generator, &recipe, &output_dir, &[format]);
+        assert_fixture_metrics(&output);
+        let path = output_dir.join(artifact(&output, format));
+        assert_signature(&path, format);
+        assert_pbr_materials(&recipe);
+        if format == OutputFormat::Blend {
+            reopen_blend_and_assert_scene(&path, &recipe);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn live_all_formats_export_in_one_request() {
+    let generator = BlenderGenerator::new().expect("initialize Blender runtime");
+    let recipe = fixture();
+    let root = tempfile::tempdir().expect("output root");
+    let formats = [
+        OutputFormat::Glb,
+        OutputFormat::Gltf,
+        OutputFormat::Blend,
+        OutputFormat::Obj,
+        OutputFormat::Ply,
+        OutputFormat::Stl,
+        OutputFormat::Abc,
+        OutputFormat::Fbx,
+        OutputFormat::Usd,
+        OutputFormat::Usda,
+        OutputFormat::Usdc,
+        OutputFormat::Usdz,
+        OutputFormat::Sdf,
+    ];
+    let output = generate(&generator, &recipe, root.path(), &formats);
+    assert_fixture_metrics(&output);
+    for format in formats {
+        assert_signature(&root.path().join(artifact(&output, format)), format);
+    }
+    assert_pbr_materials(&recipe);
+}
+
+#[test]
+#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn live_legacy_exports_have_real_signatures_and_companions() {
+    let generator = BlenderGenerator::new().expect("initialize Blender runtime");
+    let recipe = fixture();
+    let root = tempfile::tempdir().expect("output root");
+
+    for format in [
+        OutputFormat::Obj,
+        OutputFormat::Ply,
+        OutputFormat::Stl,
+        OutputFormat::Abc,
+        OutputFormat::Fbx,
+    ] {
+        let output_dir = root.path().join(format!("{format:?}"));
+        fs::create_dir(&output_dir).unwrap();
+        let output = generate(&generator, &recipe, &output_dir, &[format]);
+        assert_fixture_metrics(&output);
+        assert_signature(&output_dir.join(artifact(&output, format)), format);
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn live_usd_exports_have_real_signatures() {
+    let generator = BlenderGenerator::new().expect("initialize Blender runtime");
+    let recipe = fixture();
+    let root = tempfile::tempdir().expect("output root");
+
+    for format in [
+        OutputFormat::Usd,
+        OutputFormat::Usda,
+        OutputFormat::Usdc,
+        OutputFormat::Usdz,
+    ] {
+        let output_dir = root.path().join(format!("{format:?}"));
+        fs::create_dir(&output_dir).unwrap();
+        let output = generate(&generator, &recipe, &output_dir, &[format]);
+        assert_fixture_metrics(&output);
+        assert_signature(&output_dir.join(artifact(&output, format)), format);
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn live_sdf_export_has_model_mesh_and_reimported_interchange_geometry() {
+    let generator = BlenderGenerator::new().expect("initialize Blender runtime");
+    let recipe = fixture();
+    let root = tempfile::tempdir().expect("output root");
+    let sdf_dir = root.path().join("sdf");
+    fs::create_dir(&sdf_dir).unwrap();
+    let output = generate(&generator, &recipe, &sdf_dir, &[OutputFormat::Sdf]);
+    assert_fixture_metrics(&output);
+    assert_signature(
+        &sdf_dir.join(artifact(&output, OutputFormat::Sdf)),
+        OutputFormat::Sdf,
+    );
+
+    // Direct backend calls exercise Blender importers but do not exercise engine
+    // input identity, closure discovery, or cache publication.
+    for format in [
+        OutputFormat::Glb,
+        OutputFormat::Gltf,
+        OutputFormat::Obj,
+        OutputFormat::Ply,
+        OutputFormat::Stl,
+        OutputFormat::Abc,
+        OutputFormat::Fbx,
+        OutputFormat::Usd,
+        OutputFormat::Usda,
+        OutputFormat::Usdc,
+        OutputFormat::Usdz,
+    ] {
+        let export_dir = root.path().join(format!("roundtrip_{format:?}"));
+        fs::create_dir(&export_dir).unwrap();
+        let exported = generate(&generator, &recipe, &export_dir, &[format]);
+        let path = export_dir.join(artifact(&exported, format));
+        let mut imported_recipe = AssetRecipe::cube(format!("roundtrip_{format:?}"), [1.0; 3]);
+        imported_recipe.generator = "blender".into();
+        imported_recipe.objects[0].geometry = GeometrySource::Import { path };
+        let import_dir = root.path().join(format!("import_{format:?}"));
+        fs::create_dir(&import_dir).unwrap();
+        let imported = generate(
+            &generator,
+            &imported_recipe,
+            &import_dir,
+            &[OutputFormat::Glb],
+        );
+        assert_reimported_fixture_metrics(&imported, format);
+    }
+}

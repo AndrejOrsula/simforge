@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "name": "seeded-terrain",
+  "kind": "model",
+  "generator": "native",
+  "objects": [
+    {
+      "name": "terrain",
+      "geometry": {
+        "kind": "graph",
+        "graph": {
+          "schema_version": 1,
+          "nodes": {
+            "base": {
+              "op": "Grid",
+              "size": [4.0, 4.0],
+              "subdivisions": [32, 32]
+            },
+            "terrain": {
+              "op": "NoiseDisplace",
+              "input": "base",
+              "amplitude": 0.25,
+              "frequency": 2.0,
+              "seed": 0
+            }
+          },
+          "output": "terrain"
+        }
+      }
+    }
+  ]
+}

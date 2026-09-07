@@ -1,41 +1,39 @@
 [workspace]
-members = [
-    # Public API
-    "simforge",
-    # Core library
-    "simforge_core",
-    # Derive macros
-    "simforge_derive",
-    # Supported description formats
-    "simforge_format",
-    # Python module
-    "simforge_py",
-]
-resolver = "2"
+members = ["simforge", "simforge_core", "simforge_graph", "simforge_format", "simforge_native", "simforge_engine", "simforge_agent", "simforge_blender"]
+default-members = ["simforge", "simforge_core", "simforge_graph", "simforge_format", "simforge_native", "simforge_engine", "simforge_agent"]
+exclude = ["simforge_py"]
+resolver = "3"
 
 [workspace.package]
 authors = ["Andrej Orsula <orsula.andrej@gmail.com>"]
-categories = ["science::robotics", "simulation"]
-description = "Procedural Environments for Robot Learning"
-edition = "2021"
-keywords = ["machine-learning", "robotics", "simulation", "space"]
+categories = ["science::robotics", "simulation", "graphics"]
+description = "Modular procedural asset generation for simulation and learning"
+edition = "2024"
+keywords = ["procedural", "robotics", "simulation", "blender", "geometry"]
 license = "MIT OR Apache-2.0"
-readme = "README.md"
 repository = "https://github.com/AndrejOrsula/simforge"
-rust-version = "1.70"
-version = "0.1.0"
+rust-version = "1.92"
+version = "0.2.0"
 
 [workspace.dependencies]
-simforge = { path = "simforge", version = "0.1.0" }
-simforge_core = { path = "simforge_core", version = "0.1.0" }
-simforge_derive = { path = "simforge_derive", version = "0.1.0" }
-simforge_format = { path = "simforge_format", version = "0.1.0" }
+simforge_core = { path = "simforge_core", version = "0.2.0" }
+simforge_graph = { path = "simforge_graph", version = "0.2.0" }
+simforge_format = { path = "simforge_format", version = "0.2.0" }
+simforge_native = { path = "simforge_native", version = "0.2.0" }
+simforge_engine = { path = "simforge_engine", version = "0.2.0" }
+simforge_agent = { path = "simforge_agent", version = "0.2.0" }
+simforge_blender = { path = "simforge_blender", version = "0.2.0" }
+blr = { path = "../blr/crates/blr", version = "0.2.0" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+blake3 = "1.8.7"
+clap = { version = "4.6.7", features = ["derive"] }
+tempfile = "3.27.0"
+gltf = { version = "1.4.1", default-features = false, features = ["utils", "names"] }
 
-nalgebra = { version = "0.32" }
-num-traits = { version = "0.2" }
-proc-macro2 = { version = "1" }
-pyo3 = { version = "0.20" }
-quote = { version = "1" }
-syn = { version = "2" }
-thiserror = { version = "1.0" }
-zenoh = { git = "https://github.com/eclipse-zenoh/zenoh", branch = "release/0.11.0-rc.2" }
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

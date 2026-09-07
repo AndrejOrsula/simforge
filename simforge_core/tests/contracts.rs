@@ -1,0 +1,208 @@
+use std::path::PathBuf;
+
+use simforge_core::{
+    AssetRecipe, CancellationToken, Error, ExecutionModel, GenerationLimits, GenerationOutput,
+    GenerationRequest, Generator, GeneratorDescriptor, GeometrySource, Material, Mesh, MeshObject,
+    OutputFormat, Result, Scene, Seed, Transform,
+};
+
+#[test]
+fn cube_recipe_validates_and_hash_is_stable() {
+    let recipe = AssetRecipe::cube("unit cube", [1.0; 3]);
+    recipe.validate(&GenerationLimits::default()).unwrap();
+    assert_eq!(
+        recipe.canonical_hash().unwrap(),
+        recipe.canonical_hash().unwrap()
+    );
+
+    let mut changed = recipe.clone();
+    changed.objects[0].name = "other cube".into();
+    assert_ne!(
+        recipe.canonical_hash().unwrap(),
+        changed.canonical_hash().unwrap()
+    );
+}
+
+#[test]
+fn recipe_limits_and_extension_support_are_explicit() {
+    let recipe = AssetRecipe::cube("cube", [1.0; 3]);
+    let limits = GenerationLimits {
+        max_objects: 0,
+        ..GenerationLimits::default()
+    };
+    assert!(matches!(
+        recipe.validate(&limits),
+        Err(Error::InvalidRecipe(_))
+    ));
+
+    let mut two_cubes = AssetRecipe::cube("two cubes", [1.0; 3]);
+    let mut second = two_cubes.objects[0].clone();
+    second.name = "second".into();
+    two_cubes.objects.push(second);
+    let limits = GenerationLimits {
+        max_vertices: 15,
+        ..GenerationLimits::default()
+    };
+    assert!(matches!(
+        two_cubes.validate(&limits),
+        Err(Error::InvalidRecipe(_))
+    ));
+
+    let mut recipe = recipe;
+    recipe.extensions.insert(
+        "vendor:feature".into(),
+        serde_json::json!({"enabled": true}),
+    );
+    recipe.validate(&GenerationLimits::default()).unwrap();
+    assert!(matches!(
+        recipe.validate_extensions(&[]),
+        Err(Error::Unsupported(_))
+    ));
+    assert!(
+        recipe
+            .validate_extensions(&["vendor:feature".into()])
+            .is_ok()
+    );
+}
+
+#[test]
+fn mesh_scene_transform_and_material_reject_invalid_values() {
+    let mesh = Mesh {
+        positions: vec![[0.0, 0.0, 0.0]],
+        triangles: vec![[0, 0, 1]],
+        normals: vec![],
+        uvs: vec![],
+    };
+    assert!(matches!(mesh.validate(), Err(Error::InvalidRecipe(_))));
+    assert!(
+        Transform {
+            scale: [1.0, 0.0, 1.0],
+            ..Transform::default()
+        }
+        .validate()
+        .is_err()
+    );
+    assert!(
+        Material {
+            metallic: f64::NAN,
+            ..Material::default()
+        }
+        .validate()
+        .is_err()
+    );
+
+    let scene = Scene {
+        objects: vec![MeshObject {
+            name: "point".into(),
+            mesh: Mesh {
+                positions: vec![[2.0, -1.0, 3.0]],
+                triangles: vec![],
+                normals: vec![],
+                uvs: vec![],
+            },
+            material: None,
+        }],
+    };
+    let stats = scene.validate().unwrap();
+    assert_eq!((stats.objects, stats.vertices, stats.triangles), (1, 1, 0));
+    assert_eq!(stats.bounds.unwrap().min, [2.0, -1.0, 3.0]);
+}
+
+#[test]
+fn seeds_are_repeatable_separated_and_checked() {
+    let seed = Seed(42);
+    assert_eq!(seed.derive("mesh", 1), seed.derive("mesh", 1));
+    assert_ne!(seed.derive("mesh", 1), seed.derive("material", 1));
+    let sample = seed.unit_f64("mesh", 3);
+    assert!((0.0..1.0).contains(&sample));
+    assert!(matches!(
+        Seed(u64::MAX).checked_add(1),
+        Err(Error::InvalidRecipe(_))
+    ));
+}
+
+#[test]
+fn serde_rejects_unknown_recipe_fields_and_cancellation_is_shared() {
+    let json = r#"{"schema_version":1,"name":"cube","kind":"model","generator":"native","objects":[],"materials":{},"metadata":{},"extensions":{},"unexpected":true}"#;
+    assert!(serde_json::from_str::<AssetRecipe>(json).is_err());
+    let token = CancellationToken::new();
+    let clone = token.clone();
+    token.cancel();
+    assert!(matches!(clone.check(), Err(Error::Cancelled)));
+}
+
+struct InputListingGenerator;
+
+impl Generator for InputListingGenerator {
+    fn descriptor(&self) -> GeneratorDescriptor {
+        GeneratorDescriptor {
+            id: "input-test".into(),
+            version: "1".into(),
+            formats: vec![OutputFormat::Obj],
+            execution: ExecutionModel::InProcess,
+        }
+    }
+
+    fn generate(&self, _request: &GenerationRequest<'_>) -> Result<GenerationOutput> {
+        Err(Error::Backend("not used in input listing test".into()))
+    }
+}
+
+struct CancellingInputListingGenerator {
+    cancellation: CancellationToken,
+}
+
+impl Generator for CancellingInputListingGenerator {
+    fn descriptor(&self) -> GeneratorDescriptor {
+        InputListingGenerator.descriptor()
+    }
+
+    fn generate(&self, request: &GenerationRequest<'_>) -> Result<GenerationOutput> {
+        InputListingGenerator.generate(request)
+    }
+
+    fn input_files(&self, _recipe: &AssetRecipe) -> Result<Vec<PathBuf>> {
+        self.cancellation.cancel();
+        Ok(Vec::new())
+    }
+}
+
+#[test]
+fn limits_defaults_and_default_generator_file_closure_are_explicit() {
+    let limits = GenerationLimits::default();
+    assert_eq!(limits.max_input_bytes, 1024 * 1024 * 1024);
+    assert_eq!(limits.max_variants, 10_000);
+    let legacy_limits: GenerationLimits = serde_json::from_str(
+        r#"{"graph":{"max_nodes":8,"max_depth":4,"max_vertices":100,"max_triangles":200},"max_objects":3,"max_vertices":100,"max_triangles":200,"max_artifact_bytes":4096}"#,
+    )
+    .unwrap();
+    assert_eq!(legacy_limits.max_input_bytes, limits.max_input_bytes);
+    assert_eq!(legacy_limits.max_variants, limits.max_variants);
+
+    let mut recipe = AssetRecipe::cube("imported", [1.0; 3]);
+    recipe.objects[0].geometry = GeometrySource::Import {
+        path: PathBuf::from("models/asset.obj"),
+    };
+    let listed = InputListingGenerator.input_files(&recipe).unwrap();
+    assert_eq!(listed, [PathBuf::from("models/asset.obj")]);
+}
+
+#[test]
+fn default_cancellable_input_listing_checks_before_and_after_compatibility_hook() {
+    let recipe = AssetRecipe::cube("cube", [1.0; 3]);
+    let before = CancellationToken::new();
+    before.cancel();
+    assert!(matches!(
+        InputListingGenerator.input_files_cancellable(&recipe, &before),
+        Err(Error::Cancelled)
+    ));
+
+    let during = CancellationToken::new();
+    let generator = CancellingInputListingGenerator {
+        cancellation: during.clone(),
+    };
+    assert!(matches!(
+        generator.input_files_cancellable(&recipe, &during),
+        Err(Error::Cancelled)
+    ));
+}

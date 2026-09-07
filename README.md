@@ -1,111 +1,39 @@
-# SimForge: Procedural Environments for Robot Learning
+# SimForge
 
-<p align="left">
-  <a href="https://crates.io/crates/simforge">                                     <img alt="crates.io"  src="https://img.shields.io/crates/v/simforge.svg"></a>
-  <!-- <a href="https://pypi.org/project/simforge/">                                    <img alt="pypi.org"   src="https://img.shields.io/pypi/v/simforge.svg"></a> -->
-  <a href="https://docs.rs/simforge">                                              <img alt="docs.rs"    src="https://docs.rs/simforge/badge.svg"></a>
-  <a href="https://github.com/AndrejOrsula/simforge/actions/workflows/rust.yml">   <img alt="Rust"       src="https://github.com/AndrejOrsula/simforge/actions/workflows/rust.yml/badge.svg"></a>
-  <!-- <a href="https://github.com/AndrejOrsula/simforge/actions/workflows/python.yml"> <img alt="Python"     src="https://github.com/AndrejOrsula/simforge/actions/workflows/python.yml/badge.svg"></a> -->
-  <a href="https://github.com/AndrejOrsula/simforge/actions/workflows/docker.yml"> <img alt="Docker"     src="https://github.com/AndrejOrsula/simforge/actions/workflows/docker.yml/badge.svg"></a>
-  <a href="https://deps.rs/repo/github/AndrejOrsula/simforge">                     <img alt="deps.rs"    src="https://deps.rs/repo/github/AndrejOrsula/simforge/status.svg"></a>
-  <a href="https://codecov.io/gh/AndrejOrsula/simforge">                           <img alt="codecov.io" src="https://codecov.io/gh/AndrejOrsula/simforge/branch/main/graph/badge.svg"></a>
-</p>
+SimForge generates procedural assets from versioned JSON recipes. Native Rust generation produces portable meshes; an optional isolated Blender worker adds linked resources, ordered modifiers, materials and CPU texture baking.
 
-SimForge is a framework for the procedural generation of simulation environments. It is primarily suitable for robot learning research, but it is versatile enough to be used for other purposes as well.
+The Rust API defines a bounded recipe/graph contract. It is not a drop-in replacement for the earlier Python package.
 
-## Overview
+## Quick start
 
-The workspace contains these packages:
+Use the pinned Rust toolchain and a sibling BLR checkout at `../blr`; workspace resolution requires that local dependency even for native commands. From the repository root:
 
-- **[simforge](simforge):** Public API
-- **[simforge_core](simforge_core):** Core library
-- **[simforge_derive](simforge_derive):** Derive macros
-- **[simforge_format](simforge_format):** Supported description formats
-- **[simforge_py](simforge_py):** Python module
-
-## Instructions
-
-### <img src="https://rustacean.net/assets/rustacean-flat-noshadow.svg" width="16" height="16"></a> Rust
-
-Add `simforge` as a Rust dependency to your [`Cargo.toml`](https://doc.rust-lang.org/cargo/reference/manifest.html) manifest.
-
-<!-- TODO[doc]: Update Cargo.toml dependency once the package is published on https://crates.io -->
-
-```toml
-[dependencies]
-simforge = { git = "https://github.com/AndrejOrsula/simforge.git" }
+```sh
+cargo run --locked -p simforge -- validate simforge/examples/cube.json
+cargo run --locked -p simforge -- generate simforge/examples/cube.json --out output --seed 7 --count 2 --format glb
+cargo run --locked -p simforge -- inspect simforge/examples/cube.json
 ```
 
-**Examples:** [`simforge/examples/`](simforge/examples/)
+The CLI defaults to GLB and seed `0`. Each returned variant has an output directory and `manifest.json`; use returned paths rather than constructing cache paths. [Cube](simforge/examples/cube.json), [terrain](simforge/examples/terrain.json) and the [native graph episode](simforge/examples/graph_episode.rs) are working examples.
 
-<details open>
-<summary><h3><a href="#-python"><img src="https://www.svgrepo.com/show/354238/python.svg" width="16" height="16"></a> Python</h3></summary>
+## Interfaces
 
-> The Python module requires Rust and Cargo to compile extensions. Install them through your package manager or via <https://rustup.rs>.
+Rust crates separate graph/core contracts, native evaluation/export, engine/cache orchestration and agent/evaluator interfaces. Native generation does not invoke Python or Blender. Blender integration is opt-in; the CLI uses a child worker, while the direct Rust adapter stays on its owning thread.
 
-Compile and install the `simforge` Python module by installing this project with [`pip`](https://pypi.org/project/pip).
+The standalone Python package exposes native recipe validation, capabilities, graph evaluation and generation. Build it with `python3 -m pip install .`. It has its own Cargo workspace and lockfile.
 
-```bash
-pip install git+https://github.com/AndrejOrsula/simforge.git
+```python
+import json
+from pathlib import Path
+import simforge
+
+recipe = json.loads(Path("simforge/examples/cube.json").read_text())
+simforge.validate_recipe(recipe)
+results = simforge.generate(recipe, "output", seed=7, count=2, formats=["glb"])
 ```
 
-**Examples:** [`simforge_py/examples/`](simforge_py/examples/)
-
-</details>
-
-<details>
-<summary><h3><a href="#-docker"><img src="https://www.svgrepo.com/show/448221/docker.svg" width="16" height="16"></a> Docker</h3></summary>
-
-> To install [Docker](https://docs.docker.com/get-docker) on your system, you can run [`.docker/host/install_docker.bash`](.docker/host/install_docker.bash) to configure Docker with NVIDIA GPU support.
->
-> ```bash
-> .docker/host/install_docker.bash
-> ```
-
-#### Build Image
-
-To build a new Docker image from [`Dockerfile`](Dockerfile), you can run [`.docker/build.bash`](.docker/build.bash) as shown below.
-
-```bash
-.docker/build.bash ${TAG:-latest} ${BUILD_ARGS}
-```
-
-#### Run Container
-
-To run the Docker container, you can use [`.docker/run.bash`](.docker/run.bash) as shown below.
-
-```bash
-.docker/run.bash ${TAG:-latest} ${CMD}
-```
-
-#### Run Dev Container
-
-To run the Docker container in a development mode (source code mounted as a volume), you can use [`.docker/dev.bash`](.docker/dev.bash) as shown below.
-
-```bash
-.docker/dev.bash ${TAG:-latest} ${CMD}
-```
-
-As an alternative, users familiar with [Dev Containers](https://code.visualstudio.com/docs/devcontainers/containers) can modify the included [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json) to their needs. For convenience, [`.devcontainer/open.bash`](.devcontainer/open.bash) script is available to open this repository as a Dev Container in VS Code.
-
-```bash
-.devcontainer/open.bash
-```
-
-#### Join Container
-
-To join a running Docker container from another terminal, you can use [`.docker/join.bash`](.docker/join.bash) as shown below.
-
-```bash
-.docker/join.bash ${CMD:-bash}
-```
-
-</details>
+Native delivery formats: OBJ/MTL, STL, PLY, glTF, GLB and static SDF bundles. Blender adds its native project format, Alembic, FBX and USD variants.
 
 ## License
 
-This project is dual-licensed to be compatible with the Rust project, under either the [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE) licenses.
-
-## Contributing
-
-Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
+Dual licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).

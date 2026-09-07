@@ -1,27 +1,30 @@
+[workspace]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+version = "0.2.0"
+rust-version = "1.92"
+
 [package]
 name = "simforge_py"
-authors.workspace = true
-categories.workspace = true
-description.workspace = true
-edition.workspace = true
-keywords.workspace = true
-license.workspace = true
-readme.workspace = true
-repository.workspace = true
-rust-version.workspace = true
 version.workspace = true
-
-[dependencies]
-simforge = { workspace = true }
-
-pyo3 = { workspace = true, optional = true }
-
-[features]
-default = []
-python = ["pyo3"]
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+description = "Thin Python bindings for portable SimForge generation"
 
 [lib]
-name = "simforge"
-path = "src/lib.rs"
-crate-type = ["cdylib"]
-doc = false
+name = "_simforge"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+simforge_core = { path = "../simforge_core", version = "0.2.0" }
+simforge_engine = { path = "../simforge_engine", version = "0.2.0" }
+simforge_native = { path = "../simforge_native", version = "0.2.0" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+pyo3 = { version = "0.30.1", features = ["abi3-py310"] }
+
+[lints.rust]
+unsafe_code = "forbid"

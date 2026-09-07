@@ -1,30 +1,20 @@
-# `cargo deny` is only intended to run these targets for this project
+[graph]
 targets = [
-    { triple = "aarch64-unknown-linux-gnu" },
-    { triple = "x86_64-unknown-linux-gnu" },
-    { triple = "x86_64-unknown-linux-musl" },
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
 ]
 
 # Considered when running `cargo deny check advisories`
 # https://embarkstudios.github.io/cargo-deny/checks/advisories/cfg.html
 [advisories]
-notice = "deny"
-unmaintained = "warn"
-unsound = "deny"
-vulnerability = "deny"
+unmaintained = "workspace"
+unsound = "all"
 yanked = "deny"
-ignore = [
-    # On windows, `atty` dereferences a potentially unaligned pointer.
-    # However, this crate does not target windows.
-    "RUSTSEC-2021-0145",
-]
 
 # Considered when running `cargo deny check licenses`
 # https://embarkstudios.github.io/cargo-deny/checks/licenses/cfg.html
 [licenses]
-allow-osi-fsf-free = "neither"
-copyleft = "deny"
-unlicensed = "deny"
 private = { ignore = true }
 confidence-threshold = 0.925
 allow = [
@@ -35,6 +25,7 @@ allow = [
     "ISC",                            # https://spdx.org/licenses/ISC.html
     "MIT",                            # https://spdx.org/licenses/MIT.html
     "MPL-2.0",                        # https://spdx.org/licenses/MPL-2.0.html
+    "Unicode-3.0",                    # https://spdx.org/licenses/Unicode-3.0.html
     "Unicode-DFS-2016",               # https://spdx.org/licenses/Unicode-DFS-2016.html
 ]
 exceptions = []
@@ -53,6 +44,3 @@ skip-tree = []
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-
-[sources.allow-org]
-github = ["AndrejOrsula"]

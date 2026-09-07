@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "name": "asymmetric_asset_smoke",
+  "kind": "model",
+  "generator": "native",
+  "objects": [
+    {
+      "name": "wide_red_box",
+      "geometry": {
+        "kind": "graph",
+        "graph": {
+          "schema_version": 1,
+          "nodes": {
+            "box": { "op": "Cube", "size": [2.0, 4.0, 6.0] }
+          },
+          "output": "box"
+        }
+      },
+      "transform": {
+        "translation": [1.0, 0.5, -2.0],
+        "rotation_xyz": [0.0, 0.0, 0.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "material": "red_pbr"
+    },
+    {
+      "name": "mirrored_blue_box",
+      "geometry": {
+        "kind": "graph",
+        "graph": {
+          "schema_version": 1,
+          "nodes": {
+            "box": { "op": "Cube", "size": [1.0, 2.0, 3.0] }
+          },
+          "output": "box"
+        }
+      },
+      "transform": {
+        "translation": [-3.0, 2.0, 4.0],
+        "rotation_xyz": [0.0, 0.0, 0.0],
+        "scale": [-1.0, 2.0, 0.5]
+      },
+      "material": "blue_pbr"
+    }
+  ],
+  "materials": {
+    "red_pbr": {
+      "base_color": [0.8, 0.1, 0.2, 1.0],
+      "metallic": 0.35,
+      "roughness": 0.25
+    },
+    "blue_pbr": {
+      "base_color": [0.1, 0.3, 0.9, 1.0],
+      "metallic": 0.7,
+      "roughness": 0.6
+    }
+  }
+}

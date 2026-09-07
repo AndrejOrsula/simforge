@@ -1,17 +1,1241 @@
-//! Abstraction for the supported description formats of SimForge.
+//! Checked native mesh exporters for portable SimForge scenes.
 
-/// Prelude module for the simforge_format crate that re-exports the most commonly used items.
-pub mod prelude {
-    pub use crate::export::DescriptionFormatExport;
-    pub use crate::format::*;
-    pub use crate::import::DescriptionFormatImport;
+use std::{
+    fmt, fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+use serde_json::{Value, json};
+use simforge_core::{
+    CancellationToken, Error, Material, OutputFormat, ProducedArtifact, Result, Scene,
+};
+
+const GLB_JSON_CHUNK: u32 = 0x4E4F_534A;
+const GLB_BIN_CHUNK: u32 = 0x004E_4942;
+const DEFAULT_MAX_BYTES: u64 = 1024 * 1024 * 1024;
+const WRITE_CHUNK_BYTES: usize = 8 * 1024;
+
+/// Aggregate artifact and cancellation limits for one export operation.
+#[derive(Clone, Debug)]
+pub struct ExportOptions {
+    pub max_bytes: u64,
+    pub cancellation: CancellationToken,
 }
 
-pub mod conversions;
-pub mod export;
-pub mod format;
-pub mod import;
+impl Default for ExportOptions {
+    fn default() -> Self {
+        Self {
+            max_bytes: DEFAULT_MAX_BYTES,
+            cancellation: CancellationToken::new(),
+        }
+    }
+}
 
-pub use export::DescriptionFormatExport;
-pub use format::DescriptionFormat;
-pub use import::DescriptionFormatImport;
+struct ExportState<'a> {
+    options: &'a ExportOptions,
+    encoded_bytes: u64,
+}
+
+impl ExportState<'_> {
+    fn check(&self) -> Result<()> {
+        self.options.cancellation.check()
+    }
+
+    fn check_capacity(&self, bytes: usize) -> Result<()> {
+        self.check()?;
+        let next = self
+            .encoded_bytes
+            .checked_add(u64::try_from(bytes).map_err(|_| {
+                Error::InvalidRecipe("encoded artifact byte count exceeds u64".into())
+            })?)
+            .ok_or_else(|| Error::InvalidRecipe("encoded artifact byte count overflow".into()))?;
+        if next > self.options.max_bytes {
+            return Err(Error::InvalidRecipe(format!(
+                "encoded artifacts exceed export byte limit of {}",
+                self.options.max_bytes
+            )));
+        }
+        Ok(())
+    }
+
+    fn charge(&mut self, bytes: usize) -> Result<()> {
+        self.check_capacity(bytes)?;
+        let next = self.encoded_bytes + bytes as u64;
+        self.encoded_bytes = next;
+        Ok(())
+    }
+}
+
+struct BudgetWriter<'s, 'options> {
+    file: fs::File,
+    state: &'s mut ExportState<'options>,
+    buffer: [u8; WRITE_CHUNK_BYTES],
+    buffered: usize,
+    error: Option<Error>,
+}
+
+impl<'s, 'options> BudgetWriter<'s, 'options> {
+    fn create(path: &Path, state: &'s mut ExportState<'options>) -> Result<Self> {
+        state.check()?;
+        Ok(Self {
+            file: fs::File::create(path)?,
+            state,
+            buffer: [0; WRITE_CHUNK_BYTES],
+            buffered: 0,
+            error: None,
+        })
+    }
+
+    fn emit(&mut self, args: fmt::Arguments<'_>) -> Result<()> {
+        let _ = fmt::write(self, args);
+        self.take_error()
+    }
+
+    fn write_bytes(&mut self, mut value: &[u8]) -> Result<()> {
+        while !value.is_empty() {
+            self.state.check()?;
+            if self.buffered == self.buffer.len() {
+                self.flush_buffer()?;
+            }
+            let count = (self.buffer.len() - self.buffered).min(value.len());
+            self.state.charge(count)?;
+            self.buffer[self.buffered..self.buffered + count].copy_from_slice(&value[..count]);
+            self.buffered += count;
+            value = &value[count..];
+        }
+        Ok(())
+    }
+
+    fn take_error(&mut self) -> Result<()> {
+        if let Some(error) = self.error.take() {
+            Err(error)
+        } else {
+            self.state.check()
+        }
+    }
+
+    fn flush_buffer(&mut self) -> Result<()> {
+        if self.buffered != 0 {
+            self.file.write_all(&self.buffer[..self.buffered])?;
+            self.buffered = 0;
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> Result<()> {
+        self.take_error()?;
+        self.flush_buffer()?;
+        self.file.sync_all()?;
+        self.state.check()?;
+        Ok(())
+    }
+}
+
+impl fmt::Write for BudgetWriter<'_, '_> {
+    fn write_str(&mut self, value: &str) -> fmt::Result {
+        let mut bytes = value.as_bytes();
+        while !bytes.is_empty() {
+            if let Err(error) = self.state.check() {
+                self.error = Some(error);
+                return Err(fmt::Error);
+            }
+            if self.buffered == self.buffer.len() {
+                match self.flush_buffer() {
+                    Ok(()) => {}
+                    Err(error) => {
+                        self.error = Some(error);
+                        return Err(fmt::Error);
+                    }
+                }
+            }
+            let count = (self.buffer.len() - self.buffered).min(bytes.len());
+            if let Err(error) = self.state.charge(count) {
+                self.error = Some(error);
+                return Err(fmt::Error);
+            }
+            self.buffer[self.buffered..self.buffered + count].copy_from_slice(&bytes[..count]);
+            self.buffered += count;
+            bytes = &bytes[count..];
+        }
+        Ok(())
+    }
+}
+
+/// Export a scene into the requested native format. Returned artifact paths are
+/// relative to `output_dir`; glTF and SDF list every generated sidecar.
+pub fn export_scene(
+    scene: &Scene,
+    format: OutputFormat,
+    output_dir: &Path,
+    stem: &str,
+) -> Result<Vec<ProducedArtifact>> {
+    export_scene_with_options(scene, format, output_dir, stem, &ExportOptions::default())
+}
+
+/// Export a scene while bounding aggregate encoded bytes and checking cancellation.
+pub fn export_scene_with_options(
+    scene: &Scene,
+    format: OutputFormat,
+    output_dir: &Path,
+    stem: &str,
+    options: &ExportOptions,
+) -> Result<Vec<ProducedArtifact>> {
+    let mut state = ExportState {
+        options,
+        encoded_bytes: 0,
+    };
+    state.check()?;
+    validate_stem(stem)?;
+    scene.validate()?;
+    validate_export_geometry(scene)?;
+    state.check()?;
+    fs::create_dir_all(output_dir)?;
+
+    let artifacts = match format {
+        OutputFormat::Obj => export_obj(scene, output_dir, stem, &mut state),
+        OutputFormat::Stl => export_stl(scene, output_dir, stem, &mut state),
+        OutputFormat::Ply => export_ply(scene, output_dir, stem, &mut state),
+        OutputFormat::Gltf => export_gltf(scene, output_dir, stem, false, &mut state),
+        OutputFormat::Glb => export_gltf(scene, output_dir, stem, true, &mut state),
+        OutputFormat::Sdf => export_sdf(scene, output_dir, stem, &mut state),
+        unsupported => Err(Error::Unsupported(format!(
+            "native exporter does not support {unsupported:?}"
+        ))),
+    }?;
+    state.check()?;
+    Ok(artifacts)
+}
+
+fn validate_stem(stem: &str) -> Result<()> {
+    if stem.is_empty()
+        || stem == "."
+        || stem == ".."
+        || !stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'&'))
+    {
+        return Err(Error::InvalidRecipe(
+            "export stem must contain only ASCII letters, digits, '_', '-', '.', or '&'".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_export_geometry(scene: &Scene) -> Result<()> {
+    if scene.objects.is_empty() {
+        return Err(Error::InvalidRecipe("cannot export an empty scene".into()));
+    }
+    for object in &scene.objects {
+        if object.mesh.positions.is_empty() || object.mesh.triangles.is_empty() {
+            return Err(Error::InvalidRecipe(format!(
+                "object {:?} must contain vertices and triangles",
+                object.name
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn checked_f32(value: f64, label: &str) -> Result<f32> {
+    let converted = value as f32;
+    if !converted.is_finite() || (value != 0.0 && converted == 0.0) {
+        return Err(Error::InvalidRecipe(format!(
+            "{label} cannot be represented as finite, nonzero f32"
+        )));
+    }
+    Ok(converted)
+}
+
+fn artifact(path: impl Into<PathBuf>, format: OutputFormat) -> ProducedArtifact {
+    ProducedArtifact {
+        path: path.into(),
+        format,
+    }
+}
+
+fn material_for(scene: &Scene, index: usize) -> Material {
+    scene.objects[index].material.unwrap_or_default()
+}
+
+fn export_obj(
+    scene: &Scene,
+    output_dir: &Path,
+    stem: &str,
+    state: &mut ExportState<'_>,
+) -> Result<Vec<ProducedArtifact>> {
+    // Wavefront MTL has no standard PBR channels; alpha and shininess are the
+    // closest conventional mappings for opacity and roughness.
+    let obj_name = format!("{stem}.obj");
+    let mtl_name = format!("{stem}.mtl");
+    let mut obj = BudgetWriter::create(&output_dir.join(&obj_name), state)?;
+    obj.emit(format_args!("mtllib {stem}.mtl\n"))?;
+    let mut vertex_offset = 1_usize;
+    let mut normal_offset = 1_usize;
+    let mut uv_offset = 1_usize;
+    for (object_index, object) in scene.objects.iter().enumerate() {
+        let material_name = format!("material_{object_index}");
+        obj.emit(format_args!("\no "))?;
+        for character in object.name.chars() {
+            let token_character =
+                if character.is_ascii_alphanumeric() || character == '_' || character == '-' {
+                    character
+                } else {
+                    '_'
+                };
+            obj.emit(format_args!("{token_character}"))?;
+        }
+        obj.emit(format_args!("\nusemtl {material_name}\n"))?;
+        for position in &object.mesh.positions {
+            obj.emit(format_args!(
+                "v {} {} {}\n",
+                position[0], position[1], position[2]
+            ))?;
+        }
+        let normals = (!object.mesh.normals.is_empty()).then_some(&object.mesh.normals);
+        let uvs = (!object.mesh.uvs.is_empty()).then_some(&object.mesh.uvs);
+        if let Some(uvs) = uvs {
+            for uv in uvs {
+                obj.emit(format_args!("vt {} {}\n", uv[0], uv[1]))?;
+            }
+        }
+        if let Some(normals) = normals {
+            for normal in normals {
+                obj.emit(format_args!(
+                    "vn {} {} {}\n",
+                    normal[0], normal[1], normal[2]
+                ))?;
+            }
+        }
+        for triangle in &object.mesh.triangles {
+            obj.emit(format_args!("f"))?;
+            for &index in triangle {
+                let vertex = vertex_offset + index as usize;
+                if uvs.is_some() && normals.is_some() {
+                    obj.emit(format_args!(
+                        " {vertex}/{}/{}",
+                        uv_offset + index as usize,
+                        normal_offset + index as usize
+                    ))?;
+                } else if uvs.is_some() {
+                    obj.emit(format_args!(" {vertex}/{}", uv_offset + index as usize))?;
+                } else if normals.is_some() {
+                    obj.emit(format_args!(
+                        " {vertex}//{}",
+                        normal_offset + index as usize
+                    ))?;
+                } else {
+                    obj.emit(format_args!(" {vertex}"))?;
+                }
+            }
+            obj.emit(format_args!("\n"))?;
+        }
+        vertex_offset += object.mesh.positions.len();
+        if normals.is_some() {
+            normal_offset += object.mesh.normals.len();
+        }
+        if uvs.is_some() {
+            uv_offset += object.mesh.uvs.len();
+        }
+    }
+    obj.finish()?;
+
+    let mut mtl = BudgetWriter::create(&output_dir.join(&mtl_name), state)?;
+    for (object_index, _) in scene.objects.iter().enumerate() {
+        let material_name = format!("material_{object_index}");
+        let material = material_for(scene, object_index);
+        mtl.emit(format_args!(
+            "newmtl {material_name}\nKd {} {} {}\nd {}\nNs {}\n\n",
+            material.base_color[0],
+            material.base_color[1],
+            material.base_color[2],
+            material.base_color[3],
+            (1.0 - material.roughness) * 1000.0
+        ))?;
+    }
+    mtl.finish()?;
+    Ok(vec![
+        artifact(obj_name, OutputFormat::Obj),
+        artifact(mtl_name, OutputFormat::Obj),
+    ])
+}
+
+fn export_stl(
+    scene: &Scene,
+    output_dir: &Path,
+    stem: &str,
+    state: &mut ExportState<'_>,
+) -> Result<Vec<ProducedArtifact>> {
+    let triangle_count = scene.objects.iter().try_fold(0_usize, |count, object| {
+        count
+            .checked_add(object.mesh.triangles.len())
+            .ok_or_else(|| Error::InvalidRecipe("STL triangle count overflow".into()))
+    })?;
+    let triangle_count = u32::try_from(triangle_count)
+        .map_err(|_| Error::InvalidRecipe("STL triangle count exceeds u32".into()))?;
+    let byte_count = 84_usize
+        .checked_add(
+            (triangle_count as usize)
+                .checked_mul(50)
+                .ok_or_else(|| Error::InvalidRecipe("STL byte size overflow".into()))?,
+        )
+        .ok_or_else(|| Error::InvalidRecipe("STL byte size overflow".into()))?;
+    state.check_capacity(byte_count)?;
+    let mut writer = BudgetWriter::create(&output_dir.join(format!("{stem}.stl")), state)?;
+    let mut header = [0_u8; 80];
+    let label = format!("SimForge {stem}");
+    header[..label.len().min(80)].copy_from_slice(&label.as_bytes()[..label.len().min(80)]);
+    writer.write_bytes(&header)?;
+    writer.write_bytes(&triangle_count.to_le_bytes())?;
+    for object in &scene.objects {
+        for triangle in &object.mesh.triangles {
+            let a = object.mesh.positions[triangle[0] as usize];
+            let b = object.mesh.positions[triangle[1] as usize];
+            let c = object.mesh.positions[triangle[2] as usize];
+            let normal = face_normal(a, b, c);
+            for component in normal {
+                writer.write_bytes(&checked_f32(component, "STL normal")?.to_le_bytes())?;
+            }
+            for point in [a, b, c] {
+                for component in point {
+                    writer.write_bytes(&checked_f32(component, "STL position")?.to_le_bytes())?;
+                }
+            }
+            writer.write_bytes(&0_u16.to_le_bytes())?;
+        }
+    }
+    writer.finish()?;
+    let name = format!("{stem}.stl");
+    Ok(vec![artifact(name, OutputFormat::Stl)])
+}
+
+fn face_normal(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> [f64; 3] {
+    let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    let cross = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    let length = cross.iter().map(|x| x * x).sum::<f64>().sqrt();
+    if length > 0.0 && length.is_finite() {
+        cross.map(|x| x / length)
+    } else {
+        [0.0; 3]
+    }
+}
+
+fn export_ply(
+    scene: &Scene,
+    output_dir: &Path,
+    stem: &str,
+    state: &mut ExportState<'_>,
+) -> Result<Vec<ProducedArtifact>> {
+    let stats = scene.metrics()?;
+    let name = format!("{stem}.ply");
+    let mut writer = BudgetWriter::create(&output_dir.join(&name), state)?;
+    writer.emit(format_args!(
+        "ply\nformat ascii 1.0\nelement vertex {}\nproperty double x\nproperty double y\nproperty double z\nelement face {}\nproperty list uchar uint vertex_indices\nend_header\n",
+        stats.vertices, stats.triangles
+    ))?;
+    for object in &scene.objects {
+        for position in &object.mesh.positions {
+            writer.emit(format_args!(
+                "{} {} {}\n",
+                position[0], position[1], position[2]
+            ))?;
+        }
+    }
+    let mut offset = 0_u32;
+    for object in &scene.objects {
+        for [a, b, c] in &object.mesh.triangles {
+            let indices = [
+                offset.checked_add(*a),
+                offset.checked_add(*b),
+                offset.checked_add(*c),
+            ];
+            let [Some(a), Some(b), Some(c)] = indices else {
+                return Err(Error::InvalidRecipe("PLY vertex index overflow".into()));
+            };
+            writer.emit(format_args!("3 {a} {b} {c}\n"))?;
+        }
+        offset = offset
+            .checked_add(
+                u32::try_from(object.mesh.positions.len())
+                    .map_err(|_| Error::InvalidRecipe("PLY vertex count exceeds u32".into()))?,
+            )
+            .ok_or_else(|| Error::InvalidRecipe("PLY vertex index overflow".into()))?;
+    }
+    writer.finish()?;
+    Ok(vec![artifact(name, OutputFormat::Ply)])
+}
+
+#[derive(Default)]
+struct GltfData {
+    binary: Vec<u8>,
+    views: Vec<Value>,
+    accessors: Vec<Value>,
+    meshes: Vec<Value>,
+    nodes: Vec<Value>,
+    materials: Vec<Value>,
+}
+
+impl GltfData {
+    fn with_binary_capacity(capacity: usize) -> Result<Self> {
+        let mut binary = Vec::new();
+        binary.try_reserve_exact(capacity).map_err(|error| {
+            Error::Backend(format!("cannot reserve glTF binary buffer: {error}"))
+        })?;
+        Ok(Self {
+            binary,
+            ..Self::default()
+        })
+    }
+
+    fn begin_view(&self) -> usize {
+        debug_assert!(self.binary.len().is_multiple_of(4));
+        self.binary.len()
+    }
+
+    fn finish_view(&mut self, offset: usize, target: u32) -> usize {
+        self.views.push(json!({
+            "buffer": 0, "byteOffset": offset, "byteLength": self.binary.len() - offset, "target": target
+        }));
+        self.views.len() - 1
+    }
+
+    fn append_component(&mut self, value: f32, state: &ExportState<'_>) -> Result<()> {
+        state.check()?;
+        self.binary.extend_from_slice(&value.to_le_bytes());
+        Ok(())
+    }
+
+    fn append_index(&mut self, value: u32, state: &ExportState<'_>) -> Result<()> {
+        state.check()?;
+        self.binary.extend_from_slice(&value.to_le_bytes());
+        Ok(())
+    }
+
+    fn append_accessor(
+        &mut self,
+        view: usize,
+        component_type: u32,
+        count: usize,
+        kind: &str,
+        min: Option<Value>,
+        max: Option<Value>,
+    ) -> usize {
+        let mut accessor = json!({
+            "bufferView": view, "componentType": component_type,
+            "count": count, "type": kind
+        });
+        if let Some(min) = min {
+            accessor["min"] = min;
+        }
+        if let Some(max) = max {
+            accessor["max"] = max;
+        }
+        self.accessors.push(accessor);
+        self.accessors.len() - 1
+    }
+}
+
+fn gltf_binary_size(scene: &Scene) -> Result<usize> {
+    let mut size = 0_usize;
+    for object in &scene.objects {
+        let object_size = object
+            .mesh
+            .positions
+            .len()
+            .checked_mul(12)
+            .and_then(|bytes| bytes.checked_add(object.mesh.normals.len().checked_mul(12)?))
+            .and_then(|bytes| bytes.checked_add(object.mesh.uvs.len().checked_mul(8)?))
+            .and_then(|bytes| bytes.checked_add(object.mesh.triangles.len().checked_mul(12)?))
+            .ok_or_else(|| Error::InvalidRecipe("glTF binary size overflow".into()))?;
+        size = size
+            .checked_add(object_size)
+            .ok_or_else(|| Error::InvalidRecipe("glTF binary size overflow".into()))?;
+    }
+    Ok(size)
+}
+
+fn append_f32_vec3(
+    data: &mut GltfData,
+    values: &[[f64; 3]],
+    rotate_z_up: bool,
+    state: &ExportState<'_>,
+) -> Result<(usize, Vec<f32>, Vec<f32>)> {
+    let offset = data.begin_view();
+    let mut min = [f32::INFINITY; 3];
+    let mut max = [f32::NEG_INFINITY; 3];
+    for value in values {
+        let converted = if rotate_z_up {
+            [value[0], value[2], -value[1]]
+        } else {
+            [value[0], value[1], value[2]]
+        };
+        for axis in 0..3 {
+            let component = checked_f32(converted[axis], "glTF vector")?;
+            min[axis] = min[axis].min(component);
+            max[axis] = max[axis].max(component);
+            data.append_component(component, state)?;
+        }
+    }
+    let view = data.finish_view(offset, 34962);
+    Ok((view, min.to_vec(), max.to_vec()))
+}
+
+fn export_gltf(
+    scene: &Scene,
+    output_dir: &Path,
+    stem: &str,
+    binary_container: bool,
+    state: &mut ExportState<'_>,
+) -> Result<Vec<ProducedArtifact>> {
+    let binary_size = gltf_binary_size(scene)?;
+    state.charge(binary_size)?;
+    let mut data = GltfData::with_binary_capacity(binary_size)?;
+    for (object_index, object) in scene.objects.iter().enumerate() {
+        let mut attrs = serde_json::Map::new();
+        let (view, min, max) = append_f32_vec3(&mut data, &object.mesh.positions, true, state)?;
+        let position_accessor = data.append_accessor(
+            view,
+            5126,
+            object.mesh.positions.len(),
+            "VEC3",
+            Some(json!(min)),
+            Some(json!(max)),
+        );
+        attrs.insert("POSITION".into(), json!(position_accessor));
+        if !object.mesh.normals.is_empty() {
+            let (view, _, _) = append_f32_vec3(&mut data, &object.mesh.normals, true, state)?;
+            let accessor =
+                data.append_accessor(view, 5126, object.mesh.normals.len(), "VEC3", None, None);
+            attrs.insert("NORMAL".into(), json!(accessor));
+        }
+        if !object.mesh.uvs.is_empty() {
+            let offset = data.begin_view();
+            for uv in &object.mesh.uvs {
+                for component in uv {
+                    data.append_component(checked_f32(*component, "glTF UV")?, state)?;
+                }
+            }
+            let view = data.finish_view(offset, 34962);
+            let accessor =
+                data.append_accessor(view, 5126, object.mesh.uvs.len(), "VEC2", None, None);
+            attrs.insert("TEXCOORD_0".into(), json!(accessor));
+        }
+        let offset = data.begin_view();
+        for triangle in &object.mesh.triangles {
+            for &index in triangle {
+                data.append_index(index, state)?;
+            }
+        }
+        let view = data.finish_view(offset, 34963);
+        let index_accessor = data.append_accessor(
+            view,
+            5125,
+            object.mesh.triangles.len() * 3,
+            "SCALAR",
+            None,
+            None,
+        );
+
+        let material = material_for(scene, object_index);
+        let material_index = data.materials.len();
+        let base = material
+            .base_color
+            .map(|v| checked_f32(v, "material"))
+            .into_iter()
+            .collect::<Result<Vec<_>>>()?;
+        let mut gltf_material = json!({
+            "pbrMetallicRoughness": {
+                "baseColorFactor": base,
+                "metallicFactor": checked_f32(material.metallic, "metallic")?,
+                "roughnessFactor": checked_f32(material.roughness, "roughness")?
+            },
+            "name": object.name,
+            "doubleSided": false
+        });
+        if material.base_color[3] < 1.0 {
+            gltf_material["alphaMode"] = json!("BLEND");
+        }
+        data.materials.push(gltf_material);
+        let primitive = json!({
+            "attributes": attrs,
+            "indices": index_accessor,
+            "material": material_index,
+            "mode": 4
+        });
+        data.meshes
+            .push(json!({ "name": object.name, "primitives": [primitive] }));
+        data.nodes
+            .push(json!({ "name": object.name, "mesh": object_index }));
+    }
+    debug_assert_eq!(data.binary.len(), binary_size);
+
+    let buffer_name = format!("{stem}.bin");
+    let json_name = format!("{stem}.gltf");
+    let mut document = json!({
+        "asset": { "version": "2.0", "generator": "simforge_format" },
+        "scene": 0,
+        "scenes": [{ "nodes": (0..scene.objects.len()).collect::<Vec<_>>() }],
+        "nodes": data.nodes,
+        "meshes": data.meshes,
+        "materials": data.materials,
+        "buffers": [{ "byteLength": data.binary.len() }],
+        "bufferViews": data.views,
+        "accessors": data.accessors
+    });
+    if !binary_container {
+        document["buffers"][0]["uri"] = json!(buffer_name);
+    }
+    state.check()?;
+    let mut json_bytes = serde_json::to_vec(&document)?;
+    state.charge(json_bytes.len())?;
+    let mut artifacts = Vec::new();
+    if binary_container {
+        while !json_bytes.len().is_multiple_of(4) {
+            state.charge(1)?;
+            json_bytes.push(b' ');
+        }
+        let json_chunk_len = u32::try_from(json_bytes.len())
+            .map_err(|_| Error::InvalidRecipe("GLB JSON chunk exceeds u32".into()))?;
+        let binary_chunk_len = u32::try_from(data.binary.len())
+            .map_err(|_| Error::InvalidRecipe("GLB binary chunk exceeds u32".into()))?;
+        state.charge(28)?;
+        let total_length = 12_usize
+            .checked_add(8)
+            .and_then(|n| n.checked_add(json_bytes.len()))
+            .and_then(|n| n.checked_add(8))
+            .and_then(|n| n.checked_add(data.binary.len()))
+            .ok_or_else(|| Error::InvalidRecipe("GLB byte size overflow".into()))?;
+        let total_length = u32::try_from(total_length)
+            .map_err(|_| Error::InvalidRecipe("GLB exceeds 4 GiB".into()))?;
+        let name = format!("{stem}.glb");
+        let mut file = fs::File::create(output_dir.join(&name))?;
+        write_checked(&mut file, b"glTF", state)?;
+        write_checked(&mut file, &2_u32.to_le_bytes(), state)?;
+        write_checked(&mut file, &total_length.to_le_bytes(), state)?;
+        write_checked(&mut file, &json_chunk_len.to_le_bytes(), state)?;
+        write_checked(&mut file, &GLB_JSON_CHUNK.to_le_bytes(), state)?;
+        write_checked(&mut file, &json_bytes, state)?;
+        write_checked(&mut file, &binary_chunk_len.to_le_bytes(), state)?;
+        write_checked(&mut file, &GLB_BIN_CHUNK.to_le_bytes(), state)?;
+        write_checked(&mut file, &data.binary, state)?;
+        file.sync_all()?;
+        artifacts.push(artifact(name, OutputFormat::Glb));
+    } else {
+        let mut bin = fs::File::create(output_dir.join(&buffer_name))?;
+        write_checked(&mut bin, &data.binary, state)?;
+        bin.sync_all()?;
+        let mut json_file = fs::File::create(output_dir.join(&json_name))?;
+        write_checked(&mut json_file, &json_bytes, state)?;
+        json_file.sync_all()?;
+        artifacts.push(artifact(json_name, OutputFormat::Gltf));
+        artifacts.push(artifact(buffer_name, OutputFormat::Gltf));
+    }
+    Ok(artifacts)
+}
+
+fn write_checked(file: &mut fs::File, bytes: &[u8], state: &ExportState<'_>) -> Result<()> {
+    for chunk in bytes.chunks(WRITE_CHUNK_BYTES) {
+        state.check()?;
+        file.write_all(chunk)?;
+    }
+    Ok(())
+}
+
+/// Write SDF 1.9 metadata for a mesh file already present under `output_dir`.
+/// `mesh_uri` must be a safe relative path such as `meshes/model.glb`.
+/// The byte limit covers the two XML files written by this helper; callers
+/// include already-authored mesh bytes in their remaining artifact budget.
+pub fn write_sdf_metadata(
+    output_dir: &Path,
+    model_name: &str,
+    mesh_uri: &str,
+    options: &ExportOptions,
+) -> Result<Vec<ProducedArtifact>> {
+    let mut state = ExportState {
+        options,
+        encoded_bytes: 0,
+    };
+    state.check()?;
+    validate_stem(model_name)?;
+    validate_mesh_uri(output_dir, mesh_uri, &state)?;
+    write_sdf_metadata_with_state(output_dir, model_name, mesh_uri, &mut state)
+}
+
+fn validate_mesh_uri(output_dir: &Path, mesh_uri: &str, state: &ExportState<'_>) -> Result<()> {
+    if mesh_uri.is_empty() || mesh_uri.starts_with('/') || mesh_uri.ends_with('/') {
+        return Err(Error::InvalidRecipe(
+            "SDF mesh URI must be a nonempty relative path".into(),
+        ));
+    }
+    let mut path = output_dir.to_path_buf();
+    let mut components = mesh_uri.split('/').peekable();
+    while let Some(component) = components.next() {
+        state.check()?;
+        validate_stem(component)?;
+        path.push(component);
+        let metadata = fs::symlink_metadata(&path)?;
+        if metadata.file_type().is_symlink() {
+            return Err(Error::InvalidRecipe(
+                "SDF mesh URI must not traverse symlinks".into(),
+            ));
+        }
+        let is_last = components.peek().is_none();
+        if (is_last && !metadata.file_type().is_file())
+            || (!is_last && !metadata.file_type().is_dir())
+        {
+            return Err(Error::InvalidRecipe(
+                "SDF mesh URI must reference a regular file".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn write_xml_escaped(writer: &mut BudgetWriter<'_, '_>, value: &str) -> Result<()> {
+    for character in value.chars() {
+        match character {
+            '&' => writer.emit(format_args!("&amp;"))?,
+            '<' => writer.emit(format_args!("&lt;"))?,
+            '>' => writer.emit(format_args!("&gt;"))?,
+            '"' => writer.emit(format_args!("&quot;"))?,
+            '\'' => writer.emit(format_args!("&apos;"))?,
+            character => writer.emit(format_args!("{character}"))?,
+        }
+    }
+    Ok(())
+}
+
+fn write_sdf_metadata_with_state(
+    output_dir: &Path,
+    model_name: &str,
+    mesh_uri: &str,
+    state: &mut ExportState<'_>,
+) -> Result<Vec<ProducedArtifact>> {
+    let mut sdf = BudgetWriter::create(&output_dir.join("model.sdf"), state)?;
+    sdf.emit(format_args!(
+        "<?xml version=\"1.0\"?>\n<sdf version=\"1.9\"><model name=\""
+    ))?;
+    write_xml_escaped(&mut sdf, model_name)?;
+    sdf.emit(format_args!("\">\n    <link name=\""))?;
+    write_xml_escaped(&mut sdf, model_name)?;
+    sdf.emit(format_args!(
+        "\"><visual name=\"visual\"><geometry><mesh><uri>"
+    ))?;
+    write_xml_escaped(&mut sdf, mesh_uri)?;
+    sdf.emit(format_args!(
+        "</uri></mesh></geometry></visual><collision name=\"collision\"><geometry><mesh><uri>"
+    ))?;
+    write_xml_escaped(&mut sdf, mesh_uri)?;
+    sdf.emit(format_args!(
+        "</uri></mesh></geometry></collision></link>\n    <static>true</static>\n</model></sdf>\n"
+    ))?;
+    sdf.finish()?;
+
+    let mut config = BudgetWriter::create(&output_dir.join("model.config"), state)?;
+    config.emit(format_args!("<?xml version=\"1.0\"?>\n<model><name>"))?;
+    write_xml_escaped(&mut config, model_name)?;
+    config.emit(format_args!("</name><version>1.0</version><sdf version=\"1.9\">model.sdf</sdf><author><name>SimForge</name></author><description>Generated SimForge model</description></model>\n"))?;
+    config.finish()?;
+    Ok(vec![
+        artifact("model.sdf", OutputFormat::Sdf),
+        artifact("model.config", OutputFormat::Sdf),
+    ])
+}
+
+fn export_sdf(
+    scene: &Scene,
+    output_dir: &Path,
+    stem: &str,
+    state: &mut ExportState<'_>,
+) -> Result<Vec<ProducedArtifact>> {
+    let mesh_dir = output_dir.join("meshes");
+    fs::create_dir_all(&mesh_dir)?;
+    export_gltf(scene, &mesh_dir, "model", true, state)?;
+    let mut artifacts = write_sdf_metadata_with_state(output_dir, stem, "meshes/model.glb", state)?;
+    artifacts.push(artifact("meshes/model.glb", OutputFormat::Sdf));
+    Ok(artifacts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use simforge_core::Mesh;
+    use std::{
+        fs,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        thread,
+        time::Duration,
+    };
+
+    fn sample_scene() -> Scene {
+        Scene {
+            objects: vec![simforge_core::MeshObject {
+                name: "triangle & <part>".into(),
+                mesh: Mesh {
+                    positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                    triangles: vec![[0, 1, 2]],
+                    normals: vec![[0.0, 0.0, 1.0]; 3],
+                    uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+                },
+                material: Some(Material {
+                    base_color: [0.2, 0.4, 0.6, 0.5],
+                    metallic: 0.25,
+                    roughness: 0.75,
+                }),
+            }],
+        }
+    }
+
+    fn temp() -> tempfile::TempDir {
+        tempfile::tempdir().unwrap()
+    }
+
+    #[test]
+    fn obj_writes_mesh_and_material_sidecar() {
+        let dir = temp();
+        let artifacts =
+            export_scene(&sample_scene(), OutputFormat::Obj, dir.path(), "part").unwrap();
+        assert_eq!(artifacts.len(), 2);
+        let obj = fs::read_to_string(dir.path().join("part.obj")).unwrap();
+        let mtl = fs::read_to_string(dir.path().join("part.mtl")).unwrap();
+        assert!(obj.contains("f 1/1/1 2/2/2 3/3/3"));
+        assert!(obj.contains("vt 1 0\n"));
+        assert!(obj.contains("mtllib part.mtl"));
+        assert!(mtl.contains("Kd 0.2 0.4 0.6"));
+        assert!(mtl.contains("d 0.5"));
+    }
+
+    #[test]
+    fn binary_stl_uses_little_endian_count_and_winding_normal() {
+        let dir = temp();
+        export_scene(&sample_scene(), OutputFormat::Stl, dir.path(), "part").unwrap();
+        let bytes = fs::read(dir.path().join("part.stl")).unwrap();
+        assert_eq!(bytes.len(), 134);
+        assert_eq!(u32::from_le_bytes(bytes[80..84].try_into().unwrap()), 1);
+        assert_eq!(f32::from_le_bytes(bytes[84..88].try_into().unwrap()), 0.0);
+        assert_eq!(f32::from_le_bytes(bytes[88..92].try_into().unwrap()), 0.0);
+        assert_eq!(f32::from_le_bytes(bytes[92..96].try_into().unwrap()), 1.0);
+    }
+
+    #[test]
+    fn ply_ascii_contains_exact_vertices_and_faces() {
+        let dir = temp();
+        export_scene(&sample_scene(), OutputFormat::Ply, dir.path(), "part").unwrap();
+        let ply = fs::read_to_string(dir.path().join("part.ply")).unwrap();
+        assert!(ply.contains("element vertex 3\n"));
+        assert!(ply.contains("0 1 0\n3 0 1 2\n"));
+    }
+
+    #[test]
+    fn obj_and_ply_preserve_subnanometer_coordinates() {
+        let dir = temp();
+        let mut scene = sample_scene();
+        scene.objects[0].mesh.positions = vec![[0.0; 3], [1e-12, 0.0, 0.0], [0.0, 1e-12, 0.0]];
+        export_scene(&scene, OutputFormat::Obj, dir.path(), "tiny").unwrap();
+        export_scene(&scene, OutputFormat::Ply, dir.path(), "tiny").unwrap();
+        let obj = fs::read_to_string(dir.path().join("tiny.obj")).unwrap();
+        let obj_point = obj
+            .lines()
+            .find(|line| line.starts_with("v 0.000000000001 "))
+            .unwrap();
+        let parsed_obj = obj_point
+            .split_whitespace()
+            .skip(1)
+            .map(|v| v.parse::<f64>().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(parsed_obj, vec![1e-12, 0.0, 0.0]);
+        let ply = fs::read_to_string(dir.path().join("tiny.ply")).unwrap();
+        let point = ply
+            .lines()
+            .skip_while(|line| *line != "end_header")
+            .nth(2)
+            .unwrap();
+        let parsed_ply = point
+            .split_whitespace()
+            .map(|v| v.parse::<f64>().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(parsed_ply, vec![1e-12, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn glb_has_v2_chunks_materials_and_up_axis_conversion() {
+        let dir = temp();
+        export_scene(&sample_scene(), OutputFormat::Glb, dir.path(), "part").unwrap();
+        let bytes = fs::read(dir.path().join("part.glb")).unwrap();
+        assert_eq!(&bytes[..4], b"glTF");
+        assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 2);
+        assert_eq!(
+            u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize,
+            bytes.len()
+        );
+        let json_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        assert_eq!(
+            u32::from_le_bytes(bytes[16..20].try_into().unwrap()),
+            GLB_JSON_CHUNK
+        );
+        let json_doc: Value = serde_json::from_slice(&bytes[20..20 + json_len]).unwrap();
+        assert_eq!(json_doc["asset"]["version"], "2.0");
+        assert_eq!(
+            json_doc["materials"][0]["pbrMetallicRoughness"]["metallicFactor"],
+            0.25
+        );
+        assert_eq!(
+            json_doc["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"][3],
+            0.5
+        );
+        let accessor = json_doc["accessors"][0].as_object().unwrap();
+        assert_eq!(accessor["min"][1], 0.0);
+        assert_eq!(accessor["max"][1], 0.0);
+        let bin_start = 20 + json_len + 8;
+        let first_pos = &bytes[bin_start..bin_start + 12];
+        assert_eq!(f32::from_le_bytes(first_pos[..4].try_into().unwrap()), 0.0);
+        assert_eq!(f32::from_le_bytes(first_pos[4..8].try_into().unwrap()), 0.0);
+        assert_eq!(
+            f32::from_le_bytes(first_pos[8..12].try_into().unwrap()),
+            0.0
+        );
+        let third_pos = &bytes[bin_start + 24..bin_start + 36];
+        assert_eq!(f32::from_le_bytes(third_pos[4..8].try_into().unwrap()), 0.0);
+        assert_eq!(
+            f32::from_le_bytes(third_pos[8..12].try_into().unwrap()),
+            -1.0
+        );
+        let parsed = gltf::Gltf::from_slice(&bytes).unwrap();
+        assert_eq!(parsed.document.meshes().count(), 1);
+        assert_eq!(parsed.document.materials().count(), 1);
+    }
+
+    #[test]
+    fn gltf_has_relative_buffer_and_reports_both_artifacts() {
+        let dir = temp();
+        let artifacts =
+            export_scene(&sample_scene(), OutputFormat::Gltf, dir.path(), "part").unwrap();
+        assert_eq!(artifacts.len(), 2);
+        let json_doc: Value =
+            serde_json::from_slice(&fs::read(dir.path().join("part.gltf")).unwrap()).unwrap();
+        assert_eq!(json_doc["buffers"][0]["uri"], "part.bin");
+        assert_eq!(json_doc["bufferViews"][0]["byteOffset"], 0);
+        assert_eq!(json_doc["bufferViews"][0]["byteLength"], 36);
+        assert!(dir.path().join("part.bin").is_file());
+        let parsed =
+            gltf::Gltf::from_slice(&fs::read(dir.path().join("part.gltf")).unwrap()).unwrap();
+        assert_eq!(parsed.document.meshes().count(), 1);
+        assert_eq!(parsed.document.buffers().count(), 1);
+    }
+
+    #[test]
+    fn sdf_bundle_has_xml_escaped_names_and_existing_relative_mesh_reference() {
+        let dir = temp();
+        let artifacts =
+            export_scene(&sample_scene(), OutputFormat::Sdf, dir.path(), "part&one").unwrap();
+        assert_eq!(artifacts.len(), 3);
+        let sdf = fs::read_to_string(dir.path().join("model.sdf")).unwrap();
+        let config = fs::read_to_string(dir.path().join("model.config")).unwrap();
+        assert!(sdf.contains("version=\"1.9\""));
+        assert!(sdf.contains("<model name=\"part&amp;one\">"));
+        assert!(sdf.contains("<uri>meshes/model.glb</uri>"));
+        assert!(config.contains("<sdf version=\"1.9\">model.sdf</sdf>"));
+        assert!(dir.path().join("meshes/model.glb").is_file());
+    }
+
+    #[test]
+    fn standalone_sdf_metadata_requires_confined_mesh_and_lists_only_written_files() {
+        let dir = temp();
+        fs::create_dir(dir.path().join("meshes")).unwrap();
+        fs::write(dir.path().join("meshes/mesh&asset.glb"), b"glb").unwrap();
+        let artifacts = write_sdf_metadata(
+            dir.path(),
+            "model&name",
+            "meshes/mesh&asset.glb",
+            &ExportOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(artifacts.len(), 2);
+        assert!(
+            artifacts
+                .iter()
+                .all(|item| item.path != Path::new("meshes/mesh&asset.glb"))
+        );
+        let sdf = fs::read_to_string(dir.path().join("model.sdf")).unwrap();
+        assert!(sdf.contains("<model name=\"model&amp;name\">"));
+        assert!(sdf.contains("<uri>meshes/mesh&amp;asset.glb</uri>"));
+        assert!(
+            write_sdf_metadata(
+                dir.path(),
+                "model",
+                "../outside.glb",
+                &ExportOptions::default(),
+            )
+            .is_err()
+        );
+        assert!(
+            write_sdf_metadata(
+                dir.path(),
+                "model",
+                "meshes/missing.glb",
+                &ExportOptions::default(),
+            )
+            .is_err()
+        );
+        #[cfg(unix)]
+        {
+            let outside = temp();
+            fs::write(outside.path().join("target.glb"), b"glb").unwrap();
+            std::os::unix::fs::symlink(
+                outside.path().join("target.glb"),
+                dir.path().join("meshes/linked.glb"),
+            )
+            .unwrap();
+            assert!(
+                write_sdf_metadata(
+                    dir.path(),
+                    "model",
+                    "meshes/linked.glb",
+                    &ExportOptions::default(),
+                )
+                .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_unsafe_stems_empty_meshes_and_f32_overflow() {
+        let dir = temp();
+        assert!(export_scene(&sample_scene(), OutputFormat::Glb, dir.path(), "../escape").is_err());
+        let mut empty = sample_scene();
+        empty.objects[0].mesh.triangles.clear();
+        assert!(export_scene(&empty, OutputFormat::Obj, dir.path(), "empty").is_err());
+        let mut overflow = sample_scene();
+        overflow.objects[0].mesh.positions[1][0] = f64::MAX;
+        assert!(export_scene(&overflow, OutputFormat::Glb, dir.path(), "overflow").is_err());
+        let mut underflow = sample_scene();
+        underflow.objects[0].mesh.positions[1][0] = 1e-100;
+        assert!(export_scene(&underflow, OutputFormat::Glb, dir.path(), "underflow").is_err());
+        assert!(
+            export_scene(
+                &sample_scene(),
+                OutputFormat::Blend,
+                dir.path(),
+                "unsupported"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn byte_limit_rejects_before_geometry_buffer_allocation_and_bounds_sidecars() {
+        let dir = temp();
+        let options = ExportOptions {
+            max_bytes: 64,
+            cancellation: CancellationToken::new(),
+        };
+        assert!(
+            export_scene_with_options(
+                &sample_scene(),
+                OutputFormat::Glb,
+                dir.path(),
+                "too_large",
+                &options
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        let baseline = temp();
+        export_scene(
+            &sample_scene(),
+            OutputFormat::Sdf,
+            baseline.path(),
+            "bounded",
+        )
+        .unwrap();
+        fn total_bytes(path: &Path) -> u64 {
+            fs::read_dir(path)
+                .unwrap()
+                .map(|entry| {
+                    let path = entry.unwrap().path();
+                    if path.is_dir() {
+                        total_bytes(&path)
+                    } else {
+                        fs::metadata(path).unwrap().len()
+                    }
+                })
+                .sum()
+        }
+        let limit = total_bytes(baseline.path()) - 1;
+        let constrained = temp();
+        let options = ExportOptions {
+            max_bytes: limit,
+            cancellation: CancellationToken::new(),
+        };
+        assert!(
+            export_scene_with_options(
+                &sample_scene(),
+                OutputFormat::Sdf,
+                constrained.path(),
+                "bounded",
+                &options
+            )
+            .is_err()
+        );
+        assert!(total_bytes(constrained.path()) <= limit);
+    }
+
+    #[test]
+    fn cancellation_is_checked_before_and_during_file_encoding() {
+        let dir = temp();
+        let pre_cancelled = CancellationToken::new();
+        pre_cancelled.cancel();
+        let options = ExportOptions {
+            max_bytes: 1024,
+            cancellation: pre_cancelled,
+        };
+        assert!(matches!(
+            export_scene_with_options(
+                &sample_scene(),
+                OutputFormat::Obj,
+                dir.path(),
+                "before",
+                &options
+            ),
+            Err(Error::Cancelled)
+        ));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        let token = CancellationToken::new();
+        let finished = Arc::new(AtomicBool::new(false));
+        let watcher_finished = Arc::clone(&finished);
+        let watcher_token = token.clone();
+        let target = dir.path().join("during.obj");
+        let watcher = thread::spawn(move || {
+            while !watcher_finished.load(Ordering::Acquire) {
+                if fs::metadata(&target).is_ok_and(|metadata| metadata.len() >= 8192) {
+                    watcher_token.cancel();
+                    return;
+                }
+                thread::sleep(Duration::from_millis(1));
+            }
+        });
+        let mut scene = sample_scene();
+        scene.objects[0].mesh.triangles = vec![[0, 1, 2]; 250_000];
+        let options = ExportOptions {
+            max_bytes: 32 * 1024 * 1024,
+            cancellation: token.clone(),
+        };
+        let result =
+            export_scene_with_options(&scene, OutputFormat::Obj, dir.path(), "during", &options);
+        finished.store(true, Ordering::Release);
+        watcher.join().unwrap();
+        assert!(matches!(result, Err(Error::Cancelled)));
+        let size = fs::metadata(dir.path().join("during.obj")).unwrap().len();
+        assert!((8192..options.max_bytes).contains(&size));
+    }
+}

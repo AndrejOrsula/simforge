@@ -1,10 +1,27 @@
-from .simforge import *
+"""Thin Python API for portable SimForge recipes and native generation."""
 
-# Directly expose contents of the shared module
-__doc__ = simforge.__doc__
-if hasattr(simforge, "__all__"):
-    __all__ = simforge.__all__
+from ._simforge import (
+    BackendError,
+    CacheError,
+    CancelledError,
+    InvalidRecipeError,
+    SimForgeError,
+    UnsupportedError,
+    capabilities,
+    evaluate_graph,
+    generate,
+    validate_recipe,
+)
 
-# Hide the shared module from the module namespace for end users
-__simforge_sys__ = simforge
-del simforge
+__all__ = [
+    "BackendError",
+    "CacheError",
+    "CancelledError",
+    "InvalidRecipeError",
+    "SimForgeError",
+    "UnsupportedError",
+    "capabilities",
+    "evaluate_graph",
+    "generate",
+    "validate_recipe",
+]
