@@ -1,4 +1,6 @@
 import json
+import sys
+import threading
 
 import pytest
 
@@ -92,3 +94,45 @@ def test_capabilities_and_graph_evaluation():
     mesh = simforge.evaluate_graph(graph, seed=5)
     assert len(mesh["positions"]) == 8
     assert len(mesh["triangles"]) == 12
+
+
+def test_evaluate_graph_allows_python_thread_progress():
+    graph = {
+        "schema_version": 1,
+        "nodes": {
+            "grid": {
+                "op": "Grid",
+                "size": [1, 1],
+                "subdivisions": [320, 320],
+            }
+        },
+        "output": "grid",
+    }
+    ready = threading.Event()
+    start = threading.Event()
+    progressed = threading.Event()
+
+    def heartbeat():
+        ready.set()
+        start.wait()
+        progressed.set()
+
+    worker = threading.Thread(target=heartbeat)
+    worker.start()
+    previous_interval = sys.getswitchinterval()
+    try:
+        assert ready.wait(timeout=2)
+        sys.setswitchinterval(10.0)
+        start.set()
+        assert not progressed.is_set()
+        mesh = simforge.evaluate_graph(graph, seed=5)
+
+        # Check before any wait/yield can let a GIL-holding implementation pass.
+        assert progressed.is_set()
+        assert len(mesh["positions"]) == 321 * 321
+        assert len(mesh["triangles"]) == 2 * 320 * 320
+    finally:
+        start.set()
+        sys.setswitchinterval(previous_interval)
+        worker.join(timeout=2)
+        assert not worker.is_alive()

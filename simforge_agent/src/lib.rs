@@ -36,6 +36,14 @@ pub struct Proposal {
 }
 
 /// Trust and resource bounds applied before a proposal can be accepted.
+///
+/// The defaults accept only the `native` generator, deny imports, and allow no
+/// extensions. Callers choose the generator and extension allowlists; accepting
+/// an extension grants the selected generator/backend authority to interpret
+/// it. In particular, an approved Blender resource extension is not confined
+/// by `allowed_import_roots`. These checks validate a proposal and its declared
+/// policy bounds; they do not sandbox trusted generator code or freeze input
+/// files after validation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProposalPolicy {
@@ -64,10 +72,16 @@ impl Default for ProposalPolicy {
 }
 
 impl Proposal {
-    /// Parse an untrusted proposal and store imports as checked canonical paths.
+    /// Parse an untrusted proposal, validate it against `policy`, and store
+    /// permitted imports as checked canonical paths.
     ///
-    /// A later change to the source symlink cannot redirect a successfully parsed
-    /// proposal to another path.
+    /// Parsing rejects oversized or malformed JSON, unsupported schema
+    /// versions, disallowed generators or extensions, invalid recipes,
+    /// disallowed imports, and invalid or oversized provenance. An import must
+    /// resolve to an existing file under a configured import root. It is stored
+    /// by its canonical path, so later retargeting of the source symlink cannot
+    /// redirect this parsed proposal. This does not snapshot the file contents;
+    /// they may still change after parsing.
     pub fn parse_json(bytes: &[u8], policy: &ProposalPolicy) -> Result<Self, ProposalError> {
         if bytes.len() > policy.max_json_bytes {
             return Err(ProposalError::JsonTooLarge {
@@ -88,7 +102,9 @@ impl Proposal {
 
     /// Apply policy to the proposal's current paths without changing the proposal.
     ///
-    /// This is a read-only point-in-time check. [`Self::parse_json`] stores
+    /// This is a read-only, point-in-time check: permitted imports are resolved
+    /// and checked, but their paths are not rewritten. The filesystem, including
+    /// import contents, may change after validation. [`Self::parse_json`] stores
     /// permitted imports as canonical paths so later source-symlink changes do
     /// not redirect an already parsed proposal.
     pub fn validate(&self, policy: &ProposalPolicy) -> Result<(), ProposalError> {
@@ -273,7 +289,14 @@ pub struct Evaluation<O> {
     pub terminated: bool,
 }
 
-/// Caller-owned graph evaluator. `seed` is stable for a given episode step.
+/// Caller-owned graph evaluator used by a [`GraphEnvironment`].
+///
+/// The environment owns one mutable evaluator instance and reuses it for every
+/// reset and step. A step evaluates the candidate graph before committing the
+/// environment's graph, step count, or status. An evaluator error or non-finite
+/// reward therefore leaves those environment fields unchanged, but cannot undo
+/// evaluator state changes or external side effects. Panics are not caught and
+/// have no rollback guarantee. The seed is stable for a given episode step.
 pub trait GraphEvaluator {
     type Observation;
     type Error;
@@ -286,6 +309,10 @@ pub trait GraphEvaluator {
 }
 
 /// Distinguishes natural completion from a step-budget cutoff.
+///
+/// `Terminated` is reported when the evaluator marks an evaluation as naturally
+/// complete. `Truncated` is reported when a successful step reaches the
+/// environment's step limit without natural termination.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EpisodeStatus {
@@ -294,7 +321,7 @@ pub enum EpisodeStatus {
     Truncated,
 }
 
-/// Observation and reward returned by reset or step.
+/// Observation and finite reward returned by a successful reset or step.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StepOutcome<O> {
     pub observation: O,
@@ -303,7 +330,19 @@ pub struct StepOutcome<O> {
     pub step: usize,
 }
 
-/// A deterministic, bounded graph-edit episode with transactional actions.
+/// A bounded graph-edit episode that commits environment state after evaluation.
+///
+/// Construction validates the initial graph and requires a nonzero step limit.
+/// Each step applies the whole edit batch to a candidate graph, checks graph
+/// limits and the per-action edit limit, and evaluates that candidate before
+/// updating the graph, step count, or status. Validation failures, evaluator
+/// errors, and non-finite rewards leave those fields unchanged. The evaluator
+/// itself may have changed state or caused external effects before an error;
+/// panics are not caught. A finished episode rejects further steps. Reset
+/// evaluates the original graph before restoring episode state, so a failed
+/// evaluation leaves the current environment state in place; a successful
+/// reset may itself report `Terminated`. Reset and step reuse the same evaluator
+/// instance.
 pub struct GraphEnvironment<E: GraphEvaluator> {
     initial_graph: Graph,
     graph: Graph,
@@ -317,6 +356,9 @@ pub struct GraphEnvironment<E: GraphEvaluator> {
 }
 
 impl<E: GraphEvaluator> GraphEnvironment<E> {
+    /// Create an episode after validating its initial graph and step limit.
+    ///
+    /// `max_edits_per_step` may be zero, which permits only empty actions.
     pub fn new(
         graph: Graph,
         seed: Seed,
@@ -354,7 +396,10 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
         self.step
     }
 
-    /// Reset to the original graph. State changes only after reset evaluation succeeds.
+    /// Evaluate the original graph, then reset graph, step count, and status.
+    ///
+    /// Evaluation errors and non-finite rewards leave environment state
+    /// unchanged. Effects inside the evaluator cannot be rolled back.
     pub fn reset(&mut self) -> Result<StepOutcome<E::Observation>, EnvironmentError<E::Error>> {
         let seed = self.seed.derive("simforge_agent.reset", 0);
         let evaluation = self
@@ -379,6 +424,12 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
     }
 
     /// Validate and evaluate a candidate before committing graph or step state.
+    ///
+    /// Returns an error if the episode has finished, the edit batch exceeds its
+    /// limit, graph validation fails, the step counter overflows, evaluation
+    /// fails, or the evaluator returns a non-finite reward. On these errors the
+    /// graph, step count, and status remain unchanged. Evaluator mutations and
+    /// external side effects are outside that rollback guarantee.
     pub fn step(
         &mut self,
         action: &GraphAction,

@@ -228,7 +228,12 @@ fn read_recipe(path: &Path) -> Result<AssetRecipe, Box<dyn Error>> {
 }
 
 fn read_bounded(path: &Path) -> Result<Vec<u8>, Box<dyn Error>> {
-    let file = File::open(path)?;
+    let file = File::open(path).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("failed to open input {}: {error}", path.display()),
+        )
+    })?;
     if file.metadata()?.len() > MAX_RECIPE_BYTES {
         return Err(format!("input exceeds {MAX_RECIPE_BYTES} byte limit").into());
     }

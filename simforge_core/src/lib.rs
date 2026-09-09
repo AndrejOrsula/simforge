@@ -1,4 +1,9 @@
 //! Portable contracts shared by SimForge generators and orchestration crates.
+//!
+//! Recipes and generated data are validated against [`GenerationLimits`]. A
+//! [`Generator`] declares its formats and version through [`GeneratorDescriptor`]
+//! and receives a [`GenerationRequest`] for each variant. The engine uses the
+//! descriptor and declared input files when identifying cached output.
 
 use std::{
     collections::BTreeMap,
@@ -237,6 +242,17 @@ pub struct AssetRecipe {
 impl AssetRecipe {
     pub const SCHEMA_VERSION: u32 = 1;
 
+    /// Create a schema-version 1 recipe containing one native cube graph.
+    ///
+    /// This constructs a recipe; call [`validate`](Self::validate) before
+    /// passing externally supplied parameters to a generator.
+    ///
+    /// ```
+    /// use simforge_core::{AssetRecipe, GenerationLimits};
+    ///
+    /// let recipe = AssetRecipe::cube("box", [1.0, 2.0, 3.0]);
+    /// recipe.validate(&GenerationLimits::default()).unwrap();
+    /// ```
     pub fn cube(name: impl Into<String>, size: [f64; 3]) -> Self {
         let name = name.into();
         let mut nodes = BTreeMap::new();
@@ -264,6 +280,10 @@ impl AssetRecipe {
         }
     }
 
+    /// Validate the recipe and its declared graph or mesh geometry under `limits`.
+    ///
+    /// Import paths are checked for non-emptiness here. The engine resolves and
+    /// reads declared files when generating.
     pub fn validate(&self, limits: &GenerationLimits) -> Result<()> {
         if self.schema_version != Self::SCHEMA_VERSION {
             return Err(Error::InvalidRecipe(format!(
@@ -374,7 +394,11 @@ impl AssetRecipe {
         Ok(())
     }
 
-    /// Versioned canonical JSON digest; BTreeMap fields provide stable key ordering.
+    /// Return a versioned digest of this recipe's serialized JSON.
+    ///
+    /// The digest uses the recipe schema version and stable map key ordering.
+    /// It does not include generator implementation files or imported file
+    /// contents; the engine adds its own declared-input identity to cache keys.
     pub fn canonical_hash(&self) -> Result<String> {
         let bytes = serde_json::to_vec(self)?;
         Ok(versioned_hash(
@@ -410,6 +434,7 @@ fn versioned_hash(domain: &[u8], version: u32, bytes: &[u8]) -> String {
 pub struct Seed(pub u64);
 
 impl Seed {
+    /// Derive a deterministic seed from this seed, a domain string, and an index.
     pub fn derive(self, domain: &str, index: u64) -> Self {
         let mut hasher = blake3::Hasher::new();
         hasher.update(b"simforge.seed\0v1\0");
@@ -422,12 +447,13 @@ impl Seed {
         Self(u64::from_le_bytes(bytes))
     }
 
-    /// Uniform deterministic sample in [0, 1), with 53 bits of precision.
+    /// Return a deterministic sample in `[0, 1)` with 53 bits of precision.
     pub fn unit_f64(self, domain: &str, index: u64) -> f64 {
         let derived = self.derive(domain, index);
         ((derived.0 >> 11) as f64) * (1.0 / ((1_u64 << 53) as f64))
     }
 
+    /// Add a variant offset, returning [`Error::InvalidRecipe`] on overflow.
     pub fn checked_add(self, offset: u64) -> Result<Self> {
         self.0
             .checked_add(offset)
@@ -514,6 +540,11 @@ impl Scene {
     }
 }
 
+/// Per-generation bounds applied by recipe validation and the engine.
+///
+/// The defaults cap graph size, geometry counts, artifacts, declared input bytes,
+/// and batch variants. These checks bound accepted inputs and outputs; they are
+/// not operating-system memory or disk quotas for backend work.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GenerationLimits {
@@ -550,15 +581,19 @@ impl Default for GenerationLimits {
 pub struct CancellationToken(Arc<AtomicBool>);
 
 impl CancellationToken {
+    /// Create a token that is not cancelled.
     pub fn new() -> Self {
         Self::default()
     }
+    /// Mark this shared token as cancelled. Cancellation is cooperative.
     pub fn cancel(&self) {
         self.0.store(true, Ordering::Release);
     }
+    /// Return whether cancellation has been requested.
     pub fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::Acquire)
     }
+    /// Return [`Error::Cancelled`] if cancellation has been requested.
     pub fn check(&self) -> Result<()> {
         if self.is_cancelled() {
             Err(Error::Cancelled)
@@ -571,10 +606,18 @@ impl CancellationToken {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExecutionModel {
+    /// The generator runs in the caller's process.
     InProcess,
+    /// The descriptor identifies an isolated-process execution model.
+    ///
+    /// This value alone does not create or manage a process.
     IsolatedProcess,
 }
 
+/// Stable identity and advertised capabilities of a generator.
+///
+/// Change `version` when output behavior changes. `formats` lists encodings the
+/// generator accepts; it does not certify compatibility with every consumer.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GeneratorDescriptor {
@@ -584,6 +627,7 @@ pub struct GeneratorDescriptor {
     pub execution: ExecutionModel,
 }
 
+/// A requested file and its declared output format, relative to the staging directory.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProducedArtifact {
@@ -591,32 +635,60 @@ pub struct ProducedArtifact {
     pub format: OutputFormat,
 }
 
+/// Result returned by a generator after writing artifacts to its staging directory.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GenerationOutput {
+    /// Files produced inside the request's staging directory.
     pub artifacts: Vec<ProducedArtifact>,
+    /// Backend-reported geometry counts and optional bounds.
     pub metrics: GeometryStats,
+    /// String metadata copied into the published manifest.
     pub metadata: BTreeMap<String, String>,
 }
 
+/// Borrowed inputs for one generator invocation.
+///
+/// The engine owns the request data and staging directory for the duration of
+/// [`Generator::generate`]. A backend should check `cancellation` during long
+/// work; the engine also checks it between its own stages.
 pub struct GenerationRequest<'a> {
+    /// Validated recipe for this variant.
     pub recipe: &'a AssetRecipe,
+    /// Fresh engine-owned directory in which to write artifacts.
     pub output_dir: &'a Path,
+    /// Requested output formats, sorted by the engine.
     pub formats: &'a [OutputFormat],
+    /// Seed for this variant.
     pub seed: Seed,
+    /// Limits applied to this generation.
     pub limits: &'a GenerationLimits,
+    /// Shared cooperative cancellation signal.
     pub cancellation: &'a CancellationToken,
 }
 
 pub trait Generator {
+    /// Return this generator's current identity and advertised formats.
+    ///
+    /// The engine normalizes duplicate format entries during registration and
+    /// generation. The descriptor ID must match the recipe's `generator` field.
     fn descriptor(&self) -> GeneratorDescriptor;
+
+    /// Generate one variant into the supplied fresh staging directory.
+    ///
+    /// Return every produced artifact as a relative path and declared format.
+    /// The engine checks paths, requested formats, file sizes, metrics, and
+    /// cancellation before publishing the result. Errors are propagated and
+    /// the staging directory is discarded.
     fn generate(&self, request: &GenerationRequest<'_>) -> Result<GenerationOutput>;
 
     /// List every file that may affect this recipe's output.
     ///
     /// The default includes direct geometry imports. Backends that read sidecars,
     /// compound formats, or extension-referenced files must override this method
-    /// and return the complete transitive dependency closure.
+    /// and return the complete transitive dependency closure. Paths are resolved
+    /// from the process working directory by the engine and must identify regular
+    /// files. Omitted dependencies are absent from cache identity.
     fn input_files(&self, recipe: &AssetRecipe) -> Result<Vec<PathBuf>> {
         Ok(recipe
             .objects
@@ -654,6 +726,12 @@ pub struct Artifact {
     pub blake3: String,
 }
 
+/// Versioned record describing one published generation variant.
+///
+/// `key` is derived by the engine from the recipe, normalized generator
+/// descriptor, variant seed, requested formats, limits, and declared input
+/// paths and contents. The manifest also records artifact sizes and BLAKE3
+/// digests, which are checked when a cache entry is reused.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssetManifest {
@@ -667,7 +745,11 @@ pub struct AssetManifest {
     pub metadata: BTreeMap<String, String>,
 }
 
-/// Canonical, domain-separated hash for versioned serialized contract data.
+/// Compute a canonical, domain-separated digest for versioned serialized data.
+///
+/// `domain` and `version` distinguish the contract from other serialized data.
+/// Structs should use stable field ordering when their serialized representation
+/// is used as an identity.
 pub fn canonical_hash(domain: &str, version: u32, value: &impl Serialize) -> Result<String> {
     let bytes = serde_json::to_vec(value)?;
     Ok(versioned_hash(domain.as_bytes(), version, &bytes))

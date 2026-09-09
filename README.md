@@ -18,7 +18,15 @@ The CLI defaults to GLB and seed `0`. Each returned variant has an output direct
 
 ## Interfaces
 
-Rust crates separate graph/core contracts, native evaluation/export, engine/cache orchestration and agent/evaluator interfaces. Native generation does not invoke Python or Blender. Blender integration is opt-in; the CLI uses a child worker, while the direct Rust adapter stays on its owning thread.
+| Crate | Public role |
+| --- | --- |
+| `simforge` | CLI and Rust facade for validation, inspection, examples and generation. |
+| `simforge_graph`, `simforge_core` | Portable graph operations and shared recipe, mesh, generator and limit contracts. |
+| `simforge_format`, `simforge_native`, `simforge_engine`, `simforge_agent` | Export, native evaluation, bounded cache/publication, and proposal/evaluator interfaces. |
+| `simforge_blender` | Optional Blender backend; the CLI runs it through a child worker. |
+| `simforge_py` | Separate native-only Python extension with its own Cargo workspace and lockfile. |
+
+Native generation does not invoke Python or Blender. The direct Rust Blender adapter stays on its owning thread.
 
 The standalone Python package exposes native recipe validation, capabilities, graph evaluation and generation. Build it with `python3 -m pip install .`. It has its own Cargo workspace and lockfile.
 

@@ -10,7 +10,6 @@ classifiers = [
   "Programming Language :: Rust",
   "License :: OSI Approved :: MIT License",
   "License :: OSI Approved :: Apache Software License",
-  "Framework :: Robot Framework",
 ]
 requires-python = ">=3.10"
 dependencies = []
@@ -23,3 +22,35 @@ features = ["pyo3/extension-module"]
 manifest-path = "simforge_py/Cargo.toml"
 python-source = "simforge_py/python"
 module-name = "simforge._simforge"
+sdist-generator = "git"
+include = [
+  { path = "simforge_py/python/simforge/*.pyi", format = "sdist" },
+  { path = "simforge_py/python/simforge/py.typed", format = "sdist" },
+  { path = "simforge_py/Cargo.lock", format = "sdist" },
+  { path = "LICENSE-APACHE", format = "sdist" },
+  { path = "LICENSE-MIT", format = "sdist" },
+]
+exclude = [
+  { path = "/.devcontainer/**", format = "sdist" },
+  { path = "/.github/**", format = "sdist" },
+  { path = "/.git_hooks/**", format = "sdist" },
+  { path = "/.dockerignore", format = "sdist" },
+  { path = "/.gitignore", format = "sdist" },
+  { path = "/.pre-commit-config.yaml", format = "sdist" },
+  { path = "/Cargo.lock", format = "sdist" },
+  { path = "/Dockerfile", format = "sdist" },
+  { path = "/README.md", format = "sdist" },
+  { path = "/deny.toml", format = "sdist" },
+  { path = "/requirements-blender.txt", format = "sdist" },
+  { path = "/rust-toolchain.toml", format = "sdist" },
+  { path = "/scripts/**", format = "sdist" },
+  { path = "/simforge/**", format = "sdist" },
+  { path = "/simforge_agent/**", format = "sdist" },
+  { path = "/simforge_blender/**", format = "sdist" },
+  "**/__pycache__/**",
+  "**/.pytest_cache/**",
+  "**/.mypy_cache/**",
+  "**/.ruff_cache/**",
+  "**/*.pyc",
+  "**/*.pyo",
+]

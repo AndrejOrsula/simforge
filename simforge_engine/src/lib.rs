@@ -1,4 +1,10 @@
 //! Generator registration, deterministic batches, and validated artifact caching.
+//!
+//! Register generators explicitly, then call [`Engine::generate`] or
+//! [`Engine::generate_cancellable`]. A successful call returns one
+//! [`GenerationRecord`] per requested variant. Each variant is staged and
+//! published independently; an error on a later variant can leave earlier
+//! records published.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -18,7 +24,13 @@ const MANIFEST_FILE: &str = "manifest.json";
 const MANIFEST_SCHEMA_VERSION: u32 = 1;
 const MAX_MANIFEST_BYTES: usize = 8 * 1024 * 1024;
 
-/// Inputs controlling one batch. Cancellation is supplied to `generate_cancellable`.
+/// Inputs controlling one batch.
+///
+/// `formats` must be nonempty and contain no duplicates. The seed is incremented
+/// by one per variant, and the complete range must fit in `u64`. A zero `count`
+/// returns an empty vector after recipe, format, and generator capability
+/// validation. `limits` apply to recipe validation, declared inputs, generated
+/// metrics, artifact bytes, and variant count.
 ///
 /// With `use_cache`, a corrupt entry for the expected key returns [`Error::Cache`]
 /// and remains untouched. Without cache reads, each successful run is published
@@ -26,15 +38,24 @@ const MAX_MANIFEST_BYTES: usize = 8 * 1024 * 1024;
 /// failure can leave directories published by earlier variants.
 #[derive(Clone, Debug)]
 pub struct GenerateOptions {
+    /// Output root. Published paths are returned in [`GenerationRecord::directory`].
     pub output_dir: PathBuf,
+    /// Distinct formats the selected generator must advertise.
     pub formats: Vec<OutputFormat>,
+    /// Seed assigned to the first variant.
     pub seed: Seed,
+    /// Number of variants to generate.
     pub count: u32,
+    /// Read and populate entries keyed by generation identity when true.
     pub use_cache: bool,
+    /// Input and output bounds used for this batch.
     pub limits: GenerationLimits,
 }
 
 /// One completed variant and its verified manifest.
+///
+/// `cache_hit` is true when this record reuses an existing validated entry,
+/// including when another concurrent generation published the winning entry.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GenerationRecord {
@@ -43,7 +64,13 @@ pub struct GenerationRecord {
     pub cache_hit: bool,
 }
 
-/// Explicit registry. Generator instances remain on the caller's thread.
+/// Explicit generator registry and batch generation engine.
+///
+/// Registered generator objects are stored and invoked on the thread that calls
+/// [`generate`](Self::generate); `ExecutionModel` in a descriptor does not cause
+/// this engine to spawn a process. The engine checks recipe and generator
+/// capabilities, hashes declared inputs, stages each variant, validates its
+/// output, then publishes it. Errors are returned as [`Error`].
 pub struct Engine {
     generators: BTreeMap<String, Box<dyn Generator>>,
 }
@@ -55,12 +82,19 @@ impl Default for Engine {
 }
 
 impl Engine {
+    /// Create an empty registry.
     pub fn new() -> Self {
         Self {
             generators: BTreeMap::new(),
         }
     }
 
+    /// Register a generator under its descriptor ID.
+    ///
+    /// Registration rejects empty IDs or versions and duplicate IDs. The
+    /// descriptor's format list is sorted and deduplicated for later capability
+    /// checks. A registered generator remains owned and called by this engine on
+    /// the caller's thread; registration does not start a worker.
     pub fn register(&mut self, generator: Box<dyn Generator>) -> Result<()> {
         let mut descriptor = generator.descriptor();
         descriptor.formats.sort_unstable();
@@ -80,6 +114,13 @@ impl Engine {
         Ok(())
     }
 
+    /// Generate all requested variants without a caller-provided cancellation signal.
+    ///
+    /// This is equivalent to [`generate_cancellable`](Self::generate_cancellable)
+    /// with a new token. Returns [`Error::InvalidRecipe`] for invalid recipe,
+    /// formats, limits, or seed range; [`Error::Unsupported`] for an unregistered
+    /// generator or unsupported format; and propagates I/O, backend, cache, and
+    /// cancellation errors encountered during generation.
     pub fn generate(
         &self,
         recipe: &AssetRecipe,
@@ -88,7 +129,32 @@ impl Engine {
         self.generate_cancellable(recipe, options, &CancellationToken::new())
     }
 
-    /// Generate a batch with cooperative cancellation. Backend code must check the token itself.
+    /// Generate a batch with cooperative cancellation.
+    ///
+    /// The default input-discovery method checks the token before and after
+    /// discovery; implementations doing lengthy discovery should check it while
+    /// enumerating. The engine checks the token during input hashing, between
+    /// variants and generation stages, and during cache and artifact validation.
+    /// Backend generation code must also check the token during long-running work. A
+    /// published variant remains published if cancellation or another error
+    /// occurs while processing a later variant.
+    ///
+    /// Cache identity includes the canonical recipe, normalized generator
+    /// descriptor, variant seed, sorted requested formats, limits, and the paths,
+    /// canonical paths, byte lengths, and BLAKE3 digests of files returned by
+    /// [`Generator::input_files_cancellable`]. The engine hashes inputs before
+    /// generation and rechecks them before accepting a cache hit or publishing
+    /// generated output. Keep those files stable throughout the call: this is
+    /// not a filesystem snapshot, and a change restored before a recheck may go
+    /// undetected. Missing declared files or incomplete dependency lists cause
+    /// errors or incorrect cache reuse, respectively.
+    ///
+    /// A newly generated variant is written to a temporary directory and
+    /// published by a directory rename after validation. This provides per-
+    /// variant publication; it does not make the whole batch atomic.
+    ///
+    /// A corrupt cache entry for the expected key returns [`Error::Cache`] and
+    /// is left in place. The engine does not replace it with newly generated data.
     pub fn generate_cancellable(
         &self,
         recipe: &AssetRecipe,

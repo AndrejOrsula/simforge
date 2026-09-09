@@ -1,4 +1,13 @@
 //! Versioned, portable geometry graphs with bounded validation and atomic edits.
+//!
+//! Schema version 1 is a directed acyclic graph of [`Operation`]s whose node
+//! identifiers are stable map keys. Validation checks the entire graph,
+//! including nodes that cannot be reached from [`Graph::output`]: references,
+//! operation parameters, cycles, node and edge counts, and maximum depth all
+//! apply globally. In contrast, geometry estimates cover only the output node
+//! and its transitive inputs. The native evaluator likewise evaluates only
+//! that reachable output closure. Serialized graph, operation, edit, and limit
+//! objects reject unknown fields; only schema version 1 is accepted.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,6 +23,14 @@ fn default_max_edges() -> usize {
 }
 
 /// Limits applied during graph validation.
+///
+/// Defaults are 100,000 nodes, 1,000,000 input references (edges), depth
+/// 100,000, 10,000,000 estimated vertices, and 20,000,000 estimated triangles.
+/// Node, edge, and depth limits apply to the entire graph. Geometry limits
+/// apply to the estimated output closure, with [`GraphAnalysis`] describing
+/// the deterministic topological order and the two output estimates. The
+/// estimates are resource bounds for this graph's primitive expansion rules;
+/// they are not a promise that a backend will produce exactly that geometry.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GraphLimits {
@@ -38,6 +55,11 @@ impl Default for GraphLimits {
 }
 
 /// A versioned geometry DAG. Node keys are stable identifiers.
+///
+/// The output must name a node in the graph. Every node must have a nonempty
+/// identifier, valid parameters, and existing inputs, and the whole graph must
+/// be acyclic and within [`GraphLimits`]. Unreachable nodes are still subject
+/// to those structural and resource checks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Graph {
@@ -47,6 +69,14 @@ pub struct Graph {
 }
 
 /// Operations supported by the portable graph contract.
+///
+/// Primitive dimensions must be finite and positive; grid subdivisions must
+/// be nonzero; sphere segments must be at least 3 and rings at least 2.
+/// Transforms require finite values and nonzero scale components. Join needs
+/// at least one input. Noise displacement parameters must be finite. Inputs
+/// reference node identifiers; a graph can repeat an input, and each
+/// reference counts toward the edge limit. Coordinates use right-handed,
+/// Z-up meters; XYZ rotation values are radians.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", deny_unknown_fields)]
 pub enum Operation {
@@ -160,6 +190,12 @@ impl Operation {
 }
 
 /// Validation results in deterministic node order.
+///
+/// [`Self::order`] contains every graph node in stable topological order, and
+/// [`Self::depth`] is the maximum depth across every node (primitive depth is
+/// one). [`Self::estimated_vertices`] and [`Self::estimated_triangles`] count
+/// only the output node's reachable input closure. Estimates use the graph's
+/// primitive expansion rules and do not guarantee backend output geometry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GraphAnalysis {
     pub order: Vec<String>,
@@ -179,6 +215,11 @@ pub enum GraphEdit {
 }
 
 /// Graph structure, numeric, and resource-bound failures.
+///
+/// Validation rejects unsupported schema versions, empty graphs or
+/// identifiers, missing output/input references, cycles, invalid or
+/// non-finite operation parameters, arithmetic overflow, and configured
+/// node, edge, depth, or reachable-output geometry limits.
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum GraphError {
     #[error("unsupported graph schema version {0}")]
@@ -233,7 +274,12 @@ impl Graph {
         }
     }
 
-    /// Validate all nodes and references, then estimate expanded output geometry.
+    /// Validate the entire graph, then estimate expanded geometry at its output.
+    ///
+    /// Structural checks, node/edge limits, and depth limits include
+    /// unreachable nodes. Geometry estimates include only nodes reachable
+    /// from `self.output`. Edges count every input reference, including
+    /// repeated inputs to a [`Operation::Join`].
     pub fn validate(&self, limits: &GraphLimits) -> Result<GraphAnalysis, GraphError> {
         if self.schema_version != GRAPH_SCHEMA_VERSION {
             return Err(GraphError::UnsupportedVersion(self.schema_version));
@@ -410,7 +456,11 @@ impl Graph {
         })
     }
 
-    /// Apply edits to a clone. The original remains untouched if any edit or validation fails.
+    /// Apply edits to a clone and validate the result.
+    ///
+    /// Returns the edited graph only if every edit and full-graph validation
+    /// succeeds. The original graph is never mutated, including when an edit
+    /// or validation fails.
     pub fn apply(&self, edits: &[GraphEdit], limits: &GraphLimits) -> Result<Self, GraphError> {
         let mut candidate = self.clone();
         for edit in edits {

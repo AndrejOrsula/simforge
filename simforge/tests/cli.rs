@@ -8,6 +8,25 @@ fn simforge() -> Command {
 }
 
 #[test]
+fn missing_recipe_reports_path_and_preserves_error_output_contract() {
+    let dir = tempdir().unwrap();
+    let missing_path = dir.path().join("missing recipe.json");
+
+    let output = simforge()
+        .args(["validate", missing_path.to_str().unwrap()])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(missing_path.to_str().unwrap()),
+        "stderr did not include requested path: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn example_validate_and_generate_emit_json_and_real_artifact() {
     let dir = tempdir().unwrap();
     let recipe_path = dir.path().join("cube.json");

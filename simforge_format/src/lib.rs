@@ -1,4 +1,22 @@
 //! Checked native mesh exporters for portable SimForge scenes.
+//!
+//! The native exporters support OBJ, STL, PLY, glTF, GLB, and a static SDF
+//! bundle. Their retained data differs: OBJ writes positions, supplied normals
+//! and UVs plus an MTL sidecar (base color and opacity, with roughness mapped
+//! to shininess; metallic is not represented); STL writes triangle positions
+//! as binary `f32` plus per-face normals; PLY writes ASCII positions and faces;
+//! glTF/GLB write positions, optional normals/UVs, and basic metallic-roughness
+//! material factors, converting coordinates from Z-up to Y-up and positions
+//! and attributes to `f32`; SDF writes `model.sdf`, `model.config`, and
+//! `meshes/model.glb` as a static mesh bundle. STL and PLY omit object names,
+//! materials, normals supplied by the scene, UVs, and recipe metadata. No
+//! exporter promises lossless preservation of the full scene contract.
+//!
+//! Export calls validate the scene and output stem and bound encoded bytes and
+//! cancellation. They write directly below the caller's `output_dir`; an
+//! error during writing can leave directories or partial artifacts there.
+//! Callers that need failure-safe publication should export into fresh staging
+//! storage and publish only after success, as the generation engine does.
 
 use std::{
     fmt, fs,
@@ -17,6 +35,11 @@ const DEFAULT_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 const WRITE_CHUNK_BYTES: usize = 8 * 1024;
 
 /// Aggregate artifact and cancellation limits for one export operation.
+///
+/// `max_bytes` bounds the total encoded bytes written by one export call,
+/// including sidecars. It does not limit temporary in-memory allocations or
+/// guarantee atomic output. Cancellation is checked during encoding and file
+/// writes; cancellation after output begins may leave partial files.
 #[derive(Clone, Debug)]
 pub struct ExportOptions {
     pub max_bytes: u64,
@@ -162,8 +185,15 @@ impl fmt::Write for BudgetWriter<'_, '_> {
     }
 }
 
-/// Export a scene into the requested native format. Returned artifact paths are
-/// relative to `output_dir`; glTF and SDF list every generated sidecar.
+/// Export a scene into the requested native format.
+///
+/// Validates the scene, requires at least one object, and requires each object
+/// to contain positions and triangles. Returned paths are relative to
+/// `output_dir`; OBJ lists its MTL sidecar, glTF lists its binary buffer, and
+/// SDF lists its metadata and GLB mesh. This convenience function uses default
+/// byte and cancellation options. An I/O, encoding, or cancellation error can
+/// leave partial files in `output_dir`; use fresh staging storage when the
+/// caller needs failure-safe publication.
 pub fn export_scene(
     scene: &Scene,
     format: OutputFormat,
@@ -174,6 +204,12 @@ pub fn export_scene(
 }
 
 /// Export a scene while bounding aggregate encoded bytes and checking cancellation.
+///
+/// The output stem is restricted to ASCII letters, digits, `_`, `-`, `.`, and
+/// `&` (except `.` and `..`). Unsupported native formats return an error. The
+/// byte limit covers all encoded files from this call, including sidecars, but
+/// is not a memory-allocation or atomicity guarantee. If a failure occurs after
+/// files are created, this direct API may leave partial output in `output_dir`.
 pub fn export_scene_with_options(
     scene: &Scene,
     format: OutputFormat,
@@ -747,9 +783,13 @@ fn write_checked(file: &mut fs::File, bytes: &[u8], state: &ExportState<'_>) -> 
 }
 
 /// Write SDF 1.9 metadata for a mesh file already present under `output_dir`.
-/// `mesh_uri` must be a safe relative path such as `meshes/model.glb`.
-/// The byte limit covers the two XML files written by this helper; callers
-/// include already-authored mesh bytes in their remaining artifact budget.
+///
+/// `mesh_uri` must name an existing regular file through safe relative path
+/// components, without symlinks; for example `meshes/model.glb`. This helper
+/// writes `model.sdf` and `model.config` and returns only those two artifacts.
+/// The byte limit covers these XML files, so callers include the already
+/// written mesh in their overall artifact budget. As with other direct export
+/// calls, a write failure may leave partial metadata files.
 pub fn write_sdf_metadata(
     output_dir: &Path,
     model_name: &str,

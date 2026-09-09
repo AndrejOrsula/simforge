@@ -141,7 +141,9 @@ fn evaluate_graph(py: Python<'_>, graph: &Bound<'_, PyAny>, seed: u64) -> PyResu
     let json = recipe_json(graph)?;
     let graph: simforge_core::simforge_graph::Graph = serde_json::from_str(&json)
         .map_err(|error| InvalidRecipeError::new_err(error.to_string()))?;
-    let mesh = simforge_native::evaluate_graph(&graph, Seed(seed), &GenerationLimits::default())
+    let limits = GenerationLimits::default();
+    let mesh = py
+        .detach(move || simforge_native::evaluate_graph(&graph, Seed(seed), &limits))
         .map_err(error_to_python)?;
     Ok(json_value(py, &mesh)?.unbind())
 }
