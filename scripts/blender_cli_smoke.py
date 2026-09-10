@@ -59,7 +59,7 @@ def read_prefix(path, size):
 
 smoke_root = live_root / f"cli-smoke-{time.time_ns()}"
 smoke_root.mkdir(parents=True, exist_ok=False)
-recipe = json.loads((repo_root / "simforge/examples/cube.json").read_text())
+recipe = json.loads((repo_root / "crates/simforge/examples/cube.json").read_text())
 recipe["name"] = "isolated-cli-cube"
 recipe["generator"] = "blender"
 recipe_path = smoke_root / "cube-blender.json"

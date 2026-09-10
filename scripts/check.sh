@@ -20,4 +20,4 @@ cargo test --workspace --exclude simforge_blender --doc --locked
 cargo doc --workspace --exclude simforge_blender --no-deps --locked
 cargo clippy --workspace --exclude simforge_blender --all-targets --locked -- -D warnings
 cargo deny --locked check
-cargo deny --manifest-path simforge_py/Cargo.toml --config deny.toml --locked check
+cargo deny --manifest-path crates/simforge_py/Cargo.toml --config deny.toml --locked check

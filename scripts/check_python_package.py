@@ -29,6 +29,7 @@ _SDIST_NATIVE_CRATES = (
     "simforge_native",
     "simforge_engine",
 )
+_SDIST_NATIVE_CRATE_ROOTS = {f"crates/{crate}" for crate in _SDIST_NATIVE_CRATES}
 _SDIST_ROOT_FILES = {
     "Cargo.toml",
     "pyproject.toml",
@@ -86,6 +87,18 @@ def sdist_members(path: str) -> tuple[set[str], dict[str, bytes]]:
         with tarfile.open(path, "r:gz") as archive:
             files: dict[str, bytes] = {}
             for item in archive.getmembers():
+                member_path = PurePosixPath(item.name)
+                if (
+                    not item.name
+                    or item.name.startswith("/")
+                    or "\\" in item.name
+                    or not member_path.parts
+                    or ":" in member_path.parts[0]
+                    or ".." in member_path.parts
+                ):
+                    fail(f"sdist contains unsafe archive path: {item.name}")
+                if not (item.isfile() or item.isdir()):
+                    fail(f"sdist contains unsupported archive member: {item.name}")
                 if item.isfile():
                     if item.name in files:
                         fail(f"sdist contains duplicate archive path: {item.name}")
@@ -177,7 +190,7 @@ def check_sdist(path: str) -> None:
             for name in files
             if PurePosixPath(name).parts
         }
-        - set(_SDIST_NATIVE_CRATES)
+        - {"crates"}
         - _SDIST_ROOT_FILES
     )
     if unexpected_roots:
@@ -185,27 +198,39 @@ def check_sdist(path: str) -> None:
             "sdist contains unexpected top-level content: "
             + ", ".join(unexpected_roots)
         )
+    crate_roots = {
+        "/".join(PurePosixPath(name).parts[:2])
+        for name in files
+        if len(PurePosixPath(name).parts) > 1
+        and PurePosixPath(name).parts[0] == "crates"
+    }
+    unexpected_crates = sorted(crate_roots - _SDIST_NATIVE_CRATE_ROOTS)
+    if unexpected_crates:
+        fail(
+            "sdist contains unexpected crate directories: "
+            + ", ".join(unexpected_crates)
+        )
     check_no_caches(set(files), "sdist")
     check_licenses(set(files), files, "", "sdist")
     required = {
         "pyproject.toml",
         "Cargo.toml",
-        "simforge_py/Cargo.toml",
-        "simforge_py/Cargo.lock",
-        "simforge_py/src/lib.rs",
-        "simforge_py/python/simforge/__init__.py",
-        "simforge_py/python/simforge/__init__.pyi",
-        "simforge_py/python/simforge/py.typed",
+        "crates/simforge_py/Cargo.toml",
+        "crates/simforge_py/Cargo.lock",
+        "crates/simforge_py/src/lib.rs",
+        "crates/simforge_py/python/simforge/__init__.py",
+        "crates/simforge_py/python/simforge/__init__.pyi",
+        "crates/simforge_py/python/simforge/py.typed",
     }
     missing = sorted(required - files.keys())
     if missing:
         fail(f"sdist is missing required build/type files: {', '.join(missing)}")
 
     missing_crate_files = sorted(
-        f"{crate}/{file}"
+        f"crates/{crate}/{file}"
         for crate in _SDIST_NATIVE_CRATES
         for file in ("Cargo.toml", "src/lib.rs")
-        if f"{crate}/{file}" not in files
+        if f"crates/{crate}/{file}" not in files
     )
     if missing_crate_files:
         fail(
@@ -213,7 +238,7 @@ def check_sdist(path: str) -> None:
         )
     print(
         "sdist: passed; root workspace, standalone lock, Python types, licenses, "
-        f"and expected native crates present ({', '.join(_SDIST_NATIVE_CRATES)}); no caches"
+        f"and expected native crates present (crates/{', crates/'.join(_SDIST_NATIVE_CRATES)}); no caches"
     )
     print(
         "sdist scope: checks the declared native crate manifests and src/lib.rs files; does not resolve Cargo dependencies or inspect Rust module/include! references"

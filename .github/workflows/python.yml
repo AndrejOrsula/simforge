@@ -84,22 +84,23 @@ jobs:
         working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/simforge
         run: |
           cargo install cargo-deny --locked --root "$CI_ROOT/tools"
-          cargo deny --manifest-path simforge_py/Cargo.toml --config deny.toml --locked check
-          cargo fmt --manifest-path simforge_py/Cargo.toml --check
-          cargo test --manifest-path simforge_py/Cargo.toml --locked
-          cargo clippy --manifest-path simforge_py/Cargo.toml --all-targets --locked -- -D warnings
+          cargo deny --manifest-path crates/simforge_py/Cargo.toml --config deny.toml --locked check
+          cargo fmt --manifest-path crates/simforge_py/Cargo.toml --check
+          cargo test --manifest-path crates/simforge_py/Cargo.toml --locked
+          cargo clippy --manifest-path crates/simforge_py/Cargo.toml --all-targets --locked -- -D warnings
 
       - name: Build and inspect wheel and source distribution
         shell: bash
         working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/simforge
         run: |
+          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m unittest discover -s scripts/tests -p 'test_check_python_package.py' -v
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m pip install build pytest
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m build --outdir "$CI_ROOT/dist" .
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" scripts/check_python_package.py "$CI_ROOT"/dist/*.whl "$CI_ROOT"/dist/*.tar.gz
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m pip install --no-deps "$CI_ROOT"/dist/*.whl
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -c 'import pathlib, simforge, sys; path = pathlib.Path(simforge.__file__).resolve(); assert pathlib.Path(sys.argv[1]).resolve() in path.parents, path; print(f"installed import: {path}")' "$CI_ROOT/venv"
           cd "$CI_ROOT/test-run"
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m pytest -q "$SIMFORGE_ROOT/simforge_py/tests"
+          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m pytest -q "$SIMFORGE_ROOT/crates/simforge_py/tests"
 
       - name: Remove this run's files
         if: ${{ always() && steps.prepare_job_root.outputs.created == 'true' }}

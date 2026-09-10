@@ -12,10 +12,21 @@ import sys
 timeout = int(os.environ.get("SIMFORGE_BLENDER_LIVE_TIMEOUT", "300"))
 if timeout < 1:
     raise SystemExit("SIMFORGE_BLENDER_LIVE_TIMEOUT must be positive")
+repo_root = Path(__file__).resolve().parents[1]
 
 metadata = subprocess.run(
-    ["cargo", "metadata", "--offline", "--locked", "--no-deps", "--format-version=1"],
+    [
+        "cargo",
+        "metadata",
+        "--manifest-path",
+        str(repo_root / "Cargo.toml"),
+        "--offline",
+        "--locked",
+        "--no-deps",
+        "--format-version=1",
+    ],
     check=True,
+    cwd=repo_root,
     capture_output=True,
     text=True,
     timeout=timeout,
@@ -32,6 +43,8 @@ build = subprocess.run(
     [
         "cargo",
         "test",
+        "--manifest-path",
+        str(repo_root / "Cargo.toml"),
         "--offline",
         "--locked",
         "-p",
@@ -40,6 +53,7 @@ build = subprocess.run(
         "--message-format=json",
     ],
     check=False,
+    cwd=repo_root,
     capture_output=True,
     text=True,
     timeout=timeout,

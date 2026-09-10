@@ -1,7 +1,24 @@
 [workspace]
-members = ["simforge", "simforge_core", "simforge_graph", "simforge_format", "simforge_native", "simforge_engine", "simforge_agent", "simforge_blender"]
-default-members = ["simforge", "simforge_core", "simforge_graph", "simforge_format", "simforge_native", "simforge_engine", "simforge_agent"]
-exclude = ["simforge_py"]
+members = [
+    "crates/simforge",
+    "crates/simforge_core",
+    "crates/simforge_graph",
+    "crates/simforge_format",
+    "crates/simforge_native",
+    "crates/simforge_engine",
+    "crates/simforge_agent",
+    "crates/simforge_blender",
+]
+default-members = [
+    "crates/simforge",
+    "crates/simforge_core",
+    "crates/simforge_graph",
+    "crates/simforge_format",
+    "crates/simforge_native",
+    "crates/simforge_engine",
+    "crates/simforge_agent",
+]
+exclude = ["crates/simforge_py"]
 resolver = "3"
 
 [workspace.package]
@@ -16,13 +33,13 @@ rust-version = "1.92"
 version = "0.2.0"
 
 [workspace.dependencies]
-simforge_core = { path = "simforge_core", version = "0.2.0" }
-simforge_graph = { path = "simforge_graph", version = "0.2.0" }
-simforge_format = { path = "simforge_format", version = "0.2.0" }
-simforge_native = { path = "simforge_native", version = "0.2.0" }
-simforge_engine = { path = "simforge_engine", version = "0.2.0" }
-simforge_agent = { path = "simforge_agent", version = "0.2.0" }
-simforge_blender = { path = "simforge_blender", version = "0.2.0" }
+simforge_core = { path = "crates/simforge_core", version = "0.2.0" }
+simforge_graph = { path = "crates/simforge_graph", version = "0.2.0" }
+simforge_format = { path = "crates/simforge_format", version = "0.2.0" }
+simforge_native = { path = "crates/simforge_native", version = "0.2.0" }
+simforge_engine = { path = "crates/simforge_engine", version = "0.2.0" }
+simforge_agent = { path = "crates/simforge_agent", version = "0.2.0" }
+simforge_blender = { path = "crates/simforge_blender", version = "0.2.0" }
 blr = { path = "../blr/crates/blr", version = "0.2.0" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
