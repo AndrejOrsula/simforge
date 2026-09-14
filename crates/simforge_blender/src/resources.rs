@@ -112,6 +112,10 @@ enum MaterialResourceKey {
 }
 
 /// Decode and validate the Blender-specific extension if present.
+///
+/// # Errors
+///
+/// Returns an error when the extension cannot be decoded or violates its schema.
 pub fn parse_operations(recipe: &AssetRecipe) -> Result<Option<BlenderOperations>> {
     let Some(value) = recipe.extensions.get(OPERATIONS_EXTENSION) else {
         return Ok(None);
@@ -124,6 +128,11 @@ pub fn parse_operations(recipe: &AssetRecipe) -> Result<Option<BlenderOperations
 }
 
 /// Validate the extension and resource file identities before Blender scene mutation.
+///
+/// # Errors
+///
+/// Returns an error when the extension is invalid or a resource is missing, oversized, or has a
+/// digest that differs from its declared identity.
 pub fn validate(recipe: &AssetRecipe) -> Result<()> {
     if let Some(operations) = parse_operations(recipe)? {
         for resource in operations.resources.values() {
@@ -134,6 +143,10 @@ pub fn validate(recipe: &AssetRecipe) -> Result<()> {
 }
 
 /// Returns every `.blend` and declared sidecar dependency, in stable order.
+///
+/// # Errors
+///
+/// Returns an error when the Blender operations extension is invalid.
 pub fn input_files(recipe: &AssetRecipe) -> Result<Vec<PathBuf>> {
     let Some(operations) = parse_operations(recipe)? else {
         return Ok(Vec::new());
@@ -148,6 +161,12 @@ pub fn input_files(recipe: &AssetRecipe) -> Result<Vec<PathBuf>> {
 
 /// Append resource datablocks and apply ordered modifiers/material sources to recipe objects.
 /// Core recipe objects and their regular materials must already exist in the current document.
+///
+/// # Errors
+///
+/// Returns an error when the extension or resource identity is invalid, a requested datablock or
+/// object cannot be resolved, or Blender rejects preflight or application.
+#[allow(clippy::too_many_lines)] // Preserve digest, append, preflight, then ordered mutation in one operator.
 pub fn apply(
     session: &BlenderSession,
     project: &BlendProject,
@@ -359,31 +378,30 @@ fn capture_core_materials(
                 }
             }
         }
-        let identity = match identity {
-            Some(identity) => identity,
-            None => {
-                let material = bpy
-                    .getattr("data")?
-                    .getattr("materials")?
-                    .call_method1("new", (format!("SimForgeInputMaterial_{material_id}"),))?;
-                material.setattr("diffuse_color", definition.base_color)?;
-                material.setattr("use_nodes", true)?;
-                let sockets = material
-                    .getattr("node_tree")?
-                    .getattr("nodes")?
-                    .get_item("Principled BSDF")?
-                    .getattr("inputs")?;
-                sockets
-                    .get_item("Base Color")?
-                    .setattr("default_value", definition.base_color)?;
-                sockets
-                    .get_item("Metallic")?
-                    .setattr("default_value", definition.metallic)?;
-                sockets
-                    .get_item("Roughness")?
-                    .setattr("default_value", definition.roughness)?;
-                material.unbind()
-            }
+        let identity = if let Some(identity) = identity {
+            identity
+        } else {
+            let material = bpy
+                .getattr("data")?
+                .getattr("materials")?
+                .call_method1("new", (format!("SimForgeInputMaterial_{material_id}"),))?;
+            material.setattr("diffuse_color", definition.base_color)?;
+            material.setattr("use_nodes", true)?;
+            let sockets = material
+                .getattr("node_tree")?
+                .getattr("nodes")?
+                .get_item("Principled BSDF")?
+                .getattr("inputs")?;
+            sockets
+                .get_item("Base Color")?
+                .setattr("default_value", definition.base_color)?;
+            sockets
+                .get_item("Metallic")?
+                .setattr("default_value", definition.metallic)?;
+            sockets
+                .get_item("Roughness")?
+                .setattr("default_value", definition.roughness)?;
+            material.unbind()
         };
         captured.insert(material_id.clone(), identity);
     }
@@ -565,7 +583,7 @@ fn verify_resource_digest(resource: &BlendResource) -> Result<()> {
     }
     let mut file = File::open(&path)?;
     let mut hasher = blake3::Hasher::new();
-    let mut buf = [0u8; 64 * 1024];
+    let mut buf = vec![0u8; 64 * 1024];
     let mut total = 0u64;
     loop {
         let count = file.read(&mut buf)?;
@@ -1007,7 +1025,7 @@ mod tests {
             OPERATIONS_EXTENSION.into(),
             serde_json::json!({"schema_version":1,"resources":{},"objects":{}}),
         );
-        assert!(parse_operations(&recipe).unwrap().is_some());
+        assert!(matches!(parse_operations(&recipe), Ok(Some(_))));
         recipe.extensions.insert(
             OPERATIONS_EXTENSION.into(),
             serde_json::json!({"schema_version":1,"wat":true}),
@@ -1019,27 +1037,24 @@ mod tests {
     fn validates_resource_references_and_modifier_ranges() {
         let mut recipe = AssetRecipe::cube("r", [1.0; 3]);
         recipe.extensions.insert(OPERATIONS_EXTENSION.into(), serde_json::json!({"schema_version":1,"resources":{},"objects":{"r":{"modifiers":[{"kind":"decimate_collapse","ratio":2.0}]}}}));
-        assert!(
-            parse_operations(&recipe)
-                .unwrap_err()
-                .to_string()
-                .contains("ratio")
-        );
+        assert!(matches!(
+            parse_operations(&recipe),
+            Err(error) if error.to_string().contains("ratio")
+        ));
     }
 
     #[test]
     fn input_closure_is_sorted_and_deduplicated() {
         let mut recipe = AssetRecipe::cube("r", [1.0; 3]);
         recipe.extensions.insert(OPERATIONS_EXTENSION.into(), serde_json::json!({"schema_version":1,"resources":{"b":{"path":"b.blend","blake3":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","dependencies":["z.png","a.png"]},"a":{"path":"a.blend","blake3":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","dependencies":["z.png"]}},"objects":{}}));
-        let inputs = input_files(&recipe).unwrap();
-        assert_eq!(
-            inputs,
-            [
+        assert!(matches!(
+            input_files(&recipe),
+            Ok(inputs) if inputs == [
                 PathBuf::from("a.blend"),
                 PathBuf::from("a.png"),
                 PathBuf::from("b.blend"),
                 PathBuf::from("z.png")
             ]
-        );
+        ));
     }
 }

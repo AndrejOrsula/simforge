@@ -1,4 +1,4 @@
-//! Checked native mesh exporters for portable SimForge scenes.
+//! Checked native mesh exporters for portable `SimForge` scenes.
 //!
 //! The native exporters support OBJ, STL, PLY, glTF, GLB, and a static SDF
 //! bundle. Their retained data differs: OBJ writes positions, supplied normals
@@ -194,6 +194,11 @@ impl fmt::Write for BudgetWriter<'_, '_> {
 /// byte and cancellation options. An I/O, encoding, or cancellation error can
 /// leave partial files in `output_dir`; use fresh staging storage when the
 /// caller needs failure-safe publication.
+///
+/// # Errors
+///
+/// Returns an error when scene validation, format support, cancellation,
+/// output limits, encoding, or filesystem operations fail.
 pub fn export_scene(
     scene: &Scene,
     format: OutputFormat,
@@ -210,6 +215,11 @@ pub fn export_scene(
 /// byte limit covers all encoded files from this call, including sidecars, but
 /// is not a memory-allocation or atomicity guarantee. If a failure occurs after
 /// files are created, this direct API may leave partial output in `output_dir`.
+///
+/// # Errors
+///
+/// Returns an error when scene validation, format support, cancellation,
+/// output limits, encoding, or filesystem operations fail.
 pub fn export_scene_with_options(
     scene: &Scene,
     format: OutputFormat,
@@ -274,6 +284,10 @@ fn validate_export_geometry(scene: &Scene) -> Result<()> {
 }
 
 fn checked_f32(value: f64, label: &str) -> Result<f32> {
+    // glTF and STL encode f32 values. Range checks below reject overflow and
+    // nonzero underflow; precision loss within the format's f32 range is part
+    // of the existing wire representation.
+    #[allow(clippy::cast_possible_truncation)]
     let converted = value as f32;
     if !converted.is_finite() || (value != 0.0 && converted == 0.0) {
         return Err(Error::InvalidRecipe(format!(
@@ -445,6 +459,7 @@ fn export_stl(
     Ok(vec![artifact(name, OutputFormat::Stl)])
 }
 
+#[allow(clippy::many_single_char_names)] // a, b, c and u, v are standard triangle-vector notation.
 fn face_normal(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> [f64; 3] {
     let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
@@ -467,12 +482,12 @@ fn export_ply(
     stem: &str,
     state: &mut ExportState<'_>,
 ) -> Result<Vec<ProducedArtifact>> {
-    let stats = scene.metrics()?;
+    let metrics = scene.metrics()?;
     let name = format!("{stem}.ply");
     let mut writer = BudgetWriter::create(&output_dir.join(&name), state)?;
     writer.emit(format_args!(
         "ply\nformat ascii 1.0\nelement vertex {}\nproperty double x\nproperty double y\nproperty double z\nelement face {}\nproperty list uchar uint vertex_indices\nend_header\n",
-        stats.vertices, stats.triangles
+        metrics.vertices, metrics.triangles
     ))?;
     for object in &scene.objects {
         for position in &object.mesh.positions {
@@ -621,6 +636,9 @@ fn append_f32_vec3(
     Ok((view, min.to_vec(), max.to_vec()))
 }
 
+// Keep each object's accessors, material, mesh and node assembly together so
+// their indices and references stay coordinated.
+#[allow(clippy::too_many_lines)]
 fn export_gltf(
     scene: &Scene,
     output_dir: &Path,
@@ -790,6 +808,12 @@ fn write_checked(file: &mut fs::File, bytes: &[u8], state: &ExportState<'_>) -> 
 /// The byte limit covers these XML files, so callers include the already
 /// written mesh in their overall artifact budget. As with other direct export
 /// calls, a write failure may leave partial metadata files.
+///
+/// # Errors
+///
+/// Returns an error when the model name or mesh URI is invalid, the referenced
+/// mesh is missing or unsafe, cancellation occurs, the byte limit is exceeded,
+/// or encoding/filesystem operations fail.
 pub fn write_sdf_metadata(
     output_dir: &Path,
     model_name: &str,
@@ -935,17 +959,37 @@ mod tests {
     }
 
     fn temp() -> tempfile::TempDir {
-        tempfile::tempdir().unwrap()
+        tempfile::tempdir().expect("temporary test directory can be created")
+    }
+
+    fn total_bytes(path: &Path) -> u64 {
+        fs::read_dir(path)
+            .expect("generated artifact directory can be read")
+            .map(|entry| {
+                let path = entry
+                    .expect("generated artifact directory entry can be read")
+                    .path();
+                if path.is_dir() {
+                    total_bytes(&path)
+                } else {
+                    fs::metadata(path)
+                        .expect("generated artifact metadata can be read")
+                        .len()
+                }
+            })
+            .sum()
     }
 
     #[test]
     fn obj_writes_mesh_and_material_sidecar() {
         let dir = temp();
-        let artifacts =
-            export_scene(&sample_scene(), OutputFormat::Obj, dir.path(), "part").unwrap();
+        let artifacts = export_scene(&sample_scene(), OutputFormat::Obj, dir.path(), "part")
+            .expect("sample OBJ export succeeds");
         assert_eq!(artifacts.len(), 2);
-        let obj = fs::read_to_string(dir.path().join("part.obj")).unwrap();
-        let mtl = fs::read_to_string(dir.path().join("part.mtl")).unwrap();
+        let obj =
+            fs::read_to_string(dir.path().join("part.obj")).expect("exported OBJ can be read");
+        let mtl =
+            fs::read_to_string(dir.path().join("part.mtl")).expect("exported MTL can be read");
         assert!(obj.contains("f 1/1/1 2/2/2 3/3/3"));
         assert!(obj.contains("vt 1 0\n"));
         assert!(obj.contains("mtllib part.mtl"));
@@ -956,20 +1000,47 @@ mod tests {
     #[test]
     fn binary_stl_uses_little_endian_count_and_winding_normal() {
         let dir = temp();
-        export_scene(&sample_scene(), OutputFormat::Stl, dir.path(), "part").unwrap();
-        let bytes = fs::read(dir.path().join("part.stl")).unwrap();
+        export_scene(&sample_scene(), OutputFormat::Stl, dir.path(), "part")
+            .expect("sample STL export succeeds");
+        let bytes = fs::read(dir.path().join("part.stl")).expect("exported STL can be read");
         assert_eq!(bytes.len(), 134);
-        assert_eq!(u32::from_le_bytes(bytes[80..84].try_into().unwrap()), 1);
-        assert_eq!(f32::from_le_bytes(bytes[84..88].try_into().unwrap()), 0.0);
-        assert_eq!(f32::from_le_bytes(bytes[88..92].try_into().unwrap()), 0.0);
-        assert_eq!(f32::from_le_bytes(bytes[92..96].try_into().unwrap()), 1.0);
+        assert_eq!(
+            u32::from_le_bytes(bytes[80..84].try_into().expect("STL count is four bytes")),
+            1
+        );
+        assert_eq!(
+            f32::from_le_bytes(
+                bytes[84..88]
+                    .try_into()
+                    .expect("STL normal component is four bytes")
+            ),
+            0.0
+        );
+        assert_eq!(
+            f32::from_le_bytes(
+                bytes[88..92]
+                    .try_into()
+                    .expect("STL normal component is four bytes")
+            ),
+            0.0
+        );
+        assert_eq!(
+            f32::from_le_bytes(
+                bytes[92..96]
+                    .try_into()
+                    .expect("STL normal component is four bytes")
+            ),
+            1.0
+        );
     }
 
     #[test]
     fn ply_ascii_contains_exact_vertices_and_faces() {
         let dir = temp();
-        export_scene(&sample_scene(), OutputFormat::Ply, dir.path(), "part").unwrap();
-        let ply = fs::read_to_string(dir.path().join("part.ply")).unwrap();
+        export_scene(&sample_scene(), OutputFormat::Ply, dir.path(), "part")
+            .expect("sample PLY export succeeds");
+        let ply =
+            fs::read_to_string(dir.path().join("part.ply")).expect("exported PLY can be read");
         assert!(ply.contains("element vertex 3\n"));
         assert!(ply.contains("0 1 0\n3 0 1 2\n"));
     }
@@ -979,28 +1050,32 @@ mod tests {
         let dir = temp();
         let mut scene = sample_scene();
         scene.objects[0].mesh.positions = vec![[0.0; 3], [1e-12, 0.0, 0.0], [0.0, 1e-12, 0.0]];
-        export_scene(&scene, OutputFormat::Obj, dir.path(), "tiny").unwrap();
-        export_scene(&scene, OutputFormat::Ply, dir.path(), "tiny").unwrap();
-        let obj = fs::read_to_string(dir.path().join("tiny.obj")).unwrap();
+        export_scene(&scene, OutputFormat::Obj, dir.path(), "tiny")
+            .expect("tiny-coordinate OBJ export succeeds");
+        export_scene(&scene, OutputFormat::Ply, dir.path(), "tiny")
+            .expect("tiny-coordinate PLY export succeeds");
+        let obj = fs::read_to_string(dir.path().join("tiny.obj"))
+            .expect("exported tiny-coordinate OBJ can be read");
         let obj_point = obj
             .lines()
             .find(|line| line.starts_with("v 0.000000000001 "))
-            .unwrap();
+            .expect("exported OBJ contains the expected tiny vertex");
         let parsed_obj = obj_point
             .split_whitespace()
             .skip(1)
-            .map(|v| v.parse::<f64>().unwrap())
+            .map(|v| v.parse::<f64>().expect("serialized OBJ coordinate is f64"))
             .collect::<Vec<_>>();
         assert_eq!(parsed_obj, vec![1e-12, 0.0, 0.0]);
-        let ply = fs::read_to_string(dir.path().join("tiny.ply")).unwrap();
+        let ply = fs::read_to_string(dir.path().join("tiny.ply"))
+            .expect("exported tiny-coordinate PLY can be read");
         let point = ply
             .lines()
             .skip_while(|line| *line != "end_header")
             .nth(2)
-            .unwrap();
+            .expect("exported PLY contains the expected tiny vertex");
         let parsed_ply = point
             .split_whitespace()
-            .map(|v| v.parse::<f64>().unwrap())
+            .map(|v| v.parse::<f64>().expect("serialized PLY coordinate is f64"))
             .collect::<Vec<_>>();
         assert_eq!(parsed_ply, vec![1e-12, 0.0, 0.0]);
     }
@@ -1008,20 +1083,33 @@ mod tests {
     #[test]
     fn glb_has_v2_chunks_materials_and_up_axis_conversion() {
         let dir = temp();
-        export_scene(&sample_scene(), OutputFormat::Glb, dir.path(), "part").unwrap();
-        let bytes = fs::read(dir.path().join("part.glb")).unwrap();
+        export_scene(&sample_scene(), OutputFormat::Glb, dir.path(), "part")
+            .expect("sample GLB export succeeds");
+        let bytes = fs::read(dir.path().join("part.glb")).expect("exported GLB can be read");
         assert_eq!(&bytes[..4], b"glTF");
-        assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 2);
         assert_eq!(
-            u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize,
+            u32::from_le_bytes(bytes[4..8].try_into().expect("GLB version is four bytes")),
+            2
+        );
+        assert_eq!(
+            u32::from_le_bytes(bytes[8..12].try_into().expect("GLB length is four bytes")) as usize,
             bytes.len()
         );
-        let json_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        let json_len = u32::from_le_bytes(
+            bytes[12..16]
+                .try_into()
+                .expect("GLB JSON chunk length is four bytes"),
+        ) as usize;
         assert_eq!(
-            u32::from_le_bytes(bytes[16..20].try_into().unwrap()),
+            u32::from_le_bytes(
+                bytes[16..20]
+                    .try_into()
+                    .expect("GLB chunk type is four bytes")
+            ),
             GLB_JSON_CHUNK
         );
-        let json_doc: Value = serde_json::from_slice(&bytes[20..20 + json_len]).unwrap();
+        let json_doc: Value = serde_json::from_slice(&bytes[20..20 + json_len])
+            .expect("exported GLB JSON chunk is valid");
         assert_eq!(json_doc["asset"]["version"], "2.0");
         assert_eq!(
             json_doc["materials"][0]["pbrMetallicRoughness"]["metallicFactor"],
@@ -1031,24 +1119,55 @@ mod tests {
             json_doc["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"][3],
             0.5
         );
-        let accessor = json_doc["accessors"][0].as_object().unwrap();
+        let accessor = json_doc["accessors"][0]
+            .as_object()
+            .expect("first GLB accessor is a JSON object");
         assert_eq!(accessor["min"][1], 0.0);
         assert_eq!(accessor["max"][1], 0.0);
         let bin_start = 20 + json_len + 8;
         let first_pos = &bytes[bin_start..bin_start + 12];
-        assert_eq!(f32::from_le_bytes(first_pos[..4].try_into().unwrap()), 0.0);
-        assert_eq!(f32::from_le_bytes(first_pos[4..8].try_into().unwrap()), 0.0);
         assert_eq!(
-            f32::from_le_bytes(first_pos[8..12].try_into().unwrap()),
+            f32::from_le_bytes(
+                first_pos[..4]
+                    .try_into()
+                    .expect("GLB component is four bytes")
+            ),
+            0.0
+        );
+        assert_eq!(
+            f32::from_le_bytes(
+                first_pos[4..8]
+                    .try_into()
+                    .expect("GLB component is four bytes")
+            ),
+            0.0
+        );
+        assert_eq!(
+            f32::from_le_bytes(
+                first_pos[8..12]
+                    .try_into()
+                    .expect("GLB component is four bytes"),
+            ),
             0.0
         );
         let third_pos = &bytes[bin_start + 24..bin_start + 36];
-        assert_eq!(f32::from_le_bytes(third_pos[4..8].try_into().unwrap()), 0.0);
         assert_eq!(
-            f32::from_le_bytes(third_pos[8..12].try_into().unwrap()),
+            f32::from_le_bytes(
+                third_pos[4..8]
+                    .try_into()
+                    .expect("GLB component is four bytes")
+            ),
+            0.0
+        );
+        assert_eq!(
+            f32::from_le_bytes(
+                third_pos[8..12]
+                    .try_into()
+                    .expect("GLB component is four bytes"),
+            ),
             -1.0
         );
-        let parsed = gltf::Gltf::from_slice(&bytes).unwrap();
+        let parsed = gltf::Gltf::from_slice(&bytes).expect("exported GLB is valid glTF");
         assert_eq!(parsed.document.meshes().count(), 1);
         assert_eq!(parsed.document.materials().count(), 1);
     }
@@ -1056,17 +1175,21 @@ mod tests {
     #[test]
     fn gltf_has_relative_buffer_and_reports_both_artifacts() {
         let dir = temp();
-        let artifacts =
-            export_scene(&sample_scene(), OutputFormat::Gltf, dir.path(), "part").unwrap();
+        let artifacts = export_scene(&sample_scene(), OutputFormat::Gltf, dir.path(), "part")
+            .expect("sample glTF export succeeds");
         assert_eq!(artifacts.len(), 2);
-        let json_doc: Value =
-            serde_json::from_slice(&fs::read(dir.path().join("part.gltf")).unwrap()).unwrap();
+        let json_doc: Value = serde_json::from_slice(
+            &fs::read(dir.path().join("part.gltf")).expect("exported glTF JSON can be read"),
+        )
+        .expect("exported glTF JSON is valid");
         assert_eq!(json_doc["buffers"][0]["uri"], "part.bin");
         assert_eq!(json_doc["bufferViews"][0]["byteOffset"], 0);
         assert_eq!(json_doc["bufferViews"][0]["byteLength"], 36);
         assert!(dir.path().join("part.bin").is_file());
-        let parsed =
-            gltf::Gltf::from_slice(&fs::read(dir.path().join("part.gltf")).unwrap()).unwrap();
+        let parsed = gltf::Gltf::from_slice(
+            &fs::read(dir.path().join("part.gltf")).expect("exported glTF JSON can be read"),
+        )
+        .expect("exported glTF and buffer are valid");
         assert_eq!(parsed.document.meshes().count(), 1);
         assert_eq!(parsed.document.buffers().count(), 1);
     }
@@ -1074,11 +1197,13 @@ mod tests {
     #[test]
     fn sdf_bundle_has_xml_escaped_names_and_existing_relative_mesh_reference() {
         let dir = temp();
-        let artifacts =
-            export_scene(&sample_scene(), OutputFormat::Sdf, dir.path(), "part&one").unwrap();
+        let artifacts = export_scene(&sample_scene(), OutputFormat::Sdf, dir.path(), "part&one")
+            .expect("sample SDF bundle export succeeds");
         assert_eq!(artifacts.len(), 3);
-        let sdf = fs::read_to_string(dir.path().join("model.sdf")).unwrap();
-        let config = fs::read_to_string(dir.path().join("model.config")).unwrap();
+        let sdf = fs::read_to_string(dir.path().join("model.sdf"))
+            .expect("exported SDF metadata can be read");
+        let config = fs::read_to_string(dir.path().join("model.config"))
+            .expect("exported model config can be read");
         assert!(sdf.contains("version=\"1.9\""));
         assert!(sdf.contains("<model name=\"part&amp;one\">"));
         assert!(sdf.contains("<uri>meshes/model.glb</uri>"));
@@ -1089,22 +1214,24 @@ mod tests {
     #[test]
     fn standalone_sdf_metadata_requires_confined_mesh_and_lists_only_written_files() {
         let dir = temp();
-        fs::create_dir(dir.path().join("meshes")).unwrap();
-        fs::write(dir.path().join("meshes/mesh&asset.glb"), b"glb").unwrap();
+        fs::create_dir(dir.path().join("meshes")).expect("mesh directory can be created");
+        fs::write(dir.path().join("meshes/mesh&asset.glb"), b"glb")
+            .expect("fixture mesh can be written");
         let artifacts = write_sdf_metadata(
             dir.path(),
             "model&name",
             "meshes/mesh&asset.glb",
             &ExportOptions::default(),
         )
-        .unwrap();
+        .expect("SDF metadata accepts the existing confined mesh");
         assert_eq!(artifacts.len(), 2);
         assert!(
             artifacts
                 .iter()
                 .all(|item| item.path != Path::new("meshes/mesh&asset.glb"))
         );
-        let sdf = fs::read_to_string(dir.path().join("model.sdf")).unwrap();
+        let sdf = fs::read_to_string(dir.path().join("model.sdf"))
+            .expect("written SDF metadata can be read");
         assert!(sdf.contains("<model name=\"model&amp;name\">"));
         assert!(sdf.contains("<uri>meshes/mesh&amp;asset.glb</uri>"));
         assert!(
@@ -1128,12 +1255,13 @@ mod tests {
         #[cfg(unix)]
         {
             let outside = temp();
-            fs::write(outside.path().join("target.glb"), b"glb").unwrap();
+            fs::write(outside.path().join("target.glb"), b"glb")
+                .expect("external fixture mesh can be written");
             std::os::unix::fs::symlink(
                 outside.path().join("target.glb"),
                 dir.path().join("meshes/linked.glb"),
             )
-            .unwrap();
+            .expect("symlink fixture can be created");
             assert!(
                 write_sdf_metadata(
                     dir.path(),
@@ -1187,7 +1315,12 @@ mod tests {
             )
             .is_err()
         );
-        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        assert_eq!(
+            fs::read_dir(dir.path())
+                .expect("empty output directory can be read")
+                .count(),
+            0
+        );
 
         let baseline = temp();
         export_scene(
@@ -1196,20 +1329,7 @@ mod tests {
             baseline.path(),
             "bounded",
         )
-        .unwrap();
-        fn total_bytes(path: &Path) -> u64 {
-            fs::read_dir(path)
-                .unwrap()
-                .map(|entry| {
-                    let path = entry.unwrap().path();
-                    if path.is_dir() {
-                        total_bytes(&path)
-                    } else {
-                        fs::metadata(path).unwrap().len()
-                    }
-                })
-                .sum()
-        }
+        .expect("baseline SDF bundle export succeeds");
         let limit = total_bytes(baseline.path()) - 1;
         let constrained = temp();
         let options = ExportOptions {
@@ -1248,7 +1368,12 @@ mod tests {
             ),
             Err(Error::Cancelled)
         ));
-        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        assert_eq!(
+            fs::read_dir(dir.path())
+                .expect("pre-cancelled output directory can be read")
+                .count(),
+            0
+        );
 
         let token = CancellationToken::new();
         let finished = Arc::new(AtomicBool::new(false));
@@ -1273,9 +1398,11 @@ mod tests {
         let result =
             export_scene_with_options(&scene, OutputFormat::Obj, dir.path(), "during", &options);
         finished.store(true, Ordering::Release);
-        watcher.join().unwrap();
+        watcher.join().expect("cancellation watcher thread joins");
         assert!(matches!(result, Err(Error::Cancelled)));
-        let size = fs::metadata(dir.path().join("during.obj")).unwrap().len();
+        let size = fs::metadata(dir.path().join("during.obj"))
+            .expect("partially written OBJ metadata can be read")
+            .len();
         assert!((8192..options.max_bytes).contains(&size));
     }
 }

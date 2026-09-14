@@ -103,13 +103,15 @@ fn artifact(output: &simforge_core::GenerationOutput, format: OutputFormat) -> &
                     })
                 })
         })
-        .map(|artifact| artifact.path.as_path())
-        .unwrap_or_else(|| {
-            panic!(
-                "missing primary {format:?} artifact: {:?}",
-                output.artifacts
-            )
-        })
+        .map_or_else(
+            || {
+                panic!(
+                    "missing primary {format:?} artifact: {:?}",
+                    output.artifacts
+                )
+            },
+            |artifact| artifact.path.as_path(),
+        )
 }
 
 fn assert_signature(path: &Path, format: OutputFormat) {
@@ -123,7 +125,12 @@ fn assert_signature(path: &Path, format: OutputFormat) {
             let buffer_uri = json["buffers"][0]["uri"]
                 .as_str()
                 .expect("external buffer URI");
-            assert!(path.parent().unwrap().join(buffer_uri).is_file());
+            assert!(
+                path.parent()
+                    .expect("artifact has a parent directory")
+                    .join(buffer_uri)
+                    .is_file()
+            );
         }
         OutputFormat::Blend => assert!(
             bytes.starts_with(b"BLENDER")
@@ -139,13 +146,22 @@ fn assert_signature(path: &Path, format: OutputFormat) {
             let mtl = text
                 .lines()
                 .find_map(|line| line.strip_prefix("mtllib "))
-                .unwrap();
-            assert!(path.parent().unwrap().join(mtl).is_file());
+                .expect("OBJ declares its material library");
+            assert!(
+                path.parent()
+                    .expect("artifact has a parent directory")
+                    .join(mtl)
+                    .is_file()
+            );
         }
         OutputFormat::Ply => assert!(bytes.starts_with(b"ply\n")),
         OutputFormat::Stl => {
             assert!(bytes.len() >= 84, "binary STL header and triangle count");
-            let triangles = u32::from_le_bytes(bytes[80..84].try_into().unwrap());
+            let triangles = u32::from_le_bytes(
+                bytes[80..84]
+                    .try_into()
+                    .expect("binary STL triangle count has four bytes"),
+            );
             assert!(triangles >= 24, "unexpected STL triangle count {triangles}");
         }
         OutputFormat::Abc => assert!(bytes.starts_with(b"Ogawa")),
@@ -161,7 +177,12 @@ fn assert_signature(path: &Path, format: OutputFormat) {
         OutputFormat::Sdf => {
             let text = std::str::from_utf8(&bytes).expect("SDF XML");
             assert!(text.contains("<sdf"));
-            assert!(path.parent().unwrap().join("meshes/model.glb").is_file());
+            assert!(
+                path.parent()
+                    .expect("artifact has a parent directory")
+                    .join("meshes/model.glb")
+                    .is_file()
+            );
         }
     }
 }
@@ -191,7 +212,14 @@ fn assert_pbr_materials(recipe: &AssetRecipe) {
                     .getattr("nodes")?
                     .get_item("Principled BSDF")?;
                 let inputs = node.getattr("inputs")?;
-                let expected = recipe.materials[spec.material.as_ref().unwrap()];
+                let material_name = spec
+                    .material
+                    .as_ref()
+                    .expect("fixture object has a material");
+                let expected = recipe
+                    .materials
+                    .get(material_name)
+                    .expect("fixture material exists");
                 let color: [f32; 4] = inputs
                     .get_item("Base Color")?
                     .getattr("default_value")?
@@ -252,7 +280,14 @@ fn reopen_blend_and_assert_scene(path: &Path, recipe: &AssetRecipe) {
                     .getattr("nodes")?
                     .get_item("Principled BSDF")?;
                 let inputs = node.getattr("inputs")?;
-                let expected = recipe.materials[spec.material.as_ref().unwrap()];
+                let material_name = spec
+                    .material
+                    .as_ref()
+                    .expect("fixture object has a material");
+                let expected = recipe
+                    .materials
+                    .get(material_name)
+                    .expect("fixture material exists");
                 let color: [f32; 4] = inputs
                     .get_item("Base Color")?
                     .getattr("default_value")?
@@ -285,7 +320,7 @@ fn live_portable_exports_have_real_signatures_geometry_and_materials() {
 
     for format in [OutputFormat::Glb, OutputFormat::Gltf, OutputFormat::Blend] {
         let output_dir = root.path().join(format!("{format:?}"));
-        fs::create_dir(&output_dir).unwrap();
+        fs::create_dir(&output_dir).expect("create portable export directory");
         let output = generate(&generator, &recipe, &output_dir, &[format]);
         assert_fixture_metrics(&output);
         let path = output_dir.join(artifact(&output, format));
@@ -341,7 +376,7 @@ fn live_legacy_exports_have_real_signatures_and_companions() {
         OutputFormat::Fbx,
     ] {
         let output_dir = root.path().join(format!("{format:?}"));
-        fs::create_dir(&output_dir).unwrap();
+        fs::create_dir(&output_dir).expect("create legacy export directory");
         let output = generate(&generator, &recipe, &output_dir, &[format]);
         assert_fixture_metrics(&output);
         assert_signature(&output_dir.join(artifact(&output, format)), format);
@@ -362,7 +397,7 @@ fn live_usd_exports_have_real_signatures() {
         OutputFormat::Usdz,
     ] {
         let output_dir = root.path().join(format!("{format:?}"));
-        fs::create_dir(&output_dir).unwrap();
+        fs::create_dir(&output_dir).expect("create USD export directory");
         let output = generate(&generator, &recipe, &output_dir, &[format]);
         assert_fixture_metrics(&output);
         assert_signature(&output_dir.join(artifact(&output, format)), format);
@@ -376,7 +411,7 @@ fn live_sdf_export_has_model_mesh_and_reimported_interchange_geometry() {
     let recipe = fixture();
     let root = tempfile::tempdir().expect("output root");
     let sdf_dir = root.path().join("sdf");
-    fs::create_dir(&sdf_dir).unwrap();
+    fs::create_dir(&sdf_dir).expect("create SDF export directory");
     let output = generate(&generator, &recipe, &sdf_dir, &[OutputFormat::Sdf]);
     assert_fixture_metrics(&output);
     assert_signature(
@@ -400,14 +435,14 @@ fn live_sdf_export_has_model_mesh_and_reimported_interchange_geometry() {
         OutputFormat::Usdz,
     ] {
         let export_dir = root.path().join(format!("roundtrip_{format:?}"));
-        fs::create_dir(&export_dir).unwrap();
+        fs::create_dir(&export_dir).expect("create roundtrip export directory");
         let exported = generate(&generator, &recipe, &export_dir, &[format]);
         let path = export_dir.join(artifact(&exported, format));
         let mut imported_recipe = AssetRecipe::cube(format!("roundtrip_{format:?}"), [1.0; 3]);
         imported_recipe.generator = "blender".into();
         imported_recipe.objects[0].geometry = GeometrySource::Import { path };
         let import_dir = root.path().join(format!("import_{format:?}"));
-        fs::create_dir(&import_dir).unwrap();
+        fs::create_dir(&import_dir).expect("create roundtrip import directory");
         let imported = generate(
             &generator,
             &imported_recipe,

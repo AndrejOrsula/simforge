@@ -82,6 +82,11 @@ impl Proposal {
     /// by its canonical path, so later retargeting of the source symlink cannot
     /// redirect this parsed proposal. This does not snapshot the file contents;
     /// they may still change after parsing.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the JSON exceeds the configured bound, cannot be
+    /// parsed, or violates the schema, recipe, provenance, or import policy.
     pub fn parse_json(bytes: &[u8], policy: &ProposalPolicy) -> Result<Self, ProposalError> {
         if bytes.len() > policy.max_json_bytes {
             return Err(ProposalError::JsonTooLarge {
@@ -107,6 +112,11 @@ impl Proposal {
     /// import contents, may change after validation. [`Self::parse_json`] stores
     /// permitted imports as canonical paths so later source-symlink changes do
     /// not redirect an already parsed proposal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the proposal violates its schema, recipe,
+    /// provenance, generator, extension, or import policy.
     pub fn validate(&self, policy: &ProposalPolicy) -> Result<(), ProposalError> {
         self.validate_and_resolve_imports(policy).map(|_| ())
     }
@@ -301,6 +311,11 @@ pub trait GraphEvaluator {
     type Observation;
     type Error;
 
+    /// Evaluate one graph using the seed assigned to this episode operation.
+    ///
+    /// # Errors
+    ///
+    /// Returns the evaluator's error when the graph cannot be evaluated.
     fn evaluate(
         &mut self,
         graph: &Graph,
@@ -355,10 +370,32 @@ pub struct GraphEnvironment<E: GraphEvaluator> {
     evaluator: E,
 }
 
+impl<E: GraphEvaluator + fmt::Debug> fmt::Debug for GraphEnvironment<E> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("GraphEnvironment")
+            .field("initial_graph", &self.initial_graph)
+            .field("graph", &self.graph)
+            .field("seed", &self.seed)
+            .field("max_steps", &self.max_steps)
+            .field("max_edits_per_step", &self.max_edits_per_step)
+            .field("graph_limits", &self.graph_limits)
+            .field("step", &self.step)
+            .field("status", &self.status)
+            .field("evaluator", &self.evaluator)
+            .finish()
+    }
+}
+
 impl<E: GraphEvaluator> GraphEnvironment<E> {
     /// Create an episode after validating its initial graph and step limit.
     ///
     /// `max_edits_per_step` may be zero, which permits only empty actions.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `max_steps` is zero or the initial graph violates
+    /// `graph_limits`.
     pub fn new(
         graph: Graph,
         seed: Seed,
@@ -400,6 +437,10 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
     ///
     /// Evaluation errors and non-finite rewards leave environment state
     /// unchanged. Effects inside the evaluator cannot be rolled back.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when evaluation fails or produces a non-finite reward.
     pub fn reset(&mut self) -> Result<StepOutcome<E::Observation>, EnvironmentError<E::Error>> {
         let seed = self.seed.derive("simforge_agent.reset", 0);
         let evaluation = self
@@ -430,6 +471,12 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
     /// fails, or the evaluator returns a non-finite reward. On these errors the
     /// graph, step count, and status remain unchanged. Evaluator mutations and
     /// external side effects are outside that rollback guarantee.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the episode has finished, the action exceeds its
+    /// edit bound, graph validation fails, the step counter overflows,
+    /// evaluation fails, or the reward is non-finite.
     pub fn step(
         &mut self,
         action: &GraphAction,
@@ -448,7 +495,10 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
             .step
             .checked_add(1)
             .ok_or(EnvironmentError::StepOverflow)?;
-        let seed = self.seed.derive("simforge_agent.step", self.step as u64);
+        let seed = self.seed.derive(
+            "simforge_agent.step",
+            u64::try_from(self.step).unwrap_or(u64::MAX),
+        );
         let evaluation = self
             .evaluator
             .evaluate(&candidate, seed)
@@ -527,6 +577,13 @@ mod tests {
     use super::*;
     use simforge_graph::Operation;
 
+    fn successful<T, E: fmt::Debug>(result: Result<T, E>) -> T {
+        match result {
+            Ok(value) => value,
+            Err(error) => panic!("expected success, got {error:?}"),
+        }
+    }
+
     fn recipe() -> AssetRecipe {
         AssetRecipe::cube("proposal-cube", [1.0; 3])
     }
@@ -538,17 +595,17 @@ mod tests {
             recipe: recipe(),
             provenance: None,
         };
-        let json = serde_json::to_vec(&proposal).unwrap();
+        let json = successful(serde_json::to_vec(&proposal));
         assert_eq!(
-            Proposal::parse_json(&json, &ProposalPolicy::default()).unwrap(),
+            successful(Proposal::parse_json(&json, &ProposalPolicy::default())),
             proposal
         );
 
-        let mut unknown = serde_json::to_value(proposal).unwrap();
+        let mut unknown = successful(serde_json::to_value(proposal));
         unknown["surprise"] = serde_json::json!(true);
         assert!(matches!(
             Proposal::parse_json(
-                &serde_json::to_vec(&unknown).unwrap(),
+                &successful(serde_json::to_vec(&unknown)),
                 &ProposalPolicy::default()
             ),
             Err(ProposalError::Json(_))
@@ -624,9 +681,9 @@ mod tests {
 
     #[test]
     fn proposal_imports_require_an_existing_file_inside_an_allowed_root() {
-        let root = tempfile::tempdir().unwrap();
+        let root = successful(tempfile::tempdir());
         let input = root.path().join("mesh.obj");
-        std::fs::write(&input, b"mesh data").unwrap();
+        successful(std::fs::write(&input, b"mesh data"));
         let mut proposal = Proposal {
             schema_version: PROPOSAL_SCHEMA_VERSION,
             recipe: recipe(),
@@ -640,11 +697,11 @@ mod tests {
             allowed_import_roots: vec![root.path().to_owned()],
             ..ProposalPolicy::default()
         };
-        proposal.validate(&policy).unwrap();
+        successful(proposal.validate(&policy));
 
-        let outside = tempfile::tempdir().unwrap();
+        let outside = successful(tempfile::tempdir());
         let outside_input = outside.path().join("other.obj");
-        std::fs::write(&outside_input, b"other mesh").unwrap();
+        successful(std::fs::write(&outside_input, b"other mesh"));
         proposal.recipe.objects[0].geometry = simforge_core::GeometrySource::Import {
             path: outside_input,
         };
@@ -659,14 +716,14 @@ mod tests {
     fn parsing_snapshots_the_canonical_import_before_a_symlink_can_be_retargeted() {
         use std::os::unix::fs::symlink;
 
-        let root = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
+        let root = successful(tempfile::tempdir());
+        let outside = successful(tempfile::tempdir());
         let allowed_file = root.path().join("allowed.obj");
         let outside_file = outside.path().join("outside.obj");
         let import_link = root.path().join("import.obj");
-        std::fs::write(&allowed_file, b"allowed mesh").unwrap();
-        std::fs::write(&outside_file, b"outside mesh").unwrap();
-        symlink(&allowed_file, &import_link).unwrap();
+        successful(std::fs::write(&allowed_file, b"allowed mesh"));
+        successful(std::fs::write(&outside_file, b"outside mesh"));
+        successful(symlink(&allowed_file, &import_link));
 
         let mut proposal = Proposal {
             schema_version: PROPOSAL_SCHEMA_VERSION,
@@ -676,23 +733,23 @@ mod tests {
         proposal.recipe.objects[0].geometry = simforge_core::GeometrySource::Import {
             path: import_link.clone(),
         };
-        let json = serde_json::to_vec(&proposal).unwrap();
+        let json = successful(serde_json::to_vec(&proposal));
         let policy = ProposalPolicy {
             allow_imports: true,
             allowed_import_roots: vec![root.path().to_owned()],
             ..ProposalPolicy::default()
         };
 
-        let parsed = Proposal::parse_json(&json, &policy).unwrap();
+        let parsed = successful(Proposal::parse_json(&json, &policy));
         let simforge_core::GeometrySource::Import { path } = &parsed.recipe.objects[0].geometry
         else {
             panic!("import geometry was not preserved");
         };
-        assert_eq!(path, &allowed_file.canonicalize().unwrap());
+        assert_eq!(path, &successful(allowed_file.canonicalize()));
 
-        std::fs::remove_file(&import_link).unwrap();
-        symlink(&outside_file, &import_link).unwrap();
-        parsed.validate(&policy).unwrap();
+        successful(std::fs::remove_file(&import_link));
+        successful(symlink(&outside_file, &import_link));
+        successful(parsed.validate(&policy));
         assert!(matches!(
             Proposal::parse_json(&json, &policy),
             Err(ProposalError::ImportOutsideRoots(_))
@@ -716,15 +773,15 @@ mod tests {
                 return Err("deliberate failure");
             }
             Ok(Evaluation {
-                observation: graph.nodes.len() ^ seed.0 as usize,
-                reward: graph.nodes.len() as f64,
+                observation: graph.nodes.len() ^ usize::try_from(seed.0).unwrap_or(usize::MAX),
+                reward: f64::from(u32::try_from(graph.nodes.len()).unwrap_or(u32::MAX)),
                 terminated: false,
             })
         }
     }
 
     fn environment(max_steps: usize) -> GraphEnvironment<TestEvaluator> {
-        GraphEnvironment::new(
+        successful(GraphEnvironment::new(
             Graph::cube([1.0; 3]),
             Seed(42),
             max_steps,
@@ -733,8 +790,7 @@ mod tests {
             TestEvaluator {
                 fail: Cell::new(false),
             },
-        )
-        .unwrap()
+        ))
     }
 
     fn add_cube_action() -> GraphAction {
@@ -779,18 +835,18 @@ mod tests {
             env.step(&over_limit),
             Err(EnvironmentError::TooManyEdits { .. })
         ));
-        let first = env.step(&add_cube_action()).unwrap();
+        let first = successful(env.step(&add_cube_action()));
         assert_eq!(first.status, EpisodeStatus::Truncated);
         assert_eq!(first.step, 1);
         assert!(matches!(
             env.step(&GraphAction { edits: vec![] }),
             Err(EnvironmentError::EpisodeFinished(EpisodeStatus::Truncated))
         ));
-        let reset = env.reset().unwrap();
+        let reset = successful(env.reset());
         assert_eq!(reset.status, EpisodeStatus::Running);
         assert_eq!(reset.step, 0);
         assert_eq!(env.graph(), &Graph::cube([1.0; 3]));
-        let replay = env.step(&add_cube_action()).unwrap();
+        let replay = successful(env.step(&add_cube_action()));
         assert_eq!(replay.observation, first.observation);
     }
 
@@ -813,16 +869,15 @@ mod tests {
                 })
             }
         }
-        let mut env = GraphEnvironment::new(
+        let mut env = successful(GraphEnvironment::new(
             Graph::cube([1.0; 3]),
             Seed(0),
             10,
             1,
             GraphLimits::default(),
             TerminatingEvaluator,
-        )
-        .unwrap();
-        let outcome = env.step(&GraphAction { edits: vec![] }).unwrap();
+        ));
+        let outcome = successful(env.step(&GraphAction { edits: vec![] }));
         assert_eq!(outcome.status, EpisodeStatus::Terminated);
         assert_ne!(outcome.status, EpisodeStatus::Truncated);
     }
@@ -852,15 +907,14 @@ mod tests {
             ),
             Err(EnvironmentError::InvalidLimit("max_steps must be nonzero"))
         ));
-        let mut env = GraphEnvironment::new(
+        let mut env = successful(GraphEnvironment::new(
             Graph::cube([1.0; 3]),
             Seed(0),
             1,
             1,
             GraphLimits::default(),
             BadReward,
-        )
-        .unwrap();
+        ));
         assert!(matches!(
             env.step(&GraphAction { edits: vec![] }),
             Err(EnvironmentError::NonFiniteReward)

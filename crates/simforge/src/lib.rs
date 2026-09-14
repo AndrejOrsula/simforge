@@ -1,4 +1,4 @@
-//! Public SimForge facade.
+//! Public `SimForge` facade.
 //!
 //! The portable crates are re-exported as modules so applications can start
 //! with `simforge` and add narrower crate dependencies only when useful.
@@ -23,5 +23,8 @@ pub use simforge_core::{
     GeometryStats, Material, Mesh, MeshObject, ObjectSpec, OutputFormat, ProducedArtifact, Scene,
     Seed, Transform,
 };
-pub use simforge_engine::{Engine, GenerateOptions, GenerationRecord};
-pub use simforge_native::NativeGenerator;
+pub use simforge_engine::{
+    Engine, GenerateOptions, GenerationRecord, MAX_MANIFEST_BYTES, VerificationReport,
+    VerifyOptions, verify_artifacts, verify_artifacts_cancellable,
+};
+pub use simforge_native::{NativeAnalysis, NativeGenerator, analyze, analyze_cancellable};

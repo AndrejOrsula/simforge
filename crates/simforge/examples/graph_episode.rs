@@ -39,15 +39,15 @@ impl NativeEvaluator {
         })
     }
 
-    fn reward(&self, stats: &GeometryStats) -> f64 {
+    fn reward(stats: &GeometryStats) -> f64 {
+        // Graph evaluation is bounded to 20M triangles, exactly representable by f64.
+        #[allow(clippy::cast_precision_loss)]
         let triangle_error = stats.triangles.abs_diff(TARGET_TRIANGLES) as f64;
+        #[allow(clippy::cast_precision_loss)]
         let triangle_score = 1.0 - (triangle_error / TARGET_TRIANGLES as f64).min(1.0);
-        let extents = stats
-            .bounds
-            .map(|bounds| {
-                std::array::from_fn::<_, 3, _>(|axis| bounds.max[axis] - bounds.min[axis])
-            })
-            .unwrap_or([0.0; 3]);
+        let extents = stats.bounds.map_or([0.0; 3], |bounds| {
+            std::array::from_fn::<_, 3, _>(|axis| bounds.max[axis] - bounds.min[axis])
+        });
         let extent_error: f64 = extents
             .iter()
             .zip(TARGET_EXTENTS)
@@ -68,7 +68,7 @@ impl GraphEvaluator for NativeEvaluator {
         seed: Seed,
     ) -> Result<Evaluation<GeometryStats>, Self::Error> {
         let observation = self.inspect(graph, seed)?;
-        let reward = self.reward(&observation);
+        let reward = Self::reward(&observation);
         Ok(Evaluation {
             terminated: observation.triangles >= TARGET_TRIANGLES,
             observation,

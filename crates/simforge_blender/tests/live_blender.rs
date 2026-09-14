@@ -70,22 +70,53 @@ fn live_geometry_nodes_evaluate_and_export_real_geometry(generator: &BlenderGene
     let bytes = std::fs::read(glb).expect("read exported GLB");
     assert!(bytes.len() > 20);
     assert_eq!(&bytes[..4], b"glTF");
-    assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 2);
     assert_eq!(
-        u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize,
+        u32::from_le_bytes(
+            bytes[4..8]
+                .try_into()
+                .expect("GLB version field has four bytes")
+        ),
+        2
+    );
+    assert_eq!(
+        u32::from_le_bytes(
+            bytes[8..12]
+                .try_into()
+                .expect("GLB length field has four bytes")
+        ) as usize,
         bytes.len()
     );
-    let json_length = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    let json_length = u32::from_le_bytes(
+        bytes[12..16]
+            .try_into()
+            .expect("GLB JSON length field has four bytes"),
+    ) as usize;
     assert_eq!(&bytes[16..20], b"JSON");
     let document: serde_json::Value =
         serde_json::from_slice(&bytes[20..20 + json_length]).expect("parse GLB JSON");
     let pbr = &document["materials"][0]["pbrMetallicRoughness"];
     let color = pbr["baseColorFactor"].as_array().expect("PBR base color");
     for (actual, expected) in color.iter().zip([0.2, 0.4, 0.6, 0.8]) {
-        assert!((actual.as_f64().unwrap() - expected).abs() < 1.0e-6);
+        assert!(
+            (actual.as_f64().expect("PBR color component is numeric") - expected).abs() < 1.0e-6
+        );
     }
-    assert!((pbr["metallicFactor"].as_f64().unwrap() - 0.35).abs() < 1.0e-6);
-    assert!((pbr["roughnessFactor"].as_f64().unwrap() - 0.65).abs() < 1.0e-6);
+    assert!(
+        (pbr["metallicFactor"]
+            .as_f64()
+            .expect("PBR metallic factor is numeric")
+            - 0.35)
+            .abs()
+            < 1.0e-6
+    );
+    assert!(
+        (pbr["roughnessFactor"]
+            .as_f64()
+            .expect("PBR roughness factor is numeric")
+            - 0.65)
+            .abs()
+            < 1.0e-6
+    );
 }
 
 fn live_noise_is_repeatable_seeded_and_preserves_sphere_topology(generator: &BlenderGenerator) {
@@ -153,7 +184,14 @@ fn live_import_recipe_transform_applies_to_whole_asset(generator: &BlenderGenera
     source.generator = "blender".into();
     let source_dir = tempfile::tempdir().expect("temporary source directory");
     let source_output = generate_glb(generator, &source, source_dir.path(), Seed(5));
-    assert_eq!(source_output.metrics.bounds.unwrap().min, [-1.0; 3]);
+    assert_eq!(
+        source_output
+            .metrics
+            .bounds
+            .expect("source cube bounds")
+            .min,
+        [-1.0; 3]
+    );
 
     let mut imported = simforge_core::AssetRecipe::cube("placed-cube", [2.0; 3]);
     imported.generator = "blender".into();
@@ -231,7 +269,11 @@ fn live_mesh_import_preserves_vertex_normals_and_uvs(generator: &BlenderGenerato
 
     let bytes = std::fs::read(output_dir.path().join("attribute-mesh.glb"))
         .expect("read exported attributed GLB");
-    let json_length = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    let json_length = u32::from_le_bytes(
+        bytes[12..16]
+            .try_into()
+            .expect("GLB JSON length field has four bytes"),
+    ) as usize;
     let document: serde_json::Value =
         serde_json::from_slice(&bytes[20..20 + json_length]).expect("parse GLB JSON");
     let attributes = &document["meshes"][0]["primitives"][0]["attributes"];

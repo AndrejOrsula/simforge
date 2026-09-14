@@ -4,7 +4,11 @@ pub mod bake;
 mod dependencies;
 pub mod resources;
 
-use std::{collections::BTreeMap, fs, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::PathBuf,
+};
 
 use blr::error::BlError;
 use blr::export::{BlendExport, ObjExporter, UsdExporter};
@@ -32,8 +36,21 @@ pub struct BlenderGenerator {
     runtime_version: String,
 }
 
+impl std::fmt::Debug for BlenderGenerator {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("BlenderGenerator")
+            .field("runtime_version", &self.runtime_version)
+            .finish_non_exhaustive()
+    }
+}
+
 impl BlenderGenerator {
     /// Initializes the process-lifetime Blender runtime on the current thread.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the Blender runtime cannot be attached or queried.
     pub fn new() -> Result<Self> {
         Python::initialize();
         let session = Python::attach(BlenderSession::from_attached).map_err(backend)?;
@@ -44,6 +61,8 @@ impl BlenderGenerator {
         })
     }
 
+    // Keep Blender setup, generation, export, and cleanup in their existing order.
+    #[allow(clippy::too_many_lines)]
     fn generate_inner(&self, request: &GenerationRequest<'_>) -> Result<GenerationOutput> {
         request.cancellation.check()?;
         request.recipe.validate(request.limits)?;
@@ -146,7 +165,7 @@ impl BlenderGenerator {
                 ));
             }
             let mut artifacts = baked.artifacts;
-            let mut artifact_paths: std::collections::BTreeSet<PathBuf> = artifacts
+            let mut artifact_paths: BTreeSet<PathBuf> = artifacts
                 .iter()
                 .map(|artifact| artifact.path.clone())
                 .collect();
@@ -234,7 +253,7 @@ impl BlenderGenerator {
                 let path = request.output_dir.join(format!(
                     "{}.{}",
                     safe_stem(&request.recipe.name),
-                    extension(*format)?
+                    extension(*format)
                 ));
                 let before = files_under(request.output_dir)?;
                 if *format == OutputFormat::Blend {
@@ -370,6 +389,8 @@ impl BlenderGenerator {
             .map_err(backend)
     }
 
+    // Node construction order is significant to Blender's graph evaluation.
+    #[allow(clippy::too_many_lines)]
     fn add_geometry_nodes(
         &self,
         name: &str,
@@ -408,7 +429,7 @@ impl BlenderGenerator {
                 let analysis = graph
                     .validate(graph_limits)
                     .map_err(|e| PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string()))?;
-                let mut reachable = std::collections::BTreeSet::new();
+                let mut reachable = BTreeSet::new();
                 let mut pending = vec![graph.output.as_str()];
                 while let Some(node_key) = pending.pop() {
                     if !reachable.insert(node_key) {
@@ -434,24 +455,23 @@ impl BlenderGenerator {
                     match op {
                         Operation::Cube { size } => {
                             let node = nodes.call_method1("new", ("GeometryNodeMeshCube",))?;
-                            set_vector(node.getattr("inputs")?, "Size", *size)?;
+                            set_vector(&node.getattr("inputs")?, "Size", *size)?;
                             outputs.insert(
                                 node_key,
                                 node.getattr("outputs")?.get_item("Mesh")?.unbind(),
                             );
-                            continue;
                         }
                         Operation::Grid { size, subdivisions } => {
                             let node = nodes.call_method1("new", ("GeometryNodeMeshGrid",))?;
-                            set_float(node.getattr("inputs")?, "Size X", size[0])?;
-                            set_float(node.getattr("inputs")?, "Size Y", size[1])?;
+                            set_float(&node.getattr("inputs")?, "Size X", size[0])?;
+                            set_float(&node.getattr("inputs")?, "Size Y", size[1])?;
                             set_int(
-                                node.getattr("inputs")?,
+                                &node.getattr("inputs")?,
                                 "Vertices X",
                                 i64::from(subdivisions[0]) + 1,
                             )?;
                             set_int(
-                                node.getattr("inputs")?,
+                                &node.getattr("inputs")?,
                                 "Vertices Y",
                                 i64::from(subdivisions[1]) + 1,
                             )?;
@@ -459,7 +479,6 @@ impl BlenderGenerator {
                                 node_key,
                                 node.getattr("outputs")?.get_item("Mesh")?.unbind(),
                             );
-                            continue;
                         }
                         Operation::UvSphere {
                             radius,
@@ -467,14 +486,13 @@ impl BlenderGenerator {
                             rings,
                         } => {
                             let node = nodes.call_method1("new", ("GeometryNodeMeshUVSphere",))?;
-                            set_int(node.getattr("inputs")?, "Segments", i64::from(*segments))?;
-                            set_int(node.getattr("inputs")?, "Rings", i64::from(*rings))?;
-                            set_float(node.getattr("inputs")?, "Radius", *radius)?;
+                            set_int(&node.getattr("inputs")?, "Segments", i64::from(*segments))?;
+                            set_int(&node.getattr("inputs")?, "Rings", i64::from(*rings))?;
+                            set_float(&node.getattr("inputs")?, "Radius", *radius)?;
                             outputs.insert(
                                 node_key,
                                 node.getattr("outputs")?.get_item("Mesh")?.unbind(),
                             );
-                            continue;
                         }
                         Operation::Transform {
                             input,
@@ -489,14 +507,13 @@ impl BlenderGenerator {
                                 &outputs[input],
                                 node.getattr("inputs")?.get_item("Geometry")?.unbind(),
                             )?;
-                            set_vector(node.getattr("inputs")?, "Translation", *translation)?;
-                            set_vector(node.getattr("inputs")?, "Rotation", *rotation_xyz)?;
-                            set_vector(node.getattr("inputs")?, "Scale", *scale)?;
+                            set_vector(&node.getattr("inputs")?, "Translation", *translation)?;
+                            set_vector(&node.getattr("inputs")?, "Rotation", *rotation_xyz)?;
+                            set_vector(&node.getattr("inputs")?, "Scale", *scale)?;
                             outputs.insert(
                                 node_key,
                                 node.getattr("outputs")?.get_item("Geometry")?.unbind(),
                             );
-                            continue;
                         }
                         Operation::Join { inputs } => {
                             let node = nodes.call_method1("new", ("GeometryNodeJoinGeometry",))?;
@@ -512,7 +529,6 @@ impl BlenderGenerator {
                                 node_key,
                                 node.getattr("outputs")?.get_item("Geometry")?.unbind(),
                             );
-                            continue;
                         }
                         Operation::NoiseDisplace {
                             input,
@@ -536,7 +552,7 @@ impl BlenderGenerator {
                                 offset.getattr("inputs")?.get_item("Vector")?.unbind(),
                             )?;
                             let noise = nodes.call_method1("new", ("ShaderNodeTexNoise",))?;
-                            set_float(noise.getattr("inputs")?, "Scale", *frequency)?;
+                            set_float(&noise.getattr("inputs")?, "Scale", *frequency)?;
                             link_socket(
                                 py,
                                 &links,
@@ -621,9 +637,8 @@ impl BlenderGenerator {
                                 node_key,
                                 node.getattr("outputs")?.get_item("Geometry")?.unbind(),
                             );
-                            continue;
                         }
-                    };
+                    }
                 }
                 let out = outputs.get(&graph.output).ok_or_else(|| {
                     pyo3::exceptions::PyValueError::new_err("graph output has no geometry socket")
@@ -736,11 +751,7 @@ impl BlenderGenerator {
             .map_err(backend)
     }
 
-    fn apply_material(
-        &self,
-        object_name: &str,
-        material: Option<simforge_core::Material>,
-    ) -> Result<()> {
+    fn apply_material(&self, object_name: &str, material: Option<Material>) -> Result<()> {
         let Some(material) = material else {
             return Ok(());
         };
@@ -758,7 +769,7 @@ impl BlenderGenerator {
             .map_err(backend)
     }
 
-    fn object_names(&self) -> Result<std::collections::BTreeSet<String>> {
+    fn object_names(&self) -> Result<BTreeSet<String>> {
         self.session
             .with_python(|access| {
                 let bpy = access.raw_python().import("bpy")?;
@@ -766,7 +777,7 @@ impl BlenderGenerator {
                     .getattr("context")?
                     .getattr("scene")?
                     .getattr("objects")?;
-                let mut names = std::collections::BTreeSet::new();
+                let mut names = BTreeSet::new();
                 for object in objects.try_iter()? {
                     names.insert(object?.getattr("name")?.extract::<String>()?);
                 }
@@ -775,12 +786,14 @@ impl BlenderGenerator {
             .map_err(backend)
     }
 
+    // Imported objects must be classified and configured in one Blender session operation.
+    #[allow(clippy::too_many_lines)]
     fn configure_imported(
         &self,
-        before: &std::collections::BTreeSet<String>,
+        before: &BTreeSet<String>,
         name: &str,
         transform: simforge_core::Transform,
-        material: Option<simforge_core::Material>,
+        material: Option<Material>,
     ) -> Result<()> {
         self.session
             .with_python(|access| {
@@ -941,19 +954,21 @@ impl Generator for BlenderGenerator {
     }
 }
 
-fn set_vector(inputs: Bound<'_, PyAny>, name: &str, value: [f64; 3]) -> PyResult<()> {
+fn set_vector(inputs: &Bound<'_, PyAny>, name: &str, value: [f64; 3]) -> PyResult<()> {
     inputs.get_item(name)?.setattr("default_value", value)
 }
-fn set_float(inputs: Bound<'_, PyAny>, name: &str, value: f64) -> PyResult<()> {
+fn set_float(inputs: &Bound<'_, PyAny>, name: &str, value: f64) -> PyResult<()> {
     inputs.get_item(name)?.setattr("default_value", value)
 }
-fn set_int(inputs: Bound<'_, PyAny>, name: &str, value: i64) -> PyResult<()> {
+fn set_int(inputs: &Bound<'_, PyAny>, name: &str, value: i64) -> PyResult<()> {
     inputs.get_item(name)?.setattr("default_value", value)
 }
 
 fn seed_offset(seed: simforge_core::Seed) -> [f64; 3] {
     std::array::from_fn(|axis| seed.unit_f64("blender-noise-coordinate", axis as u64) * 1000.0)
 }
+// Keep the owned unbound socket handle alive through Blender's link creation call.
+#[allow(clippy::needless_pass_by_value)]
 fn link_socket(
     py: Python<'_>,
     links: &Bound<'_, PyAny>,
@@ -1078,11 +1093,11 @@ fn safe_stem(name: &str) -> String {
     }
 }
 
-fn files_under(root: &std::path::Path) -> Result<std::collections::BTreeSet<PathBuf>> {
+fn files_under(root: &std::path::Path) -> Result<BTreeSet<PathBuf>> {
     fn visit(
         root: &std::path::Path,
         directory: &std::path::Path,
-        files: &mut std::collections::BTreeSet<PathBuf>,
+        files: &mut BTreeSet<PathBuf>,
     ) -> Result<()> {
         for entry in fs::read_dir(directory)? {
             let entry = entry?;
@@ -1106,13 +1121,13 @@ fn files_under(root: &std::path::Path) -> Result<std::collections::BTreeSet<Path
         }
         Ok(())
     }
-    let mut files = std::collections::BTreeSet::new();
+    let mut files = BTreeSet::new();
     visit(root, root, &mut files)?;
     Ok(files)
 }
 
-fn extension(format: OutputFormat) -> Result<&'static str> {
-    Ok(match format {
+fn extension(format: OutputFormat) -> &'static str {
+    match format {
         OutputFormat::Blend => "blend",
         OutputFormat::Glb => "glb",
         OutputFormat::Gltf => "gltf",
@@ -1126,7 +1141,7 @@ fn extension(format: OutputFormat) -> Result<&'static str> {
         OutputFormat::Usdc => "usdc",
         OutputFormat::Usdz => "usdz",
         OutputFormat::Sdf => "sdf",
-    })
+    }
 }
 
 #[cfg(test)]
@@ -1135,8 +1150,8 @@ mod tests {
 
     #[test]
     fn blender_extensions_are_explicit_and_safe_stems_are_path_free() {
-        assert_eq!(extension(OutputFormat::Usdz).unwrap(), "usdz");
-        assert!(extension(OutputFormat::Sdf).is_ok());
+        assert_eq!(extension(OutputFormat::Usdz), "usdz");
+        assert_eq!(extension(OutputFormat::Sdf), "sdf");
         assert_eq!(safe_stem("../../a b"), "______a_b");
     }
 }

@@ -4,10 +4,12 @@ use pyo3::{
     create_exception,
     exceptions::{PyIOError, PyValueError},
     prelude::*,
-    types::{PyModule, PyString},
+    types::{PyList, PyModule, PyString},
 };
 use simforge_core::{AssetRecipe, Error, GenerationLimits, Generator, OutputFormat, Seed};
-use simforge_engine::{Engine, GenerateOptions};
+use simforge_engine::{
+    Engine, GenerateOptions, VerifyOptions, verify_artifacts as verify_native_artifacts,
+};
 use simforge_native::NativeGenerator;
 
 create_exception!(_simforge, SimForgeError, pyo3::exceptions::PyException);
@@ -19,7 +21,7 @@ create_exception!(_simforge, CancelledError, SimForgeError);
 
 const MAX_JSON_INPUT_BYTES: usize = 1024 * 1024;
 
-fn error_to_python(error: Error) -> PyErr {
+fn error_to_python(error: &Error) -> PyErr {
     let message = error.to_string();
     match error {
         Error::InvalidRecipe(_) | Error::Graph(_) | Error::Json(_) => {
@@ -101,20 +103,47 @@ fn output_format(name: &str) -> PyResult<OutputFormat> {
     Ok(format)
 }
 
+fn verify_formats(formats: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<OutputFormat>>> {
+    let Some(formats) = formats else {
+        return Ok(None);
+    };
+    if formats.is_none() {
+        return Ok(None);
+    }
+    let formats = formats
+        .cast::<PyList>()
+        .map_err(|_| InvalidRecipeError::new_err("formats must be a list of strings"))?;
+    formats
+        .iter()
+        .map(|format| {
+            let format = format
+                .cast::<PyString>()
+                .map_err(|_| InvalidRecipeError::new_err("formats must be a list of strings"))?
+                .to_str()?;
+            output_format(format)
+        })
+        .collect::<PyResult<Vec<_>>>()
+        .map(Some)
+}
+
 /// Validate a versioned recipe supplied as JSON text or a JSON-compatible mapping.
 #[pyfunction]
 #[pyo3(signature = (recipe))]
 fn validate_recipe(py: Python<'_>, recipe: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let recipe = parse_recipe(recipe)?;
     let limits = GenerationLimits::default();
-    recipe.validate(&limits).map_err(error_to_python)?;
+    recipe
+        .validate(&limits)
+        .map_err(|error| error_to_python(&error))?;
     let result = serde_json::json!({
         "valid": true,
         "schema_version": recipe.schema_version,
         "name": recipe.name,
         "generator": recipe.generator,
         "objects": recipe.objects.len(),
-        "recipe_hash": recipe.canonical_hash().map_err(error_to_python)?,
+        "recipe_hash": recipe
+            .canonical_hash()
+            .map_err(|error| error_to_python(&error))?,
     });
     Ok(json_value(py, &result)?.unbind())
 }
@@ -144,7 +173,7 @@ fn evaluate_graph(py: Python<'_>, graph: &Bound<'_, PyAny>, seed: u64) -> PyResu
     let limits = GenerationLimits::default();
     let mesh = py
         .detach(move || simforge_native::evaluate_graph(&graph, Seed(seed), &limits))
-        .map_err(error_to_python)?;
+        .map_err(|error| error_to_python(&error))?;
     Ok(json_value(py, &mesh)?.unbind())
 }
 
@@ -182,7 +211,7 @@ fn generate(
                 },
             )
         })
-        .map_err(error_to_python)?;
+        .map_err(|error| error_to_python(&error))?;
     let records = records
         .into_iter()
         .map(|record| {
@@ -194,6 +223,53 @@ fn generate(
         })
         .collect::<Vec<_>>();
     Ok(json_value(py, &records)?.unbind())
+}
+
+/// Verify a delivered directory or manifest without modifying its files.
+#[pyfunction(name = "_verify_artifacts")]
+#[pyo3(signature = (path, formats=None, max_bytes=4_294_967_296))]
+fn py_verify_artifacts(
+    py: Python<'_>,
+    path: &Bound<'_, PyAny>,
+    formats: Option<&Bound<'_, PyAny>>,
+    max_bytes: u64,
+) -> PyResult<Py<PyAny>> {
+    let path = py
+        .import("os")?
+        .getattr("fspath")?
+        .call1((path,))
+        .map_err(|_| InvalidRecipeError::new_err("path must be a string or os.PathLike"))?
+        .cast::<PyString>()
+        .map_err(|_| InvalidRecipeError::new_err("path must resolve to a string"))?
+        .to_str()?
+        .to_owned();
+    let path = PathBuf::from(path);
+    let formats = verify_formats(formats)?;
+    let report = py
+        .detach(move || {
+            let options = VerifyOptions {
+                limits: GenerationLimits {
+                    max_artifact_bytes: max_bytes,
+                    ..GenerationLimits::default()
+                },
+                expected_formats: formats,
+            };
+            verify_native_artifacts(path, &options)
+        })
+        .map_err(|error| error_to_python(&error))?;
+    Ok(json_value(py, &report)?.unbind())
+}
+
+/// Analyze a native recipe without exporting artifacts or writing files.
+#[pyfunction(name = "_analyze_recipe")]
+#[pyo3(signature = (recipe, seed=0))]
+fn py_analyze_recipe(py: Python<'_>, recipe: &Bound<'_, PyAny>, seed: u64) -> PyResult<Py<PyAny>> {
+    let recipe = parse_recipe(recipe)?;
+    let limits = GenerationLimits::default();
+    let analysis = py
+        .detach(move || simforge_native::analyze(&recipe, Seed(seed), &limits))
+        .map_err(|error| error_to_python(&error))?;
+    Ok(json_value(py, &analysis)?.unbind())
 }
 
 #[pymodule]
@@ -214,5 +290,7 @@ fn _simforge(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(generate, module)?)?;
     module.add_function(wrap_pyfunction!(capabilities, module)?)?;
     module.add_function(wrap_pyfunction!(evaluate_graph, module)?)?;
+    module.add_function(wrap_pyfunction!(py_verify_artifacts, module)?)?;
+    module.add_function(wrap_pyfunction!(py_analyze_recipe, module)?)?;
     Ok(())
 }

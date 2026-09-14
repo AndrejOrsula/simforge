@@ -14,9 +14,10 @@ fn obj_closure_includes_source_and_material_library() {
         &obj,
         "mtllib material.mtl\no Triangle\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl sample\nf 1 2 3\n",
     )
-    .unwrap();
-    std::fs::write(&mtl, "newmtl sample\nKd 0.8 0.8 0.8\nmap_Kd albedo.ppm\n").unwrap();
-    std::fs::write(&texture, "P3\n1 1\n255\n255 0 0\n").unwrap();
+    .expect("write OBJ fixture");
+    std::fs::write(&mtl, "newmtl sample\nKd 0.8 0.8 0.8\nmap_Kd albedo.ppm\n")
+        .expect("write material library fixture");
+    std::fs::write(&texture, "P3\n1 1\n255\n255 0 0\n").expect("write texture fixture");
 
     let mut recipe = AssetRecipe::cube("dependency-obj", [1.0; 3]);
     recipe.generator = "blender".into();
@@ -28,9 +29,9 @@ fn obj_closure_includes_source_and_material_library() {
     assert_eq!(
         files.into_iter().collect::<std::collections::BTreeSet<_>>(),
         [
-            std::fs::canonicalize(obj).unwrap(),
-            std::fs::canonicalize(mtl).unwrap(),
-            std::fs::canonicalize(texture).unwrap()
+            std::fs::canonicalize(obj).expect("canonicalize OBJ fixture"),
+            std::fs::canonicalize(mtl).expect("canonicalize material library fixture"),
+            std::fs::canonicalize(texture).expect("canonicalize texture fixture")
         ]
         .into_iter()
         .collect::<std::collections::BTreeSet<PathBuf>>()

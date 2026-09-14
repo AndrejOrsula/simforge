@@ -50,7 +50,15 @@ tempfile = "3.27.0"
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names"] }
 
 [workspace.lints.rust]
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unused_qualifications = "warn"
 unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+todo = "warn"
+unimplemented = "warn"
+unwrap_used = "warn"
+use_self = "warn"

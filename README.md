@@ -18,11 +18,28 @@ cargo run --locked -p simforge -- inspect crates/simforge/examples/cube.json
 
 The CLI defaults to GLB and seed `0`. Each returned variant has an output directory and `manifest.json`; use returned paths rather than constructing cache paths. [Cube](crates/simforge/examples/cube.json), [terrain](crates/simforge/examples/terrain.json) and the [native graph episode](crates/simforge/examples/graph_episode.rs) are working examples.
 
+## Verify and analyze
+
+`verify` checks a generated directory or its `manifest.json` against the manifest's artifact paths, lengths and BLAKE3 digests. Pass the directory reported by `generate`; a regular manifest file also works:
+
+```sh
+cargo run --locked -p simforge -- verify path/to/returned/directory --format glb
+cargo run --locked -p simforge -- verify path/to/returned/directory/manifest.json
+```
+
+Repeated `--format` options require exact format coverage. Without them, verification checks only formats listed in the manifest against the generator's advertised capabilities. `--max-bytes` sets the aggregate artifact-size bound (default 4 GiB). The JSON report describes integrity relative to manifest claims; it does not authenticate the producer, validate format semantics, or provide a filesystem snapshot. Keep artifacts stable while verification runs.
+
+`analyze` evaluates native recipe geometry and reports its canonical recipe hash, generator, seed and geometry metrics without exporting files. It uses the native backend and rejects recipes requiring another generator or unsupported extensions:
+
+```sh
+cargo run --locked -p simforge -- analyze crates/simforge/examples/cube.json --seed 7
+```
+
 ## Interfaces
 
 | Crate | Public role |
 | --- | --- |
-| `crates/simforge` | CLI and Rust facade for validation, inspection, examples and generation. |
+| `crates/simforge` | CLI and Rust facade for validation, inspection, examples, generation, delivered-artifact verification and native recipe analysis. |
 | `crates/simforge_graph`, `crates/simforge_core` | Portable graph operations and shared recipe, mesh, generator and limit contracts. |
 | `crates/simforge_format`, `crates/simforge_native`, `crates/simforge_engine`, `crates/simforge_agent` | Export, native evaluation, bounded cache/publication, and proposal/evaluator interfaces. |
 | `crates/simforge_blender` | Optional Blender backend; the CLI runs it through a child worker. |
@@ -30,7 +47,7 @@ The CLI defaults to GLB and seed `0`. Each returned variant has an output direct
 
 Native generation does not invoke Python or Blender. The direct Rust Blender adapter stays on its owning thread.
 
-The standalone Python package exposes native recipe validation, capabilities, graph evaluation and generation. Build it with `python3 -m pip install .`. It has its own Cargo workspace and lockfile.
+The standalone Python package exposes native recipe validation, capabilities, graph evaluation, generation, artifact verification and recipe analysis. `verify_artifacts(path, formats=None, max_bytes=4294967296)` accepts an output directory or manifest; a supplied `formats` list requires exact coverage. `analyze_recipe(recipe, seed=0)` reports native geometry metrics without writing artifacts. Both return typed dictionaries and use the package's existing error subclasses. Build it with `python3 -m pip install .`. It has its own Cargo workspace and lockfile.
 
 ```python
 import json
@@ -40,9 +57,15 @@ import simforge
 recipe = json.loads(Path("crates/simforge/examples/cube.json").read_text())
 simforge.validate_recipe(recipe)
 results = simforge.generate(recipe, "output", seed=7, count=2, formats=["glb"])
+verification = simforge.verify_artifacts(results[0]["directory"], formats=["glb"])
+analysis = simforge.analyze_recipe(recipe, seed=7)
 ```
 
 Native delivery formats: OBJ/MTL, STL, PLY, glTF, GLB and static SDF bundles. Blender adds its native project format, Alembic, FBX and USD variants.
+
+## Shared development policy
+
+Before a `cargo deny` audit, run `python3 -B scripts/check_dependency_exceptions.py`: the repository guard scopes the advisory exception to the approved lock graph, which `cargo-deny` cannot enforce by itself. `scripts/check.sh` runs the guard and its focused tests before its cargo-deny gates.
 
 ## License
 

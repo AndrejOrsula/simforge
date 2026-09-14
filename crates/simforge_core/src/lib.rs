@@ -1,4 +1,4 @@
-//! Portable contracts shared by SimForge generators and orchestration crates.
+//! Portable contracts shared by `SimForge` generators and orchestration crates.
 //!
 //! Recipes and generated data are validated against [`GenerationLimits`]. A
 //! [`Generator`] declares its formats and version through [`GeneratorDescriptor`]
@@ -6,7 +6,7 @@
 //! descriptor and declared input files when identifying cached output.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io,
     path::{Path, PathBuf},
     sync::{
@@ -94,6 +94,10 @@ impl Default for Transform {
 }
 
 impl Transform {
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidRecipe`] when a component is non-finite or a
+    /// scale component is zero.
     pub fn validate(&self) -> Result<()> {
         if self
             .translation
@@ -127,6 +131,10 @@ pub struct Mesh {
 }
 
 impl Mesh {
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidRecipe`] when values are non-finite, optional
+    /// attributes have the wrong length, or a triangle index is out of range.
     pub fn validate(&self) -> Result<()> {
         if self.positions.iter().flatten().any(|v| !v.is_finite())
             || self.normals.iter().flatten().any(|v| !v.is_finite())
@@ -200,6 +208,10 @@ impl Default for Material {
 }
 
 impl Material {
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidRecipe`] when a value is non-finite or outside
+    /// the supported `[0, 1]` range.
     pub fn validate(&self) -> Result<()> {
         if self
             .base_color
@@ -251,7 +263,9 @@ impl AssetRecipe {
     /// use simforge_core::{AssetRecipe, GenerationLimits};
     ///
     /// let recipe = AssetRecipe::cube("box", [1.0, 2.0, 3.0]);
-    /// recipe.validate(&GenerationLimits::default()).unwrap();
+    /// recipe
+    ///     .validate(&GenerationLimits::default())
+    ///     .expect("cube recipe is valid");
     /// ```
     pub fn cube(name: impl Into<String>, size: [f64; 3]) -> Self {
         let name = name.into();
@@ -284,6 +298,11 @@ impl AssetRecipe {
     ///
     /// Import paths are checked for non-emptiness here. The engine resolves and
     /// reads declared files when generating.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidRecipe`] when the schema, names, references,
+    /// geometry, extensions, or configured limits are invalid.
     pub fn validate(&self, limits: &GenerationLimits) -> Result<()> {
         if self.schema_version != Self::SCHEMA_VERSION {
             return Err(Error::InvalidRecipe(format!(
@@ -309,7 +328,7 @@ impl AssetRecipe {
             max_vertices: limits.graph.max_vertices.min(limits.max_vertices),
             max_triangles: limits.graph.max_triangles.min(limits.max_triangles),
         };
-        let mut object_names = std::collections::BTreeSet::new();
+        let mut object_names = BTreeSet::new();
         let (mut total_vertices, mut total_triangles) = (0usize, 0usize);
         for object in &self.objects {
             validate_name("object", &object.name)?;
@@ -380,6 +399,11 @@ impl AssetRecipe {
     }
 
     /// Reject extension entries not explicitly claimed by the selected generator.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Unsupported`] when an extension is absent from
+    /// `supported`.
     pub fn validate_extensions(&self, supported: &[String]) -> Result<()> {
         if let Some(key) = self
             .extensions
@@ -399,6 +423,10 @@ impl AssetRecipe {
     /// The digest uses the recipe schema version and stable map key ordering.
     /// It does not include generator implementation files or imported file
     /// contents; the engine adds its own declared-input identity to cache keys.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Json`] if serializing the recipe fails.
     pub fn canonical_hash(&self) -> Result<String> {
         let bytes = serde_json::to_vec(self)?;
         Ok(versioned_hash(
@@ -418,6 +446,7 @@ fn validate_name(kind: &str, name: &str) -> Result<()> {
     Ok(())
 }
 
+#[allow(clippy::cast_possible_truncation)] // Supported Rust targets have usize no wider than u64.
 fn versioned_hash(domain: &[u8], version: u32, bytes: &[u8]) -> String {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"simforge\0");
@@ -435,6 +464,7 @@ pub struct Seed(pub u64);
 
 impl Seed {
     /// Derive a deterministic seed from this seed, a domain string, and an index.
+    #[must_use]
     pub fn derive(self, domain: &str, index: u64) -> Self {
         let mut hasher = blake3::Hasher::new();
         hasher.update(b"simforge.seed\0v1\0");
@@ -448,12 +478,18 @@ impl Seed {
     }
 
     /// Return a deterministic sample in `[0, 1)` with 53 bits of precision.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)] // The shifted value has at most 53 significant bits.
     pub fn unit_f64(self, domain: &str, index: u64) -> f64 {
         let derived = self.derive(domain, index);
         ((derived.0 >> 11) as f64) * (1.0 / ((1_u64 << 53) as f64))
     }
 
     /// Add a variant offset, returning [`Error::InvalidRecipe`] on overflow.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidRecipe`] when the addition overflows `u64`.
     pub fn checked_add(self, offset: u64) -> Result<Self> {
         self.0
             .checked_add(offset)
@@ -493,12 +529,16 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidRecipe`] when an object, mesh, or material is
+    /// invalid, or when geometry counts overflow.
     pub fn validate(&self) -> Result<GeometryStats> {
         let mut stats = GeometryStats::default();
         let mut min = [f64::INFINITY; 3];
         let mut max = [f64::NEG_INFINITY; 3];
         let mut has_points = false;
-        let mut names = std::collections::BTreeSet::new();
+        let mut names = BTreeSet::new();
         for object in &self.objects {
             validate_name("object", &object.name)?;
             if !names.insert(&object.name) {
@@ -535,6 +575,9 @@ impl Scene {
         Ok(stats)
     }
 
+    /// # Errors
+    ///
+    /// Returns the same validation errors as [`Scene::validate`].
     pub fn metrics(&self) -> Result<GeometryStats> {
         self.validate()
     }
@@ -582,6 +625,7 @@ pub struct CancellationToken(Arc<AtomicBool>);
 
 impl CancellationToken {
     /// Create a token that is not cancelled.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -590,10 +634,15 @@ impl CancellationToken {
         self.0.store(true, Ordering::Release);
     }
     /// Return whether cancellation has been requested.
+    #[must_use]
     pub fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::Acquire)
     }
     /// Return [`Error::Cancelled`] if cancellation has been requested.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Cancelled`] when cancellation has been requested.
     pub fn check(&self) -> Result<()> {
         if self.is_cancelled() {
             Err(Error::Cancelled)
@@ -652,6 +701,7 @@ pub struct GenerationOutput {
 /// The engine owns the request data and staging directory for the duration of
 /// [`Generator::generate`]. A backend should check `cancellation` during long
 /// work; the engine also checks it between its own stages.
+#[derive(Debug)]
 pub struct GenerationRequest<'a> {
     /// Validated recipe for this variant.
     pub recipe: &'a AssetRecipe,
@@ -680,6 +730,10 @@ pub trait Generator {
     /// The engine checks paths, requested formats, file sizes, metrics, and
     /// cancellation before publishing the result. Errors are propagated and
     /// the staging directory is discarded.
+    ///
+    /// # Errors
+    ///
+    /// Returns a backend-specific error when generation fails.
     fn generate(&self, request: &GenerationRequest<'_>) -> Result<GenerationOutput>;
 
     /// List every file that may affect this recipe's output.
@@ -689,6 +743,10 @@ pub trait Generator {
     /// and return the complete transitive dependency closure. Paths are resolved
     /// from the process working directory by the engine and must identify regular
     /// files. Omitted dependencies are absent from cache identity.
+    ///
+    /// # Errors
+    ///
+    /// Returns a backend error when input discovery fails.
     fn input_files(&self, recipe: &AssetRecipe) -> Result<Vec<PathBuf>> {
         Ok(recipe
             .objects
@@ -705,6 +763,11 @@ pub trait Generator {
     /// The compatibility implementation checks cancellation before and after
     /// `input_files`. Backends with long-running discovery should override this
     /// method and check the token while doing that work.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Cancelled`] when cancellation is requested, or the
+    /// error returned by [`Generator::input_files`].
     fn input_files_cancellable(
         &self,
         recipe: &AssetRecipe,
@@ -750,6 +813,10 @@ pub struct AssetManifest {
 /// `domain` and `version` distinguish the contract from other serialized data.
 /// Structs should use stable field ordering when their serialized representation
 /// is used as an identity.
+///
+/// # Errors
+///
+/// Returns [`Error::Json`] if serializing `value` fails.
 pub fn canonical_hash(domain: &str, version: u32, value: &impl Serialize) -> Result<String> {
     let bytes = serde_json::to_vec(value)?;
     Ok(versioned_hash(domain.as_bytes(), version, &bytes))

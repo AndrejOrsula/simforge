@@ -14,6 +14,9 @@ if ! grep -Eq '^version[[:space:]]*=[[:space:]]*"0\.2\.0"' "${blr_root}/crates/b
 fi
 
 cd "${repo_root}"
+python="${PYTHON:-python3}"
+"${python}" -B scripts/check_dependency_exceptions.py
+"${python}" -B -m unittest scripts.tests.test_dependency_exceptions
 cargo fmt --all --check
 cargo test --workspace --exclude simforge_blender --locked
 cargo test --workspace --exclude simforge_blender --doc --locked

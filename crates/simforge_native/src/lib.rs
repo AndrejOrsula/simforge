@@ -5,10 +5,11 @@ use std::{
     fs,
 };
 
+use serde::{Deserialize, Serialize};
 use simforge_core::{
     AssetRecipe, CancellationToken, Error, ExecutionModel, GenerationLimits, GenerationOutput,
-    GenerationRequest, Generator, GeneratorDescriptor, GeometrySource, Mesh, MeshObject,
-    OutputFormat, Result, Scene, Seed, Transform,
+    GenerationRequest, Generator, GeneratorDescriptor, GeometrySource, GeometryStats, Mesh,
+    MeshObject, OutputFormat, Result, Scene, Seed, Transform,
 };
 use simforge_format::ExportOptions;
 use simforge_graph::{Graph, Operation};
@@ -16,11 +17,23 @@ use simforge_graph::{Graph, Operation};
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const NATIVE_EXTENSIONS: &[String] = &[];
 
+/// Bounded geometry metrics and canonical recipe identity from native evaluation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeAnalysis {
+    pub schema_version: u32,
+    pub recipe_hash: String,
+    pub generator: GeneratorDescriptor,
+    pub seed: Seed,
+    pub metrics: GeometryStats,
+}
+
 /// Portable CPU geometry generator. Geometry and final object transforms are baked into the scene.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NativeGenerator;
 
 impl NativeGenerator {
+    #[must_use]
     pub fn new() -> Self {
         Self
     }
@@ -43,17 +56,11 @@ impl Generator for NativeGenerator {
         }
     }
 
+    #[allow(clippy::unnecessary_debug_formatting)] // Preserve quoted paths in backend errors.
     fn generate(&self, request: &GenerationRequest<'_>) -> Result<GenerationOutput> {
         request.cancellation.check()?;
         let recipe = request.recipe;
-        recipe.validate(request.limits)?;
-        if recipe.generator != "native" {
-            return Err(Error::Unsupported(format!(
-                "native generator cannot process generator {:?}",
-                recipe.generator
-            )));
-        }
-        recipe.validate_extensions(NATIVE_EXTENSIONS)?;
+        validate_native_recipe(recipe, request.limits)?;
         let supported = self.descriptor().formats;
         for format in request.formats {
             if !supported.contains(format) {
@@ -63,63 +70,12 @@ impl Generator for NativeGenerator {
             }
         }
 
-        let mut scene = Scene::default();
-        let mut total_vertices = 0_usize;
-        let mut total_triangles = 0_usize;
-        for (object_index, object) in recipe.objects.iter().enumerate() {
-            request.cancellation.check()?;
-            let object_seed = request.seed.derive("object", object_index as u64);
-            let mesh = match &object.geometry {
-                GeometrySource::Graph { graph } => evaluate_graph_inner(
-                    graph,
-                    object_seed,
-                    request.limits,
-                    Some(request.cancellation),
-                )?,
-                GeometrySource::Mesh { mesh } => {
-                    checked_mesh_clone(mesh, request.limits, Some(request.cancellation))?
-                }
-                GeometrySource::Import { path } => {
-                    return Err(Error::Unsupported(format!(
-                        "native generator does not import {:?}",
-                        path
-                    )));
-                }
-            };
-            let mesh = transform_mesh(mesh, &object.transform, Some(request.cancellation))?;
-            enforce_mesh_limits(&mesh, request.limits)?;
-            total_vertices = total_vertices
-                .checked_add(mesh.positions.len())
-                .ok_or_else(|| Error::InvalidRecipe("scene vertex count overflow".into()))?;
-            total_triangles = total_triangles
-                .checked_add(mesh.triangles.len())
-                .ok_or_else(|| Error::InvalidRecipe("scene triangle count overflow".into()))?;
-            if total_vertices > request.limits.max_vertices
-                || total_triangles > request.limits.max_triangles
-            {
-                return Err(Error::InvalidRecipe(
-                    "scene geometry exceeds generation limits".into(),
-                ));
-            }
-            let material = object
-                .material
-                .as_ref()
-                .and_then(|name| recipe.materials.get(name))
-                .copied();
-            scene.objects.push(MeshObject {
-                name: object.name.clone(),
-                mesh,
-                material,
-            });
-        }
-        let metrics = scene.validate()?;
-        if metrics.vertices > request.limits.max_vertices
-            || metrics.triangles > request.limits.max_triangles
-        {
-            return Err(Error::InvalidRecipe(
-                "scene geometry exceeds generation limits".into(),
-            ));
-        }
+        let (scene, metrics) = evaluate_native_scene(
+            recipe,
+            request.seed,
+            request.limits,
+            Some(request.cancellation),
+        )?;
         let mut artifacts = Vec::new();
         let mut remaining_bytes = request.limits.max_artifact_bytes;
         for format in request.formats {
@@ -163,7 +119,59 @@ impl Generator for NativeGenerator {
 }
 
 /// Evaluate a recipe into a scene using deterministic streams derived from `seed`.
+///
+/// # Errors
+///
+/// Returns an error when validation, backend, graph, mesh, or generation-limit checks fail.
 pub fn evaluate(recipe: &AssetRecipe, seed: Seed, limits: &GenerationLimits) -> Result<Scene> {
+    validate_native_recipe(recipe, limits)?;
+    evaluate_native_scene(recipe, seed, limits, None).map(|(scene, _)| scene)
+}
+
+/// Analyze a native recipe without exporting artifacts or writing files.
+///
+/// # Errors
+///
+/// Returns an error when the recipe is invalid or native evaluation fails.
+pub fn analyze(
+    recipe: &AssetRecipe,
+    seed: Seed,
+    limits: &GenerationLimits,
+) -> Result<NativeAnalysis> {
+    analyze_cancellable(recipe, seed, limits, &CancellationToken::new())
+}
+
+/// Analyze a native recipe, checking cancellation during bounded geometry work.
+///
+/// Cancellation is checked before and after canonical recipe hashing. The
+/// serialization and hashing operation itself is not interruptible.
+///
+/// # Errors
+///
+/// Returns [`Error::Cancelled`] when cancellation is requested, or an error when
+/// validation, hashing, or native evaluation fails.
+pub fn analyze_cancellable(
+    recipe: &AssetRecipe,
+    seed: Seed,
+    limits: &GenerationLimits,
+    cancellation: &CancellationToken,
+) -> Result<NativeAnalysis> {
+    cancellation.check()?;
+    validate_native_recipe(recipe, limits)?;
+    let (_, metrics) = evaluate_native_scene(recipe, seed, limits, Some(cancellation))?;
+    cancellation.check()?;
+    let recipe_hash = recipe.canonical_hash()?;
+    cancellation.check()?;
+    Ok(NativeAnalysis {
+        schema_version: 1,
+        recipe_hash,
+        generator: NativeGenerator.descriptor(),
+        seed,
+        metrics,
+    })
+}
+
+fn validate_native_recipe(recipe: &AssetRecipe, limits: &GenerationLimits) -> Result<()> {
     recipe.validate(limits)?;
     if recipe.generator != "native" {
         return Err(Error::Unsupported(format!(
@@ -172,23 +180,38 @@ pub fn evaluate(recipe: &AssetRecipe, seed: Seed, limits: &GenerationLimits) -> 
         )));
     }
     recipe.validate_extensions(NATIVE_EXTENSIONS)?;
+    Ok(())
+}
+
+#[allow(clippy::unnecessary_debug_formatting)] // Preserve quoted import paths in error messages.
+fn evaluate_native_scene(
+    recipe: &AssetRecipe,
+    seed: Seed,
+    limits: &GenerationLimits,
+    cancellation: Option<&CancellationToken>,
+) -> Result<(Scene, GeometryStats)> {
     let mut scene = Scene::default();
     let mut total_vertices = 0_usize;
     let mut total_triangles = 0_usize;
     for (index, object) in recipe.objects.iter().enumerate() {
+        if let Some(token) = cancellation {
+            token.check()?;
+        }
         let geometry = match &object.geometry {
-            GeometrySource::Graph { graph } => {
-                evaluate_graph_inner(graph, seed.derive("object", index as u64), limits, None)?
-            }
-            GeometrySource::Mesh { mesh } => checked_mesh_clone(mesh, limits, None)?,
+            GeometrySource::Graph { graph } => evaluate_graph_inner(
+                graph,
+                seed.derive("object", index as u64),
+                limits,
+                cancellation,
+            )?,
+            GeometrySource::Mesh { mesh } => checked_mesh_clone(mesh, limits, cancellation)?,
             GeometrySource::Import { path } => {
                 return Err(Error::Unsupported(format!(
-                    "native generator does not import {:?}",
-                    path
+                    "native generator does not import {path:?}"
                 )));
             }
         };
-        let mesh = transform_mesh(geometry, &object.transform, None)?;
+        let mesh = transform_mesh(geometry, &object.transform, cancellation)?;
         enforce_mesh_limits(&mesh, limits)?;
         total_vertices = total_vertices
             .checked_add(mesh.positions.len())
@@ -218,15 +241,24 @@ pub fn evaluate(recipe: &AssetRecipe, seed: Seed, limits: &GenerationLimits) -> 
             "scene geometry exceeds generation limits".into(),
         ));
     }
-    Ok(scene)
+    Ok((scene, metrics))
 }
 
 /// Evaluate a validated graph using deterministic streams derived from `seed`.
+///
+/// # Errors
+///
+/// Returns an error when graph validation, geometry evaluation, or generation-limit checks fail.
 pub fn evaluate_graph(graph: &Graph, seed: Seed, limits: &GenerationLimits) -> Result<Mesh> {
     evaluate_graph_inner(graph, seed, limits, None)
 }
 
 /// Evaluate the graph in a recipe object, preserving the public graph evaluation seam.
+///
+/// # Errors
+///
+/// Returns an error when recipe or graph validation fails, the object index is invalid,
+/// or the selected object does not contain graph geometry.
 pub fn evaluate_recipe_graph(
     recipe: &AssetRecipe,
     object_index: usize,
@@ -251,6 +283,7 @@ pub fn evaluate_recipe_graph(
     )
 }
 
+#[allow(clippy::too_many_lines)] // Keep topological evaluation and mesh lifetime accounting together.
 fn evaluate_graph_inner(
     graph: &Graph,
     seed: Seed,
@@ -277,7 +310,7 @@ fn evaluate_graph_inner(
             .ok_or_else(|| Error::InvalidRecipe(format!("missing graph node {id:?}")))?
         {
             Operation::Transform { input, .. } | Operation::NoiseDisplace { input, .. } => {
-                pending.push(input)
+                pending.push(input);
             }
             Operation::Join { inputs } => pending.extend(inputs.iter().map(String::as_str)),
             Operation::Cube { .. } | Operation::Grid { .. } | Operation::UvSphere { .. } => {}
@@ -436,6 +469,8 @@ fn cube(size: [f64; 3], cancellation: Option<&CancellationToken>) -> Result<Mesh
     mesh_with_normals(positions, triangles, vec![], vec![], cancellation)
 }
 
+// Counts and indices are bounded by the u32 index check before these exact f64 casts.
+#[allow(clippy::cast_precision_loss)]
 fn grid(size: [f64; 2], cells: [u32; 2], cancellation: Option<&CancellationToken>) -> Result<Mesh> {
     let [cx, cy] = cells.map(|v| v as usize);
     let nx = cx
@@ -488,6 +523,8 @@ fn grid(size: [f64; 2], cells: [u32; 2], cancellation: Option<&CancellationToken
     mesh_with_normals(positions, triangles, vec![], uvs, cancellation)
 }
 
+// u32 geometry limits keep the integer-to-f64 conversions within exact integer range.
+#[allow(clippy::cast_precision_loss)]
 fn sphere(
     radius: f64,
     segments: u32,
@@ -665,15 +702,15 @@ fn join_owned(
         let offset = u32_index(result.positions.len())?;
         let source_vertex_count = mesh.positions.len();
         result.positions.extend(mesh.positions);
-        if mesh.normals.len() != source_vertex_count {
-            all_normals = false;
-        } else {
+        if mesh.normals.len() == source_vertex_count {
             result.normals.extend(mesh.normals);
-        }
-        if mesh.uvs.len() != source_vertex_count {
-            all_uvs = false;
         } else {
+            all_normals = false;
+        }
+        if mesh.uvs.len() == source_vertex_count {
             result.uvs.extend(mesh.uvs);
+        } else {
+            all_uvs = false;
         }
         for (index, tri) in mesh.triangles.into_iter().enumerate() {
             if index % 4096 == 0
@@ -811,6 +848,12 @@ fn noise_displace(
     Ok(mesh)
 }
 
+// Explicitly bounded lattice conversions preserve the existing noise coordinates.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap
+)]
 fn coherent_noise(p: [f64; 3], seed: Seed) -> Result<f64> {
     let min_lattice = i64::MIN as f64;
     let max_lattice = i64::MAX as f64;
@@ -854,15 +897,17 @@ fn coherent_noise(p: [f64; 3], seed: Seed) -> Result<f64> {
     Ok(lerp(zz[0], zz[1], s[2]))
 }
 
+// Signed lattice coordinates intentionally use their two's-complement bit patterns.
+#[allow(clippy::cast_precision_loss)]
 fn lattice_value(x: i64, y: i64, z: i64, seed: Seed) -> f64 {
     let mut h = seed.0
-        ^ (x as u64).wrapping_mul(0x9e3779b185ebca87)
-        ^ (y as u64).wrapping_mul(0xc2b2ae3d27d4eb4f)
-        ^ (z as u64).wrapping_mul(0x165667b19e3779f9);
+        ^ x.cast_unsigned().wrapping_mul(0x9e37_79b1_85eb_ca87)
+        ^ y.cast_unsigned().wrapping_mul(0xc2b2_ae3d_27d4_eb4f)
+        ^ z.cast_unsigned().wrapping_mul(0x1656_67b1_9e37_79f9);
     h ^= h >> 30;
-    h = h.wrapping_mul(0xbf58476d1ce4e5b9);
+    h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
     h ^= h >> 27;
-    h = h.wrapping_mul(0x94d049bb133111eb);
+    h = h.wrapping_mul(0x94d0_49bb_1331_11eb);
     h ^= h >> 31;
     ((h >> 11) as f64) * (2.0 / ((1_u64 << 53) as f64)) - 1.0
 }
@@ -1012,14 +1057,14 @@ fn inverse_scale_normal(normal: [f64; 3], scale: [f64; 3]) -> Result<[f64; 3]> {
 }
 
 fn triangle_normal_and_log_area(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Result<([f64; 3], f64)> {
-    let raw_ab = sub(b, a);
-    let raw_ac = sub(c, a);
-    if raw_ab
+    let first_raw_edge = sub(b, a);
+    let second_raw_edge = sub(c, a);
+    if first_raw_edge
         .iter()
-        .chain(&raw_ac)
+        .chain(&second_raw_edge)
         .all(|component| component.is_finite())
     {
-        let raw_cross = cross(raw_ab, raw_ac);
+        let raw_cross = cross(first_raw_edge, second_raw_edge);
         if raw_cross.iter().all(|component| component.is_finite()) {
             let area_scale = norm(raw_cross);
             if area_scale.is_finite() && area_scale > 0.0 {
@@ -1028,9 +1073,9 @@ fn triangle_normal_and_log_area(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Result
         }
     }
 
-    let (edge_ab, log_length_ab) = edge_direction(a, b)?;
-    let (edge_ac, log_length_ac) = edge_direction(a, c)?;
-    let cross_edges = cross(edge_ab, edge_ac);
+    let (first_edge_direction, first_log_length) = edge_direction(a, b)?;
+    let (second_edge_direction, second_log_length) = edge_direction(a, c)?;
+    let cross_edges = cross(first_edge_direction, second_edge_direction);
     let sine = norm(cross_edges);
     if !sine.is_finite() || sine == 0.0 {
         return Err(Error::InvalidRecipe(
@@ -1043,7 +1088,7 @@ fn triangle_normal_and_log_area(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Result
             cross_edges[1] / sine,
             cross_edges[2] / sine,
         ],
-        log_length_ab + log_length_ac + sine.ln(),
+        first_log_length + second_log_length + sine.ln(),
     ))
 }
 
@@ -1090,6 +1135,8 @@ fn accumulate_weighted_normal(
     }
 }
 
+// Exact equality preserves the deliberate signed-zero and equal-coordinate cases.
+#[allow(clippy::float_cmp)]
 fn difference_log(a: f64, b: f64) -> f64 {
     if a == b {
         f64::NEG_INFINITY
@@ -1160,7 +1207,8 @@ mod tests {
 
     #[test]
     fn cube_has_closed_outward_winding_and_expected_counts() {
-        let mesh = evaluate_graph(&Graph::cube([2.0; 3]), Seed(0), &limits()).unwrap();
+        let mesh = evaluate_graph(&Graph::cube([2.0; 3]), Seed(0), &limits())
+            .expect("test operation succeeds");
         assert_eq!((mesh.positions.len(), mesh.triangles.len()), (8, 12));
         for triangle in &mesh.triangles {
             let center = mesh.positions[triangle[0] as usize];
@@ -1179,7 +1227,8 @@ mod tests {
     #[test]
     fn tiny_cube_keeps_finite_unit_normals_and_outward_winding() {
         for size in [1.0e-300, 1.0e-10, 1.0e200, 1.0e300] {
-            let mesh = evaluate_graph(&Graph::cube([size; 3]), Seed(0), &limits()).unwrap();
+            let mesh = evaluate_graph(&Graph::cube([size; 3]), Seed(0), &limits())
+                .expect("test operation succeeds");
             assert_eq!((mesh.positions.len(), mesh.triangles.len()), (8, 12));
             for normal in &mesh.normals {
                 assert!(normal.iter().all(|component| component.is_finite()));
@@ -1204,7 +1253,7 @@ mod tests {
     fn inverse_transpose_normals_survive_extreme_nonzero_scales() {
         let mut recipe = AssetRecipe::cube("anisotropic", [1.0; 3]);
         recipe.objects[0].transform.scale = [1.0e-310, 1.0e308, 1.0e308];
-        let scene = evaluate(&recipe, Seed(0), &limits()).unwrap();
+        let scene = evaluate(&recipe, Seed(0), &limits()).expect("test operation succeeds");
         for normal in &scene.objects[0].mesh.normals {
             assert!(normal.iter().all(|component| component.is_finite()));
             assert!((norm(*normal) - 1.0).abs() < 1.0e-12);
@@ -1220,7 +1269,7 @@ mod tests {
             },
         };
         recipe.objects[0].transform.scale = [1.0e-310, 1.0e308, 1.0e308];
-        let scene = evaluate(&recipe, Seed(0), &limits()).unwrap();
+        let scene = evaluate(&recipe, Seed(0), &limits()).expect("test operation succeeds");
         for normal in &scene.objects[0].mesh.normals {
             assert!(normal.iter().all(|component| component.is_finite()));
             assert!((norm(*normal) - 1.0).abs() < 1.0e-12);
@@ -1243,7 +1292,7 @@ mod tests {
                 uvs: vec![],
             },
         };
-        let scene = evaluate(&recipe, Seed(0), &limits()).unwrap();
+        let scene = evaluate(&recipe, Seed(0), &limits()).expect("test operation succeeds");
         for normal in &scene.objects[0].mesh.normals {
             assert!(normal.iter().all(|component| component.is_finite()));
             assert!((norm(*normal) - 1.0).abs() < 1.0e-12);
@@ -1262,7 +1311,7 @@ mod tests {
                 uvs: vec![],
             },
         };
-        let scene = evaluate(&recipe, Seed(0), &limits()).unwrap();
+        let scene = evaluate(&recipe, Seed(0), &limits()).expect("test operation succeeds");
         for normal in &scene.objects[0].mesh.normals {
             assert!(normal.iter().all(|component| component.is_finite()));
             assert!((norm(*normal) - 1.0).abs() < 1.0e-12);
@@ -1308,7 +1357,7 @@ mod tests {
                 uvs: vec![],
             },
         };
-        let scene = evaluate(&recipe, Seed(0), &limits()).unwrap();
+        let scene = evaluate(&recipe, Seed(0), &limits()).expect("test operation succeeds");
         let shared = scene.objects[0].mesh.normals[0];
         assert!(shared[2] > 0.99);
         assert!(shared[0] < 0.02);
@@ -1327,7 +1376,7 @@ mod tests {
             Seed(0),
             &limits(),
         )
-        .unwrap();
+        .expect("test operation succeeds");
         assert_eq!(
             (grid_mesh.positions.len(), grid_mesh.triangles.len()),
             (12, 12)
@@ -1344,7 +1393,7 @@ mod tests {
             Seed(0),
             &limits(),
         )
-        .unwrap();
+        .expect("test operation succeeds");
         assert_eq!(
             (sphere_mesh.positions.len(), sphere_mesh.triangles.len()),
             (26, 48)
@@ -1373,7 +1422,7 @@ mod tests {
             ]),
             output: "joined".into(),
         };
-        let mesh = evaluate_graph(&graph, Seed(0), &limits()).unwrap();
+        let mesh = evaluate_graph(&graph, Seed(0), &limits()).expect("test operation succeeds");
         assert_eq!((mesh.positions.len(), mesh.triangles.len()), (16, 24));
         assert!(
             mesh.triangles[12..]
@@ -1395,7 +1444,8 @@ mod tests {
             ]),
             output: "joined".into(),
         };
-        let repeated_mesh = evaluate_graph(&repeated, Seed(0), &limits()).unwrap();
+        let repeated_mesh =
+            evaluate_graph(&repeated, Seed(0), &limits()).expect("test operation succeeds");
         assert_eq!(
             (repeated_mesh.positions.len(), repeated_mesh.triangles.len()),
             (16, 24)
@@ -1410,7 +1460,7 @@ mod tests {
             rotation_xyz: [0.0; 3],
             scale: [-2.0, 1.0, 1.0],
         };
-        let scene = evaluate(&recipe, Seed(0), &limits()).unwrap();
+        let scene = evaluate(&recipe, Seed(0), &limits()).expect("test operation succeeds");
         let mesh = &scene.objects[0].mesh;
         assert_eq!(mesh.positions[0], [3.0, 1.0, 2.0]);
         for triangle in &mesh.triangles {
@@ -1418,7 +1468,11 @@ mod tests {
             let p = mesh.positions[triangle[0] as usize];
             assert!(n[0] * (p[0] - 1.0) + n[1] * (p[1] - 2.0) + n[2] * (p[2] - 3.0) > 0.0);
         }
-        let bounds = scene.metrics().unwrap().bounds.unwrap();
+        let bounds = scene
+            .metrics()
+            .expect("test operation succeeds")
+            .bounds
+            .expect("test operation succeeds");
         assert_eq!(bounds.min, [-1.0, 1.0, 2.0]);
         assert_eq!(bounds.max, [3.0, 3.0, 4.0]);
     }
@@ -1427,14 +1481,14 @@ mod tests {
     fn tiny_negative_scale_still_flips_winding() {
         let mut recipe = AssetRecipe::cube("tiny", [1.0; 3]);
         recipe.objects[0].transform.scale = [-1.0e-110, 1.0e-110, 1.0e-110];
-        let scene = evaluate(&recipe, Seed(0), &limits()).unwrap();
+        let scene = evaluate(&recipe, Seed(0), &limits()).expect("test operation succeeds");
         let mesh = &scene.objects[0].mesh;
         for triangle in &mesh.triangles {
             let normal = face_normal(mesh, *triangle);
             let point = mesh.positions[triangle[0] as usize];
             let axis = (0..3)
                 .max_by(|left, right| normal[*left].abs().total_cmp(&normal[*right].abs()))
-                .unwrap();
+                .expect("test operation succeeds");
             assert_ne!(normal[axis], 0.0);
             assert_eq!(
                 normal[axis].is_sign_negative(),
@@ -1461,9 +1515,9 @@ mod tests {
             ]),
             output: "noise".into(),
         };
-        let a = evaluate_graph(&graph, Seed(8), &limits()).unwrap();
-        let b = evaluate_graph(&graph, Seed(8), &limits()).unwrap();
-        let c = evaluate_graph(&graph, Seed(9), &limits()).unwrap();
+        let a = evaluate_graph(&graph, Seed(8), &limits()).expect("test operation succeeds");
+        let b = evaluate_graph(&graph, Seed(8), &limits()).expect("test operation succeeds");
+        let c = evaluate_graph(&graph, Seed(9), &limits()).expect("test operation succeeds");
         assert_eq!(a, b);
         assert_ne!(a.positions, c.positions);
 
@@ -1535,7 +1589,7 @@ mod tests {
                 subdivisions: [100_000, 100_000],
             },
         );
-        let mesh = evaluate_graph(&graph, Seed(0), &limits()).unwrap();
+        let mesh = evaluate_graph(&graph, Seed(0), &limits()).expect("test operation succeeds");
         assert_eq!((mesh.positions.len(), mesh.triangles.len()), (8, 12));
     }
 
@@ -1569,13 +1623,181 @@ mod tests {
     }
 
     #[test]
+    fn analysis_matches_evaluation_for_asymmetric_mesh_and_terrain() {
+        let mut asymmetric = AssetRecipe::cube("asymmetric", [2.0, 3.0, 5.0]);
+        asymmetric.objects[0].transform = Transform {
+            translation: [4.0, -2.0, 1.5],
+            rotation_xyz: [0.2, -0.4, 0.7],
+            scale: [-1.5, 0.75, 2.0],
+        };
+        let mut mesh_recipe = AssetRecipe::cube("asymmetric-mesh", [1.0; 3]);
+        mesh_recipe.objects[0].geometry = GeometrySource::Mesh {
+            mesh: Mesh {
+                positions: vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 3.0, 1.0]],
+                triangles: vec![[0, 1, 2]],
+                normals: vec![],
+                uvs: vec![],
+            },
+        };
+        let terrain_graph = Graph {
+            schema_version: 1,
+            nodes: BTreeMap::from([
+                (
+                    "terrain".into(),
+                    Operation::Grid {
+                        size: [8.0, 6.0],
+                        subdivisions: [7, 5],
+                    },
+                ),
+                (
+                    "detail".into(),
+                    Operation::NoiseDisplace {
+                        input: "terrain".into(),
+                        amplitude: 0.2,
+                        frequency: 1.25,
+                        seed: 31,
+                    },
+                ),
+            ]),
+            output: "detail".into(),
+        };
+        let mut terrain = AssetRecipe::cube("terrain", [1.0; 3]);
+        terrain.objects[0].geometry = GeometrySource::Graph {
+            graph: terrain_graph,
+        };
+        let seed = Seed(47);
+
+        for recipe in [asymmetric, mesh_recipe, terrain] {
+            let report = analyze(&recipe, seed, &limits()).expect("test operation succeeds");
+            assert_eq!(report.schema_version, 1);
+            assert_eq!(
+                report.recipe_hash,
+                recipe.canonical_hash().expect("test operation succeeds")
+            );
+            assert_eq!(report.generator, NativeGenerator.descriptor());
+            assert_eq!(report.seed, seed);
+            assert_eq!(
+                report.metrics,
+                evaluate(&recipe, seed, &limits())
+                    .expect("test operation succeeds")
+                    .metrics()
+                    .expect("test operation succeeds")
+            );
+        }
+    }
+
+    #[test]
+    fn analysis_report_is_deterministic_for_replayed_seed() {
+        let mut recipe = AssetRecipe::cube("seeded", [2.0; 3]);
+        recipe.objects[0].geometry = GeometrySource::Graph {
+            graph: Graph {
+                schema_version: 1,
+                nodes: BTreeMap::from([
+                    ("cube".into(), Operation::Cube { size: [2.0; 3] }),
+                    (
+                        "noise".into(),
+                        Operation::NoiseDisplace {
+                            input: "cube".into(),
+                            amplitude: 0.2,
+                            frequency: 1.5,
+                            seed: 9,
+                        },
+                    ),
+                ]),
+                output: "noise".into(),
+            },
+        };
+        let first = analyze(&recipe, Seed(17), &limits()).expect("test operation succeeds");
+        let replay = analyze(&recipe, Seed(17), &limits()).expect("test operation succeeds");
+        let other_seed = analyze(&recipe, Seed(18), &limits()).expect("test operation succeeds");
+        assert_eq!(first, replay);
+        assert_ne!(first.seed, other_seed.seed);
+        assert_ne!(first.metrics, other_seed.metrics);
+        let serialized = serde_json::to_vec(&first).expect("test operation succeeds");
+        assert_eq!(
+            serde_json::from_slice::<NativeAnalysis>(&serialized).expect("test operation succeeds"),
+            first
+        );
+    }
+
+    #[test]
+    fn cancellable_analysis_rejects_pre_cancelled_work_and_matches_generation() {
+        let recipe = AssetRecipe::cube("analysis", [2.0, 3.0, 4.0]);
+        let cancellation = CancellationToken::new();
+        cancellation.cancel();
+        assert!(matches!(
+            analyze_cancellable(&recipe, Seed(3), &limits(), &cancellation),
+            Err(Error::Cancelled)
+        ));
+
+        let cancellation = CancellationToken::new();
+        let report = analyze_cancellable(&recipe, Seed(3), &limits(), &cancellation)
+            .expect("test operation succeeds");
+        let generator = NativeGenerator::new();
+        let formats = [];
+        let output = tempfile::tempdir().expect("test operation succeeds");
+        let generated = generator
+            .generate(&GenerationRequest {
+                recipe: &recipe,
+                output_dir: output.path(),
+                formats: &formats,
+                seed: Seed(3),
+                limits: &limits(),
+                cancellation: &CancellationToken::new(),
+            })
+            .expect("test operation succeeds");
+        assert_eq!(report.metrics, generated.metrics);
+        assert_eq!(
+            fs::read_dir(output.path())
+                .expect("test operation succeeds")
+                .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn analysis_rejects_backend_import_and_geometry_limits() {
+        let mut recipe = AssetRecipe::cube("unsupported", [1.0; 3]);
+        recipe.generator = "blender".into();
+        assert!(matches!(
+            analyze(&recipe, Seed(0), &limits()),
+            Err(Error::Unsupported(_))
+        ));
+
+        let mut recipe = AssetRecipe::cube("import", [1.0; 3]);
+        recipe.objects[0].geometry = GeometrySource::Import {
+            path: "missing.obj".into(),
+        };
+        assert!(matches!(
+            analyze(&recipe, Seed(0), &limits()),
+            Err(Error::Unsupported(_))
+        ));
+
+        let mut small_limits = limits();
+        small_limits.max_vertices = 7;
+        let recipe = AssetRecipe::cube("limited", [1.0; 3]);
+        let error = analyze(&recipe, Seed(0), &small_limits)
+            .expect_err("cube analysis must reject the vertex limit");
+        assert!(
+            matches!(
+                &error,
+                Error::Graph(simforge_graph::GraphError::TooManyVertices {
+                    actual: 8,
+                    limit: 7
+                })
+            ),
+            "unexpected analysis error: {error:?}"
+        );
+    }
+
+    #[test]
     fn generation_passes_artifact_budget_to_exporter() {
         let generator = NativeGenerator::new();
         let recipe = AssetRecipe::cube("cube", [1.0; 3]);
         let mut small_limits = limits();
         small_limits.max_artifact_bytes = 1;
         let cancellation = CancellationToken::new();
-        let directory = tempfile::tempdir().unwrap();
+        let directory = tempfile::tempdir().expect("test operation succeeds");
         let formats = [OutputFormat::Obj];
         let request = GenerationRequest {
             recipe: &recipe,

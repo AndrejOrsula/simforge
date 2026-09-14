@@ -20,7 +20,7 @@ fn resource_extension_rejects_unknown_resource_references() {
         "objects": {"object":{"modifiers":[{"kind":"geometry_nodes","resource":"absent","group":"g"}]}}
     }));
     let error = resources::parse_operations(&recipe)
-        .unwrap_err()
+        .expect_err("unknown resource reference must be rejected")
         .to_string();
     assert!(error.contains("missing Blender resource"));
 }
@@ -36,7 +36,9 @@ fn resource_digest_is_checked_before_blender_mutation() {
         "resources": {"library": {"path":path, "blake3":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "dependencies":[]}},
         "objects": {}
     }));
-    let error = resources::validate(&recipe).unwrap_err().to_string();
+    let error = resources::validate(&recipe)
+        .expect_err("mismatched resource digest must be rejected")
+        .to_string();
     assert!(
         error.contains("digest mismatch"),
         "unexpected validation error: {error}"
@@ -47,6 +49,8 @@ fn resource_digest_is_checked_before_blender_mutation() {
 /// only datablocks are serialized in the `.blend` resource.
 #[test]
 #[ignore = "requires pinned Blender 5.2.2 and CPython 3.13 runtime"]
+// Keep fixture construction, application, and postconditions together as one Blender lifecycle.
+#[allow(clippy::too_many_lines)]
 fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_material() {
     Python::initialize();
     Python::attach(|py| -> PyResult<()> {
@@ -162,8 +166,8 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
         resources::validate(&recipe).expect("valid resource digest and extension");
         assert!(resources::input_files(&recipe).expect("declared input closure").contains(&dependency_path));
         let mut bad_digest = recipe.clone();
-        bad_digest.extensions.get_mut(OPERATIONS_EXTENSION).unwrap()["resources"]["lib"]["blake3"] = serde_json::json!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
-        assert!(resources::validate(&bad_digest).unwrap_err().to_string().contains("digest mismatch"));
+        bad_digest.extensions.get_mut(OPERATIONS_EXTENSION).expect("operations extension exists")["resources"]["lib"]["blake3"] = serde_json::json!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        assert!(resources::validate(&bad_digest).expect_err("mutated digest must be rejected").to_string().contains("digest mismatch"));
         resources::apply(&session, &project, &recipe, Seed(19)).expect("apply resource operations");
         session.with_python(|access| {
             let py = access.raw_python();

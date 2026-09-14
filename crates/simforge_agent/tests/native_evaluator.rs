@@ -3,6 +3,14 @@ use simforge_agent::{
 };
 use simforge_core::{GenerationLimits, GeometryStats, Seed};
 use simforge_graph::{Graph, GraphEdit, GraphLimits, Operation};
+use std::fmt;
+
+fn successful<T, E: fmt::Debug>(result: Result<T, E>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(error) => panic!("expected success, got {error:?}"),
+    }
+}
 
 struct NativeGraphEvaluator {
     limits: GenerationLimits,
@@ -25,7 +33,7 @@ impl GraphEvaluator for NativeGraphEvaluator {
             bounds: None,
         };
         Ok(Evaluation {
-            reward: observation.triangles as f64,
+            reward: f64::from(u32::try_from(observation.triangles).unwrap_or(u32::MAX)),
             observation,
             terminated: false,
         })
@@ -37,26 +45,23 @@ fn graph_environment_evaluates_candidate_with_native_geometry() {
     let evaluator = NativeGraphEvaluator {
         limits: GenerationLimits::default(),
     };
-    let mut environment = GraphEnvironment::new(
+    let mut environment = successful(GraphEnvironment::new(
         Graph::cube([1.0; 3]),
         Seed(7),
         2,
         1,
         GraphLimits::default(),
         evaluator,
-    )
-    .unwrap();
-    let outcome = environment
-        .step(&GraphAction {
-            edits: vec![GraphEdit::Replace {
-                id: "cube".into(),
-                operation: Operation::Grid {
-                    size: [2.0, 3.0],
-                    subdivisions: [2, 3],
-                },
-            }],
-        })
-        .unwrap();
+    ));
+    let outcome = successful(environment.step(&GraphAction {
+        edits: vec![GraphEdit::Replace {
+            id: "cube".into(),
+            operation: Operation::Grid {
+                size: [2.0, 3.0],
+                subdivisions: [2, 3],
+            },
+        }],
+    }));
 
     assert_eq!(outcome.observation.objects, 1);
     assert_eq!(outcome.observation.vertices, 12);

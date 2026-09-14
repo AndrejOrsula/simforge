@@ -11,7 +11,9 @@ fn bake_extension_is_strict_and_validated() {
         BAKE_EXTENSION.into(),
         serde_json::json!({"schema_version":1,"resolution":16,"samples":1,"margin":0,"maps":["BaseColor","Normal"]}),
     );
-    let spec = parse_bake(&recipe).unwrap().unwrap();
+    let spec = parse_bake(&recipe)
+        .expect("valid bake extension parses")
+        .expect("bake extension is present");
     assert_eq!(spec.maps, [BakeMap::BaseColor, BakeMap::Normal]);
 
     for invalid in [
@@ -31,6 +33,8 @@ fn bake_extension_is_strict_and_validated() {
 
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+// Keep generation, pixel checks, and reimport checks in one live bake lifecycle.
+#[allow(clippy::too_many_lines)]
 fn live_bake_writes_pixels_and_baked_glb_material() {
     use blr::{
         BlenderSession,
@@ -71,7 +75,10 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
     };
     let generated = generator.generate(&request).expect("bake and export");
     assert_eq!(
-        generated.metadata.get("blender_bake_engine").unwrap(),
+        generated
+            .metadata
+            .get("blender_bake_engine")
+            .expect("bake reports its engine"),
         "cycles_cpu"
     );
     for map in ["base_color", "roughness", "normal"] {
@@ -80,8 +87,22 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
             .join(format!("textures/object_0000_{map}.png"));
         let png = std::fs::read(&image_path).expect("read baked PNG");
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
-        assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 16);
-        assert_eq!(u32::from_be_bytes(png[20..24].try_into().unwrap()), 16);
+        assert_eq!(
+            u32::from_be_bytes(
+                png[16..20]
+                    .try_into()
+                    .expect("PNG width field has four bytes")
+            ),
+            16
+        );
+        assert_eq!(
+            u32::from_be_bytes(
+                png[20..24]
+                    .try_into()
+                    .expect("PNG height field has four bytes")
+            ),
+            16
+        );
     }
     if let Some(results_dir) = std::env::var_os("SIMFORGE_LIVE_OUTPUT") {
         let results_dir = std::path::PathBuf::from(results_dir);
@@ -179,6 +200,8 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
 
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+// Keep material setup, baking, and evaluated-output assertions together.
+#[allow(clippy::too_many_lines)]
 fn live_bake_replaces_surface_connected_principled_not_first_node() {
     use blr::{
         BlendProject, BlenderSession,
@@ -251,7 +274,9 @@ fn live_bake_replaces_surface_connected_principled_not_first_node() {
         limits: &limits,
         cancellation: &cancellation,
     };
-    let bake = parse_bake(&recipe).unwrap().unwrap();
+    let bake = parse_bake(&recipe)
+        .expect("valid bake extension parses")
+        .expect("bake extension is present");
     simforge_blender::bake::apply(&session, &request, &bake).expect("bake active shader");
     let glb = output_dir.path().join("unused-first.glb");
     project.export_default(&glb).expect("export baked material");
@@ -318,6 +343,8 @@ fn live_bake_replaces_surface_connected_principled_not_first_node() {
 
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+// Keep evaluated material fixture setup, bake, export, and verification together.
+#[allow(clippy::too_many_lines)]
 fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
     use blr::{
         BlendProject, BlenderSession,
@@ -436,7 +463,9 @@ fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
         limits: &limits,
         cancellation: &cancellation,
     };
-    let bake = parse_bake(&recipe).unwrap().unwrap();
+    let bake = parse_bake(&recipe)
+        .expect("valid bake extension parses")
+        .expect("bake extension is present");
     simforge_blender::bake::apply(&session, &request, &bake).expect("bake evaluated material");
     project
         .export_default(output_dir.path().join("gn-material-override.glb"))
@@ -502,9 +531,12 @@ fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
                 "polygon index {material_index}, evaluated metallic {metallic}, slots: {}",
                 descriptions.join(", ")
             );
-            let base = shader_inputs.get_item("Base Color")?;
-            assert!(base.getattr("is_linked")?.extract::<bool>()?);
-            let image_node = base.getattr("links")?.get_item(0)?.getattr("from_node")?;
+            let base_color_input = shader_inputs.get_item("Base Color")?;
+            assert!(base_color_input.getattr("is_linked")?.extract::<bool>()?);
+            let image_node = base_color_input
+                .getattr("links")?
+                .get_item(0)?
+                .getattr("from_node")?;
             let image_path: String = image_node
                 .getattr("image")?
                 .getattr("filepath")?

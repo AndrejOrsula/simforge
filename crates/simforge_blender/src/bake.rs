@@ -60,6 +60,12 @@ struct PreparedObject {
     plans: Vec<MaterialPlan>,
 }
 
+/// Parse and validate the optional Blender bake extension.
+///
+/// # Errors
+///
+/// Returns [`Error::InvalidRecipe`] when the extension is malformed, uses an
+/// unsupported schema, or contains values outside the bake limits.
 pub fn parse_bake(recipe: &AssetRecipe) -> Result<Option<BakeSpec>> {
     let Some(value) = recipe.extensions.get(BAKE_EXTENSION) else {
         return Ok(None);
@@ -113,7 +119,7 @@ fn source_materials_for_request(
         let slots = object.getattr("data")?.getattr("materials")?;
         all.push(
             (0..slots.len()?)
-                .map(|index| slots.get_item(index).map(|material| material.unbind()))
+                .map(|index| slots.get_item(index).map(Bound::unbind))
                 .collect::<PyResult<Vec<_>>>()?,
         );
     }
@@ -321,13 +327,13 @@ fn wire_delivery_material(
 }
 
 fn delivery_texture<'py>(
-    _py: Python<'py>,
+    py: Python<'py>,
     nodes: &Bound<'py, PyAny>,
     image: &Py<PyAny>,
     colorspace: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
     let texture = nodes.call_method1("new", ("ShaderNodeTexImage",))?;
-    texture.setattr("image", image.bind(_py))?;
+    texture.setattr("image", image.bind(py))?;
     texture
         .getattr("image")?
         .getattr("colorspace_settings")?
@@ -354,6 +360,9 @@ fn active_material_output<'py>(nodes: &Bound<'py, PyAny>) -> PyResult<Bound<'py,
     Ok(outputs.remove(0))
 }
 
+// Keep Blender selection, realization, UV creation, and material checks in one
+// ordered pass because each step operates on the same active scene state.
+#[allow(clippy::too_many_lines)]
 fn realize_and_preflight(
     py: Python<'_>,
     bpy: &Bound<'_, PyAny>,
@@ -523,7 +532,7 @@ fn realize_and_preflight(
             )?),
         )?;
         let materials = (0..slots.len()?)
-            .map(|i| slots.get_item(i).map(|material| material.unbind()))
+            .map(|i| slots.get_item(i).map(Bound::unbind))
             .collect::<PyResult<Vec<_>>>()?;
         let mut plans = Vec::with_capacity(materials.len());
         for (index, material) in materials.iter().enumerate() {
@@ -551,6 +560,21 @@ fn realize_and_preflight(
     Ok(prepared)
 }
 
+/// Bake requested material maps and return their delivered image artifacts.
+///
+/// # Errors
+///
+/// Returns an error when cancellation is requested, the bake exceeds recipe or
+/// artifact limits, Blender rejects an operation, or an output file cannot be
+/// created or validated.
+///
+/// # Panics
+///
+/// Panics if `PyO3` cannot convert one of the fixed internal bake settings into a
+/// Python object.
+// This is one ordered Blender operator transaction; splitting it risks changing
+// scene state, bake order, or material restoration behavior.
+#[allow(clippy::too_many_lines)]
 pub fn apply(
     session: &BlenderSession,
     request: &GenerationRequest<'_>,
@@ -734,7 +758,7 @@ pub fn apply(
                                 socket.setattr("default_value", 0.0)?;
                                 Ok((socket.unbind(), value))
                             })
-                            .collect::<pyo3::PyResult<Vec<_>>>()?;
+                            .collect::<PyResult<Vec<_>>>()?;
                         let bake_result = bpy.getattr("ops")?.getattr("object")?.call_method(
                             "bake",
                             (),

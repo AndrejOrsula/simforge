@@ -31,7 +31,7 @@ const MAX_NESTED_BLEND_BYTES: u64 = 1024 * 1024 * 1024;
 /// own importer resolves the remaining supported formats and contributes paths
 /// from images, libraries, movie clips, sounds, fonts, volumes, and caches.
 /// Sidecar formats are parsed with bounded metadata reads. Blender-resolved
-/// datablocks and OpenUSD's resolver discover transitive references.
+/// datablocks and `OpenUSD`'s resolver discover transitive references.
 pub(crate) fn input_files(session: &BlenderSession, recipe: &AssetRecipe) -> Result<Vec<PathBuf>> {
     crate::resources::validate(recipe)?;
     let mut files = BTreeSet::new();
@@ -193,8 +193,7 @@ fn with_empty_project<T>(
     // Restoring an empty project also runs when an importer or closure check fails.
     let reset = BlendProject::empty(session).map_err(backend);
     match (result, reset) {
-        (Err(error), _) => Err(error),
-        (Ok(_), Err(error)) => Err(error),
+        (Err(error), _) | (Ok(_), Err(error)) => Err(error),
         (Ok(value), Ok(_)) => Ok(value),
     }
 }
@@ -272,7 +271,7 @@ fn discover_nested_blend_paths(
             globals.set_item("max_depth", MAX_NESTED_BLEND_DEPTH)?;
             globals.set_item("max_files", MAX_DISCOVERED_FILES)?;
             globals.set_item("max_bytes", MAX_NESTED_BLEND_BYTES)?;
-            let script = r#"
+            let script = r"
 import bpy
 import os
 
@@ -333,7 +332,7 @@ while queue:
             if len(outputs) > max_files:
                 raise RuntimeError('nested Blender dependency file limit exceeded')
 outputs = sorted(outputs)
-"#;
+";
             py.import("builtins")?
                 .call_method1("exec", (script, globals.clone()))?;
             Ok(globals
@@ -397,7 +396,7 @@ fn scan_usd(session: &BlenderSession, root: &Path, files: &mut BTreeSet<PathBuf>
             }
             for item in group.try_iter()? {
                 let item = item?;
-                let raw = if item.hasattr("GetIdentifier")? {
+                let asset_identifier = if item.hasattr("GetIdentifier")? {
                     item.call_method0("GetIdentifier")?.extract::<String>()?
                 } else if item.hasattr("identifier")? {
                     item.getattr("identifier")?.extract::<String>()?
@@ -408,19 +407,19 @@ fn scan_usd(session: &BlenderSession, root: &Path, files: &mut BTreeSet<PathBuf>
                 } else {
                     item.str()?.to_string()
                 };
-                if raw.is_empty() {
+                if asset_identifier.is_empty() {
                     continue;
                 }
-                let resolved = resolver.call_method1("Resolve", (&raw,))?;
-                let resolved = resolved.to_string();
-                if resolved.is_empty() {
+                let asset_result = resolver.call_method1("Resolve", (&asset_identifier,))?;
+                let resolved_path = asset_result.to_string();
+                if resolved_path.is_empty() {
                     return Err(blr::BlError::PyError(
                         blr::pyo3::exceptions::PyValueError::new_err(format!(
-                            "USD dependency cannot be resolved: {raw}"
+                            "USD dependency cannot be resolved: {asset_identifier}"
                         )),
                     ));
                 }
-                paths.push(resolved);
+                paths.push(resolved_path);
             }
         }
         let _ = usd;
@@ -666,7 +665,9 @@ fn scan_glb(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
     file.read_exact(&mut header)?;
     let magic = u32::from_le_bytes(header[0..4].try_into().expect("fixed header"));
     let version = u32::from_le_bytes(header[4..8].try_into().expect("fixed header"));
-    let declared_len = u32::from_le_bytes(header[8..12].try_into().expect("fixed header")) as u64;
+    let declared_len = u64::from(u32::from_le_bytes(
+        header[8..12].try_into().expect("fixed header"),
+    ));
     if magic != 0x4654_6c67 || version != 2 || declared_len != file_len {
         return unsupported("invalid GLB header or declared length", path);
     }
@@ -675,7 +676,9 @@ fn scan_glb(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
     }
     let mut chunk_header = [0; 8];
     file.read_exact(&mut chunk_header)?;
-    let chunk_len = u32::from_le_bytes(chunk_header[0..4].try_into().expect("fixed chunk")) as u64;
+    let chunk_len = u64::from(u32::from_le_bytes(
+        chunk_header[0..4].try_into().expect("fixed chunk"),
+    ));
     let chunk_type = u32::from_le_bytes(chunk_header[4..8].try_into().expect("fixed chunk"));
     if chunk_type != 0x4e4f_534a
         || chunk_len > MAX_METADATA_BYTES
@@ -683,7 +686,9 @@ fn scan_glb(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
     {
         return unsupported("invalid or oversized GLB JSON chunk", path);
     }
-    let mut bytes = vec![0; chunk_len as usize];
+    let chunk_len = usize::try_from(chunk_len)
+        .map_err(|_| Error::Unsupported("GLB JSON chunk is too large for this platform".into()))?;
+    let mut bytes = vec![0; chunk_len];
     file.read_exact(&mut bytes)?;
     let value: serde_json::Value = serde_json::from_slice(&bytes)?;
     let mut uris = Vec::new();
@@ -913,7 +918,10 @@ fn read_metadata(path: &Path) -> Result<Vec<u8>> {
         )));
     }
     file.seek(SeekFrom::Start(0))?;
-    let mut bytes = Vec::with_capacity(len as usize);
+    let capacity = usize::try_from(len).map_err(|_| {
+        Error::Unsupported("dependency metadata is too large for this platform".into())
+    })?;
+    let mut bytes = Vec::with_capacity(capacity);
     file.read_to_end(&mut bytes)?;
     Ok(bytes)
 }
@@ -932,21 +940,21 @@ mod tests {
         let scene = dir.path().join("scene.gltf");
         let buffer = dir.path().join("mesh data.bin");
         let image = dir.path().join("albedo.png");
-        fs::write(&buffer, b"buffer").unwrap();
-        fs::write(&image, b"image").unwrap();
+        fs::write(&buffer, b"buffer").expect("dependency fixture operation");
+        fs::write(&image, b"image").expect("dependency fixture operation");
         fs::write(
             &scene,
             br#"{"buffers":[{"uri":"mesh%20data.bin","byteLength":6},{"uri":"data:application/octet-stream;base64,AA==","byteLength":1}],"images":[{"uri":"albedo.png"}]}"#,
         )
-        .unwrap();
+        .expect("dependency fixture operation");
 
         let mut files = BTreeSet::new();
-        scan_gltf(&scene, &mut files).unwrap();
+        scan_gltf(&scene, &mut files).expect("dependency fixture operation");
         assert_eq!(
             files,
             BTreeSet::from([
-                fs::canonicalize(buffer).unwrap(),
-                fs::canonicalize(image).unwrap()
+                fs::canonicalize(buffer).expect("dependency fixture operation"),
+                fs::canonicalize(image).expect("dependency fixture operation")
             ])
         );
     }
@@ -955,29 +963,36 @@ mod tests {
     fn glb_json_chunk_finds_external_assets_and_checks_bounds() {
         let dir = tempfile::tempdir().expect("temporary directory");
         let path = dir.path().join("scene.glb");
-        fs::write(dir.path().join("mesh.bin"), b"buffer").unwrap();
+        fs::write(dir.path().join("mesh.bin"), b"buffer").expect("dependency fixture operation");
         let mut json = br#"{"buffers":[{"uri":"mesh.bin","byteLength":6}] }"#.to_vec();
         while !json.len().is_multiple_of(4) {
             json.push(b' ');
         }
-        let total_len = (GLB_HEADER_BYTES + GLB_CHUNK_HEADER_BYTES + json.len() as u64) as u32;
+        let json_len = u64::try_from(json.len()).expect("small JSON fixture length fits u64");
+        let total_len = u32::try_from(GLB_HEADER_BYTES + GLB_CHUNK_HEADER_BYTES + json_len)
+            .expect("small GLB fixture length fits u32");
         let mut glb = Vec::new();
         glb.extend_from_slice(&0x4654_6c67_u32.to_le_bytes());
         glb.extend_from_slice(&2_u32.to_le_bytes());
         glb.extend_from_slice(&total_len.to_le_bytes());
-        glb.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        glb.extend_from_slice(
+            &u32::try_from(json.len())
+                .expect("small JSON fixture length fits u32")
+                .to_le_bytes(),
+        );
         glb.extend_from_slice(&0x4e4f_534a_u32.to_le_bytes());
         glb.extend_from_slice(&json);
-        fs::write(&path, glb).unwrap();
+        fs::write(&path, glb).expect("dependency fixture operation");
 
         let mut files = BTreeSet::new();
-        scan_glb(&path, &mut files).unwrap();
+        scan_glb(&path, &mut files).expect("dependency fixture operation");
         assert_eq!(
             files,
-            BTreeSet::from([fs::canonicalize(dir.path().join("mesh.bin")).unwrap()])
+            BTreeSet::from([fs::canonicalize(dir.path().join("mesh.bin"))
+                .expect("dependency fixture operation")])
         );
 
-        fs::write(&path, [0_u8; 12]).unwrap();
+        fs::write(&path, [0_u8; 12]).expect("dependency fixture operation");
         assert!(scan_glb(&path, &mut BTreeSet::new()).is_err());
     }
 
@@ -987,17 +1002,18 @@ mod tests {
         let obj = dir.path().join("mesh.obj");
         let mtl = dir.path().join("materials lib.mtl");
         let texture = dir.path().join("texture map.png");
-        fs::write(&texture, b"image").unwrap();
-        fs::write(&mtl, "newmtl sample\nmap_Kd -o 0 0 0 texture\\ map.png\n").unwrap();
-        fs::write(&obj, "mtllib materials\\ lib.mtl\n").unwrap();
+        fs::write(&texture, b"image").expect("dependency fixture operation");
+        fs::write(&mtl, "newmtl sample\nmap_Kd -o 0 0 0 texture\\ map.png\n")
+            .expect("dependency fixture operation");
+        fs::write(&obj, "mtllib materials\\ lib.mtl\n").expect("dependency fixture operation");
 
         let mut files = BTreeSet::new();
-        scan_obj(&obj, &mut files).unwrap();
+        scan_obj(&obj, &mut files).expect("dependency fixture operation");
         assert_eq!(
             files,
             BTreeSet::from([
-                fs::canonicalize(mtl).unwrap(),
-                fs::canonicalize(texture).unwrap()
+                fs::canonicalize(mtl).expect("dependency fixture operation"),
+                fs::canonicalize(texture).expect("dependency fixture operation")
             ])
         );
     }
@@ -1006,7 +1022,7 @@ mod tests {
     fn dependency_uris_fail_closed_for_remote_malformed_and_missing_files() {
         let dir = tempfile::tempdir().expect("temporary directory");
         let owner = dir.path().join("scene.gltf");
-        fs::write(&owner, b"{}").unwrap();
+        fs::write(&owner, b"{}").expect("dependency fixture operation");
         for uri in ["https://example.invalid/mesh.bin", "bad%2", "missing.bin"] {
             assert!(
                 resolve_local_uri(uri, &owner).is_err(),
@@ -1014,7 +1030,8 @@ mod tests {
             );
         }
         assert_eq!(
-            resolve_local_uri("data:image/png;base64,AA==", &owner).unwrap(),
+            resolve_local_uri("data:image/png;base64,AA==", &owner)
+                .expect("dependency fixture operation"),
             None
         );
     }
@@ -1024,19 +1041,35 @@ mod tests {
         let dir = tempfile::tempdir().expect("temporary directory");
         let first = dir.path().join("albedo.1001.png");
         let second = dir.path().join("albedo.1002.png");
-        fs::write(&first, b"a").unwrap();
-        fs::write(&second, b"b").unwrap();
-        fs::write(dir.path().join("albedo.999.png"), b"ignored").unwrap();
-        fs::write(dir.path().join("albedo.1001.exr"), b"ignored").unwrap();
-        let found = expand_udim(dir.path().join("albedo.<UDIM>.png").to_str().unwrap()).unwrap();
+        fs::write(&first, b"a").expect("dependency fixture operation");
+        fs::write(&second, b"b").expect("dependency fixture operation");
+        fs::write(dir.path().join("albedo.999.png"), b"ignored")
+            .expect("dependency fixture operation");
+        fs::write(dir.path().join("albedo.1001.exr"), b"ignored")
+            .expect("dependency fixture operation");
+        let found = expand_udim(
+            dir.path()
+                .join("albedo.<UDIM>.png")
+                .to_str()
+                .expect("dependency fixture operation"),
+        )
+        .expect("dependency fixture operation");
         assert_eq!(
             found,
             [
-                fs::canonicalize(first).unwrap(),
-                fs::canonicalize(second).unwrap()
+                fs::canonicalize(first).expect("dependency fixture operation"),
+                fs::canonicalize(second).expect("dependency fixture operation")
             ]
         );
-        assert!(expand_udim(dir.path().join("missing.<UDIM>.png").to_str().unwrap()).is_err());
+        assert!(
+            expand_udim(
+                dir.path()
+                    .join("missing.<UDIM>.png")
+                    .to_str()
+                    .expect("dependency fixture operation")
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -1049,7 +1082,7 @@ mod tests {
         let binary = dir.path().join("binary.usdc");
         let package_root = dir.path().join("package_root.usda");
         let package = dir.path().join("scene.usdz");
-        fs::write(&texture, b"texture").unwrap();
+        fs::write(&texture, b"texture").expect("dependency fixture operation");
         Python::initialize();
         let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
         session
@@ -1089,21 +1122,27 @@ mod tests {
             .expect("author USD fixtures inside Blender Python");
 
         let mut usda_files = BTreeSet::new();
-        scan_usd(&session, &root, &mut usda_files).unwrap();
-        assert!(usda_files.contains(&fs::canonicalize(&root).unwrap()));
-        assert!(usda_files.contains(&fs::canonicalize(&child).unwrap()));
-        assert!(usda_files.contains(&fs::canonicalize(&texture).unwrap()));
-        let mut usdc_files = BTreeSet::new();
-        scan_usd(&session, &binary, &mut usdc_files).unwrap();
-        assert_eq!(
-            usdc_files,
-            BTreeSet::from([fs::canonicalize(binary).unwrap()])
+        scan_usd(&session, &root, &mut usda_files).expect("dependency fixture operation");
+        assert!(
+            usda_files.contains(&fs::canonicalize(&root).expect("dependency fixture operation"))
         );
-        let mut usdz_files = BTreeSet::new();
-        scan_usd(&session, &package, &mut usdz_files).unwrap();
+        assert!(
+            usda_files.contains(&fs::canonicalize(&child).expect("dependency fixture operation"))
+        );
+        assert!(
+            usda_files.contains(&fs::canonicalize(&texture).expect("dependency fixture operation"))
+        );
+        let mut binary_files = BTreeSet::new();
+        scan_usd(&session, &binary, &mut binary_files).expect("dependency fixture operation");
         assert_eq!(
-            usdz_files,
-            BTreeSet::from([fs::canonicalize(package).unwrap()])
+            binary_files,
+            BTreeSet::from([fs::canonicalize(binary).expect("dependency fixture operation")])
+        );
+        let mut package_files = BTreeSet::new();
+        scan_usd(&session, &package, &mut package_files).expect("dependency fixture operation");
+        assert_eq!(
+            package_files,
+            BTreeSet::from([fs::canonicalize(package).expect("dependency fixture operation")])
         );
     }
 
@@ -1114,7 +1153,7 @@ mod tests {
         let nested = dir.path().join("nested.blend");
         let root = dir.path().join("root.blend");
         let texture = dir.path().join("texture.png");
-        fs::write(&texture, b"image").unwrap();
+        fs::write(&texture, b"image").expect("dependency fixture operation");
         Python::initialize();
         let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
         session
@@ -1145,17 +1184,18 @@ mod tests {
             })
             .expect("author nested Blender fixtures inside Blender Python");
         let _empty = BlendProject::empty(&session).expect("clear fixture project");
-        let found = discover_nested_blend_paths(&session, &BTreeSet::from([root])).unwrap();
+        let found = discover_nested_blend_paths(&session, &BTreeSet::from([root]))
+            .expect("dependency fixture operation");
         let found = found
             .into_iter()
-            .map(|path| canonical_file(&path).unwrap())
+            .map(|path| canonical_file(&path).expect("dependency fixture operation"))
             .collect::<BTreeSet<_>>();
         assert!(
-            found.contains(&fs::canonicalize(nested).unwrap()),
+            found.contains(&fs::canonicalize(nested).expect("dependency fixture operation")),
             "found: {found:?}"
         );
         assert!(
-            found.contains(&fs::canonicalize(texture).unwrap()),
+            found.contains(&fs::canonicalize(texture).expect("dependency fixture operation")),
             "found: {found:?}"
         );
     }

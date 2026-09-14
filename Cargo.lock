@@ -919,6 +919,7 @@ dependencies = [
 name = "simforge_native"
 version = "0.2.0"
 dependencies = [
+ "serde",
  "serde_json",
  "simforge_core",
  "simforge_format",

@@ -1,5 +1,10 @@
 exclude: Cargo.lock
 repos:
+      - id: dependency-exceptions
+        name: bounded cargo-deny advisory exception
+        entry: python3 -B scripts/check_dependency_exceptions.py
+        language: system
+        pass_filenames: false
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
     hooks:

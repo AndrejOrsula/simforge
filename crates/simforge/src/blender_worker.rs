@@ -19,7 +19,7 @@ use simforge_core::{
 const WORKER_PROTOCOL_VERSION: u32 = 1;
 const MAX_REQUEST_BYTES: u64 = 2_097_152;
 const MAX_RESPONSE_BYTES: u64 = 4_194_304;
-const WORKER_TIMEOUT: Duration = Duration::from_secs(20 * 60);
+const WORKER_TIMEOUT: Duration = Duration::from_mins(20);
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -37,7 +37,7 @@ enum WorkerAction {
         recipe: AssetRecipe,
     },
     Generate {
-        recipe: simforge_core::AssetRecipe,
+        recipe: AssetRecipe,
         output_dir: PathBuf,
         formats: Vec<OutputFormat>,
         seed: Seed,
@@ -64,6 +64,7 @@ enum WorkerValue {
 }
 
 /// Blender generator proxy. Its descriptor is obtained from a live worker at construction.
+#[derive(Debug)]
 pub struct IsolatedBlenderGenerator {
     descriptor: GeneratorDescriptor,
 }
@@ -88,7 +89,6 @@ impl IsolatedBlenderGenerator {
     }
 
     fn discover_inputs(
-        &self,
         recipe: &AssetRecipe,
         cancellation: Option<&CancellationToken>,
     ) -> Result<Vec<PathBuf>> {
@@ -144,7 +144,7 @@ impl Generator for IsolatedBlenderGenerator {
     }
 
     fn input_files(&self, recipe: &AssetRecipe) -> Result<Vec<PathBuf>> {
-        self.discover_inputs(recipe, None)
+        Self::discover_inputs(recipe, None)
     }
 
     fn input_files_cancellable(
@@ -153,7 +153,7 @@ impl Generator for IsolatedBlenderGenerator {
         cancellation: &CancellationToken,
     ) -> Result<Vec<PathBuf>> {
         cancellation.check()?;
-        let files = self.discover_inputs(recipe, Some(cancellation))?;
+        let files = Self::discover_inputs(recipe, Some(cancellation))?;
         cancellation.check()?;
         Ok(files)
     }
@@ -184,7 +184,7 @@ pub fn run_worker(request_path: &Path, response_path: &Path) -> std::io::Result<
                 limits,
             } => {
                 let descriptor = generator.descriptor();
-                let cancellation = simforge_core::CancellationToken::new();
+                let cancellation = CancellationToken::new();
                 let output = generator.generate(&GenerationRequest {
                     recipe: &recipe,
                     output_dir: &output_dir,
@@ -282,7 +282,8 @@ fn worker_executable() -> Result<PathBuf> {
             return Ok(path);
         }
         return Err(Error::Backend(format!(
-            "SIMFORGE_WORKER_EXECUTABLE is not a file: {path:?}"
+            "SIMFORGE_WORKER_EXECUTABLE is not a file: {}",
+            path.display()
         )));
     }
     let current = std::env::current_exe()?;
@@ -410,7 +411,7 @@ impl WorkerTempDir {
                     }
                     return Ok(Self { path });
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
             }
         }
@@ -432,14 +433,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cancellation_kills_and_reaps_worker_child() {
+    fn cancellation_kills_and_reaps_worker_child() -> std::io::Result<()> {
         let mut child = Command::new("sh")
             .args(["-c", "exec sleep 30"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+            .spawn()?;
         let cancellation = CancellationToken::new();
         let signal = cancellation.clone();
         let canceller = thread::spawn(move || {
@@ -452,8 +452,9 @@ mod tests {
             wait_bounded(&mut child, Duration::from_secs(5), Some(&cancellation)),
             Err(Error::Cancelled)
         ));
-        canceller.join().unwrap();
+        assert!(canceller.join().is_ok());
         assert!(started.elapsed() < Duration::from_secs(2));
-        assert!(child.try_wait().unwrap().is_some());
+        assert!(child.try_wait()?.is_some());
+        Ok(())
     }
 }

@@ -9,9 +9,8 @@
 //! that reachable output closure. Serialized graph, operation, edit, and limit
 //! objects reject unknown fields; only schema version 1 is accepted.
 
-use std::collections::{BTreeMap, BTreeSet};
-
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
 
 /// Current serialized graph schema version.
@@ -266,6 +265,7 @@ pub enum GraphError {
 
 impl Graph {
     /// Construct a graph containing one cube node named `cube`.
+    #[must_use]
     pub fn cube(size: [f64; 3]) -> Self {
         Self {
             schema_version: GRAPH_SCHEMA_VERSION,
@@ -280,7 +280,25 @@ impl Graph {
     /// unreachable nodes. Geometry estimates include only nodes reachable
     /// from `self.output`. Edges count every input reference, including
     /// repeated inputs to a [`Operation::Join`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] when the schema, graph structure, operation
+    /// parameters, configured resource limits, or checked geometry estimates
+    /// are invalid or exceed their bounds.
+    ///
+    /// # Panics
+    ///
+    /// Panics only if an internal lookup disagrees with the graph-derived
+    /// dependency or topology maps. This indicates an inconsistency in the
+    /// traversal's internal state.
     pub fn validate(&self, limits: &GraphLimits) -> Result<GraphAnalysis, GraphError> {
+        self.validate_structure(limits)?;
+        let (order, depth) = self.topological_order(limits)?;
+        self.estimate_output(order, depth, limits)
+    }
+
+    fn validate_structure(&self, limits: &GraphLimits) -> Result<(), GraphError> {
         if self.schema_version != GRAPH_SCHEMA_VERSION {
             return Err(GraphError::UnsupportedVersion(self.schema_version));
         }
@@ -322,7 +340,10 @@ impl Graph {
                 }
             }
         }
+        Ok(())
+    }
 
+    fn topological_order(&self, limits: &GraphLimits) -> Result<(Vec<String>, usize), GraphError> {
         // Kahn's algorithm gives stable order and detects cycles without recursion.
         let mut remaining = BTreeMap::<String, usize>::new();
         let mut consumers = BTreeMap::<String, Vec<String>>::new();
@@ -372,7 +393,15 @@ impl Graph {
                 limit: limits.max_depth,
             });
         }
+        Ok((order, depth))
+    }
 
+    fn estimate_output(
+        &self,
+        order: Vec<String>,
+        depth: usize,
+        limits: &GraphLimits,
+    ) -> Result<GraphAnalysis, GraphError> {
         let mut reachable = BTreeSet::new();
         let mut pending = vec![self.output.as_str()];
         while let Some(id) = pending.pop() {
@@ -392,12 +421,14 @@ impl Graph {
                     subdivisions: [x, y],
                     ..
                 } => {
-                    let vertices = ((*x as usize)
+                    let x = usize::try_from(*x).map_err(|_| GraphError::Overflow(id.clone()))?;
+                    let y = usize::try_from(*y).map_err(|_| GraphError::Overflow(id.clone()))?;
+                    let vertices = x
                         .checked_add(1)
-                        .and_then(|a| (*y as usize).checked_add(1).and_then(|b| a.checked_mul(b))))
-                    .ok_or_else(|| GraphError::Overflow(id.clone()))?;
-                    let triangles = (*x as usize)
-                        .checked_mul(*y as usize)
+                        .and_then(|a| y.checked_add(1).and_then(|b| a.checked_mul(b)))
+                        .ok_or_else(|| GraphError::Overflow(id.clone()))?;
+                    let triangles = x
+                        .checked_mul(y)
                         .and_then(|v| v.checked_mul(2))
                         .ok_or_else(|| GraphError::Overflow(id.clone()))?;
                     (vertices, triangles)
@@ -405,8 +436,12 @@ impl Graph {
                 Operation::UvSphere {
                     segments, rings, ..
                 } => {
-                    let body = (*segments as usize)
-                        .checked_mul((*rings - 1) as usize)
+                    let segments =
+                        usize::try_from(*segments).map_err(|_| GraphError::Overflow(id.clone()))?;
+                    let rings =
+                        usize::try_from(*rings).map_err(|_| GraphError::Overflow(id.clone()))?;
+                    let body = segments
+                        .checked_mul(rings - 1)
                         .ok_or_else(|| GraphError::Overflow(id.clone()))?;
                     let vertices = body
                         .checked_add(2)
@@ -461,6 +496,12 @@ impl Graph {
     /// Returns the edited graph only if every edit and full-graph validation
     /// succeeds. The original graph is never mutated, including when an edit
     /// or validation fails.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] when an edit references a missing or duplicate
+    /// node, removes the output, or leaves the candidate graph invalid or
+    /// outside the configured limits.
     pub fn apply(&self, edits: &[GraphEdit], limits: &GraphLimits) -> Result<Self, GraphError> {
         let mut candidate = self.clone();
         for edit in edits {
@@ -485,7 +526,7 @@ impl Graph {
                         return Err(GraphError::MissingNode(id.clone()));
                     }
                 }
-                GraphEdit::SetOutput { output } => candidate.output = output.clone(),
+                GraphEdit::SetOutput { output } => candidate.output.clone_from(output),
             }
         }
         candidate.validate(limits)?;
@@ -504,8 +545,12 @@ mod tests {
     #[test]
     fn cube_and_deterministic_topology() {
         let graph = Graph::cube([1.0; 3]);
-        let a = graph.validate(&limits()).unwrap();
-        let b = graph.validate(&limits()).unwrap();
+        let a = graph
+            .validate(&limits())
+            .expect("valid cube graph should validate");
+        let b = graph
+            .validate(&limits())
+            .expect("repeated validation should succeed");
         assert_eq!(a, b);
         assert_eq!(a.order, ["cube"]);
         assert_eq!(
@@ -634,7 +679,9 @@ mod tests {
             },
         );
         graph.output = "join".into();
-        let analysis = graph.validate(&limits()).unwrap();
+        let analysis = graph
+            .validate(&limits())
+            .expect("graph with shared inputs should validate");
         assert_eq!(
             (analysis.estimated_vertices, analysis.estimated_triangles),
             (16, 24)
@@ -653,7 +700,9 @@ mod tests {
             },
         );
         graph.output = "grid".into();
-        let analysis = graph.validate(&limits()).unwrap();
+        let analysis = graph
+            .validate(&limits())
+            .expect("grid graph should validate");
         assert_eq!(
             (analysis.estimated_vertices, analysis.estimated_triangles),
             (12, 12)
@@ -668,7 +717,9 @@ mod tests {
             },
         );
         graph.output = "sphere".into();
-        let analysis = graph.validate(&limits()).unwrap();
+        let analysis = graph
+            .validate(&limits())
+            .expect("sphere graph should validate");
         assert_eq!(
             (analysis.estimated_vertices, analysis.estimated_triangles),
             (26, 48)
@@ -705,7 +756,9 @@ mod tests {
                 output: "next".into(),
             },
         ];
-        let changed = original.apply(&edits, &limits()).unwrap();
+        let changed = original
+            .apply(&edits, &limits())
+            .expect("valid edits should produce a valid graph");
         assert_eq!(changed.output, "next");
         let bad = [
             GraphEdit::Add {
@@ -723,8 +776,15 @@ mod tests {
 
     #[test]
     fn serde_contract_rejects_unknown_fields_and_versions() {
-        let graph: Graph = serde_json::from_str(r#"{"schema_version":1,"nodes":{"cube":{"op":"Cube","size":[1.0,1.0,1.0]}},"output":"cube"}"#).unwrap();
-        assert_eq!(graph.validate(&limits()).unwrap().estimated_triangles, 12);
+        let graph: Graph = serde_json::from_str(r#"{"schema_version":1,"nodes":{"cube":{"op":"Cube","size":[1.0,1.0,1.0]}},"output":"cube"}"#)
+            .expect("valid graph JSON should deserialize");
+        assert_eq!(
+            graph
+                .validate(&limits())
+                .expect("deserialized cube graph should validate")
+                .estimated_triangles,
+            12
+        );
         assert!(
             serde_json::from_str::<Graph>(
                 r#"{"schema_version":1,"nodes":{},"output":"x","extra":true}"#
@@ -741,7 +801,7 @@ mod tests {
         let old_limits: GraphLimits = serde_json::from_str(
             r#"{"max_nodes":10,"max_depth":5,"max_vertices":100,"max_triangles":200}"#,
         )
-        .unwrap();
+        .expect("legacy graph limits should deserialize with default edges");
         assert_eq!(old_limits.max_edges, 1_000_000);
     }
 }

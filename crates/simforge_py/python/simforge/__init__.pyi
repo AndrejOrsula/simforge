@@ -63,6 +63,21 @@ class _ValidationResult(TypedDict):
     recipe_hash: str
 
 
+class _VerificationReport(TypedDict):
+    schema_version: int
+    directory: str
+    manifest: _Manifest
+    total_bytes: int
+
+
+class _NativeAnalysis(TypedDict):
+    schema_version: int
+    recipe_hash: str
+    generator: _GeneratorDescriptor
+    seed: int
+    metrics: _GeometryStats
+
+
 class _Capabilities(TypedDict):
     generators: list[_GeneratorDescriptor]
     backends: list[str]
@@ -95,6 +110,16 @@ def generate(
     count: int = 1,
     use_cache: bool = True,
 ) -> list[_GenerationResult]: ...
+
+
+def verify_artifacts(
+    path: str | os.PathLike[str],
+    formats: list[str] | None = None,
+    max_bytes: int = 4294967296,
+) -> _VerificationReport: ...
+
+
+def analyze_recipe(recipe: str | dict[str, Any], seed: int = 0) -> _NativeAnalysis: ...
 
 
 __all__: list[str]
