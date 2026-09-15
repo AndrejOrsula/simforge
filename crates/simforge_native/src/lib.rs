@@ -316,7 +316,7 @@ fn evaluate_graph_inner(
             Operation::Cube { .. } | Operation::Grid { .. } | Operation::UvSphere { .. } => {}
         }
     }
-    let mut remaining_users = BTreeMap::<String, usize>::new();
+    let mut remaining_users = BTreeMap::<&str, usize>::new();
     for id in &reachable {
         let operation = graph
             .nodes
@@ -332,13 +332,13 @@ fn evaluate_graph_inner(
             }
         };
         for input in inputs {
-            let count = remaining_users.entry(input.to_owned()).or_default();
+            let count = remaining_users.entry(input).or_default();
             *count = count
                 .checked_add(1)
                 .ok_or_else(|| Error::InvalidRecipe("graph input count overflow".into()))?;
         }
     }
-    let mut outputs = BTreeMap::<String, Mesh>::new();
+    let mut outputs = BTreeMap::<&str, Mesh>::new();
     for id in &analysis.order {
         if !reachable.contains(id.as_str()) {
             continue;
@@ -350,11 +350,11 @@ fn evaluate_graph_inner(
             .nodes
             .get(id)
             .ok_or_else(|| Error::InvalidRecipe(format!("validated graph lost node {id:?}")))?;
-        let consumed_inputs: Vec<String> = match operation {
+        let consumed_inputs: Vec<&str> = match operation {
             Operation::Transform { input, .. } | Operation::NoiseDisplace { input, .. } => {
-                vec![input.clone()]
+                vec![input]
             }
-            Operation::Join { inputs } => inputs.clone(),
+            Operation::Join { inputs } => inputs.iter().map(String::as_str).collect(),
             Operation::Cube { .. } | Operation::Grid { .. } | Operation::UvSphere { .. } => {
                 Vec::new()
             }
@@ -378,7 +378,7 @@ fn evaluate_graph_inner(
                     id,
                     &mut outputs,
                     &graph.output,
-                    remaining_users.get(input) == Some(&1),
+                    remaining_users.get(input.as_str()) == Some(&1),
                 )?;
                 transform_mesh(
                     source,
@@ -410,7 +410,7 @@ fn evaluate_graph_inner(
                     id,
                     &mut outputs,
                     &graph.output,
-                    remaining_users.get(input) == Some(&1),
+                    remaining_users.get(input.as_str()) == Some(&1),
                 )?;
                 noise_displace(
                     source,
@@ -422,20 +422,20 @@ fn evaluate_graph_inner(
             }
         };
         enforce_mesh_limits(&mesh, limits)?;
-        outputs.insert(id.clone(), mesh);
+        outputs.insert(id.as_str(), mesh);
         for input in consumed_inputs {
-            let remaining = remaining_users.get_mut(&input).ok_or_else(|| {
+            let remaining = remaining_users.get_mut(input).ok_or_else(|| {
                 Error::InvalidRecipe(format!("missing graph input accounting for {input:?}"))
             })?;
             *remaining = remaining.checked_sub(1).ok_or_else(|| {
                 Error::InvalidRecipe(format!("graph input accounting underflow for {input:?}"))
             })?;
             if *remaining == 0 && input != graph.output {
-                outputs.remove(&input);
+                outputs.remove(input);
             }
         }
     }
-    outputs.remove(&graph.output).ok_or_else(|| {
+    outputs.remove(graph.output.as_str()).ok_or_else(|| {
         Error::InvalidRecipe(format!("missing evaluated graph output {:?}", graph.output))
     })
 }
@@ -612,10 +612,10 @@ fn sphere(
 
 fn join(
     inputs: &[String],
-    outputs: &mut BTreeMap<String, Mesh>,
+    outputs: &mut BTreeMap<&str, Mesh>,
     output_id: &str,
     graph_output: &str,
-    remaining_users: &BTreeMap<String, usize>,
+    remaining_users: &BTreeMap<&str, usize>,
     limits: &GenerationLimits,
     cancellation: Option<&CancellationToken>,
 ) -> Result<Mesh> {
@@ -632,7 +632,7 @@ fn join(
         let remaining_in_join = local_remaining.get_mut(input.as_str()).ok_or_else(|| {
             Error::InvalidRecipe(format!("missing join input accounting for {input:?}"))
         })?;
-        let can_move = remaining_users.get(input) == local_counts.get(input.as_str())
+        let can_move = remaining_users.get(input.as_str()) == local_counts.get(input.as_str())
             && *remaining_in_join == 1;
         meshes.push(take_input_mesh(
             input,
@@ -649,7 +649,7 @@ fn join(
 fn take_input_mesh(
     input: &str,
     consumer: &str,
-    outputs: &mut BTreeMap<String, Mesh>,
+    outputs: &mut BTreeMap<&str, Mesh>,
     graph_output: &str,
     can_move: bool,
 ) -> Result<Mesh> {
@@ -1449,6 +1449,58 @@ mod tests {
         assert_eq!(
             (repeated_mesh.positions.len(), repeated_mesh.triangles.len()),
             (16, 24)
+        );
+    }
+
+    #[test]
+    fn shared_graph_input_is_preserved_for_each_consumer() {
+        let graph = Graph {
+            schema_version: 1,
+            nodes: BTreeMap::from([
+                ("source".into(), Operation::Cube { size: [1.0; 3] }),
+                (
+                    "left".into(),
+                    Operation::Transform {
+                        input: "source".into(),
+                        translation: [2.0, 0.0, 0.0],
+                        rotation_xyz: [0.0; 3],
+                        scale: [1.0; 3],
+                    },
+                ),
+                (
+                    "right".into(),
+                    Operation::Transform {
+                        input: "source".into(),
+                        translation: [-3.0, 0.0, 0.0],
+                        rotation_xyz: [0.0; 3],
+                        scale: [1.0; 3],
+                    },
+                ),
+                (
+                    "joined".into(),
+                    Operation::Join {
+                        inputs: vec!["left".into(), "right".into()],
+                    },
+                ),
+            ]),
+            output: "joined".into(),
+        };
+
+        let mesh = evaluate_graph(&graph, Seed(0), &limits()).expect("test operation succeeds");
+        assert_eq!((mesh.positions.len(), mesh.triangles.len()), (16, 24));
+        assert_eq!(mesh.positions[0], [1.5, -0.5, -0.5]);
+        assert_eq!(mesh.positions[8], [-3.5, -0.5, -0.5]);
+        assert!(
+            mesh.triangles[..12]
+                .iter()
+                .flatten()
+                .all(|index| *index < 8)
+        );
+        assert!(
+            mesh.triangles[12..]
+                .iter()
+                .flatten()
+                .all(|index| *index >= 8)
         );
     }
 

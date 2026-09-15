@@ -317,7 +317,6 @@ pub fn apply(
                 groups: &groups,
                 materials: &materials,
                 core_materials: &core_materials,
-                recipe,
                 seed,
             };
             for (object_name, object_ops) in &operations.objects {
@@ -639,7 +638,6 @@ struct ResourceApplyContext<'a> {
     groups: &'a GroupHandles,
     materials: &'a MaterialHandles,
     core_materials: &'a CoreMaterialHandles,
-    recipe: &'a AssetRecipe,
     seed: Seed,
 }
 
@@ -717,7 +715,6 @@ fn apply_modifier(
                     value,
                     &socket_type,
                     context.core_materials,
-                    context.recipe,
                     context.seed,
                 )?;
                 if identifier_collides_with_display_name(&interface, &ident)? {
@@ -749,7 +746,8 @@ fn resolve_interface_socket<'py>(
 ) -> blr::pyo3::PyResult<blr::pyo3::Bound<'py, blr::pyo3::PyAny>> {
     let items = interface.getattr("items_tree")?;
     let mut by_id = None;
-    let mut name_hits = Vec::new();
+    let mut name_hit = None;
+    let mut name_ambiguous = false;
     for item in items.try_iter()? {
         let item = item?;
         if item.getattr("item_type")?.extract::<String>()? != "SOCKET"
@@ -763,19 +761,20 @@ fn resolve_interface_socket<'py>(
             by_id = Some(item.clone());
         }
         if name == key {
-            name_hits.push(item);
+            name_ambiguous |= name_hit.is_some();
+            name_hit = Some(item);
         }
     }
     // Identifiers are the portable stable key. Only fall back to a unique display alias.
     if let Some(hit) = by_id {
         return Ok(hit);
     }
-    if name_hits.len() > 1 {
+    if name_ambiguous {
         return Err(blr::pyo3::exceptions::PyValueError::new_err(format!(
             "ambiguous node input display name {key:?}; use identifier"
         )));
     }
-    name_hits.pop().ok_or_else(|| {
+    name_hit.ok_or_else(|| {
         blr::pyo3::exceptions::PyValueError::new_err(format!("unknown node input {key:?}"))
     })
 }
@@ -825,7 +824,6 @@ fn input_value<'py>(
     input: &NodeInput,
     socket_type: &str,
     core_materials: &BTreeMap<String, blr::pyo3::Py<blr::pyo3::PyAny>>,
-    _recipe: &AssetRecipe,
     seed: Seed,
 ) -> blr::pyo3::PyResult<blr::pyo3::Bound<'py, blr::pyo3::PyAny>> {
     use NodeInput as I;
@@ -947,7 +945,6 @@ fn apply_material(
                     value,
                     &socket_type,
                     context.core_materials,
-                    context.recipe,
                     context.seed,
                 )?;
                 let socket = resolve_instance_socket(&instance.getattr("inputs")?, &socket_id)?;
@@ -992,7 +989,8 @@ fn append_material_override_modifier(
 fn resolve_surface_output(
     tree: &blr::pyo3::Bound<'_, blr::pyo3::PyAny>,
 ) -> blr::pyo3::PyResult<String> {
-    let mut matches = Vec::new();
+    let mut output = None;
+    let mut output_ambiguous = false;
     for item in tree
         .getattr("interface")?
         .getattr("items_tree")?
@@ -1003,15 +1001,17 @@ fn resolve_surface_output(
             && item.getattr("in_out")?.extract::<String>()? == "OUTPUT"
             && item.getattr("bl_socket_idname")?.extract::<String>()? == "NodeSocketShader"
         {
-            matches.push(item.getattr("identifier")?.extract::<String>()?);
+            let identifier = item.getattr("identifier")?.extract::<String>()?;
+            output_ambiguous |= output.is_some();
+            output.get_or_insert(identifier);
         }
     }
-    if matches.len() != 1 {
-        return Err(blr::pyo3::exceptions::PyValueError::new_err(
+    match (output, output_ambiguous) {
+        (Some(identifier), false) => Ok(identifier),
+        _ => Err(blr::pyo3::exceptions::PyValueError::new_err(
             "shader group must expose exactly one shader output",
-        ));
+        )),
     }
-    Ok(matches.remove(0))
 }
 
 #[cfg(test)]

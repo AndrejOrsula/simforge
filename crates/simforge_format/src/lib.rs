@@ -26,7 +26,7 @@ use std::{
 
 use serde_json::{Value, json};
 use simforge_core::{
-    CancellationToken, Error, Material, OutputFormat, ProducedArtifact, Result, Scene,
+    CancellationToken, Error, Material, MeshObject, OutputFormat, ProducedArtifact, Result, Scene,
 };
 
 const GLB_JSON_CHUNK: u32 = 0x4E4F_534A;
@@ -304,8 +304,8 @@ fn artifact(path: impl Into<PathBuf>, format: OutputFormat) -> ProducedArtifact 
     }
 }
 
-fn material_for(scene: &Scene, index: usize) -> Material {
-    scene.objects[index].material.unwrap_or_default()
+fn material_for(object: &MeshObject) -> Material {
+    object.material.unwrap_or_default()
 }
 
 fn export_obj(
@@ -391,9 +391,9 @@ fn export_obj(
     obj.finish()?;
 
     let mut mtl = BudgetWriter::create(&output_dir.join(&mtl_name), state)?;
-    for (object_index, _) in scene.objects.iter().enumerate() {
+    for (object_index, object) in scene.objects.iter().enumerate() {
         let material_name = format!("material_{object_index}");
-        let material = material_for(scene, object_index);
+        let material = material_for(object);
         mtl.emit(format_args!(
             "newmtl {material_name}\nKd {} {} {}\nd {}\nNs {}\n\n",
             material.base_color[0],
@@ -695,7 +695,7 @@ fn export_gltf(
             None,
         );
 
-        let material = material_for(scene, object_index);
+        let material = material_for(object);
         let material_index = data.materials.len();
         let base = material
             .base_color
@@ -941,7 +941,7 @@ mod tests {
 
     fn sample_scene() -> Scene {
         Scene {
-            objects: vec![simforge_core::MeshObject {
+            objects: vec![MeshObject {
                 name: "triangle & <part>".into(),
                 mesh: Mesh {
                     positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],

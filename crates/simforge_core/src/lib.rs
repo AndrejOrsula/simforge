@@ -7,8 +7,9 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io,
+    fmt, io,
     path::{Path, PathBuf},
+    str::FromStr,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -74,6 +75,79 @@ pub enum OutputFormat {
     Usdc,
     Usdz,
 }
+
+impl OutputFormat {
+    /// Every supported output format in the stable CLI order.
+    pub const ALL: &'static [Self] = &[
+        Self::Obj,
+        Self::Stl,
+        Self::Ply,
+        Self::Glb,
+        Self::Gltf,
+        Self::Sdf,
+        Self::Blend,
+        Self::Abc,
+        Self::Fbx,
+        Self::Usd,
+        Self::Usda,
+        Self::Usdc,
+        Self::Usdz,
+    ];
+
+    /// Return the canonical lowercase format name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Obj => "obj",
+            Self::Stl => "stl",
+            Self::Ply => "ply",
+            Self::Glb => "glb",
+            Self::Gltf => "gltf",
+            Self::Sdf => "sdf",
+            Self::Blend => "blend",
+            Self::Abc => "abc",
+            Self::Fbx => "fbx",
+            Self::Usd => "usd",
+            Self::Usda => "usda",
+            Self::Usdc => "usdc",
+            Self::Usdz => "usdz",
+        }
+    }
+}
+
+impl fmt::Display for OutputFormat {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl FromStr for OutputFormat {
+    type Err = ParseOutputFormatError;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|format| format.as_str() == input)
+            .ok_or_else(|| ParseOutputFormatError {
+                input: input.to_owned(),
+            })
+    }
+}
+
+/// Error returned when a string is not a canonical output format name.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ParseOutputFormatError {
+    input: String,
+}
+
+impl fmt::Display for ParseOutputFormatError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "unknown output format {:?}", self.input)
+    }
+}
+
+impl std::error::Error for ParseOutputFormatError {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

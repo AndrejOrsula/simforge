@@ -6,6 +6,7 @@ use pyo3::{
     prelude::*,
     types::{PyList, PyModule, PyString},
 };
+use serde::de::DeserializeOwned;
 use simforge_core::{AssetRecipe, Error, GenerationLimits, Generator, OutputFormat, Seed};
 use simforge_engine::{
     Engine, GenerateOptions, VerifyOptions, verify_artifacts as verify_native_artifacts,
@@ -68,9 +69,12 @@ fn recipe_json(recipe: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(output)
 }
 
+fn parse_json<T: DeserializeOwned>(json: &str) -> PyResult<T> {
+    serde_json::from_str(json).map_err(|error| InvalidRecipeError::new_err(error.to_string()))
+}
+
 fn parse_recipe(recipe: &Bound<'_, PyAny>) -> PyResult<AssetRecipe> {
-    let json = recipe_json(recipe)?;
-    serde_json::from_str(&json).map_err(|error| InvalidRecipeError::new_err(error.to_string()))
+    parse_json(&recipe_json(recipe)?)
 }
 
 fn json_value<'py>(py: Python<'py>, value: &impl serde::Serialize) -> PyResult<Bound<'py, PyAny>> {
@@ -80,27 +84,8 @@ fn json_value<'py>(py: Python<'py>, value: &impl serde::Serialize) -> PyResult<B
 }
 
 fn output_format(name: &str) -> PyResult<OutputFormat> {
-    let format = match name {
-        "obj" => OutputFormat::Obj,
-        "stl" => OutputFormat::Stl,
-        "ply" => OutputFormat::Ply,
-        "glb" => OutputFormat::Glb,
-        "gltf" => OutputFormat::Gltf,
-        "sdf" => OutputFormat::Sdf,
-        "blend" => OutputFormat::Blend,
-        "abc" => OutputFormat::Abc,
-        "fbx" => OutputFormat::Fbx,
-        "usd" => OutputFormat::Usd,
-        "usda" => OutputFormat::Usda,
-        "usdc" => OutputFormat::Usdc,
-        "usdz" => OutputFormat::Usdz,
-        _ => {
-            return Err(UnsupportedError::new_err(format!(
-                "unknown output format {name:?}"
-            )));
-        }
-    };
-    Ok(format)
+    name.parse::<OutputFormat>()
+        .map_err(|error| UnsupportedError::new_err(error.to_string()))
 }
 
 fn verify_formats(formats: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<OutputFormat>>> {
@@ -167,9 +152,7 @@ fn capabilities(py: Python<'_>) -> PyResult<Py<PyAny>> {
 #[pyfunction]
 #[pyo3(signature = (graph, seed=0))]
 fn evaluate_graph(py: Python<'_>, graph: &Bound<'_, PyAny>, seed: u64) -> PyResult<Py<PyAny>> {
-    let json = recipe_json(graph)?;
-    let graph: simforge_core::simforge_graph::Graph = serde_json::from_str(&json)
-        .map_err(|error| InvalidRecipeError::new_err(error.to_string()))?;
+    let graph = parse_json(&recipe_json(graph)?)?;
     let limits = GenerationLimits::default();
     let mesh = py
         .detach(move || simforge_native::evaluate_graph(&graph, Seed(seed), &limits))

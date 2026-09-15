@@ -68,7 +68,7 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
             let interface = group.getattr("interface")?;
             add_socket(py, &interface, "Geometry", "INPUT", "NodeSocketGeometry")?;
             let scale_id = add_socket(py, &interface, "Scale", "INPUT", "NodeSocketVector")?;
-            // A display alias may equal another socket's stable identifier. Stable IDs win.
+            // This display alias equals another socket's stable identifier. Stable IDs win.
             add_socket(py, &interface, &scale_id, "INPUT", "NodeSocketVector")?;
             let geometry_material_id = add_socket(py, &interface, "CoreMaterial", "INPUT", "NodeSocketMaterial")?;
             add_socket(py, &interface, "Geometry", "OUTPUT", "NodeSocketGeometry")?;
@@ -88,7 +88,8 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
             shader.setattr("use_fake_user", true)?;
             let shader_interface = shader.getattr("interface")?;
             let shader_value_id = add_socket(py, &shader_interface, "Value", "INPUT", "NodeSocketFloat")?;
-            // Exercise identifier-based instance socket lookup under duplicate display names.
+            // Exercise identifier-based instance lookup when another socket uses this identifier
+            // as its display name.
             add_socket(py, &shader_interface, &shader_value_id, "INPUT", "NodeSocketFloat")?;
             // A float output precedes the shader output and shares its display name. Resolution
             // must use the shader interface's stable identifier to select the correct socket.
@@ -211,7 +212,7 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
                 (socket.getattr("identifier").ok()?.extract::<String>().ok()? == shader_value_id)
                     .then_some(socket)
             }).expect("shader instance input has stable identifier");
-            assert_eq!(shader_input.getattr("default_value")?.extract::<f64>()?, 0.25, "shader input must be resolved by stable identifier despite duplicate display names");
+            assert_eq!(shader_input.getattr("default_value")?.extract::<f64>()?, 0.25, "shader input must be resolved by stable identifier despite an identifier/display-name collision");
             let material_object = py.import("bpy")?.getattr("data")?.getattr("objects")?.get_item("a-material-object")?;
             assert_eq!(material_object.getattr("data")?.getattr("materials")?.len()?, 1);
             assert!(material_object.getattr("active_material")?.getattr("name")?.extract::<String>()?.starts_with("LibrarySurface"));
@@ -260,6 +261,148 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
         BlendProject::empty(&session).expect("cleanup Blender document");
         Ok(())
     }).expect("initialize pinned Blender runtime");
+}
+
+/// Runs only in the pinned Blender runtime and exercises failures through `resources::apply`.
+#[test]
+#[ignore = "requires pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[allow(clippy::too_many_lines)] // Keep fixture creation, failures, and no-mutation checks in one Blender lifecycle.
+fn live_rejects_ambiguous_inputs_and_invalid_shader_output_counts() {
+    Python::initialize();
+    Python::attach(|py| -> PyResult<()> {
+        let session = BlenderSession::from_attached(py)
+            .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))?;
+        let fixture = tempfile::tempdir().expect("resource tempdir");
+        let blend_path = fixture.path().join("invalid-interfaces.blend");
+        let _initial_project = BlendProject::empty(&session).expect("empty project");
+        session
+            .with_python(|access| {
+                let py = access.raw_python();
+                let bpy = py.import("bpy")?;
+                let groups = bpy.getattr("data")?.getattr("node_groups")?;
+
+                let geometry = groups.call_method1("new", ("AmbiguousInputs", "GeometryNodeTree"))?;
+                geometry.setattr("use_fake_user", true)?;
+                let interface = geometry.getattr("interface")?;
+                add_socket(py, &interface, "Geometry", "INPUT", "NodeSocketGeometry")?;
+                add_socket(py, &interface, "Choice", "INPUT", "NodeSocketFloat")?;
+                add_socket(py, &interface, "Choice", "INPUT", "NodeSocketFloat")?;
+                let mut choice_count = 0;
+                for item in interface.getattr("items_tree")?.try_iter()? {
+                    let item = item?;
+                    if item.getattr("item_type")?.extract::<String>()? == "SOCKET"
+                        && item.getattr("in_out")?.extract::<String>()? == "INPUT"
+                        && item.getattr("name")?.extract::<String>()? == "Choice"
+                    {
+                        choice_count += 1;
+                    }
+                }
+                assert_eq!(choice_count, 2, "fixture must retain duplicate input display names");
+
+                let no_output = groups.call_method1("new", ("NoShaderOutput", "ShaderNodeTree"))?;
+                no_output.setattr("use_fake_user", true)?;
+                let no_output_interface = no_output.getattr("interface")?;
+                add_socket(py, &no_output_interface, "Value", "INPUT", "NodeSocketFloat")?;
+
+                let multiple_outputs = groups.call_method1("new", ("MultipleShaderOutputs", "ShaderNodeTree"))?;
+                multiple_outputs.setattr("use_fake_user", true)?;
+                let multiple_interface = multiple_outputs.getattr("interface")?;
+                add_socket(py, &multiple_interface, "Surface A", "OUTPUT", "NodeSocketShader")?;
+                add_socket(py, &multiple_interface, "Surface B", "OUTPUT", "NodeSocketShader")?;
+
+                let kwargs = PyDict::new(py);
+                kwargs.set_item("filepath", blend_path.to_string_lossy().as_ref())?;
+                bpy.getattr("ops")?.getattr("wm")?.call_method("save_as_mainfile", (), Some(&kwargs))?;
+                Ok(())
+            })
+            .expect("save deliberately invalid interface fixtures");
+
+        let project = BlendProject::empty(&session).expect("reset scene before resource append");
+        session
+            .with_python(|access| {
+                let py = access.raw_python();
+                let bpy = py.import("bpy")?;
+                let mesh = bpy.getattr("data")?.getattr("meshes")?.call_method1("new", ("EmptyResourceTarget",))?;
+                let object = bpy.getattr("data")?.getattr("objects")?.call_method1("new", ("resource-target", &mesh))?;
+                bpy.getattr("context")?.getattr("collection")?.getattr("objects")?.call_method1("link", (&object,))?;
+                Ok(())
+            })
+            .expect("create resource target object");
+
+        let digest = blake3::hash(&fs::read(&blend_path).expect("read resource fixture"))
+            .to_hex()
+            .to_string();
+        let cases = [
+            (
+                "AmbiguousInputs",
+                serde_json::json!({
+                    "modifiers": [{
+                        "kind": "geometry_nodes",
+                        "resource": "lib",
+                        "group": "AmbiguousInputs",
+                        "inputs": {"Choice": {"kind": "float", "value": 0.5}}
+                    }]
+                }),
+                "ambiguous node input display name \"Choice\"; use identifier",
+            ),
+            (
+                "NoShaderOutput",
+                serde_json::json!({
+                    "material": {"kind": "shader_group", "resource": "lib", "group": "NoShaderOutput"}
+                }),
+                "shader group must expose exactly one shader output",
+            ),
+            (
+                "MultipleShaderOutputs",
+                serde_json::json!({
+                    "material": {"kind": "shader_group", "resource": "lib", "group": "MultipleShaderOutputs"}
+                }),
+                "shader group must expose exactly one shader output",
+            ),
+        ];
+        for (group, object_operations, expected_error) in cases {
+            let mut recipe = AssetRecipe::cube("resource-target", [1.0; 3]);
+            recipe.extensions.insert(
+                OPERATIONS_EXTENSION.into(),
+                serde_json::json!({
+                    "schema_version": 1,
+                    "resources": {"lib": {"path": blend_path, "blake3": digest, "dependencies": []}},
+                    "objects": {"resource-target": object_operations}
+                }),
+            );
+            let error = resources::apply(&session, &project, &recipe, Seed(1))
+                .expect_err("invalid resource interface must fail preflight")
+                .to_string();
+            assert!(
+                error.contains(expected_error),
+                "{group} returned unexpected error: {error}"
+            );
+            session
+                .with_python(|access| {
+                    let py = access.raw_python();
+                    let object = py
+                        .import("bpy")?
+                        .getattr("data")?
+                        .getattr("objects")?
+                        .get_item("resource-target")?;
+                    assert_eq!(
+                        object.getattr("modifiers")?.len()?,
+                        0,
+                        "{group} preflight failure must leave modifiers unchanged"
+                    );
+                    assert_eq!(
+                        object.getattr("data")?.getattr("materials")?.len()?,
+                        0,
+                        "{group} preflight failure must leave material slots unchanged"
+                    );
+                    Ok(())
+                })
+                .expect("inspect target after rejected resource operation");
+        }
+        BlendProject::empty(&session).expect("cleanup Blender document");
+        Ok(())
+    })
+    .expect("initialize pinned Blender runtime");
 }
 
 fn add_socket(

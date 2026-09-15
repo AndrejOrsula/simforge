@@ -88,11 +88,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     format!("Blender produced an empty artifact: {}", path.display()).into(),
                 );
             }
+            let mut hasher = blake3::Hasher::new();
+            hasher.update_reader(fs::File::open(&path)?)?;
             Ok(serde_json::json!({
                 "path": artifact.path,
                 "format": artifact.format,
                 "bytes": bytes,
-                "blake3": blake3::hash(&fs::read(&path)?).to_hex().to_string(),
+                "blake3": hasher.finalize().to_hex().to_string(),
             }))
         })
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;

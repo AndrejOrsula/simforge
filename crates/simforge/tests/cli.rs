@@ -8,6 +8,50 @@ fn simforge() -> Command {
 }
 
 #[test]
+fn format_help_and_parser_keep_canonical_lowercase_values_in_order() {
+    let help = simforge()
+        .args(["generate", "--help"])
+        .output()
+        .expect("show generate help");
+    assert!(help.status.success());
+    let help = String::from_utf8_lossy(&help.stdout);
+    let expected =
+        "[possible values: obj, stl, ply, glb, gltf, sdf, blend, abc, fbx, usd, usda, usdc, usdz]";
+    assert!(help.contains(expected), "format help changed: {help}");
+
+    for format in [
+        "obj", "stl", "ply", "glb", "gltf", "sdf", "blend", "abc", "fbx", "usd", "usda", "usdc",
+        "usdz",
+    ] {
+        let output = simforge()
+            .args(["verify", "missing-output", "--format", format])
+            .output()
+            .expect("parse canonical format");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !stderr.contains("invalid value"),
+            "canonical format {format} rejected: {stderr}"
+        );
+    }
+
+    let uppercase = simforge()
+        .args(["verify", "missing-output", "--format", "GLB"])
+        .output()
+        .expect("parse uppercase format");
+    assert_eq!(uppercase.status.code(), Some(2));
+    assert_eq!(uppercase.stdout, Vec::<u8>::new());
+    let stderr = String::from_utf8_lossy(&uppercase.stderr);
+    assert!(
+        stderr.contains("invalid value 'GLB'"),
+        "unexpected error: {stderr}"
+    );
+    assert!(
+        stderr.contains("possible values: obj, stl, ply, glb"),
+        "unexpected values: {stderr}"
+    );
+}
+
+#[test]
 fn missing_recipe_reports_path_and_preserves_error_output_contract() {
     let dir = tempdir().expect("create temporary directory for missing-recipe test");
     let missing_path = dir.path().join("missing recipe.json");

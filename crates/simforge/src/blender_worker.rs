@@ -246,7 +246,7 @@ fn invoke_worker(
         cancellation.check()?;
     }
     let executable = worker_executable()?;
-    let mut child = Command::new(executable)
+    let child = Command::new(executable)
         .arg("__worker")
         .arg("--request")
         .arg(&request_path)
@@ -256,6 +256,7 @@ fn invoke_worker(
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
+    let mut child = WorkerChild::new(child);
     let status = wait_bounded(&mut child, WORKER_TIMEOUT, cancellation)?;
     if !status.success() {
         return Err(Error::Backend(format!(
@@ -318,35 +319,77 @@ fn worker_executable() -> Result<PathBuf> {
 }
 
 fn wait_bounded(
-    child: &mut Child,
+    child: &mut WorkerChild,
     timeout: Duration,
     cancellation: Option<&CancellationToken>,
 ) -> Result<std::process::ExitStatus> {
     let started = std::time::Instant::now();
     loop {
-        if let Some(status) = child.try_wait()? {
+        if let Some(status) = child
+            .child_mut()
+            .expect("worker child is armed while waiting")
+            .try_wait()?
+        {
+            child.disarm();
             return Ok(status);
         }
         if cancellation.is_some_and(CancellationToken::is_cancelled) {
-            terminate_and_reap(child).map_err(|error| {
+            terminate_and_reap(
+                child
+                    .child_mut()
+                    .expect("worker child is armed while waiting"),
+            )
+            .map_err(|error| {
                 Error::Backend(format!(
                     "generation cancelled but Blender worker cleanup failed: {error}"
                 ))
             })?;
+            child.disarm();
             return Err(Error::Cancelled);
         }
         if started.elapsed() >= timeout {
-            terminate_and_reap(child).map_err(|error| {
+            terminate_and_reap(
+                child
+                    .child_mut()
+                    .expect("worker child is armed while waiting"),
+            )
+            .map_err(|error| {
                 Error::Backend(format!(
                     "Blender worker timed out and cleanup failed: {error}"
                 ))
             })?;
+            child.disarm();
             return Err(Error::Backend(format!(
                 "Blender worker exceeded {} second timeout and was terminated",
                 timeout.as_secs()
             )));
         }
         thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// Owns a spawned worker until its exit has been collected.
+struct WorkerChild(Option<Child>);
+
+impl WorkerChild {
+    fn new(child: Child) -> Self {
+        Self(Some(child))
+    }
+
+    fn child_mut(&mut self) -> Option<&mut Child> {
+        self.0.as_mut()
+    }
+
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for WorkerChild {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.0 {
+            let _ = terminate_and_reap(child);
+        }
     }
 }
 
@@ -434,12 +477,13 @@ mod tests {
 
     #[test]
     fn cancellation_kills_and_reaps_worker_child() -> std::io::Result<()> {
-        let mut child = Command::new("sh")
+        let child = Command::new("sh")
             .args(["-c", "exec sleep 30"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()?;
+        let mut child = WorkerChild::new(child);
         let cancellation = CancellationToken::new();
         let signal = cancellation.clone();
         let canceller = thread::spawn(move || {
@@ -454,7 +498,63 @@ mod tests {
         ));
         assert!(canceller.join().is_ok());
         assert!(started.elapsed() < Duration::from_secs(2));
-        assert!(child.try_wait()?.is_some());
+        assert!(child.0.is_none());
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn dropping_owned_worker_kills_and_reaps_child() -> std::io::Result<()> {
+        let child = Command::new("sh")
+            .args(["-c", "exec sleep 30"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let pid = child.id();
+        let owner = WorkerChild::new(child);
+
+        drop(owner);
+
+        assert!(!Path::new(&format!("/proc/{pid}")).exists());
+        Ok(())
+    }
+
+    #[test]
+    fn normal_exit_disarms_worker_owner() -> std::io::Result<()> {
+        let child = Command::new("sh")
+            .args(["-c", "exit 0"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let mut owner = WorkerChild::new(child);
+
+        let status = wait_bounded(&mut owner, Duration::from_secs(2), None)
+            .expect("worker exits within its deadline");
+
+        assert!(status.success());
+        assert!(owner.0.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn timeout_kills_and_reaps_worker_child() -> std::io::Result<()> {
+        let child = Command::new("sh")
+            .args(["-c", "exec sleep 30"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let mut owner = WorkerChild::new(child);
+        let started = std::time::Instant::now();
+
+        let error = wait_bounded(&mut owner, Duration::from_millis(75), None)
+            .expect_err("worker must exceed its short timeout");
+
+        assert!(matches!(error, Error::Backend(message) if message.contains("was terminated")));
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(owner.0.is_none());
         Ok(())
     }
 }

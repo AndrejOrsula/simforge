@@ -5,7 +5,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{
+    Parser, Subcommand, ValueEnum,
+    builder::{PossibleValuesParser, TypedValueParser as _},
+};
 use simforge::{
     AssetManifest, AssetRecipe, Engine, GenerateOptions, GenerationLimits, Generator,
     MAX_MANIFEST_BYTES, NativeGenerator, OutputFormat, Seed, VerifyOptions, analyze,
@@ -34,8 +37,8 @@ enum Command {
         #[arg(long, default_value_t = 1)]
         count: u32,
         /// Output format. Repeat to request multiple formats.
-        #[arg(long, value_enum, action = clap::ArgAction::Append)]
-        format: Vec<FormatArg>,
+        #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
+        format: Vec<OutputFormat>,
         #[arg(long)]
         no_cache: bool,
     },
@@ -47,8 +50,8 @@ enum Command {
     Verify {
         path: PathBuf,
         /// Require exactly these formats. Repeat to specify multiple formats.
-        #[arg(long, value_enum, action = clap::ArgAction::Append)]
-        format: Vec<FormatArg>,
+        #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
+        format: Vec<OutputFormat>,
         /// Maximum aggregate artifact bytes.
         #[arg(long, default_value_t = 4_294_967_296)]
         max_bytes: u64,
@@ -73,41 +76,9 @@ enum Command {
     },
 }
 
-#[derive(Clone, Copy, Debug, ValueEnum)]
-enum FormatArg {
-    Obj,
-    Stl,
-    Ply,
-    Glb,
-    Gltf,
-    Sdf,
-    Blend,
-    Abc,
-    Fbx,
-    Usd,
-    Usda,
-    Usdc,
-    Usdz,
-}
-
-impl From<FormatArg> for OutputFormat {
-    fn from(value: FormatArg) -> Self {
-        match value {
-            FormatArg::Obj => Self::Obj,
-            FormatArg::Stl => Self::Stl,
-            FormatArg::Ply => Self::Ply,
-            FormatArg::Glb => Self::Glb,
-            FormatArg::Gltf => Self::Gltf,
-            FormatArg::Sdf => Self::Sdf,
-            FormatArg::Blend => Self::Blend,
-            FormatArg::Abc => Self::Abc,
-            FormatArg::Fbx => Self::Fbx,
-            FormatArg::Usd => Self::Usd,
-            FormatArg::Usda => Self::Usda,
-            FormatArg::Usdc => Self::Usdc,
-            FormatArg::Usdz => Self::Usdz,
-        }
-    }
+fn output_format_parser() -> impl clap::builder::TypedValueParser<Value = OutputFormat> {
+    PossibleValuesParser::new(OutputFormat::ALL.iter().map(|format| format.as_str()))
+        .try_map(|value: String| value.parse::<OutputFormat>())
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -143,7 +114,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             let formats = if format.is_empty() {
                 vec![OutputFormat::Glb]
             } else {
-                format.into_iter().map(Into::into).collect()
+                format
             };
             let mut engine = Engine::new();
             match recipe.generator.as_str() {
@@ -200,7 +171,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             } else {
                 path
             };
-            let bytes = read_inspect_bounded(&path)?;
+            let bytes = read_bounded(&path, MAX_MANIFEST_BYTES as u64)?;
             if bytes.len() as u64 > MAX_RECIPE_BYTES {
                 let manifest: AssetManifest = serde_json::from_slice(&bytes).map_err(|_| {
                     format!(
@@ -230,8 +201,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             };
             let options = VerifyOptions {
                 limits,
-                expected_formats: (!format.is_empty())
-                    .then(|| format.into_iter().map(Into::into).collect()),
+                expected_formats: (!format.is_empty()).then_some(format),
             };
             let report = verify_artifacts(path, &options)?;
             write_json(&serde_json::to_value(report)?)?;
@@ -274,29 +244,13 @@ fn run() -> Result<(), Box<dyn Error>> {
 }
 
 fn read_recipe(path: &Path) -> Result<AssetRecipe, Box<dyn Error>> {
-    Ok(serde_json::from_slice(&read_bounded(path)?)?)
+    Ok(serde_json::from_slice(&read_bounded(
+        path,
+        MAX_RECIPE_BYTES,
+    )?)?)
 }
 
-fn read_bounded(path: &Path) -> Result<Vec<u8>, Box<dyn Error>> {
-    let file = File::open(path).map_err(|error| {
-        io::Error::new(
-            error.kind(),
-            format!("failed to open input {}: {error}", path.display()),
-        )
-    })?;
-    if file.metadata()?.len() > MAX_RECIPE_BYTES {
-        return Err(format!("input exceeds {MAX_RECIPE_BYTES} byte limit").into());
-    }
-    let mut bytes = Vec::new();
-    file.take(MAX_RECIPE_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_RECIPE_BYTES {
-        return Err(format!("input exceeds {MAX_RECIPE_BYTES} byte limit").into());
-    }
-    Ok(bytes)
-}
-
-fn read_inspect_bounded(path: &Path) -> Result<Vec<u8>, Box<dyn Error>> {
-    let limit = MAX_MANIFEST_BYTES as u64;
+fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, Box<dyn Error>> {
     let file = File::open(path).map_err(|error| {
         io::Error::new(
             error.kind(),

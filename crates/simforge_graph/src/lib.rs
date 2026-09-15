@@ -10,7 +10,7 @@
 //! objects reject unknown fields; only schema version 1 is accepted.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use thiserror::Error;
 
 /// Current serialized graph schema version.
@@ -343,42 +343,45 @@ impl Graph {
         Ok(())
     }
 
-    fn topological_order(&self, limits: &GraphLimits) -> Result<(Vec<String>, usize), GraphError> {
+    fn topological_order(&self, limits: &GraphLimits) -> Result<(Vec<&str>, usize), GraphError> {
         // Kahn's algorithm gives stable order and detects cycles without recursion.
-        let mut remaining = BTreeMap::<String, usize>::new();
-        let mut consumers = BTreeMap::<String, Vec<String>>::new();
+        let mut remaining = BTreeMap::<&str, usize>::new();
+        let mut consumers = BTreeMap::<&str, Vec<&str>>::new();
         for (id, op) in &self.nodes {
-            remaining.insert(id.clone(), op.inputs().len());
+            remaining.insert(id.as_str(), op.inputs().len());
             for input in op.inputs() {
-                consumers.entry(input.clone()).or_default().push(id.clone());
+                consumers
+                    .entry(input.as_str())
+                    .or_default()
+                    .push(id.as_str());
             }
         }
-        let mut ready: BTreeSet<String> = remaining
+        let mut ready: BTreeSet<&str> = remaining
             .iter()
-            .filter_map(|(id, n)| (*n == 0).then_some(id.clone()))
+            .filter_map(|(id, n)| (*n == 0).then_some(*id))
             .collect();
         let mut order = Vec::with_capacity(self.nodes.len());
-        let mut depths = BTreeMap::<String, usize>::new();
+        let mut depths = BTreeMap::<&str, usize>::new();
         while let Some(id) = ready.pop_first() {
-            let op = &self.nodes[&id];
+            let op = &self.nodes[id];
             let depth = op
                 .inputs()
                 .iter()
-                .map(|input| depths[input])
+                .map(|input| depths[input.as_str()])
                 .max()
                 .unwrap_or(0)
                 .checked_add(1)
-                .ok_or_else(|| GraphError::Overflow(id.clone()))?;
-            depths.insert(id.clone(), depth);
-            order.push(id.clone());
-            if let Some(nodes) = consumers.get(&id) {
+                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
+            depths.insert(id, depth);
+            order.push(id);
+            if let Some(nodes) = consumers.get(id) {
                 for consumer in nodes {
                     let count = remaining
-                        .get_mut(consumer)
+                        .get_mut(*consumer)
                         .expect("consumer originates in graph");
                     *count -= 1;
                     if *count == 0 {
-                        ready.insert(consumer.clone());
+                        ready.insert(*consumer);
                     }
                 }
             }
@@ -398,7 +401,7 @@ impl Graph {
 
     fn estimate_output(
         &self,
-        order: Vec<String>,
+        order: Vec<&str>,
         depth: usize,
         limits: &GraphLimits,
     ) -> Result<GraphAnalysis, GraphError> {
@@ -409,9 +412,9 @@ impl Graph {
                 pending.extend(self.nodes[id].inputs().iter().map(String::as_str));
             }
         }
-        let mut sizes = BTreeMap::<String, (usize, usize)>::new();
-        for id in &order {
-            if !reachable.contains(id.as_str()) {
+        let mut sizes = BTreeMap::<&str, (usize, usize)>::new();
+        for &id in &order {
+            if !reachable.contains(id) {
                 continue;
             }
             let op = &self.nodes[id];
@@ -421,56 +424,56 @@ impl Graph {
                     subdivisions: [x, y],
                     ..
                 } => {
-                    let x = usize::try_from(*x).map_err(|_| GraphError::Overflow(id.clone()))?;
-                    let y = usize::try_from(*y).map_err(|_| GraphError::Overflow(id.clone()))?;
+                    let x = usize::try_from(*x).map_err(|_| GraphError::Overflow(id.to_owned()))?;
+                    let y = usize::try_from(*y).map_err(|_| GraphError::Overflow(id.to_owned()))?;
                     let vertices = x
                         .checked_add(1)
                         .and_then(|a| y.checked_add(1).and_then(|b| a.checked_mul(b)))
-                        .ok_or_else(|| GraphError::Overflow(id.clone()))?;
+                        .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
                     let triangles = x
                         .checked_mul(y)
                         .and_then(|v| v.checked_mul(2))
-                        .ok_or_else(|| GraphError::Overflow(id.clone()))?;
+                        .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
                     (vertices, triangles)
                 }
                 Operation::UvSphere {
                     segments, rings, ..
                 } => {
-                    let segments =
-                        usize::try_from(*segments).map_err(|_| GraphError::Overflow(id.clone()))?;
+                    let segments = usize::try_from(*segments)
+                        .map_err(|_| GraphError::Overflow(id.to_owned()))?;
                     let rings =
-                        usize::try_from(*rings).map_err(|_| GraphError::Overflow(id.clone()))?;
+                        usize::try_from(*rings).map_err(|_| GraphError::Overflow(id.to_owned()))?;
                     let body = segments
                         .checked_mul(rings - 1)
-                        .ok_or_else(|| GraphError::Overflow(id.clone()))?;
+                        .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
                     let vertices = body
                         .checked_add(2)
-                        .ok_or_else(|| GraphError::Overflow(id.clone()))?;
+                        .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
                     let triangles = body
                         .checked_mul(2)
-                        .ok_or_else(|| GraphError::Overflow(id.clone()))?;
+                        .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
                     (vertices, triangles)
                 }
                 Operation::Transform { input, .. } | Operation::NoiseDisplace { input, .. } => {
-                    sizes[input]
+                    sizes[input.as_str()]
                 }
                 Operation::Join { inputs } => {
                     inputs.iter().try_fold((0usize, 0usize), |acc, input| {
-                        let item = sizes[input];
+                        let item = sizes[input.as_str()];
                         Ok::<_, GraphError>((
                             acc.0
                                 .checked_add(item.0)
-                                .ok_or_else(|| GraphError::Overflow(id.clone()))?,
+                                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?,
                             acc.1
                                 .checked_add(item.1)
-                                .ok_or_else(|| GraphError::Overflow(id.clone()))?,
+                                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?,
                         ))
                     })?
                 }
             };
-            sizes.insert(id.clone(), size);
+            sizes.insert(id, size);
         }
-        let (estimated_vertices, estimated_triangles) = sizes[&self.output];
+        let (estimated_vertices, estimated_triangles) = sizes[self.output.as_str()];
         if estimated_vertices > limits.max_vertices {
             return Err(GraphError::TooManyVertices {
                 actual: estimated_vertices,
@@ -484,7 +487,7 @@ impl Graph {
             });
         }
         Ok(GraphAnalysis {
-            order,
+            order: order.into_iter().map(str::to_owned).collect(),
             estimated_vertices,
             estimated_triangles,
             depth,
@@ -510,17 +513,19 @@ impl Graph {
                     if id.is_empty() {
                         return Err(GraphError::EmptyIdentifier);
                     }
-                    if candidate.nodes.contains_key(id) {
-                        return Err(GraphError::DuplicateNode(id.clone()));
+                    match candidate.nodes.entry(id.clone()) {
+                        Entry::Vacant(entry) => {
+                            entry.insert(operation.clone());
+                        }
+                        Entry::Occupied(_) => return Err(GraphError::DuplicateNode(id.clone())),
                     }
-                    candidate.nodes.insert(id.clone(), operation.clone());
                 }
-                GraphEdit::Replace { id, operation } => {
-                    if !candidate.nodes.contains_key(id) {
-                        return Err(GraphError::MissingNode(id.clone()));
+                GraphEdit::Replace { id, operation } => match candidate.nodes.entry(id.clone()) {
+                    Entry::Occupied(mut entry) => {
+                        entry.insert(operation.clone());
                     }
-                    candidate.nodes.insert(id.clone(), operation.clone());
-                }
+                    Entry::Vacant(_) => return Err(GraphError::MissingNode(id.clone())),
+                },
                 GraphEdit::Remove { id } => {
                     if candidate.nodes.remove(id).is_none() {
                         return Err(GraphError::MissingNode(id.clone()));

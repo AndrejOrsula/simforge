@@ -20,8 +20,8 @@ pub mod blender_worker;
 pub use simforge_core::{
     AssetKind, AssetManifest, AssetRecipe, Bounds, CancellationToken, Error, ExecutionModel,
     GenerationLimits, GenerationOutput, GenerationRequest, Generator, GeneratorDescriptor,
-    GeometryStats, Material, Mesh, MeshObject, ObjectSpec, OutputFormat, ProducedArtifact, Scene,
-    Seed, Transform,
+    GeometryStats, Material, Mesh, MeshObject, ObjectSpec, OutputFormat, ParseOutputFormatError,
+    ProducedArtifact, Scene, Seed, Transform,
 };
 pub use simforge_engine::{
     Engine, GenerateOptions, GenerationRecord, MAX_MANIFEST_BYTES, VerificationReport,

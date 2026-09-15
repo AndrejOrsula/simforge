@@ -171,7 +171,7 @@ fn verify_delivered_artifacts(
     let mut total_bytes = 0_u64;
     for artifact in &manifest.artifacts {
         cancellation.check()?;
-        if !allowed.contains(&artifact.format) || !seen_paths.insert(artifact.path.clone()) {
+        if !allowed.contains(&artifact.format) || !seen_paths.insert(artifact.path.as_path()) {
             return Err(Error::Cache(
                 "artifact format is undeclared or artifact path is duplicated".into(),
             ));
@@ -805,7 +805,7 @@ fn collect_artifacts(
             )));
         }
         let path = safe_artifact_path(root, &item.path)?;
-        if !seen_paths.insert(item.path.clone()) {
+        if !seen_paths.insert(item.path.as_path()) {
             return Err(Error::Backend(format!(
                 "generator reported artifact path more than once: {}",
                 item.path.display()
@@ -1018,7 +1018,8 @@ fn verify_cache(directory: &Path, expected: &CacheExpectation<'_>) -> Result<Ass
     let mut total = 0_u64;
     for artifact in &manifest.artifacts {
         expected.cancellation.check()?;
-        if !expected_formats.contains(&artifact.format) || !seen_paths.insert(artifact.path.clone())
+        if !expected_formats.contains(&artifact.format)
+            || !seen_paths.insert(artifact.path.as_path())
         {
             return Err(invalid(
                 "artifact format or path is unexpected or duplicated".into(),
@@ -1129,6 +1130,7 @@ mod tests {
     enum Mode {
         Good,
         ErrorAfterWrite,
+        Duplicate,
         Traversal,
         Empty,
         OverLimitMetrics,
@@ -1189,11 +1191,15 @@ mod tests {
             if matches!(&self.mode, Mode::OversizedMetadata) {
                 metadata.insert("large".into(), "x".repeat(MAX_MANIFEST_BYTES + 1));
             }
+            let mut artifacts = vec![ProducedArtifact {
+                path,
+                format: OutputFormat::Obj,
+            }];
+            if matches!(&self.mode, Mode::Duplicate) {
+                artifacts.push(artifacts[0].clone());
+            }
             Ok(GenerationOutput {
-                artifacts: vec![ProducedArtifact {
-                    path,
-                    format: OutputFormat::Obj,
-                }],
+                artifacts,
                 metrics,
                 metadata,
             })
@@ -1297,6 +1303,67 @@ mod tests {
         )
         .expect("test operation succeeds");
         assert_eq!(from_file, report);
+    }
+
+    #[test]
+    fn duplicate_artifact_paths_are_rejected_without_mutation() {
+        let tmp = tempfile::tempdir().expect("test operation succeeds");
+        let good_engine = engine(Mode::Good, Arc::new(AtomicUsize::new(0)));
+        let record = good_engine
+            .generate(&recipe(), &options(tmp.path()))
+            .expect("test operation succeeds")
+            .remove(0);
+        let manifest_path = record.directory.join(MANIFEST_FILE);
+        let mut manifest = record.manifest.clone();
+        manifest.artifacts.push(manifest.artifacts[0].clone());
+        let encoded = serde_json::to_vec(&manifest).expect("test operation succeeds");
+        fs::write(&manifest_path, &encoded).expect("test operation succeeds");
+        let entries_before = fs::read_dir(&record.directory)
+            .expect("test operation succeeds")
+            .count();
+
+        assert!(matches!(
+            verify_artifacts(&record.directory, &verification_options()),
+            Err(Error::Cache(_))
+        ));
+        assert_eq!(
+            fs::read(&manifest_path).expect("test operation succeeds"),
+            encoded
+        );
+
+        let expectation = CacheExpectation {
+            key: &record.manifest.key,
+            recipe_hash: &record.manifest.recipe_hash,
+            generator: &record.manifest.generator,
+            seed: record.manifest.seed,
+            formats: &[OutputFormat::Obj],
+            limits: &GenerationLimits::default(),
+            cancellation: &CancellationToken::new(),
+        };
+        assert!(matches!(
+            verify_cache(&record.directory, &expectation),
+            Err(Error::Cache(_))
+        ));
+        assert_eq!(
+            fs::read_dir(&record.directory)
+                .expect("test operation succeeds")
+                .count(),
+            entries_before
+        );
+
+        let generated = engine(Mode::Duplicate, Arc::new(AtomicUsize::new(0)));
+        let mut uncached_options = options(tmp.path());
+        uncached_options.use_cache = false;
+        assert!(matches!(
+            generated.generate(&recipe(), &uncached_options),
+            Err(Error::Backend(_))
+        ));
+        assert_eq!(
+            fs::read_dir(tmp.path())
+                .expect("test operation succeeds")
+                .count(),
+            1
+        );
     }
 
     #[test]

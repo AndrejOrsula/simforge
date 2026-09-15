@@ -95,7 +95,11 @@ impl Proposal {
             });
         }
         let mut proposal: Self = serde_json::from_slice(bytes)?;
-        for (index, canonical_path) in proposal.validate_and_resolve_imports(policy)? {
+        let mut canonical_imports = Vec::new();
+        proposal.validate_with_import_visitor(policy, |index, path| {
+            canonical_imports.push((index, path));
+        })?;
+        for (index, canonical_path) in canonical_imports {
             if let simforge_core::GeometrySource::Import { path } =
                 &mut proposal.recipe.objects[index].geometry
             {
@@ -118,13 +122,14 @@ impl Proposal {
     /// Returns an error when the proposal violates its schema, recipe,
     /// provenance, generator, extension, or import policy.
     pub fn validate(&self, policy: &ProposalPolicy) -> Result<(), ProposalError> {
-        self.validate_and_resolve_imports(policy).map(|_| ())
+        self.validate_with_import_visitor(policy, |_, _| {})
     }
 
-    fn validate_and_resolve_imports(
+    fn validate_with_import_visitor(
         &self,
         policy: &ProposalPolicy,
-    ) -> Result<Vec<(usize, PathBuf)>, ProposalError> {
+        mut visit_import: impl FnMut(usize, PathBuf),
+    ) -> Result<(), ProposalError> {
         if self.schema_version != PROPOSAL_SCHEMA_VERSION {
             return Err(ProposalError::UnsupportedVersion(self.schema_version));
         }
@@ -140,11 +145,11 @@ impl Proposal {
         self.recipe.validate(&policy.generation_limits)?;
         self.recipe
             .validate_extensions(&policy.allowed_extensions)?;
-        let canonical_imports = resolve_import_paths(&self.recipe, policy)?;
+        visit_import_paths(&self.recipe, policy, &mut visit_import)?;
         if let Some(provenance) = &self.provenance {
             validate_provenance(provenance, policy.max_provenance_bytes)?;
         }
-        Ok(canonical_imports)
+        Ok(())
     }
 }
 
@@ -183,11 +188,11 @@ fn validate_provenance(
     Ok(())
 }
 
-fn resolve_import_paths(
+fn visit_import_paths(
     recipe: &AssetRecipe,
     policy: &ProposalPolicy,
-) -> Result<Vec<(usize, PathBuf)>, ProposalError> {
-    let mut canonical_imports = Vec::new();
+    visit_import: &mut impl FnMut(usize, PathBuf),
+) -> Result<(), ProposalError> {
     for (index, object) in recipe.objects.iter().enumerate() {
         if let simforge_core::GeometrySource::Import { path } = &object.geometry {
             if !policy.allow_imports {
@@ -207,10 +212,10 @@ fn resolve_import_paths(
             if !allowed {
                 return Err(ProposalError::ImportOutsideRoots(path.clone()));
             }
-            canonical_imports.push((index, resolved));
+            visit_import(index, resolved);
         }
     }
-    Ok(canonical_imports)
+    Ok(())
 }
 
 #[derive(Debug)]
@@ -562,7 +567,14 @@ impl<E: fmt::Display> fmt::Display for EnvironmentError<E> {
     }
 }
 
-impl<E: fmt::Debug + fmt::Display> std::error::Error for EnvironmentError<E> {}
+impl<E: fmt::Debug + fmt::Display> std::error::Error for EnvironmentError<E> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Graph(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 impl<E> From<simforge_graph::GraphError> for EnvironmentError<E> {
     fn from(error: simforge_graph::GraphError) -> Self {
@@ -698,6 +710,10 @@ mod tests {
             ..ProposalPolicy::default()
         };
         successful(proposal.validate(&policy));
+        assert!(matches!(
+            &proposal.recipe.objects[0].geometry,
+            simforge_core::GeometrySource::Import { path } if path == &input
+        ));
 
         let outside = successful(tempfile::tempdir());
         let outside_input = outside.path().join("other.obj");
@@ -708,6 +724,25 @@ mod tests {
         assert!(matches!(
             proposal.validate(&policy),
             Err(ProposalError::ImportOutsideRoots(_))
+        ));
+    }
+
+    #[test]
+    fn proposal_validation_checks_imports_before_provenance() {
+        let mut proposal = Proposal {
+            schema_version: PROPOSAL_SCHEMA_VERSION,
+            recipe: recipe(),
+            provenance: Some(ProposalProvenance {
+                metadata: BTreeMap::from([("api_key_hint".into(), "redacted".into())]),
+                ..ProposalProvenance::default()
+            }),
+        };
+        proposal.recipe.objects[0].geometry = simforge_core::GeometrySource::Import {
+            path: PathBuf::from("missing.obj"),
+        };
+        assert!(matches!(
+            proposal.validate(&ProposalPolicy::default()),
+            Err(ProposalError::ImportsDenied(_))
         ));
     }
 
@@ -740,6 +775,11 @@ mod tests {
             ..ProposalPolicy::default()
         };
 
+        successful(proposal.validate(&policy));
+        assert!(matches!(
+            &proposal.recipe.objects[0].geometry,
+            simforge_core::GeometrySource::Import { path } if path == &import_link
+        ));
         let parsed = successful(Proposal::parse_json(&json, &policy));
         let simforge_core::GeometrySource::Import { path } = &parsed.recipe.objects[0].geometry
         else {
@@ -921,5 +961,33 @@ mod tests {
         ));
         assert_eq!(env.step_count(), 0);
         assert_eq!(env.status(), EpisodeStatus::Running);
+    }
+
+    #[test]
+    fn environment_error_exposes_only_graph_errors_as_sources_without_error_bound() {
+        #[derive(Debug)]
+        struct DisplayOnly;
+        impl fmt::Display for DisplayOnly {
+            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("display only")
+            }
+        }
+
+        let graph_error = Graph::cube([1.0; 3])
+            .apply(
+                &[GraphEdit::Remove { id: "cube".into() }],
+                &GraphLimits::default(),
+            )
+            .expect_err("removing the output node must fail");
+        let graph_error = EnvironmentError::<DisplayOnly>::Graph(graph_error);
+        let source = std::error::Error::source(&graph_error).expect("graph source is exposed");
+        assert!(
+            source
+                .downcast_ref::<simforge_graph::GraphError>()
+                .is_some()
+        );
+
+        let evaluator_error = EnvironmentError::Evaluation(DisplayOnly);
+        assert!(std::error::Error::source(&evaluator_error).is_none());
     }
 }

@@ -47,6 +47,16 @@ cargo run --locked -p simforge -- analyze crates/simforge/examples/cube.json --s
 
 Native generation does not invoke Python or Blender. The direct Rust Blender adapter stays on its owning thread.
 
+Rust callers can parse canonical lowercase format names with `FromStr`. `OutputFormat` also provides `ALL`, `as_str()` and `Display`; unsupported names return `ParseOutputFormatError`:
+
+```rust
+use simforge::OutputFormat;
+
+fn parse_format(name: &str) -> Result<OutputFormat, simforge::ParseOutputFormatError> {
+    name.parse()
+}
+```
+
 The standalone Python package exposes native recipe validation, capabilities, graph evaluation, generation, artifact verification and recipe analysis. `verify_artifacts(path, formats=None, max_bytes=4294967296)` accepts an output directory or manifest; a supplied `formats` list requires exact coverage. `analyze_recipe(recipe, seed=0)` reports native geometry metrics without writing artifacts. Both return typed dictionaries and use the package's existing error subclasses. Build it with `python3 -m pip install .`. It has its own Cargo workspace and lockfile.
 
 ```python

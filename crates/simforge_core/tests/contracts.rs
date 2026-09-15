@@ -26,6 +26,57 @@ fn cube_recipe_validates_and_hash_is_stable() {
 }
 
 #[test]
+fn output_formats_have_canonical_names_and_preserve_serde_contract() {
+    let expected = [
+        "obj", "stl", "ply", "glb", "gltf", "sdf", "blend", "abc", "fbx", "usd", "usda", "usdc",
+        "usdz",
+    ];
+
+    assert_eq!(OutputFormat::ALL.len(), expected.len());
+    for (format, name) in OutputFormat::ALL.iter().copied().zip(expected) {
+        assert_eq!(format.as_str(), name);
+        assert_eq!(format.to_string(), name);
+        assert_eq!(name.parse::<OutputFormat>(), Ok(format));
+        assert_eq!(
+            serde_json::to_string(&format).expect("format serializes"),
+            format!("\"{name}\"")
+        );
+        assert_eq!(
+            serde_json::from_str::<OutputFormat>(&format!("\"{name}\""))
+                .expect("canonical format name deserializes"),
+            format
+        );
+    }
+}
+
+#[test]
+fn output_format_parser_rejects_noncanonical_names_with_owned_input() {
+    for invalid in ["", "OBJ", " obj", "obj ", ".obj"] {
+        let error = invalid
+            .parse::<OutputFormat>()
+            .expect_err("noncanonical spelling is rejected");
+        assert_eq!(
+            error.to_string(),
+            format!("unknown output format {invalid:?}")
+        );
+        assert_eq!(
+            error,
+            invalid
+                .parse::<OutputFormat>()
+                .expect_err("noncanonical spelling is rejected")
+        );
+        assert!(std::error::Error::source(&error).is_none());
+    }
+
+    let input = String::from(" OBJ ");
+    let error = input
+        .parse::<OutputFormat>()
+        .expect_err("noncanonical spelling is rejected");
+    drop(input);
+    assert_eq!(error.to_string(), "unknown output format \" OBJ \"");
+}
+
+#[test]
 fn recipe_limits_and_extension_support_are_explicit() {
     let recipe = AssetRecipe::cube("cube", [1.0; 3]);
     let limits = GenerationLimits {

@@ -110,7 +110,7 @@ impl BlenderGenerator {
                     }
                     GeometrySource::Mesh { mesh } => {
                         mesh.validate()?;
-                        self.add_mesh(&project, &spec.name, mesh, spec.transform)?;
+                        self.add_mesh(&spec.name, mesh, spec.transform)?;
                         self.apply_material(
                             &spec.name,
                             spec.material
@@ -154,7 +154,7 @@ impl BlenderGenerator {
             metadata.insert("blender_version".into(), self.runtime_version.clone());
             metadata.insert("blr_version".into(), "0.2.0".into());
             metadata.extend(baked.metadata);
-            let scene = self.snapshot(&project)?;
+            let scene = self.snapshot()?;
             let metrics = scene.validate()?;
             if metrics.objects > request.limits.max_objects
                 || metrics.vertices > request.limits.max_vertices
@@ -332,13 +332,7 @@ impl BlenderGenerator {
         operation
     }
 
-    fn add_mesh(
-        &self,
-        _project: &BlendProject,
-        name: &str,
-        mesh: &Mesh,
-        transform: simforge_core::Transform,
-    ) -> Result<()> {
+    fn add_mesh(&self, name: &str, mesh: &Mesh, transform: simforge_core::Transform) -> Result<()> {
         self.session
             .with_python(|access| {
                 let py = access.raw_python();
@@ -687,7 +681,7 @@ impl BlenderGenerator {
             .map_err(backend)
     }
 
-    fn snapshot(&self, _project: &BlendProject) -> Result<simforge_core::Scene> {
+    fn snapshot(&self) -> Result<simforge_core::Scene> {
         self.session
             .with_python(|access| {
                 let py = access.raw_python();

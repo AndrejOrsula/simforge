@@ -189,6 +189,34 @@ def test_verify_detects_corruption_missing_files_and_options(tmp_path):
             simforge.verify_artifacts(directory, max_bytes=value)
 
 
+def test_output_format_parser_keeps_exact_names_and_error():
+    formats = [
+        "obj",
+        "stl",
+        "ply",
+        "glb",
+        "gltf",
+        "sdf",
+        "blend",
+        "abc",
+        "fbx",
+        "usd",
+        "usda",
+        "usdc",
+        "usdz",
+    ]
+    for output_format in formats:
+        with pytest.raises(simforge.CacheError):
+            simforge.verify_artifacts("missing-output", formats=[output_format])
+
+    for output_format in ["OBJ", " obj", "obj "]:
+        with pytest.raises(
+            simforge.UnsupportedError,
+            match=f'unknown output format "{output_format}"',
+        ):
+            simforge.verify_artifacts("missing-output", formats=[output_format])
+
+
 def test_verify_rejects_nonmanifest_path_and_accepts_pathlike(tmp_path):
     with pytest.raises(simforge.CacheError):
         simforge.verify_artifacts(tmp_path / "missing")

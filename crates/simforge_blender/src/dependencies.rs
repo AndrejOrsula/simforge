@@ -42,7 +42,6 @@ pub(crate) fn input_files(session: &BlenderSession, recipe: &AssetRecipe) -> Res
             continue;
         };
         let main = canonical_file(path)?;
-        imports.insert(main.clone());
         files.insert(main.clone());
         match extension(&main).as_str() {
             "gltf" => scan_gltf(&main, &mut files)?,
@@ -56,6 +55,7 @@ pub(crate) fn input_files(session: &BlenderSession, recipe: &AssetRecipe) -> Res
                 )));
             }
         }
+        imports.insert(main);
     }
 
     let operations = crate::resources::parse_operations(recipe)?;
@@ -422,7 +422,6 @@ fn scan_usd(session: &BlenderSession, root: &Path, files: &mut BTreeSet<PathBuf>
                 paths.push(resolved_path);
             }
         }
-        let _ = usd;
         Ok(paths)
     });
     let paths = match result {

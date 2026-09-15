@@ -1,6 +1,10 @@
 //! Bounded Cycles CPU texture baking for the `blender:bake` recipe extension.
 
-use std::{collections::BTreeMap, fs, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::PathBuf,
+};
 
 use blr::{
     BlenderSession,
@@ -17,7 +21,7 @@ pub const BAKE_EXTENSION: &str = "blender:bake";
 const MAX_RESOLUTION: u32 = 4096;
 const MAX_SAMPLES: u32 = 4096;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub enum BakeMap {
     BaseColor,
@@ -95,8 +99,8 @@ pub fn parse_bake(recipe: &AssetRecipe) -> Result<Option<BakeSpec>> {
     if spec.maps.is_empty() {
         return Err(invalid("bake maps must not be empty"));
     }
-    let mut unique = std::collections::BTreeSet::new();
-    if spec.maps.iter().any(|map| !unique.insert(*map as u8)) {
+    let mut unique = BTreeSet::new();
+    if spec.maps.iter().any(|map| !unique.insert(*map)) {
         return Err(invalid("bake maps must be unique"));
     }
     Ok(Some(spec))
@@ -665,7 +669,6 @@ pub fn apply(
             }
             object.call_method1("select_set", (true,))?;
             let PreparedObject { materials, plans } = &prepared[object_index];
-            let materials = materials.iter().collect::<Vec<_>>();
             let mut base = None;
             let mut roughness = None;
             let mut normal = None;
@@ -727,7 +730,7 @@ pub fn apply(
                     .getattr("colorspace_settings")?
                     .setattr("name", if is_data { "Non-Color" } else { "sRGB" })?;
                 let mut nodes = Vec::new();
-                for material in &materials {
+                for material in materials {
                     let material = material.bind(py);
                     if !material.getattr("use_nodes")?.extract::<bool>()? {
                         material.setattr("use_nodes", true)?;
