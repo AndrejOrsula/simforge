@@ -1,15 +1,11 @@
-use std::{collections::BTreeMap, fs};
+use std::fs;
 
-use blr::{
-    BlendProject, BlenderSession,
-    pyo3::{
-        self,
-        prelude::*,
-        types::{PyAnyMethods, PyDict},
-    },
-};
+use blr::pyo3;
+use blr::pyo3::prelude::*;
+use blr::pyo3::types::{PyAnyMethods, PyDict};
+use blr::{BlendProject, BlenderSession};
 use simforge_blender::resources::{self, OPERATIONS_EXTENSION};
-use simforge_core::{AssetKind, AssetRecipe, GeometrySource, ObjectSpec, Seed, Transform};
+use simforge_core::{AssetKind, AssetRecipe, GeometrySource, Material, Mesh, ObjectSpec, Seed};
 
 #[test]
 fn resource_extension_rejects_unknown_resource_references() {
@@ -142,16 +138,21 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
         }).expect("create core object");
 
         let digest = blake3::hash(&fs::read(&blend_path).expect("read resource")).to_hex().to_string();
-        let mut recipe = AssetRecipe {
-            schema_version: AssetRecipe::SCHEMA_VERSION,
-            name: "resource-test".into(), kind: AssetKind::Model, generator: "blender".into(),
-            objects: vec![
-                ObjectSpec { name: "a-material-object".into(), geometry: GeometrySource::Mesh { mesh: simforge_core::Mesh { positions: vec![], triangles: vec![], normals: vec![], uvs: vec![] } }, transform: Transform::default(), material: Some("core".into()) },
-                ObjectSpec { name: "b-collision-object".into(), geometry: GeometrySource::Mesh { mesh: simforge_core::Mesh { positions: vec![], triangles: vec![], normals: vec![], uvs: vec![] } }, transform: Transform::default(), material: Some("core".into()) },
-                ObjectSpec { name: "z-asset".into(), geometry: GeometrySource::Mesh { mesh: simforge_core::Mesh { positions: vec![], triangles: vec![], normals: vec![], uvs: vec![] } }, transform: Transform::default(), material: Some("core".into()) },
-            ],
-            materials: BTreeMap::from([("core".into(), simforge_core::Material::default())]), metadata: BTreeMap::new(), extensions: BTreeMap::new(),
-        };
+        let mut objects = Vec::new();
+        for name in ["a-material-object", "b-collision-object", "z-asset"] {
+            let mut object = ObjectSpec::new(
+                name,
+                GeometrySource::Mesh {
+                    mesh: Mesh::new(Vec::new(), Vec::new()),
+                },
+            );
+            object.material = Some("core".into());
+            objects.push(object);
+        }
+        let mut recipe = AssetRecipe::new("resource-test", AssetKind::Model, "blender", objects);
+        recipe
+            .materials
+            .insert("core".into(), Material::default());
         let mut operations = serde_json::json!({
             "schema_version":1,
             "resources":{"lib":{"path":blend_path,"blake3":digest,"dependencies":[dependency_path]}},

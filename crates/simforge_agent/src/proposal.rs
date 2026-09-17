@@ -1,0 +1,569 @@
+//! Validated asset proposals and policy checks.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use simforge_core::{AssetRecipe, Error as CoreError, GenerationLimits, GeometrySource};
+
+/// Current version of the proposal envelope.
+pub const PROPOSAL_SCHEMA_VERSION: u32 = 1;
+
+/// Provenance describes where a proposal came from. Metadata must contain
+/// descriptive values only; credential-like metadata keys are rejected.
+///
+/// This is an extensible record. Use [`Default`] or functional record update
+/// syntax when constructing it so future fields can retain their defaults.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProposalProvenance {
+    /// Provider that produced the proposal, when known.
+    #[serde(default)]
+    pub provider: Option<String>,
+    /// Model that produced the proposal, when known.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Descriptive, non-secret provenance metadata.
+    #[serde(default)]
+    pub metadata: BTreeMap<String, String>,
+}
+
+/// A versioned recipe plus optional non-secret provenance.
+///
+/// This public record is non-exhaustive. Use [`Proposal::new`] to create a
+/// proposal with the current schema version and no provenance.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+#[serde(deny_unknown_fields)]
+pub struct Proposal {
+    /// Version of the proposal envelope.
+    pub schema_version: u32,
+    /// Asset recipe described by this proposal.
+    pub recipe: AssetRecipe,
+    /// Optional descriptive provenance; it must not contain credentials.
+    #[serde(default)]
+    pub provenance: Option<ProposalProvenance>,
+}
+
+/// Trust and resource bounds applied before a proposal can be accepted.
+///
+/// The defaults accept only the `native` generator, deny imports, and allow no
+/// extensions. Callers choose the generator and extension allowlists; accepting
+/// an extension grants the selected generator/backend authority to interpret
+/// it. In particular, an approved Blender resource extension is not confined
+/// by `allowed_import_roots`. These checks validate a proposal and its declared
+/// policy bounds; they do not sandbox trusted generator code or freeze input
+/// files after validation.
+///
+/// This policy record intentionally supports [`Default`] and functional record
+/// update syntax so callers can override selected bounds while retaining the
+/// other defaults.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProposalPolicy {
+    /// Maximum encoded proposal JSON size in bytes.
+    pub max_json_bytes: usize,
+    /// Geometry and resource limits applied to the recipe.
+    pub generation_limits: GenerationLimits,
+    /// Generator identifiers accepted by this policy.
+    pub allowed_generator_ids: Vec<String>,
+    /// Extension namespaces and names accepted by this policy.
+    pub allowed_extensions: Vec<String>,
+    /// Imports remain denied unless explicitly enabled and confined to roots.
+    pub allow_imports: bool,
+    /// Canonical roots that imported files must remain within.
+    pub allowed_import_roots: Vec<PathBuf>,
+    /// Maximum combined byte length of provenance strings and metadata.
+    pub max_provenance_bytes: usize,
+}
+
+impl Default for ProposalPolicy {
+    fn default() -> Self {
+        Self {
+            max_json_bytes: 1_048_576,
+            generation_limits: GenerationLimits::default(),
+            allowed_generator_ids: vec!["native".to_owned()],
+            allowed_extensions: Vec::new(),
+            allow_imports: false,
+            allowed_import_roots: Vec::new(),
+            max_provenance_bytes: 16_384,
+        }
+    }
+}
+
+impl Proposal {
+    /// Create a proposal using the current schema version and no provenance.
+    ///
+    /// This constructor does not validate `recipe`; call [`Self::validate`]
+    /// before accepting a proposal under a policy.
+    #[must_use]
+    pub fn new(recipe: AssetRecipe) -> Self {
+        Self {
+            schema_version: PROPOSAL_SCHEMA_VERSION,
+            recipe,
+            provenance: None,
+        }
+    }
+
+    /// Parse an untrusted proposal, validate it against `policy`, and store
+    /// permitted imports as checked canonical paths.
+    ///
+    /// Parsing rejects oversized or malformed JSON, unsupported schema
+    /// versions, disallowed generators or extensions, invalid recipes,
+    /// disallowed imports, and invalid or oversized provenance. An import must
+    /// resolve to an existing file under a configured import root. It is stored
+    /// by its canonical path, so later retargeting of the source symlink cannot
+    /// redirect this parsed proposal. This does not snapshot the file contents;
+    /// they may still change after parsing.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the JSON exceeds the configured bound, cannot be
+    /// parsed, or violates the schema, recipe, provenance, or import policy.
+    pub fn parse_json(bytes: &[u8], policy: &ProposalPolicy) -> Result<Self, ProposalError> {
+        if bytes.len() > policy.max_json_bytes {
+            return Err(ProposalError::JsonTooLarge {
+                actual: bytes.len(),
+                limit: policy.max_json_bytes,
+            });
+        }
+        let mut proposal: Self = serde_json::from_slice(bytes)?;
+        let mut canonical_imports = Vec::new();
+        proposal.validate_with_import_visitor(policy, |index, path| {
+            canonical_imports.push((index, path));
+        })?;
+        for (index, canonical_path) in canonical_imports {
+            if let GeometrySource::Import { path } = &mut proposal.recipe.objects[index].geometry {
+                *path = canonical_path;
+            }
+        }
+        Ok(proposal)
+    }
+
+    /// Apply policy to the proposal's current paths without changing the proposal.
+    ///
+    /// This is a read-only, point-in-time check: permitted imports are resolved
+    /// and checked, but their paths are not rewritten. The filesystem, including
+    /// import contents, may change after validation. [`Self::parse_json`] stores
+    /// permitted imports as canonical paths so later source-symlink changes do
+    /// not redirect an already parsed proposal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the proposal violates its schema, recipe,
+    /// provenance, generator, extension, or import policy.
+    pub fn validate(&self, policy: &ProposalPolicy) -> Result<(), ProposalError> {
+        self.validate_with_import_visitor(policy, |_, _| {})
+    }
+
+    fn validate_with_import_visitor(
+        &self,
+        policy: &ProposalPolicy,
+        mut visit_import: impl FnMut(usize, PathBuf),
+    ) -> Result<(), ProposalError> {
+        if self.schema_version != PROPOSAL_SCHEMA_VERSION {
+            return Err(ProposalError::UnsupportedVersion(self.schema_version));
+        }
+        if !policy
+            .allowed_generator_ids
+            .iter()
+            .any(|id| id == &self.recipe.generator)
+        {
+            return Err(ProposalError::DisallowedGenerator(
+                self.recipe.generator.clone(),
+            ));
+        }
+        self.recipe.validate(&policy.generation_limits)?;
+        self.recipe
+            .validate_extensions(&policy.allowed_extensions)?;
+        visit_import_paths(&self.recipe, policy, &mut visit_import)?;
+        if let Some(provenance) = &self.provenance {
+            validate_provenance(provenance, policy.max_provenance_bytes)?;
+        }
+        Ok(())
+    }
+}
+
+fn validate_provenance(
+    provenance: &ProposalProvenance,
+    max_bytes: usize,
+) -> Result<(), ProposalError> {
+    let mut bytes = 0usize;
+    let provenance_values = provenance
+        .provider
+        .iter()
+        .chain(provenance.model.iter())
+        .chain(
+            provenance
+                .metadata
+                .iter()
+                .flat_map(|(key, value)| [key, value]),
+        );
+    for value in provenance_values {
+        bytes = bytes
+            .checked_add(value.len())
+            .ok_or(ProposalError::ProvenanceTooLarge)?;
+        if bytes > max_bytes {
+            return Err(ProposalError::ProvenanceTooLarge);
+        }
+    }
+    for key in provenance.metadata.keys() {
+        let normalized = key.to_ascii_lowercase().replace(['-', '.'], "_");
+        if ["secret", "token", "password", "credential", "api_key"]
+            .iter()
+            .any(|sensitive| normalized.contains(sensitive))
+        {
+            return Err(ProposalError::CredentialMetadataKey(key.clone()));
+        }
+    }
+    Ok(())
+}
+
+fn visit_import_paths(
+    recipe: &AssetRecipe,
+    policy: &ProposalPolicy,
+    visit_import: &mut impl FnMut(usize, PathBuf),
+) -> Result<(), ProposalError> {
+    for (index, object) in recipe.objects.iter().enumerate() {
+        if let GeometrySource::Import { path } = &object.geometry {
+            if !policy.allow_imports {
+                return Err(ProposalError::ImportsDenied(path.clone()));
+            }
+            let resolved = path
+                .canonicalize()
+                .map_err(|_| ProposalError::ImportOutsideRoots(path.clone()))?;
+            if !resolved.is_file() {
+                return Err(ProposalError::ImportOutsideRoots(path.clone()));
+            }
+            let allowed = policy.allowed_import_roots.iter().any(|root| {
+                root.canonicalize().is_ok_and(|canonical_root| {
+                    canonical_root.is_dir() && resolved.starts_with(canonical_root)
+                })
+            });
+            if !allowed {
+                return Err(ProposalError::ImportOutsideRoots(path.clone()));
+            }
+            visit_import(index, resolved);
+        }
+    }
+    Ok(())
+}
+
+/// Failure to decode a proposal or validate it against a policy.
+///
+/// Errors include oversized or malformed JSON, unsupported versions, invalid
+/// recipes, disallowed generators or imports, and invalid or oversized
+/// provenance. Wrapped JSON and recipe errors are exposed as error sources.
+#[must_use]
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum ProposalError {
+    /// Encoded proposal exceeded the configured JSON byte limit.
+    ///
+    /// Contains the observed byte count and configured limit.
+    JsonTooLarge {
+        /// Number of encoded bytes received.
+        actual: usize,
+        /// Maximum encoded byte count allowed by policy.
+        limit: usize,
+    },
+    /// JSON could not be decoded as a proposal.
+    Json(serde_json::Error),
+    /// Proposal uses a schema version unsupported by this implementation.
+    UnsupportedVersion(u32),
+    /// Proposal selects a generator absent from the policy allowlist.
+    DisallowedGenerator(String),
+    /// Proposal contains an import while imports are disabled.
+    ImportsDenied(PathBuf),
+    /// Import is missing, is not a file, or is outside every allowed root.
+    ImportOutsideRoots(PathBuf),
+    /// Provenance exceeds the configured byte limit.
+    ProvenanceTooLarge,
+    /// Provenance metadata contains a credential-like key.
+    CredentialMetadataKey(String),
+    /// Recipe failed core validation or extension policy checks.
+    Recipe(CoreError),
+}
+
+impl From<serde_json::Error> for ProposalError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json(error)
+    }
+}
+
+impl From<CoreError> for ProposalError {
+    fn from(error: CoreError) -> Self {
+        Self::Recipe(error)
+    }
+}
+
+impl fmt::Display for ProposalError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::JsonTooLarge { actual, limit } => write!(
+                formatter,
+                "proposal JSON is {actual} bytes; limit is {limit}"
+            ),
+            Self::Json(error) => write!(formatter, "invalid proposal JSON: {error}"),
+            Self::UnsupportedVersion(version) => {
+                write!(formatter, "unsupported proposal schema version {version}")
+            }
+            Self::DisallowedGenerator(id) => write!(
+                formatter,
+                "generator `{id}` is not allowed by proposal policy"
+            ),
+            Self::ImportsDenied(path) => {
+                write!(formatter, "external imports are denied: {}", path.display())
+            }
+            Self::ImportOutsideRoots(path) => write!(
+                formatter,
+                "import path is missing, not a file, or outside allowed roots: {}",
+                path.display()
+            ),
+            Self::ProvenanceTooLarge => {
+                formatter.write_str("proposal provenance exceeds its byte limit")
+            }
+            Self::CredentialMetadataKey(key) => write!(
+                formatter,
+                "provenance metadata key may contain credentials: {key}"
+            ),
+            Self::Recipe(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for ProposalError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Json(error) => Some(error),
+            Self::Recipe(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::fmt;
+    use std::path::PathBuf;
+
+    use super::{
+        PROPOSAL_SCHEMA_VERSION, Proposal, ProposalError, ProposalPolicy, ProposalProvenance,
+    };
+    use simforge_core::{AssetRecipe, GeometrySource};
+
+    fn successful<T, E: fmt::Debug>(result: Result<T, E>) -> T {
+        match result {
+            Ok(value) => value,
+            Err(error) => panic!("expected success, got {error:?}"),
+        }
+    }
+
+    fn recipe() -> AssetRecipe {
+        AssetRecipe::cube("proposal-cube", [1.0; 3])
+    }
+
+    #[test]
+    fn proposal_accepts_bounded_native_recipe_and_rejects_unknown_fields() {
+        let proposal = Proposal::new(recipe());
+        let json = successful(serde_json::to_vec(&proposal));
+        assert_eq!(
+            successful(Proposal::parse_json(&json, &ProposalPolicy::default())),
+            proposal
+        );
+
+        let mut unknown = successful(serde_json::to_value(proposal));
+        unknown["surprise"] = serde_json::json!(true);
+        assert!(
+            matches!(
+                Proposal::parse_json(
+                    &successful(serde_json::to_vec(&unknown)),
+                    &ProposalPolicy::default()
+                ),
+                Err(ProposalError::Json(_))
+            ),
+            "unknown proposal fields must be rejected during JSON parsing"
+        );
+    }
+
+    #[test]
+    fn proposal_json_byte_limit_is_checked_before_deserialization() {
+        let policy = ProposalPolicy {
+            max_json_bytes: 2,
+            ..ProposalPolicy::default()
+        };
+        assert!(
+            matches!(
+                Proposal::parse_json(b"{} ", &policy),
+                Err(ProposalError::JsonTooLarge {
+                    actual: 3,
+                    limit: 2
+                })
+            ),
+            "the byte limit must be checked before attempting JSON decoding"
+        );
+    }
+
+    #[test]
+    fn proposal_policy_rejects_versions_generators_imports_and_extensions() {
+        let mut proposal = Proposal::new(recipe());
+        proposal.schema_version = 2;
+        assert!(
+            matches!(
+                proposal.validate(&ProposalPolicy::default()),
+                Err(ProposalError::UnsupportedVersion(2))
+            ),
+            "unsupported proposal schema versions must be rejected"
+        );
+        proposal.schema_version = PROPOSAL_SCHEMA_VERSION;
+        proposal.recipe.generator = "unregistered".into();
+        assert!(
+            matches!(
+                proposal.validate(&ProposalPolicy::default()),
+                Err(ProposalError::DisallowedGenerator(_))
+            ),
+            "generators outside the policy allowlist must be rejected"
+        );
+        proposal.recipe.generator = "native".into();
+        proposal
+            .recipe
+            .extensions
+            .insert("vendor:feature".into(), serde_json::json!({}));
+        assert!(
+            matches!(
+                proposal.validate(&ProposalPolicy::default()),
+                Err(ProposalError::Recipe(_))
+            ),
+            "extensions outside the policy allowlist must be rejected"
+        );
+    }
+
+    #[test]
+    fn proposal_rejects_external_imports_and_credential_metadata() {
+        let mut proposal = Proposal::new(recipe());
+        proposal.provenance = Some(ProposalProvenance {
+            metadata: BTreeMap::from([("api_key_hint".into(), "redacted".into())]),
+            ..ProposalProvenance::default()
+        });
+        assert!(
+            matches!(
+                proposal.validate(&ProposalPolicy::default()),
+                Err(ProposalError::CredentialMetadataKey(_))
+            ),
+            "credential-like provenance keys must be rejected"
+        );
+        proposal.provenance = None;
+        proposal.recipe.objects[0].geometry = GeometrySource::Import {
+            path: PathBuf::from("/etc/passwd"),
+        };
+        assert!(
+            matches!(
+                proposal.validate(&ProposalPolicy::default()),
+                Err(ProposalError::ImportsDenied(_))
+            ),
+            "imports must remain denied under the default policy"
+        );
+    }
+
+    #[test]
+    fn proposal_imports_require_an_existing_file_inside_an_allowed_root() {
+        let root = successful(tempfile::tempdir());
+        let input = root.path().join("mesh.obj");
+        successful(std::fs::write(&input, b"mesh data"));
+        let mut proposal = Proposal::new(recipe());
+        proposal.recipe.objects[0].geometry = GeometrySource::Import {
+            path: input.clone(),
+        };
+        let policy = ProposalPolicy {
+            allow_imports: true,
+            allowed_import_roots: vec![root.path().to_owned()],
+            ..ProposalPolicy::default()
+        };
+        successful(proposal.validate(&policy));
+        assert!(matches!(
+            &proposal.recipe.objects[0].geometry,
+            GeometrySource::Import { path } if path == &input
+        ));
+
+        let outside = successful(tempfile::tempdir());
+        let outside_input = outside.path().join("other.obj");
+        successful(std::fs::write(&outside_input, b"other mesh"));
+        proposal.recipe.objects[0].geometry = GeometrySource::Import {
+            path: outside_input,
+        };
+        assert!(
+            matches!(
+                proposal.validate(&policy),
+                Err(ProposalError::ImportOutsideRoots(_))
+            ),
+            "imports outside configured roots must be rejected"
+        );
+    }
+
+    #[test]
+    fn proposal_validation_checks_imports_before_provenance() {
+        let mut proposal = Proposal::new(recipe());
+        proposal.provenance = Some(ProposalProvenance {
+            metadata: BTreeMap::from([("api_key_hint".into(), "redacted".into())]),
+            ..ProposalProvenance::default()
+        });
+        proposal.recipe.objects[0].geometry = GeometrySource::Import {
+            path: PathBuf::from("missing.obj"),
+        };
+        assert!(
+            matches!(
+                proposal.validate(&ProposalPolicy::default()),
+                Err(ProposalError::ImportsDenied(_))
+            ),
+            "import policy errors must precede provenance validation errors"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn parsing_snapshots_the_canonical_import_before_a_symlink_can_be_retargeted() {
+        let root = successful(tempfile::tempdir());
+        let outside = successful(tempfile::tempdir());
+        let allowed_file = root.path().join("allowed.obj");
+        let outside_file = outside.path().join("outside.obj");
+        let import_link = root.path().join("import.obj");
+        successful(std::fs::write(&allowed_file, b"allowed mesh"));
+        successful(std::fs::write(&outside_file, b"outside mesh"));
+        successful(std::os::unix::fs::symlink(&allowed_file, &import_link));
+
+        let mut proposal = Proposal::new(recipe());
+        proposal.recipe.objects[0].geometry = GeometrySource::Import {
+            path: import_link.clone(),
+        };
+        let json = successful(serde_json::to_vec(&proposal));
+        let policy = ProposalPolicy {
+            allow_imports: true,
+            allowed_import_roots: vec![root.path().to_owned()],
+            ..ProposalPolicy::default()
+        };
+
+        successful(proposal.validate(&policy));
+        assert!(matches!(
+            &proposal.recipe.objects[0].geometry,
+            GeometrySource::Import { path } if path == &import_link
+        ));
+        let parsed = successful(Proposal::parse_json(&json, &policy));
+        let GeometrySource::Import { path } = &parsed.recipe.objects[0].geometry else {
+            panic!("import geometry was not preserved");
+        };
+        assert_eq!(path, &successful(allowed_file.canonicalize()));
+
+        successful(std::fs::remove_file(&import_link));
+        successful(std::os::unix::fs::symlink(&outside_file, &import_link));
+        successful(parsed.validate(&policy));
+        assert!(
+            matches!(
+                Proposal::parse_json(&json, &policy),
+                Err(ProposalError::ImportOutsideRoots(_))
+            ),
+            "parsing must reject a symlink retargeted outside allowed roots"
+        );
+    }
+}

@@ -24,7 +24,12 @@ pub use simforge_core::{
     ProducedArtifact, Scene, Seed, Transform,
 };
 pub use simforge_engine::{
-    Engine, GenerateOptions, GenerationRecord, MAX_MANIFEST_BYTES, VerificationReport,
-    VerifyOptions, verify_artifacts, verify_artifacts_cancellable,
+    BatchOptions, Engine, GenerateOptions, GenerationBatch, GenerationJob, GenerationJobResult,
+    GenerationRecord, MAX_MANIFEST_BYTES, VerificationReport, VerifyOptions, verify_artifacts,
+    verify_artifacts_cancellable,
 };
-pub use simforge_native::{NativeAnalysis, NativeGenerator, analyze, analyze_cancellable};
+pub use simforge_native::{
+    MeshQuality, NativeAnalysis, NativeGenerator, NativeQualityAnalysis, ObjectQuality, analyze,
+    analyze_cancellable, analyze_quality, analyze_quality_cancellable, mesh_quality,
+    mesh_quality_cancellable,
+};

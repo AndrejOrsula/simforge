@@ -10,7 +10,9 @@
 //! objects reject unknown fields; only schema version 1 is accepted.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::collections::btree_map::Entry;
 use thiserror::Error;
 
 /// Current serialized graph schema version.
@@ -28,16 +30,29 @@ fn default_max_edges() -> usize {
 /// Node, edge, and depth limits apply to the entire graph. Geometry limits
 /// apply to the estimated output closure, with [`GraphAnalysis`] describing
 /// the deterministic topological order and the two output estimates. The
-/// estimates are resource bounds for this graph's primitive expansion rules;
-/// they are not a promise that a backend will produce exactly that geometry.
+/// estimates are conservative resource bounds for this graph's primitive
+/// expansion rules; they are not a promise that a backend will produce exactly
+/// that geometry. Cylinder and cone estimates use the larger cylinder topology
+/// (`2 * segments + 2` vertices and `4 * segments` triangles) for both shapes.
+/// This limit record intentionally supports functional update syntax with
+/// [`Default`], for example `GraphLimits { max_nodes: 1, ..Default::default() }`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GraphLimits {
+    /// Maximum number of nodes, including nodes unreachable from the output.
     pub max_nodes: usize,
+    /// Maximum number of input references, counting repeated references and
+    /// references on unreachable nodes.
     #[serde(default = "default_max_edges")]
     pub max_edges: usize,
+    /// Maximum node depth across the entire graph; primitive nodes have depth
+    /// one.
     pub max_depth: usize,
+    /// Maximum estimated vertices in the output node's reachable input
+    /// closure.
     pub max_vertices: usize,
+    /// Maximum estimated triangles in the output node's reachable input
+    /// closure.
     pub max_triangles: usize,
 }
 
@@ -61,16 +76,27 @@ impl Default for GraphLimits {
 /// to those structural and resource checks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Graph {
+    /// Serialized schema version. Validation currently accepts only version 1.
     pub schema_version: u32,
+    /// Operations keyed by nonempty node identifiers. Every input reference,
+    /// including references in unreachable nodes, must name a key here.
     pub nodes: BTreeMap<String, Operation>,
+    /// Identifier of the node whose reachable inputs define output geometry.
     pub output: String,
 }
 
 /// Operations supported by the portable graph contract.
 ///
 /// Primitive dimensions must be finite and positive; grid subdivisions must
-/// be nonzero; sphere segments must be at least 3 and rings at least 2.
+/// be nonzero; sphere, cylinder, and cone segments must be at least 3, and
+/// sphere rings at least 2. Cylinders and cones are closed and centered on the
+/// Z axis; a cone has a bottom rim of `radius` and a top apex. Their graph
+/// estimates both use `2 * segments + 2` vertices and `4 * segments` triangles
+/// as a conservative bound across backends. Validation does not guarantee
+/// that every finite positive dimension is numerically representable by a
+/// backend; evaluation can fail for extremely small or large dimensions.
 /// Transforms require finite values and nonzero scale components. Join needs
 /// at least one input. Noise displacement parameters must be finite. Inputs
 /// reference node identifiers; a graph can repeat an input, and each
@@ -78,32 +104,66 @@ pub struct Graph {
 /// Z-up meters; XYZ rotation values are radians.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", deny_unknown_fields)]
+#[non_exhaustive]
 pub enum Operation {
     Cube {
+        /// Positive X, Y, and Z side lengths in meters.
         size: [f64; 3],
     },
     Grid {
+        /// Positive X and Y dimensions in meters.
         size: [f64; 2],
+        /// Nonzero X and Y cell counts.
         subdivisions: [u32; 2],
     },
     UvSphere {
+        /// Positive sphere radius in meters.
         radius: f64,
+        /// Number of segments around the equator; at least 3.
         segments: u32,
+        /// Number of latitude intervals; at least 2.
         rings: u32,
     },
+    Cylinder {
+        /// Positive radius of the circular ends in meters.
+        radius: f64,
+        /// Positive distance between the ends in meters.
+        depth: f64,
+        /// Number of segments around the circular ends; at least 3.
+        segments: u32,
+    },
+    Cone {
+        /// Positive radius of the bottom rim in meters.
+        radius: f64,
+        /// Positive distance from the bottom rim to the top apex in meters.
+        depth: f64,
+        /// Number of segments around the bottom rim; at least 3.
+        segments: u32,
+    },
     Transform {
+        /// Identifier of the input node.
         input: String,
+        /// Translation in X, Y, and Z meters.
         translation: [f64; 3],
+        /// Rotation about X, Y, and Z axes in radians.
         rotation_xyz: [f64; 3],
+        /// Nonzero scale factors along X, Y, and Z.
         scale: [f64; 3],
     },
     Join {
+        /// Input node identifiers in join order. Must be nonempty; repeated
+        /// identifiers are allowed and each reference counts toward the edge
+        /// limit.
         inputs: Vec<String>,
     },
     NoiseDisplace {
+        /// Identifier of the input node.
         input: String,
+        /// Finite displacement amplitude in meters.
         amplitude: f64,
+        /// Finite frequency scaling the noise coordinate domain.
         frequency: f64,
+        /// Operation seed used with the request seed by an evaluator.
         seed: u64,
     },
 }
@@ -111,7 +171,11 @@ pub enum Operation {
 impl Operation {
     fn inputs(&self) -> &[String] {
         match self {
-            Self::Cube { .. } | Self::Grid { .. } | Self::UvSphere { .. } => &[],
+            Self::Cube { .. }
+            | Self::Grid { .. }
+            | Self::UvSphere { .. }
+            | Self::Cylinder { .. }
+            | Self::Cone { .. } => &[],
             Self::Transform { input, .. } | Self::NoiseDisplace { input, .. } => {
                 std::slice::from_ref(input)
             }
@@ -147,6 +211,23 @@ impl Operation {
                     return Err(GraphError::NonFinite { node: node.into() });
                 }
                 if *radius <= 0.0 || *segments < 3 || *rings < 2 {
+                    return Err(GraphError::InvalidPrimitive { node: node.into() });
+                }
+            }
+            Self::Cylinder {
+                radius,
+                depth,
+                segments,
+            }
+            | Self::Cone {
+                radius,
+                depth,
+                segments,
+            } => {
+                if !finite(*radius) || !finite(*depth) {
+                    return Err(GraphError::NonFinite { node: node.into() });
+                }
+                if *radius <= 0.0 || *depth <= 0.0 || *segments < 3 {
                     return Err(GraphError::InvalidPrimitive { node: node.into() });
                 }
             }
@@ -196,21 +277,144 @@ impl Operation {
 /// only the output node's reachable input closure. Estimates use the graph's
 /// primitive expansion rules and do not guarantee backend output geometry.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct GraphAnalysis {
+    /// Every node in stable topological order, including unreachable nodes.
     pub order: Vec<String>,
+    /// Estimated vertex count for the output's reachable input closure.
     pub estimated_vertices: usize,
+    /// Estimated triangle count for the output's reachable input closure.
     pub estimated_triangles: usize,
+    /// Maximum depth over every graph node, with primitive nodes at depth one.
     pub depth: usize,
+}
+
+#[derive(Clone, Copy)]
+struct GeometryEstimate {
+    vertices: usize,
+    triangles: usize,
+}
+
+fn estimate_operation(
+    id: &str,
+    operation: &Operation,
+    sizes: &BTreeMap<&str, GeometryEstimate>,
+) -> Result<GeometryEstimate, GraphError> {
+    Ok(match operation {
+        Operation::Cube { .. } => GeometryEstimate {
+            vertices: 8,
+            triangles: 12,
+        },
+        Operation::Grid {
+            subdivisions: [x, y],
+            ..
+        } => {
+            let x = usize::try_from(*x).map_err(|_| GraphError::Overflow(id.to_owned()))?;
+            let y = usize::try_from(*y).map_err(|_| GraphError::Overflow(id.to_owned()))?;
+            let vertices = x
+                .checked_add(1)
+                .and_then(|a| y.checked_add(1).and_then(|b| a.checked_mul(b)))
+                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
+            let triangles = x
+                .checked_mul(y)
+                .and_then(|v| v.checked_mul(2))
+                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
+            GeometryEstimate {
+                vertices,
+                triangles,
+            }
+        }
+        Operation::UvSphere {
+            segments, rings, ..
+        } => {
+            let segments =
+                usize::try_from(*segments).map_err(|_| GraphError::Overflow(id.to_owned()))?;
+            let rings = usize::try_from(*rings).map_err(|_| GraphError::Overflow(id.to_owned()))?;
+            let body = segments
+                .checked_mul(rings - 1)
+                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
+            let vertices = body
+                .checked_add(2)
+                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
+            let triangles = body
+                .checked_mul(2)
+                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
+            GeometryEstimate {
+                vertices,
+                triangles,
+            }
+        }
+        Operation::Cylinder { segments, .. } | Operation::Cone { segments, .. } => {
+            let segments =
+                usize::try_from(*segments).map_err(|_| GraphError::Overflow(id.to_owned()))?;
+            let vertices = segments
+                .checked_mul(2)
+                .and_then(|count| count.checked_add(2))
+                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
+            let triangles = segments
+                .checked_mul(4)
+                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
+            GeometryEstimate {
+                vertices,
+                triangles,
+            }
+        }
+        Operation::Transform { input, .. } | Operation::NoiseDisplace { input, .. } => {
+            sizes[input.as_str()]
+        }
+        Operation::Join { inputs } => inputs.iter().try_fold(
+            GeometryEstimate {
+                vertices: 0,
+                triangles: 0,
+            },
+            |acc, input| {
+                let item = sizes[input.as_str()];
+                Ok::<_, GraphError>(GeometryEstimate {
+                    vertices: acc
+                        .vertices
+                        .checked_add(item.vertices)
+                        .ok_or_else(|| GraphError::Overflow(id.to_owned()))?,
+                    triangles: acc
+                        .triangles
+                        .checked_add(item.triangles)
+                        .ok_or_else(|| GraphError::Overflow(id.to_owned()))?,
+                })
+            },
+        )?,
+    })
 }
 
 /// A transactional graph mutation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "edit", deny_unknown_fields)]
+#[non_exhaustive]
 pub enum GraphEdit {
-    Add { id: String, operation: Operation },
-    Replace { id: String, operation: Operation },
-    Remove { id: String },
-    SetOutput { output: String },
+    /// Insert a node whose identifier does not already exist.
+    Add {
+        /// Identifier to assign to the new node.
+        id: String,
+        /// Operation stored at the new node.
+        operation: Operation,
+    },
+    /// Replace the operation stored at an existing node.
+    Replace {
+        /// Identifier of the node to replace.
+        id: String,
+        /// Replacement operation.
+        operation: Operation,
+    },
+    /// Remove a node. The final candidate graph is validated after all edits,
+    /// so dangling references are rejected, while removing the current output
+    /// is valid if another edit selects an existing output.
+    Remove {
+        /// Identifier of the node to remove.
+        id: String,
+    },
+    /// Select the node whose reachable input closure defines output geometry.
+    SetOutput {
+        /// Identifier of the new output node.
+        output: String,
+    },
 }
 
 /// Graph structure, numeric, and resource-bound failures.
@@ -219,51 +423,146 @@ pub enum GraphEdit {
 /// identifiers, missing output/input references, cycles, invalid or
 /// non-finite operation parameters, arithmetic overflow, and configured
 /// node, edge, depth, or reachable-output geometry limits.
+#[must_use]
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum GraphError {
+    /// The graph schema version is not supported.
     #[error("unsupported graph schema version {0}")]
-    UnsupportedVersion(u32),
+    UnsupportedVersion(
+        /// Version found in the graph.
+        u32,
+    ),
+    /// The graph has no nodes.
     #[error("graph contains no nodes")]
     EmptyGraph,
+    /// The selected output identifier does not name a node.
     #[error("graph output node `{0}` does not exist")]
-    MissingOutput(String),
+    MissingOutput(
+        /// Missing output node identifier.
+        String,
+    ),
+    /// A node has an empty identifier.
     #[error("node identifier is empty")]
     EmptyIdentifier,
+    /// An edit attempted to insert an identifier already in use.
     #[error("node `{0}` already exists")]
-    DuplicateNode(String),
+    DuplicateNode(
+        /// Identifier that already exists.
+        String,
+    ),
+    /// An edit refers to a node that does not exist.
     #[error("node `{0}` does not exist")]
-    MissingNode(String),
+    MissingNode(
+        /// Missing node identifier.
+        String,
+    ),
+    /// An operation references a node that does not exist.
     #[error("node `{node}` references missing node `{input}`")]
-    MissingInput { node: String, input: String },
+    MissingInput {
+        /// Identifier of the referencing node.
+        node: String,
+        /// Identifier of the absent input node.
+        input: String,
+    },
+    /// The graph contains a directed cycle.
     #[error("graph contains a cycle")]
     Cycle,
+    /// An operation contains a NaN or infinite numeric value.
     #[error("node `{node}` contains non-finite numeric data")]
-    NonFinite { node: String },
+    NonFinite {
+        /// Identifier of the node with non-finite data.
+        node: String,
+    },
+    /// A size is non-positive or a grid subdivision count is zero.
     #[error("node `{node}` has a non-positive size or zero subdivision")]
-    InvalidSize { node: String },
+    InvalidSize {
+        /// Identifier of the invalid node.
+        node: String,
+    },
+    /// A primitive has invalid dimensions or tessellation counts.
     #[error("node `{node}` has invalid primitive parameters")]
-    InvalidPrimitive { node: String },
+    InvalidPrimitive {
+        /// Identifier of the invalid node.
+        node: String,
+    },
+    /// A transform has a zero scale component.
     #[error("node `{node}` has a zero transform scale")]
-    ZeroScale { node: String },
+    ZeroScale {
+        /// Identifier of the invalid transform node.
+        node: String,
+    },
+    /// A join operation has no inputs.
     #[error("join node `{node}` has no inputs")]
-    EmptyJoin { node: String },
+    EmptyJoin {
+        /// Identifier of the empty join node.
+        node: String,
+    },
+    /// Checked arithmetic overflowed while estimating geometry at a node.
     #[error("resource estimate overflow at node `{0}`")]
-    Overflow(String),
+    Overflow(
+        /// Identifier of the node whose estimate overflowed.
+        String,
+    ),
+    /// The graph contains more nodes than the configured limit.
     #[error("graph has {actual} nodes; limit is {limit}")]
-    TooManyNodes { actual: usize, limit: usize },
+    TooManyNodes {
+        /// Number of nodes found.
+        actual: usize,
+        /// Configured maximum node count.
+        limit: usize,
+    },
+    /// The graph contains more input references than the configured limit.
     #[error("graph has {actual} edges; limit is {limit}")]
-    TooManyEdges { actual: usize, limit: usize },
+    TooManyEdges {
+        /// Number of input references found.
+        actual: usize,
+        /// Configured maximum edge count.
+        limit: usize,
+    },
+    /// Counting input references overflowed `usize`.
     #[error("graph edge count overflow")]
     EdgeCountOverflow,
+    /// A node exceeds the configured maximum graph depth.
     #[error("graph depth {actual} exceeds limit {limit}")]
-    TooDeep { actual: usize, limit: usize },
+    TooDeep {
+        /// Maximum depth found across graph nodes.
+        actual: usize,
+        /// Configured maximum depth.
+        limit: usize,
+    },
+    /// Estimated output vertices exceed the configured limit.
     #[error("estimated vertex count {actual} exceeds limit {limit}")]
-    TooManyVertices { actual: usize, limit: usize },
+    TooManyVertices {
+        /// Estimated vertex count.
+        actual: usize,
+        /// Configured maximum vertex count.
+        limit: usize,
+    },
+    /// Estimated output triangles exceed the configured limit.
     #[error("estimated triangle count {actual} exceeds limit {limit}")]
-    TooManyTriangles { actual: usize, limit: usize },
+    TooManyTriangles {
+        /// Estimated triangle count.
+        actual: usize,
+        /// Configured maximum triangle count.
+        limit: usize,
+    },
 }
 
 impl Graph {
+    /// Construct a schema-version-1 graph from nodes and an output identifier.
+    ///
+    /// This constructor does not validate the graph. Call [`Self::validate`]
+    /// with the desired limits before relying on its structure or estimates.
+    #[must_use]
+    pub fn new(nodes: BTreeMap<String, Operation>, output: impl Into<String>) -> Self {
+        Self {
+            schema_version: GRAPH_SCHEMA_VERSION,
+            nodes,
+            output: output.into(),
+        }
+    }
+
     /// Construct a graph containing one cube node named `cube`.
     #[must_use]
     pub fn cube(size: [f64; 3]) -> Self {
@@ -412,68 +711,17 @@ impl Graph {
                 pending.extend(self.nodes[id].inputs().iter().map(String::as_str));
             }
         }
-        let mut sizes = BTreeMap::<&str, (usize, usize)>::new();
+        let mut sizes = BTreeMap::<&str, GeometryEstimate>::new();
         for &id in &order {
             if !reachable.contains(id) {
                 continue;
             }
-            let op = &self.nodes[id];
-            let size = match op {
-                Operation::Cube { .. } => (8, 12),
-                Operation::Grid {
-                    subdivisions: [x, y],
-                    ..
-                } => {
-                    let x = usize::try_from(*x).map_err(|_| GraphError::Overflow(id.to_owned()))?;
-                    let y = usize::try_from(*y).map_err(|_| GraphError::Overflow(id.to_owned()))?;
-                    let vertices = x
-                        .checked_add(1)
-                        .and_then(|a| y.checked_add(1).and_then(|b| a.checked_mul(b)))
-                        .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
-                    let triangles = x
-                        .checked_mul(y)
-                        .and_then(|v| v.checked_mul(2))
-                        .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
-                    (vertices, triangles)
-                }
-                Operation::UvSphere {
-                    segments, rings, ..
-                } => {
-                    let segments = usize::try_from(*segments)
-                        .map_err(|_| GraphError::Overflow(id.to_owned()))?;
-                    let rings =
-                        usize::try_from(*rings).map_err(|_| GraphError::Overflow(id.to_owned()))?;
-                    let body = segments
-                        .checked_mul(rings - 1)
-                        .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
-                    let vertices = body
-                        .checked_add(2)
-                        .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
-                    let triangles = body
-                        .checked_mul(2)
-                        .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
-                    (vertices, triangles)
-                }
-                Operation::Transform { input, .. } | Operation::NoiseDisplace { input, .. } => {
-                    sizes[input.as_str()]
-                }
-                Operation::Join { inputs } => {
-                    inputs.iter().try_fold((0usize, 0usize), |acc, input| {
-                        let item = sizes[input.as_str()];
-                        Ok::<_, GraphError>((
-                            acc.0
-                                .checked_add(item.0)
-                                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?,
-                            acc.1
-                                .checked_add(item.1)
-                                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?,
-                        ))
-                    })?
-                }
-            };
+            let size = estimate_operation(id, &self.nodes[id], &sizes)?;
             sizes.insert(id, size);
         }
-        let (estimated_vertices, estimated_triangles) = sizes[self.output.as_str()];
+        let estimate = sizes[self.output.as_str()];
+        let estimated_vertices = estimate.vertices;
+        let estimated_triangles = estimate.triangles;
         if estimated_vertices > limits.max_vertices {
             return Err(GraphError::TooManyVertices {
                 actual: estimated_vertices,
@@ -503,8 +751,9 @@ impl Graph {
     /// # Errors
     ///
     /// Returns [`GraphError`] when an edit references a missing or duplicate
-    /// node, removes the output, or leaves the candidate graph invalid or
-    /// outside the configured limits.
+    /// node, or the final candidate graph is invalid or outside the configured
+    /// limits. The output may be removed when another edit selects a valid
+    /// output before final validation.
     pub fn apply(&self, edits: &[GraphEdit], limits: &GraphLimits) -> Result<Self, GraphError> {
         let mut candidate = self.clone();
         for edit in edits {

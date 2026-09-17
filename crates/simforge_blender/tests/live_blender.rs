@@ -1,19 +1,359 @@
 use simforge_blender::BlenderGenerator;
-use simforge_core::{
-    CancellationToken, GenerationLimits, GenerationRequest, Generator, GeometrySource, Material,
-    OutputFormat, Seed,
-};
+use simforge_core::AssetRecipe;
+use simforge_core::CancellationToken;
+use simforge_core::GenerationLimits;
+use simforge_core::GenerationOutput;
+use simforge_core::GenerationRequest;
+use simforge_core::Generator;
+use simforge_core::GeometrySource;
+use simforge_core::Material;
+use simforge_core::Mesh;
+use simforge_core::OutputFormat;
+use simforge_core::Seed;
+use simforge_core::Transform;
+use simforge_graph::Graph;
 use simforge_graph::Operation;
 
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
 fn live_blender_integration_contract() {
-    let generator = BlenderGenerator::new().expect("initialize Blender runtime");
+    let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     live_geometry_nodes_evaluate_and_export_real_geometry(&generator);
+    live_cylinder_and_cone_match_portable_contract(&generator);
     live_noise_is_repeatable_seeded_and_preserves_sphere_topology(&generator);
     live_import_recipe_transform_applies_to_whole_asset(&generator);
     live_mesh_import_preserves_vertex_normals_and_uvs(&generator);
     live_import_preserves_hierarchical_object_transforms(&generator);
+}
+
+#[allow(clippy::too_many_lines)]
+fn live_cylinder_and_cone_match_portable_contract(generator: &BlenderGenerator) {
+    use blr::BlenderSession;
+    use blr::pyo3::prelude::*;
+
+    fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    }
+    fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+        a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    }
+
+    for (name, operation, expected_vertices, expected_triangles, expected_bounds) in [
+        (
+            "gn-cylinder",
+            Operation::Cylinder {
+                radius: 1.5,
+                depth: 4.0,
+                segments: 8,
+            },
+            18,
+            32,
+            ([-1.5, -1.5, -2.0], [1.5, 1.5, 2.0]),
+        ),
+        (
+            "gn-cone",
+            Operation::Cone {
+                radius: 1.5,
+                depth: 4.0,
+                segments: 8,
+            },
+            10,
+            16,
+            ([0.5, -1.5, -1.0], [3.5, 1.5, 3.0]),
+        ),
+    ] {
+        let mut recipe = AssetRecipe::cube(name, [1.0; 3]);
+        recipe.generator = "blender".into();
+        recipe.materials.insert(
+            "pbr".into(),
+            Material {
+                base_color: [0.2, 0.4, 0.6, 0.8],
+                metallic: 0.35,
+                roughness: 0.65,
+            },
+        );
+        recipe.objects[0].material = Some("pbr".into());
+        let mut graph = Graph::new(
+            std::collections::BTreeMap::from([("primitive".into(), operation)]),
+            "primitive",
+        );
+        if name == "gn-cone" {
+            graph.nodes.insert(
+                "graph-transform".into(),
+                Operation::Transform {
+                    input: "primitive".into(),
+                    translation: [0.0, 0.0, 1.0],
+                    rotation_xyz: [0.0; 3],
+                    scale: [1.0; 3],
+                },
+            );
+            graph.output = "graph-transform".into();
+            recipe.objects[0].transform.translation = [2.0, 0.0, 0.0];
+        }
+        recipe.objects[0].geometry = GeometrySource::Graph { graph };
+
+        let output = tempfile::tempdir().expect("temporary primitive output directory");
+        let formats = [OutputFormat::Glb];
+        let limits = GenerationLimits::default();
+        let cancellation = CancellationToken::new();
+        let request = GenerationRequest::new(
+            &recipe,
+            output.path(),
+            &formats,
+            Seed(31),
+            &limits,
+            &cancellation,
+        );
+        let generated = generator
+            .generate(&request)
+            .expect("generate primitive GLB");
+        assert_eq!(generated.metrics.objects, 1, "{name} object count");
+        assert_eq!(
+            generated.metrics.vertices, expected_vertices,
+            "{name} vertex count"
+        );
+        assert_eq!(
+            generated.metrics.triangles, expected_triangles,
+            "{name} triangle count"
+        );
+        let bounds = generated.metrics.bounds.expect("primitive bounds");
+        for (actual, expected) in bounds.min.into_iter().zip(expected_bounds.0) {
+            assert!(
+                (actual - expected).abs() < 1.0e-5,
+                "{name} min bound: {bounds:?}"
+            );
+        }
+        for (actual, expected) in bounds.max.into_iter().zip(expected_bounds.1) {
+            assert!(
+                (actual - expected).abs() < 1.0e-5,
+                "{name} max bound: {bounds:?}"
+            );
+        }
+
+        let (positions, triangles) = Python::attach(BlenderSession::from_attached)
+            .expect("attach Blender for evaluated topology inspection")
+            .with_python(|access| {
+                let py = access.raw_python();
+                let bpy = py.import("bpy")?;
+                let context = bpy.getattr("context")?;
+                let depsgraph = context.call_method0("evaluated_depsgraph_get")?;
+                let object = bpy
+                    .getattr("data")?
+                    .getattr("objects")?
+                    .get_item(name)?
+                    .call_method1("evaluated_get", (&depsgraph,))?;
+                let mesh = object.call_method0("to_mesh")?;
+                mesh.call_method0("calc_loop_triangles")?;
+                let positions = mesh
+                    .getattr("vertices")?
+                    .try_iter()?
+                    .map(|vertex| {
+                        vertex?
+                            .getattr("co")?
+                            .extract::<[f32; 3]>()
+                            .map(|p| p.map(f64::from))
+                    })
+                    .collect::<PyResult<Vec<_>>>()?;
+                let triangles = mesh
+                    .getattr("loop_triangles")?
+                    .try_iter()?
+                    .map(|triangle| triangle?.getattr("vertices")?.extract::<[u32; 3]>())
+                    .collect::<PyResult<Vec<_>>>()?;
+                object.call_method1("to_mesh_clear", ())?;
+                Ok((positions, triangles))
+            })
+            .expect("read evaluated Blender primitive topology");
+        assert_eq!(
+            positions.len(),
+            expected_vertices,
+            "{name} evaluated vertex count"
+        );
+        assert_eq!(
+            triangles.len(),
+            expected_triangles,
+            "{name} evaluated triangle count"
+        );
+        let mut edge_directions = std::collections::BTreeMap::<(u32, u32), (usize, i32)>::new();
+        let mut signed_volume = 0.0;
+        for [a, b, c] in triangles {
+            let p = [
+                positions[a as usize],
+                positions[b as usize],
+                positions[c as usize],
+            ];
+            signed_volume += dot(p[0], cross(p[1], p[2])) / 6.0;
+            for (from, to) in [(a, b), (b, c), (c, a)] {
+                let edge = (from.min(to), from.max(to));
+                let entry = edge_directions.entry(edge).or_default();
+                entry.0 += 1;
+                entry.1 += if from < to { 1 } else { -1 };
+            }
+        }
+        assert!(
+            edge_directions
+                .values()
+                .all(|(uses, direction)| *uses == 2 && *direction == 0),
+            "{name} must have consistently wound closed edges: {edge_directions:?}"
+        );
+        assert!(
+            signed_volume > 0.0,
+            "{name} primitive winding must point outward; signed volume={signed_volume}"
+        );
+
+        let glb =
+            std::fs::read(output.path().join(format!("{name}.glb"))).expect("read primitive GLB");
+        assert_eq!(&glb[..4], b"glTF");
+        let json_length =
+            u32::from_le_bytes(glb[12..16].try_into().expect("GLB JSON length")) as usize;
+        let document: serde_json::Value =
+            serde_json::from_slice(&glb[20..20 + json_length]).expect("parse primitive GLB JSON");
+        let pbr = &document["materials"][0]["pbrMetallicRoughness"];
+        let color = pbr["baseColorFactor"]
+            .as_array()
+            .expect("base color factor");
+        for (component, (actual, expected)) in color.iter().zip([0.2, 0.4, 0.6, 0.8]).enumerate() {
+            let actual = actual.as_f64().expect("base color component");
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "{name} PBR base-color component {component}: actual={actual}, expected={expected}"
+            );
+        }
+        let metallic = pbr["metallicFactor"].as_f64().expect("metallic factor");
+        assert!(
+            (metallic - 0.35).abs() < 1e-6,
+            "{name} PBR metallic: actual={metallic}, expected=0.35"
+        );
+        let roughness = pbr["roughnessFactor"].as_f64().expect("roughness factor");
+        assert!(
+            (roughness - 0.65).abs() < 1e-6,
+            "{name} PBR roughness: actual={roughness}, expected=0.65"
+        );
+    }
+
+    let mut large = AssetRecipe::cube("gn-cylinder-513", [1.0; 3]);
+    large.generator = "blender".into();
+    large.objects[0].geometry = GeometrySource::Graph {
+        graph: Graph::new(
+            std::collections::BTreeMap::from([(
+                "primitive".into(),
+                Operation::Cylinder {
+                    radius: 1.0,
+                    depth: 2.0,
+                    segments: 513,
+                },
+            )]),
+            "primitive",
+        ),
+    };
+    let output = tempfile::tempdir().expect("temporary high-segment output directory");
+    let no_formats = [];
+    let limits = GenerationLimits::default();
+    let cancellation = CancellationToken::new();
+    let request = GenerationRequest::new(
+        &large,
+        output.path(),
+        &no_formats,
+        Seed(31),
+        &limits,
+        &cancellation,
+    );
+    let generated = generator
+        .generate(&request)
+        .expect("generate 513-segment cylinder without export");
+    assert_eq!(generated.metrics.vertices, 2 * 513 + 2);
+    assert_eq!(generated.metrics.triangles, 4 * 513);
+
+    let mut invalid = large.clone();
+    if let GeometrySource::Graph { graph } = &mut invalid.objects[0].geometry {
+        graph.nodes.insert(
+            "primitive".into(),
+            Operation::Cylinder {
+                radius: 0.0,
+                depth: 2.0,
+                segments: 8,
+            },
+        );
+    }
+    let invalid_request = GenerationRequest::new(
+        &invalid,
+        output.path(),
+        &no_formats,
+        Seed(31),
+        &limits,
+        &cancellation,
+    );
+    assert!(generator.generate(&invalid_request).is_err());
+
+    for (as_cone, radius, depth) in [
+        (false, f64::MAX, 1.0),
+        (false, 1.0, f64::MAX),
+        (false, f64::from_bits(1), 1.0),
+        (false, 1.0, f64::from_bits(1)),
+        (true, f64::MAX, 1.0),
+        (true, 1.0, f64::MAX),
+        (true, f64::from_bits(1), 1.0),
+        (true, 1.0, f64::from_bits(1)),
+        (true, 1.0, f64::from(f32::from_bits(1))),
+    ] {
+        let mut recipe = AssetRecipe::cube("unrepresentable-primitive", [1.0; 3]);
+        recipe.generator = "blender".into();
+        let operation = if as_cone {
+            Operation::Cone {
+                radius,
+                depth,
+                segments: 8,
+            }
+        } else {
+            Operation::Cylinder {
+                radius,
+                depth,
+                segments: 8,
+            }
+        };
+        recipe.objects[0].geometry = GeometrySource::Graph {
+            graph: Graph::new(
+                std::collections::BTreeMap::from([("primitive".into(), operation)]),
+                "primitive",
+            ),
+        };
+        let request = GenerationRequest::new(
+            &recipe,
+            output.path(),
+            &no_formats,
+            Seed(31),
+            &limits,
+            &cancellation,
+        );
+        assert!(generator.generate(&request).is_err());
+    }
+
+    let mut limited = limits.clone();
+    limited.max_vertices = 8;
+    let limit_request = GenerationRequest::new(
+        &large,
+        output.path(),
+        &no_formats,
+        Seed(31),
+        &limited,
+        &cancellation,
+    );
+    assert!(generator.generate(&limit_request).is_err());
+
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    let cancelled_request = GenerationRequest::new(
+        &large,
+        output.path(),
+        &no_formats,
+        Seed(31),
+        &limits,
+        &cancelled,
+    );
+    assert!(generator.generate(&cancelled_request).is_err());
 }
 
 fn live_geometry_nodes_evaluate_and_export_real_geometry(generator: &BlenderGenerator) {
@@ -21,7 +361,7 @@ fn live_geometry_nodes_evaluate_and_export_real_geometry(generator: &BlenderGene
     assert_eq!(descriptor.id, "blender");
     assert!(descriptor.version.starts_with("5.2.2+blr-0.2.0"));
 
-    let mut recipe = simforge_core::AssetRecipe::cube("gn-cube", [2.0; 3]);
+    let mut recipe = AssetRecipe::cube("gn-cube", [2.0; 3]);
     recipe.generator = "blender".into();
     recipe.materials.insert(
         "pbr".into(),
@@ -47,14 +387,14 @@ fn live_geometry_nodes_evaluate_and_export_real_geometry(generator: &BlenderGene
     let formats = [OutputFormat::Glb];
     let limits = GenerationLimits::default();
     let cancellation = CancellationToken::new();
-    let request = GenerationRequest {
-        recipe: &recipe,
-        output_dir: output.path(),
-        formats: &formats,
-        seed: Seed(17),
-        limits: &limits,
-        cancellation: &cancellation,
-    };
+    let request = GenerationRequest::new(
+        &recipe,
+        output.path(),
+        &formats,
+        Seed(17),
+        &limits,
+        &cancellation,
+    );
     let generated = generator
         .generate(&request)
         .expect("generate graph and GLB");
@@ -120,12 +460,11 @@ fn live_geometry_nodes_evaluate_and_export_real_geometry(generator: &BlenderGene
 }
 
 fn live_noise_is_repeatable_seeded_and_preserves_sphere_topology(generator: &BlenderGenerator) {
-    let mut recipe = simforge_core::AssetRecipe::cube("seeded-noise", [2.0; 3]);
+    let mut recipe = AssetRecipe::cube("seeded-noise", [2.0; 3]);
     recipe.generator = "blender".into();
     recipe.objects[0].geometry = GeometrySource::Graph {
-        graph: simforge_graph::Graph {
-            schema_version: 1,
-            nodes: std::collections::BTreeMap::from([
+        graph: Graph::new(
+            std::collections::BTreeMap::from([
                 (
                     "sphere".into(),
                     Operation::UvSphere {
@@ -144,8 +483,8 @@ fn live_noise_is_repeatable_seeded_and_preserves_sphere_topology(generator: &Ble
                     },
                 ),
             ]),
-            output: "noise".into(),
-        },
+            "noise",
+        ),
     };
 
     let generate = |seed| {
@@ -153,14 +492,14 @@ fn live_noise_is_repeatable_seeded_and_preserves_sphere_topology(generator: &Ble
         let formats = [OutputFormat::Glb];
         let limits = GenerationLimits::default();
         let cancellation = CancellationToken::new();
-        let request = GenerationRequest {
-            recipe: &recipe,
-            output_dir: output.path(),
-            formats: &formats,
-            seed: Seed(seed),
-            limits: &limits,
-            cancellation: &cancellation,
-        };
+        let request = GenerationRequest::new(
+            &recipe,
+            output.path(),
+            &formats,
+            Seed(seed),
+            &limits,
+            &cancellation,
+        );
         let generated = generator.generate(&request).expect("generate seeded noise");
         let bytes =
             std::fs::read(output.path().join("seeded-noise.glb")).expect("read generated GLB");
@@ -180,7 +519,7 @@ fn live_noise_is_repeatable_seeded_and_preserves_sphere_topology(generator: &Ble
 }
 
 fn live_import_recipe_transform_applies_to_whole_asset(generator: &BlenderGenerator) {
-    let mut source = simforge_core::AssetRecipe::cube("source-cube", [2.0; 3]);
+    let mut source = AssetRecipe::cube("source-cube", [2.0; 3]);
     source.generator = "blender".into();
     let source_dir = tempfile::tempdir().expect("temporary source directory");
     let source_output = generate_glb(generator, &source, source_dir.path(), Seed(5));
@@ -193,12 +532,12 @@ fn live_import_recipe_transform_applies_to_whole_asset(generator: &BlenderGenera
         [-1.0; 3]
     );
 
-    let mut imported = simforge_core::AssetRecipe::cube("placed-cube", [2.0; 3]);
+    let mut imported = AssetRecipe::cube("placed-cube", [2.0; 3]);
     imported.generator = "blender".into();
     imported.objects[0].geometry = GeometrySource::Import {
         path: source_dir.path().join("source-cube.glb"),
     };
-    imported.objects[0].transform = simforge_core::Transform {
+    imported.objects[0].transform = Transform {
         translation: [3.0, 0.0, 0.0],
         rotation_xyz: [0.0; 3],
         scale: [2.0, 1.0, 1.0],
@@ -211,30 +550,34 @@ fn live_import_recipe_transform_applies_to_whole_asset(generator: &BlenderGenera
 }
 
 fn live_mesh_import_preserves_vertex_normals_and_uvs(generator: &BlenderGenerator) {
-    use blr::{BlenderSession, pyo3::prelude::*};
+    use blr::BlenderSession;
+    use blr::pyo3::prelude::*;
 
-    let mut recipe = simforge_core::AssetRecipe::cube("attribute-mesh", [1.0; 3]);
+    let mut recipe = AssetRecipe::cube("attribute-mesh", [1.0; 3]);
     recipe.generator = "blender".into();
     recipe.objects[0].geometry = GeometrySource::Mesh {
-        mesh: simforge_core::Mesh {
-            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-            triangles: vec![[0, 1, 2]],
-            normals: vec![[0.0, 0.0, -1.0]; 3],
-            uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+        mesh: {
+            let mut mesh = Mesh::new(
+                vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                vec![[0, 1, 2]],
+            );
+            mesh.normals = vec![[0.0, 0.0, -1.0]; 3];
+            mesh.uvs = vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]];
+            mesh
         },
     };
     let output_dir = tempfile::tempdir().expect("temporary output directory");
     let formats = [OutputFormat::Glb];
     let limits = GenerationLimits::default();
     let cancellation = CancellationToken::new();
-    let request = GenerationRequest {
-        recipe: &recipe,
-        output_dir: output_dir.path(),
-        formats: &formats,
-        seed: Seed(4),
-        limits: &limits,
-        cancellation: &cancellation,
-    };
+    let request = GenerationRequest::new(
+        &recipe,
+        output_dir.path(),
+        &formats,
+        Seed(4),
+        &limits,
+        &cancellation,
+    );
     generator
         .generate(&request)
         .expect("generate mesh with attributes");
@@ -257,10 +600,15 @@ fn live_mesh_import_preserves_vertex_normals_and_uvs(generator: &BlenderGenerato
                 assert_eq!(actual, expected);
             }
             let normals = data.getattr("corner_normals")?;
-            for normal in normals.try_iter()? {
+            for (corner, normal) in normals.try_iter()?.enumerate() {
                 let actual: [f32; 3] = normal?.getattr("vector")?.extract()?;
-                for (actual, expected) in actual.into_iter().zip([0.0, 0.0, -1.0]) {
-                    assert!((actual - expected).abs() < 1.0e-4);
+                for (axis, (actual, expected)) in
+                    actual.into_iter().zip([0.0, 0.0, -1.0]).enumerate()
+                {
+                    assert!(
+                        (actual - expected).abs() < 1.0e-4,
+                        "corner normal {corner}, axis {axis}: actual={actual}, expected={expected}"
+                    );
                 }
             }
             Ok(())
@@ -282,16 +630,15 @@ fn live_mesh_import_preserves_vertex_normals_and_uvs(generator: &BlenderGenerato
 }
 
 fn live_import_preserves_hierarchical_object_transforms(generator: &BlenderGenerator) {
-    use blr::{
-        BlenderSession,
-        pyo3::{prelude::*, types::PyDict},
-    };
+    use blr::BlenderSession;
+    use blr::pyo3::prelude::*;
+    use blr::pyo3::types::PyDict;
 
-    let mut source = simforge_core::AssetRecipe::cube("hierarchy-root", [1.0; 3]);
+    let mut source = AssetRecipe::cube("hierarchy-root", [1.0; 3]);
     source.generator = "blender".into();
     source.objects[0].geometry = GeometrySource::Mesh {
-        mesh: simforge_core::Mesh {
-            positions: vec![
+        mesh: Mesh::new(
+            vec![
                 [-0.5, -0.5, -0.5],
                 [0.5, -0.5, -0.5],
                 [0.5, 0.5, -0.5],
@@ -301,7 +648,7 @@ fn live_import_preserves_hierarchical_object_transforms(generator: &BlenderGener
                 [0.5, 0.5, 0.5],
                 [-0.5, 0.5, 0.5],
             ],
-            triangles: vec![
+            vec![
                 [0, 2, 1],
                 [0, 3, 2],
                 [4, 5, 6],
@@ -315,9 +662,7 @@ fn live_import_preserves_hierarchical_object_transforms(generator: &BlenderGener
                 [3, 0, 4],
                 [3, 4, 7],
             ],
-            normals: Vec::new(),
-            uvs: Vec::new(),
-        },
+        ),
     };
     let mut child = source.objects[0].clone();
     child.name = "hierarchy-child".into();
@@ -327,14 +672,14 @@ fn live_import_preserves_hierarchical_object_transforms(generator: &BlenderGener
     let formats = [];
     let limits = GenerationLimits::default();
     let cancellation = CancellationToken::new();
-    let request = GenerationRequest {
-        recipe: &source,
-        output_dir: source_dir.path(),
-        formats: &formats,
-        seed: Seed(8),
-        limits: &limits,
-        cancellation: &cancellation,
-    };
+    let request = GenerationRequest::new(
+        &source,
+        source_dir.path(),
+        &formats,
+        Seed(8),
+        &limits,
+        &cancellation,
+    );
     generator
         .generate(&request)
         .expect("generate hierarchy source objects");
@@ -362,10 +707,10 @@ fn live_import_preserves_hierarchical_object_transforms(generator: &BlenderGener
         .expect("export hierarchical Blender scene");
     assert!(glb_path.is_file());
 
-    let mut imported = simforge_core::AssetRecipe::cube("placed-hierarchy", [1.0; 3]);
+    let mut imported = AssetRecipe::cube("placed-hierarchy", [1.0; 3]);
     imported.generator = "blender".into();
     imported.objects[0].geometry = GeometrySource::Import { path: glb_path };
-    imported.objects[0].transform = simforge_core::Transform {
+    imported.objects[0].transform = Transform {
         translation: [3.0, 0.0, 0.0],
         rotation_xyz: [0.0; 3],
         scale: [1.0; 3],
@@ -380,20 +725,14 @@ fn live_import_preserves_hierarchical_object_transforms(generator: &BlenderGener
 
 fn generate_glb(
     generator: &BlenderGenerator,
-    recipe: &simforge_core::AssetRecipe,
+    recipe: &AssetRecipe,
     output_dir: &std::path::Path,
     seed: Seed,
-) -> simforge_core::GenerationOutput {
+) -> GenerationOutput {
     let formats = [OutputFormat::Glb];
     let limits = GenerationLimits::default();
     let cancellation = CancellationToken::new();
-    let request = GenerationRequest {
-        recipe,
-        output_dir,
-        formats: &formats,
-        seed,
-        limits: &limits,
-        cancellation: &cancellation,
-    };
+    let request =
+        GenerationRequest::new(recipe, output_dir, &formats, seed, &limits, &cancellation);
     generator.generate(&request).expect("generate GLB")
 }

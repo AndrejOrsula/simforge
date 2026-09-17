@@ -45,6 +45,15 @@ def valid_members() -> dict[str, bytes]:
         members[f"crates/{crate}/src/lib.rs"] = b"// source\n"
     members.update(
         {
+            "crates/simforge_engine/src/engine.rs": b"// engine module\n",
+            "crates/simforge_engine/src/verify.rs": b"// verify module\n",
+            "crates/simforge_native/src/graph_eval.rs": b"// graph evaluator module\n",
+            "crates/simforge_native/src/native_generator.rs": b"// native generator module\n",
+            "crates/simforge_native/src/quality.rs": b"// quality module\n",
+        }
+    )
+    members.update(
+        {
             "crates/simforge_py/Cargo.lock": b"version = 4\n",
             "crates/simforge_py/python/simforge/__init__.py": b"# package\n",
             "crates/simforge_py/python/simforge/__init__.pyi": b"# types\n",
@@ -79,6 +88,23 @@ class SdistInspectorTests(unittest.TestCase):
         del members["crates/simforge_core/src/lib.rs"]
         with self.assertRaisesRegex(PackageCheckError, "missing expected native crate files"):
             self.inspect(members)
+
+    def test_rejects_missing_extracted_native_modules(self) -> None:
+        for module in (
+            "crates/simforge_engine/src/engine.rs",
+            "crates/simforge_engine/src/verify.rs",
+            "crates/simforge_native/src/graph_eval.rs",
+            "crates/simforge_native/src/native_generator.rs",
+            "crates/simforge_native/src/quality.rs",
+        ):
+            with self.subTest(module=module):
+                members = valid_members()
+                del members[module]
+                with self.assertRaisesRegex(
+                    PackageCheckError,
+                    f"missing expected native module files: {module}",
+                ):
+                    self.inspect(members)
 
     def test_rejects_old_flat_crate_layout(self) -> None:
         members = valid_members()

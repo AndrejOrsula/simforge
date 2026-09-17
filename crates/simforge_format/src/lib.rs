@@ -18,13 +18,11 @@
 //! Callers that need failure-safe publication should export into fresh staging
 //! storage and publish only after success, as the generation engine does.
 
-use std::{
-    fmt, fs,
-    io::Write,
-    path::{Path, PathBuf},
-};
+use std::fmt;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use simforge_core::{
     CancellationToken, Error, Material, MeshObject, OutputFormat, ProducedArtifact, Result, Scene,
 };
@@ -39,10 +37,19 @@ const WRITE_CHUNK_BYTES: usize = 8 * 1024;
 /// `max_bytes` bounds the total encoded bytes written by one export call,
 /// including sidecars. It does not limit temporary in-memory allocations or
 /// guarantee atomic output. Cancellation is checked during encoding and file
-/// writes; cancellation after output begins may leave partial files.
+/// writes; cancellation after output begins may leave partial files. This
+/// options record intentionally supports functional record update from its
+/// [`Default`] value so callers can override one limit while keeping the
+/// default cancellation token, or vice versa.
 #[derive(Clone, Debug)]
 pub struct ExportOptions {
+    /// Maximum cumulative encoded-byte budget shared by all files produced by
+    /// one export call, including sidecars. Files from earlier calls and
+    /// temporary in-memory allocations do not count toward this budget.
     pub max_bytes: u64,
+    /// Shared cooperative cancellation signal checked during export. Clone
+    /// this token and call [`CancellationToken::cancel`] to request cancellation
+    /// while an export borrows these options. The default token is uncancelled.
     pub cancellation: CancellationToken,
 }
 
@@ -91,7 +98,7 @@ impl ExportState<'_> {
 }
 
 struct BudgetWriter<'s, 'options> {
-    file: fs::File,
+    file: File,
     state: &'s mut ExportState<'options>,
     buffer: [u8; WRITE_CHUNK_BYTES],
     buffered: usize,
@@ -102,7 +109,7 @@ impl<'s, 'options> BudgetWriter<'s, 'options> {
     fn create(path: &Path, state: &'s mut ExportState<'options>) -> Result<Self> {
         state.check()?;
         Ok(Self {
-            file: fs::File::create(path)?,
+            file: File::create(path)?,
             state,
             buffer: [0; WRITE_CHUNK_BYTES],
             buffered: 0,
@@ -139,6 +146,8 @@ impl<'s, 'options> BudgetWriter<'s, 'options> {
     }
 
     fn flush_buffer(&mut self) -> Result<()> {
+        use std::io::Write as _;
+
         if self.buffered != 0 {
             self.file.write_all(&self.buffer[..self.buffered])?;
             self.buffered = 0;
@@ -242,8 +251,10 @@ pub fn export_scene_with_options(
         OutputFormat::Obj => export_obj(scene, output_dir, stem, &mut state),
         OutputFormat::Stl => export_stl(scene, output_dir, stem, &mut state),
         OutputFormat::Ply => export_ply(scene, output_dir, stem, &mut state),
-        OutputFormat::Gltf => export_gltf(scene, output_dir, stem, false, &mut state),
-        OutputFormat::Glb => export_gltf(scene, output_dir, stem, true, &mut state),
+        OutputFormat::Gltf => export_gltf(scene, output_dir, stem, GltfContainer::Json, &mut state),
+        OutputFormat::Glb => {
+            export_gltf(scene, output_dir, stem, GltfContainer::Binary, &mut state)
+        }
         OutputFormat::Sdf => export_sdf(scene, output_dir, stem, &mut state),
         unsupported => Err(Error::Unsupported(format!(
             "native exporter does not support {unsupported:?}"
@@ -298,10 +309,7 @@ fn checked_f32(value: f64, label: &str) -> Result<f32> {
 }
 
 fn artifact(path: impl Into<PathBuf>, format: OutputFormat) -> ProducedArtifact {
-    ProducedArtifact {
-        path: path.into(),
-        format,
-    }
+    ProducedArtifact::new(path, format)
 }
 
 fn material_for(object: &MeshObject) -> Material {
@@ -610,21 +618,28 @@ fn gltf_binary_size(scene: &Scene) -> Result<usize> {
     Ok(size)
 }
 
+struct GltfVec3Data {
+    view: usize,
+    min: [f32; 3],
+    max: [f32; 3],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GltfContainer {
+    Json,
+    Binary,
+}
+
 fn append_f32_vec3(
     data: &mut GltfData,
     values: &[[f64; 3]],
-    rotate_z_up: bool,
     state: &ExportState<'_>,
-) -> Result<(usize, Vec<f32>, Vec<f32>)> {
+) -> Result<GltfVec3Data> {
     let offset = data.begin_view();
     let mut min = [f32::INFINITY; 3];
     let mut max = [f32::NEG_INFINITY; 3];
     for value in values {
-        let converted = if rotate_z_up {
-            [value[0], value[2], -value[1]]
-        } else {
-            [value[0], value[1], value[2]]
-        };
+        let converted = [value[0], value[2], -value[1]];
         for axis in 0..3 {
             let component = checked_f32(converted[axis], "glTF vector")?;
             min[axis] = min[axis].min(component);
@@ -633,7 +648,7 @@ fn append_f32_vec3(
         }
     }
     let view = data.finish_view(offset, 34962);
-    Ok((view, min.to_vec(), max.to_vec()))
+    Ok(GltfVec3Data { view, min, max })
 }
 
 // Keep each object's accessors, material, mesh and node assembly together so
@@ -643,28 +658,34 @@ fn export_gltf(
     scene: &Scene,
     output_dir: &Path,
     stem: &str,
-    binary_container: bool,
+    container: GltfContainer,
     state: &mut ExportState<'_>,
 ) -> Result<Vec<ProducedArtifact>> {
     let binary_size = gltf_binary_size(scene)?;
     state.charge(binary_size)?;
     let mut data = GltfData::with_binary_capacity(binary_size)?;
     for (object_index, object) in scene.objects.iter().enumerate() {
-        let mut attrs = serde_json::Map::new();
-        let (view, min, max) = append_f32_vec3(&mut data, &object.mesh.positions, true, state)?;
+        let mut attrs = Map::new();
+        let positions = append_f32_vec3(&mut data, &object.mesh.positions, state)?;
         let position_accessor = data.append_accessor(
-            view,
+            positions.view,
             5126,
             object.mesh.positions.len(),
             "VEC3",
-            Some(json!(min)),
-            Some(json!(max)),
+            Some(json!(positions.min)),
+            Some(json!(positions.max)),
         );
         attrs.insert("POSITION".into(), json!(position_accessor));
         if !object.mesh.normals.is_empty() {
-            let (view, _, _) = append_f32_vec3(&mut data, &object.mesh.normals, true, state)?;
-            let accessor =
-                data.append_accessor(view, 5126, object.mesh.normals.len(), "VEC3", None, None);
+            let normals = append_f32_vec3(&mut data, &object.mesh.normals, state)?;
+            let accessor = data.append_accessor(
+                normals.view,
+                5126,
+                object.mesh.normals.len(),
+                "VEC3",
+                None,
+                None,
+            );
             attrs.insert("NORMAL".into(), json!(accessor));
         }
         if !object.mesh.uvs.is_empty() {
@@ -741,14 +762,14 @@ fn export_gltf(
         "bufferViews": data.views,
         "accessors": data.accessors
     });
-    if !binary_container {
+    if container == GltfContainer::Json {
         document["buffers"][0]["uri"] = json!(buffer_name);
     }
     state.check()?;
     let mut json_bytes = serde_json::to_vec(&document)?;
     state.charge(json_bytes.len())?;
     let mut artifacts = Vec::new();
-    if binary_container {
+    if container == GltfContainer::Binary {
         while !json_bytes.len().is_multiple_of(4) {
             state.charge(1)?;
             json_bytes.push(b' ');
@@ -767,7 +788,7 @@ fn export_gltf(
         let total_length = u32::try_from(total_length)
             .map_err(|_| Error::InvalidRecipe("GLB exceeds 4 GiB".into()))?;
         let name = format!("{stem}.glb");
-        let mut file = fs::File::create(output_dir.join(&name))?;
+        let mut file = File::create(output_dir.join(&name))?;
         write_checked(&mut file, b"glTF", state)?;
         write_checked(&mut file, &2_u32.to_le_bytes(), state)?;
         write_checked(&mut file, &total_length.to_le_bytes(), state)?;
@@ -780,10 +801,10 @@ fn export_gltf(
         file.sync_all()?;
         artifacts.push(artifact(name, OutputFormat::Glb));
     } else {
-        let mut bin = fs::File::create(output_dir.join(&buffer_name))?;
+        let mut bin = File::create(output_dir.join(&buffer_name))?;
         write_checked(&mut bin, &data.binary, state)?;
         bin.sync_all()?;
-        let mut json_file = fs::File::create(output_dir.join(&json_name))?;
+        let mut json_file = File::create(output_dir.join(&json_name))?;
         write_checked(&mut json_file, &json_bytes, state)?;
         json_file.sync_all()?;
         artifacts.push(artifact(json_name, OutputFormat::Gltf));
@@ -792,7 +813,9 @@ fn export_gltf(
     Ok(artifacts)
 }
 
-fn write_checked(file: &mut fs::File, bytes: &[u8], state: &ExportState<'_>) -> Result<()> {
+fn write_checked(file: &mut File, bytes: &[u8], state: &ExportState<'_>) -> Result<()> {
+    use std::io::Write as _;
+
     for chunk in bytes.chunks(WRITE_CHUNK_BYTES) {
         state.check()?;
         file.write_all(chunk)?;
@@ -919,7 +942,7 @@ fn export_sdf(
 ) -> Result<Vec<ProducedArtifact>> {
     let mesh_dir = output_dir.join("meshes");
     fs::create_dir_all(&mesh_dir)?;
-    export_gltf(scene, &mesh_dir, "model", true, state)?;
+    export_gltf(scene, &mesh_dir, "model", GltfContainer::Binary, state)?;
     let mut artifacts = write_sdf_metadata_with_state(output_dir, stem, "meshes/model.glb", state)?;
     artifacts.push(artifact("meshes/model.glb", OutputFormat::Sdf));
     Ok(artifacts)
@@ -928,37 +951,34 @@ fn export_sdf(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gltf::Gltf;
     use simforge_core::Mesh;
-    use std::{
-        fs,
-        sync::{
-            Arc,
-            atomic::{AtomicBool, Ordering},
-        },
-        thread,
-        time::Duration,
-    };
+    use std::fs;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+    use std::time::Duration;
+    use tempfile::TempDir;
 
     fn sample_scene() -> Scene {
+        let mut mesh = Mesh::new(
+            vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            vec![[0, 1, 2]],
+        );
+        mesh.normals = vec![[0.0, 0.0, 1.0]; 3];
+        mesh.uvs = vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]];
+        let mut object = MeshObject::new("triangle & <part>", mesh);
+        object.material = Some(Material {
+            base_color: [0.2, 0.4, 0.6, 0.5],
+            metallic: 0.25,
+            roughness: 0.75,
+        });
         Scene {
-            objects: vec![MeshObject {
-                name: "triangle & <part>".into(),
-                mesh: Mesh {
-                    positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-                    triangles: vec![[0, 1, 2]],
-                    normals: vec![[0.0, 0.0, 1.0]; 3],
-                    uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
-                },
-                material: Some(Material {
-                    base_color: [0.2, 0.4, 0.6, 0.5],
-                    metallic: 0.25,
-                    roughness: 0.75,
-                }),
-            }],
+            objects: vec![object],
         }
     }
 
-    fn temp() -> tempfile::TempDir {
+    fn temp() -> TempDir {
         tempfile::tempdir().expect("temporary test directory can be created")
     }
 
@@ -1167,7 +1187,7 @@ mod tests {
             ),
             -1.0
         );
-        let parsed = gltf::Gltf::from_slice(&bytes).expect("exported GLB is valid glTF");
+        let parsed = Gltf::from_slice(&bytes).expect("exported GLB is valid glTF");
         assert_eq!(parsed.document.meshes().count(), 1);
         assert_eq!(parsed.document.materials().count(), 1);
     }
@@ -1186,7 +1206,7 @@ mod tests {
         assert_eq!(json_doc["bufferViews"][0]["byteOffset"], 0);
         assert_eq!(json_doc["bufferViews"][0]["byteLength"], 36);
         assert!(dir.path().join("part.bin").is_file());
-        let parsed = gltf::Gltf::from_slice(
+        let parsed = Gltf::from_slice(
             &fs::read(dir.path().join("part.gltf")).expect("exported glTF JSON can be read"),
         )
         .expect("exported glTF and buffer are valid");
@@ -1241,7 +1261,8 @@ mod tests {
                 "../outside.glb",
                 &ExportOptions::default(),
             )
-            .is_err()
+            .is_err(),
+            "SDF metadata must reject a mesh path that escapes the output directory"
         );
         assert!(
             write_sdf_metadata(
@@ -1250,7 +1271,8 @@ mod tests {
                 "meshes/missing.glb",
                 &ExportOptions::default(),
             )
-            .is_err()
+            .is_err(),
+            "SDF metadata must reject a missing mesh file"
         );
         #[cfg(unix)]
         {
@@ -1269,7 +1291,8 @@ mod tests {
                     "meshes/linked.glb",
                     &ExportOptions::default(),
                 )
-                .is_err()
+                .is_err(),
+                "SDF metadata must reject a symlink that resolves outside the output directory"
             );
         }
     }
@@ -1277,16 +1300,28 @@ mod tests {
     #[test]
     fn rejects_unsafe_stems_empty_meshes_and_f32_overflow() {
         let dir = temp();
-        assert!(export_scene(&sample_scene(), OutputFormat::Glb, dir.path(), "../escape").is_err());
+        assert!(
+            export_scene(&sample_scene(), OutputFormat::Glb, dir.path(), "../escape").is_err(),
+            "export must reject a stem that escapes the output directory"
+        );
         let mut empty = sample_scene();
         empty.objects[0].mesh.triangles.clear();
-        assert!(export_scene(&empty, OutputFormat::Obj, dir.path(), "empty").is_err());
+        assert!(
+            export_scene(&empty, OutputFormat::Obj, dir.path(), "empty").is_err(),
+            "export must reject objects with no triangles"
+        );
         let mut overflow = sample_scene();
         overflow.objects[0].mesh.positions[1][0] = f64::MAX;
-        assert!(export_scene(&overflow, OutputFormat::Glb, dir.path(), "overflow").is_err());
+        assert!(
+            export_scene(&overflow, OutputFormat::Glb, dir.path(), "overflow").is_err(),
+            "GLB export must reject positions outside the finite f32 range"
+        );
         let mut underflow = sample_scene();
         underflow.objects[0].mesh.positions[1][0] = 1e-100;
-        assert!(export_scene(&underflow, OutputFormat::Glb, dir.path(), "underflow").is_err());
+        assert!(
+            export_scene(&underflow, OutputFormat::Glb, dir.path(), "underflow").is_err(),
+            "GLB export must reject nonzero positions that underflow to f32 zero"
+        );
         assert!(
             export_scene(
                 &sample_scene(),
@@ -1294,7 +1329,8 @@ mod tests {
                 dir.path(),
                 "unsupported"
             )
-            .is_err()
+            .is_err(),
+            "native exporter must reject Blender-only formats"
         );
     }
 
@@ -1313,7 +1349,8 @@ mod tests {
                 "too_large",
                 &options
             )
-            .is_err()
+            .is_err(),
+            "GLB export must stop when its aggregate encoded-byte budget is too small"
         );
         assert_eq!(
             fs::read_dir(dir.path())
@@ -1344,9 +1381,13 @@ mod tests {
                 "bounded",
                 &options
             )
-            .is_err()
+            .is_err(),
+            "SDF export must stop when the aggregate bundle exceeds its byte budget"
         );
-        assert!(total_bytes(constrained.path()) <= limit);
+        assert!(
+            total_bytes(constrained.path()) <= limit,
+            "partial SDF output must stay within the configured aggregate byte budget"
+        );
     }
 
     #[test]
@@ -1358,16 +1399,19 @@ mod tests {
             max_bytes: 1024,
             cancellation: pre_cancelled,
         };
-        assert!(matches!(
-            export_scene_with_options(
-                &sample_scene(),
-                OutputFormat::Obj,
-                dir.path(),
-                "before",
-                &options
+        assert!(
+            matches!(
+                export_scene_with_options(
+                    &sample_scene(),
+                    OutputFormat::Obj,
+                    dir.path(),
+                    "before",
+                    &options
+                ),
+                Err(Error::Cancelled)
             ),
-            Err(Error::Cancelled)
-        ));
+            "an already-cancelled export must return before writing any files"
+        );
         assert_eq!(
             fs::read_dir(dir.path())
                 .expect("pre-cancelled output directory can be read")
@@ -1399,10 +1443,16 @@ mod tests {
             export_scene_with_options(&scene, OutputFormat::Obj, dir.path(), "during", &options);
         finished.store(true, Ordering::Release);
         watcher.join().expect("cancellation watcher thread joins");
-        assert!(matches!(result, Err(Error::Cancelled)));
+        assert!(
+            matches!(result, Err(Error::Cancelled)),
+            "cancellation observed during OBJ encoding must stop the export"
+        );
         let size = fs::metadata(dir.path().join("during.obj"))
             .expect("partially written OBJ metadata can be read")
             .len();
-        assert!((8192..options.max_bytes).contains(&size));
+        assert!(
+            (8192..options.max_bytes).contains(&size),
+            "cancellation must occur after the watcher sees output and before the byte limit; got {size}"
+        );
     }
 }

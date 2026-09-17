@@ -3,103 +3,204 @@
 //! This extension deliberately accepts Blender datablock references and typed values only. It
 //! never evaluates recipe-provided Python or command text.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs::File,
-    io::Read,
-    path::{Path, PathBuf},
-};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::path::{Path, PathBuf};
 
+use blr::blr_sys::PyObjectBase;
 use blr::blr_sys::bpy::types::{NodeGroupInput, NodeGroupOutput};
+use blr::prelude::DecimateModifierMethods;
+use blr::pyo3::types::PyAnyMethods;
+use blr::pyo3::{Bound, IntoPyObject, Py, PyAny, PyResult, Python};
 use blr::types::nodes::{NodeExt, NodeTreeExt, NodeTreeInterfaceExt, NodeTreeNewExt};
-use blr::{
-    BlendProject, BlenderSession,
-    blr_sys::PyObjectBase,
-    prelude::DecimateModifierMethods,
-    pyo3::{IntoPyObject, types::PyAnyMethods},
-    types::{
-        GeometryNodeTree, Modifier_type, ModifierExt, NodeTree, NodesModifierExt, Object, ObjectExt,
-    },
+use blr::types::{
+    GeometryNodeTree, Modifier_type, ModifierExt, NodeTree, NodesModifierExt, Object, ObjectExt,
 };
+use blr::{BlendProject, BlenderSession};
 use serde::{Deserialize, Serialize};
 use simforge_core::{AssetRecipe, Error, Result, Seed};
 
+/// Recipe extension key for the Blender operations schema, currently version 1.
 pub const OPERATIONS_EXTENSION: &str = "blender:operations";
 const MAX_RESOURCE_BYTES: u64 = 1024 * 1024 * 1024;
 
-/// Blender resource file and the complete caller-declared external dependency set.
+/// A Blender resource file and its caller-declared external dependencies.
+///
+/// Paths are absolute or relative to the process working directory. `blake3` identifies the
+/// resource file at `path`; it is 64 hexadecimal digits, compared without regard to hex case.
+/// `dependencies` lists the resource's external files so generation can include them in the
+/// declared input closure. The resource file is limited to 1 GiB; dependencies are bounded by
+/// the engine's input limit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct BlendResource {
+    /// Path to the Blender resource file.
     pub path: PathBuf,
+    /// BLAKE3 digest of the resource file, encoded as 64 hexadecimal digits.
     pub blake3: String,
+    /// External files required by this resource. Defaults to an empty list.
     #[serde(default)]
     pub dependencies: Vec<PathBuf>,
 }
 
+impl BlendResource {
+    /// Creates a resource with no caller-declared external dependencies.
+    ///
+    /// This constructor does not validate the path or digest. Use [`validate`] to validate the
+    /// resource as part of a recipe.
+    #[must_use]
+    pub fn new(path: impl Into<PathBuf>, blake3: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            blake3: blake3.into(),
+            dependencies: Vec::new(),
+        }
+    }
+}
+
+/// Versioned `blender:operations` extension data.
+///
+/// Schema version 1 accepts only the fields shown here; unknown fields are rejected. Both maps
+/// default to empty when omitted. Resource and dependency paths use the process working
+/// directory for relative paths.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct BlenderOperations {
+    /// Extension schema version. The only supported value is `1`.
     pub schema_version: u32,
+    /// Named Blender files referenced by operations. Defaults to an empty map.
     #[serde(default)]
     pub resources: BTreeMap<String, BlendResource>,
+    /// Operations keyed by recipe object name. Defaults to an empty map.
     #[serde(default)]
     pub objects: BTreeMap<String, ObjectOperations>,
 }
 
+impl BlenderOperations {
+    /// Creates operations using schema version 1.
+    ///
+    /// This constructor does not validate the operations. Use [`validate`] to validate them as
+    /// part of a recipe.
+    #[must_use]
+    pub fn new(
+        resources: BTreeMap<String, BlendResource>,
+        objects: BTreeMap<String, ObjectOperations>,
+    ) -> Self {
+        Self {
+            schema_version: 1,
+            resources,
+            objects,
+        }
+    }
+}
+
+/// Ordered Blender changes for one recipe object.
+///
+/// Modifier entries are applied in vector order. An optional material source is applied after
+/// those modifiers and overrides the evaluated faces' material. Its `Default` and functional
+/// record update construction are intentional for configuring partial object operations.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObjectOperations {
+    /// Modifiers to append and apply in order. Defaults to an empty list.
     #[serde(default)]
     pub modifiers: Vec<ModifierSpec>,
+    /// Optional material source applied after all listed modifiers.
     #[serde(default)]
     pub material: Option<MaterialSource>,
 }
 
+/// A supported Blender modifier operation.
+///
+/// The serialized `kind` is the snake-case variant name. Geometry node inputs use interface
+/// socket identifiers where possible; a display name is accepted only when it is unique. A
+/// geometry node group must expose a Geometry input as its first input socket.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
 pub enum ModifierSpec {
+    /// Add a geometry-nodes modifier using a group from a resource file.
     GeometryNodes {
+        /// Key in [`BlenderOperations::resources`].
         resource: String,
+        /// Geometry node group name in the resource file.
         group: String,
+        /// Typed values keyed by node-group input identifier or unique display name.
         #[serde(default)]
         inputs: BTreeMap<String, NodeInput>,
     },
+    /// Add Blender's triangulate modifier.
     Triangulate,
+    /// Add a collapse decimation modifier.
     DecimateCollapse {
+        /// Collapse ratio in the inclusive range `0.0..=1.0`.
         ratio: f64,
     },
+    /// Add an unsubdivide decimation modifier.
     DecimateUnsubdivide {
+        /// Positive number of unsubdivision iterations.
         iterations: u32,
     },
+    /// Add a planar decimation modifier.
     DecimatePlanar {
+        /// Planar dissolve angle in radians, in the inclusive range `0.0..=pi`.
         angle_limit: f64,
     },
 }
 
+/// A typed value for a Blender node-group input socket.
+///
+/// The value kind must match the Blender socket type. Integers accept integer sockets, floats
+/// accept float sockets, vectors accept vector sockets, and colors, materials, objects, and
+/// booleans require their matching socket types. A material names a recipe material; an object
+/// names a recipe object. Seed values accept integer or float sockets and derive a repeatable
+/// value from the request seed and `stream`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
 pub enum NodeInput {
+    /// Boolean value for a boolean socket.
     Boolean { value: bool },
+    /// Signed integer value for an integer socket.
     Integer { value: i64 },
+    /// Finite floating-point value for a float socket.
     Float { value: f64 },
+    /// Three finite components for a vector socket.
     Vector { value: [f64; 3] },
+    /// Four finite components for a color socket.
     Color { value: [f64; 4] },
+    /// Name of a material in the recipe for a material socket.
     Material { value: String },
+    /// Name of an object in the recipe for an object socket.
     Object { value: String },
+    /// Nonempty deterministic seed stream name for an integer or float socket.
     Seed { stream: String },
 }
 
+/// Source for the final material assigned to a recipe object.
+///
+/// A shader group must expose exactly one shader output. Shader-group inputs cannot use material
+/// values; other input values follow [`NodeInput`] socket compatibility rules.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
 pub enum MaterialSource {
+    /// Use a material datablock from a Blender resource file.
     Library {
+        /// Key in [`BlenderOperations::resources`].
         resource: String,
+        /// Material datablock name in the resource file.
         material: String,
     },
+    /// Create a material from a shader node group in a Blender resource file.
     ShaderGroup {
+        /// Key in [`BlenderOperations::resources`].
         resource: String,
+        /// Shader node group name in the resource file.
         group: String,
+        /// Typed values for shader-group inputs, keyed by identifier or unique display name.
         #[serde(default)]
         inputs: BTreeMap<String, NodeInput>,
     },
@@ -337,10 +438,10 @@ pub fn apply(
 }
 
 fn preflight_inputs(
-    interface: &blr::pyo3::Bound<'_, blr::pyo3::PyAny>,
+    interface: &Bound<'_, PyAny>,
     inputs: &BTreeMap<String, NodeInput>,
     allow_material_inputs: bool,
-) -> blr::pyo3::PyResult<()> {
+) -> PyResult<()> {
     for (key, value) in inputs {
         if matches!(value, NodeInput::Material { .. }) && !allow_material_inputs {
             return Err(blr::pyo3::exceptions::PyTypeError::new_err(
@@ -359,9 +460,9 @@ fn preflight_inputs(
 }
 
 fn capture_core_materials(
-    bpy: &blr::pyo3::Bound<'_, blr::pyo3::PyAny>,
+    bpy: &Bound<'_, PyAny>,
     recipe: &AssetRecipe,
-) -> blr::pyo3::PyResult<BTreeMap<String, blr::pyo3::Py<blr::pyo3::PyAny>>> {
+) -> PyResult<BTreeMap<String, Py<PyAny>>> {
     let objects = bpy.getattr("data")?.getattr("objects")?;
     let mut captured = BTreeMap::new();
     for (material_id, definition) in &recipe.materials {
@@ -407,9 +508,7 @@ fn capture_core_materials(
     Ok(captured)
 }
 
-fn validate_geometry_interface(
-    interface: &blr::pyo3::Bound<'_, blr::pyo3::PyAny>,
-) -> blr::pyo3::PyResult<()> {
+fn validate_geometry_interface(interface: &Bound<'_, PyAny>) -> PyResult<()> {
     for item in interface.getattr("items_tree")?.try_iter()? {
         let item = item?;
         if item.getattr("item_type")?.extract::<String>()? != "SOCKET"
@@ -567,6 +666,8 @@ fn require_resource(operations: &BlenderOperations, name: &str) -> Result<()> {
 }
 
 fn verify_resource_digest(resource: &BlendResource) -> Result<()> {
+    use std::io::Read;
+
     let path = resolve(&resource.path);
     let metadata = std::fs::metadata(&path)?;
     if !metadata.is_file() {
@@ -629,7 +730,7 @@ fn nonempty(value: &str, label: &str) -> Result<()> {
     }
 }
 
-type PyHandle = blr::pyo3::Py<blr::pyo3::PyAny>;
+type PyHandle = Py<PyAny>;
 type GroupHandles = BTreeMap<(String, String), PyHandle>;
 type MaterialHandles = BTreeMap<MaterialResourceKey, PyHandle>;
 type CoreMaterialHandles = BTreeMap<String, PyHandle>;
@@ -643,7 +744,7 @@ struct ResourceApplyContext<'a> {
 
 fn apply_modifier(
     access: blr::runtime::SessionAccess<'_, '_>,
-    py: blr::pyo3::Python<'_>,
+    py: Python<'_>,
     object_name: &str,
     spec: &ModifierSpec,
     context: &ResourceApplyContext<'_>,
@@ -741,9 +842,9 @@ fn apply_modifier(
 }
 
 fn resolve_interface_socket<'py>(
-    interface: &blr::pyo3::Bound<'py, blr::pyo3::PyAny>,
+    interface: &Bound<'py, PyAny>,
     key: &str,
-) -> blr::pyo3::PyResult<blr::pyo3::Bound<'py, blr::pyo3::PyAny>> {
+) -> PyResult<Bound<'py, PyAny>> {
     let items = interface.getattr("items_tree")?;
     let mut by_id = None;
     let mut name_hit = None;
@@ -780,9 +881,9 @@ fn resolve_interface_socket<'py>(
 }
 
 fn identifier_collides_with_display_name(
-    interface: &blr::pyo3::Bound<'_, blr::pyo3::PyAny>,
+    interface: &Bound<'_, PyAny>,
     identifier: &str,
-) -> blr::pyo3::PyResult<bool> {
+) -> PyResult<bool> {
     for item in interface.getattr("items_tree")?.try_iter()? {
         let item = item?;
         if item.getattr("item_type")?.extract::<String>()? == "SOCKET"
@@ -797,9 +898,9 @@ fn identifier_collides_with_display_name(
 }
 
 fn resolve_instance_socket<'py>(
-    sockets: &blr::pyo3::Bound<'py, blr::pyo3::PyAny>,
+    sockets: &Bound<'py, PyAny>,
     identifier: &str,
-) -> blr::pyo3::PyResult<blr::pyo3::Bound<'py, blr::pyo3::PyAny>> {
+) -> PyResult<Bound<'py, PyAny>> {
     let mut found = None;
     for socket in sockets.try_iter()? {
         let socket = socket?;
@@ -820,12 +921,12 @@ fn resolve_instance_socket<'py>(
 }
 
 fn input_value<'py>(
-    py: blr::pyo3::Python<'py>,
+    py: Python<'py>,
     input: &NodeInput,
     socket_type: &str,
-    core_materials: &BTreeMap<String, blr::pyo3::Py<blr::pyo3::PyAny>>,
+    core_materials: &BTreeMap<String, Py<PyAny>>,
     seed: Seed,
-) -> blr::pyo3::PyResult<blr::pyo3::Bound<'py, blr::pyo3::PyAny>> {
+) -> PyResult<Bound<'py, PyAny>> {
     use NodeInput as I;
     let compatible = input_compatible(input, socket_type);
     if !compatible {
@@ -886,12 +987,12 @@ fn input_compatible(input: &NodeInput, socket_type: &str) -> bool {
 
 fn apply_material(
     access: blr::runtime::SessionAccess<'_, '_>,
-    py: blr::pyo3::Python<'_>,
+    py: Python<'_>,
     object_name: &str,
-    object: &blr::pyo3::Bound<'_, blr::pyo3::PyAny>,
+    object: &Bound<'_, PyAny>,
     source: &MaterialSource,
     context: &ResourceApplyContext<'_>,
-) -> blr::pyo3::PyResult<()> {
+) -> PyResult<()> {
     let bpy = py.import("bpy")?;
     let material = match source {
         MaterialSource::Library { resource, material } => context
@@ -967,7 +1068,7 @@ fn apply_material(
 fn append_material_override_modifier(
     access: blr::runtime::SessionAccess<'_, '_>,
     object_name: &str,
-    material: &blr::pyo3::Bound<'_, blr::pyo3::PyAny>,
+    material: &Bound<'_, PyAny>,
 ) -> std::result::Result<(), blr::error::BlError> {
     let object = Object::from_name(access, object_name)?;
     let tree = GeometryNodeTree::new(access, &format!("SimForgeSurface_{object_name}"))?;
@@ -986,9 +1087,7 @@ fn append_material_override_modifier(
     Ok(())
 }
 
-fn resolve_surface_output(
-    tree: &blr::pyo3::Bound<'_, blr::pyo3::PyAny>,
-) -> blr::pyo3::PyResult<String> {
+fn resolve_surface_output(tree: &Bound<'_, PyAny>) -> PyResult<String> {
     let mut output = None;
     let mut output_ambiguous = false;
     for item in tree

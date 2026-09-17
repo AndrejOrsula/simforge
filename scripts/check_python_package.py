@@ -29,6 +29,13 @@ _SDIST_NATIVE_CRATES = (
     "simforge_native",
     "simforge_engine",
 )
+_SDIST_NATIVE_MODULE_FILES = {
+    "crates/simforge_engine/src/engine.rs",
+    "crates/simforge_engine/src/verify.rs",
+    "crates/simforge_native/src/graph_eval.rs",
+    "crates/simforge_native/src/native_generator.rs",
+    "crates/simforge_native/src/quality.rs",
+}
 _SDIST_NATIVE_CRATE_ROOTS = {f"crates/{crate}" for crate in _SDIST_NATIVE_CRATES}
 _SDIST_ROOT_FILES = {
     "Cargo.toml",
@@ -236,12 +243,18 @@ def check_sdist(path: str) -> None:
         fail(
             f"sdist is missing expected native crate files: {', '.join(missing_crate_files)}"
         )
+    missing_module_files = sorted(_SDIST_NATIVE_MODULE_FILES - files.keys())
+    if missing_module_files:
+        fail(
+            "sdist is missing expected native module files: "
+            + ", ".join(missing_module_files)
+        )
     print(
         "sdist: passed; root workspace, standalone lock, Python types, licenses, "
         f"and expected native crates present (crates/{', crates/'.join(_SDIST_NATIVE_CRATES)}); no caches"
     )
     print(
-        "sdist scope: checks the declared native crate manifests and src/lib.rs files; does not resolve Cargo dependencies or inspect Rust module/include! references"
+        "sdist scope: checks the declared native crate manifests and src/lib.rs files, plus engine.rs/verify.rs and native graph_eval.rs/native_generator.rs/quality.rs; does not resolve Cargo dependencies or inspect other Rust module/include! references; agent modules are excluded"
     )
 
 

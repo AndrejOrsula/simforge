@@ -1,12 +1,12 @@
-use simforge::{
-    agent::{
-        EpisodeStatus, Evaluation, GraphAction, GraphEnvironment, GraphEvaluator,
-        PROPOSAL_SCHEMA_VERSION, Proposal, ProposalPolicy,
-    },
-    core::{AssetRecipe, Bounds, Error, GenerationLimits, GeometryStats, Seed},
-    graph::{Graph, GraphEdit, GraphLimits, Operation},
-    native,
+use simforge::agent::{
+    EpisodeStatus, Evaluation, GraphAction, GraphEnvironment, GraphEvaluator, Proposal,
+    ProposalPolicy, StepOutcome,
 };
+use simforge::core::{
+    AssetRecipe, Bounds, Error, GenerationLimits, GeometrySource, GeometryStats, Seed,
+};
+use simforge::graph::{Graph, GraphEdit, GraphLimits, Operation};
+use simforge::native;
 
 const TARGET_TRIANGLES: usize = 32;
 const TARGET_EXTENTS: [f64; 3] = [2.0, 2.0, 0.0];
@@ -69,27 +69,22 @@ impl GraphEvaluator for NativeEvaluator {
     ) -> Result<Evaluation<GeometryStats>, Self::Error> {
         let observation = self.inspect(graph, seed)?;
         let reward = Self::reward(&observation);
-        Ok(Evaluation {
-            terminated: observation.triangles >= TARGET_TRIANGLES,
-            observation,
-            reward,
-        })
+        let terminated = observation.triangles >= TARGET_TRIANGLES;
+        Ok(Evaluation::new(observation, reward, terminated))
     }
 }
 
 fn grid_action(subdivisions: u32) -> GraphAction {
-    GraphAction {
-        edits: vec![GraphEdit::Replace {
-            id: "cube".into(),
-            operation: Operation::Grid {
-                size: [2.0, 2.0],
-                subdivisions: [subdivisions, subdivisions],
-            },
-        }],
-    }
+    GraphAction::new(vec![GraphEdit::Replace {
+        id: "cube".into(),
+        operation: Operation::Grid {
+            size: [2.0, 2.0],
+            subdivisions: [subdivisions, subdivisions],
+        },
+    }])
 }
 
-fn print_outcome(label: &str, outcome: &simforge::agent::StepOutcome<GeometryStats>) {
+fn print_outcome(label: &str, outcome: &StepOutcome<GeometryStats>) {
     println!(
         "{label}: status={:?}, step={}, observation={:?}, reward={:.3}",
         outcome.status, outcome.step, outcome.observation, outcome.reward
@@ -97,15 +92,11 @@ fn print_outcome(label: &str, outcome: &simforge::agent::StepOutcome<GeometrySta
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let proposed = Proposal {
-        schema_version: PROPOSAL_SCHEMA_VERSION,
-        recipe: AssetRecipe::cube("learned-grid", [2.0; 3]),
-        provenance: None,
-    };
+    let proposed = Proposal::new(AssetRecipe::cube("learned-grid", [2.0; 3]));
     let proposal_bytes = serde_json::to_vec(&proposed)?;
     let validated = Proposal::parse_json(&proposal_bytes, &ProposalPolicy::default())?;
     let graph = match &validated.recipe.objects[0].geometry {
-        simforge::core::GeometrySource::Graph { graph } => graph.clone(),
+        GeometrySource::Graph { graph } => graph.clone(),
         _ => return Err("validated proposal did not contain a portable graph".into()),
     };
 
@@ -113,7 +104,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let evaluator = NativeEvaluator {
         limits: generation_limits,
     };
-    let mut episode = GraphEnvironment::new(
+    let mut episode = GraphEnvironment::try_new(
         graph.clone(),
         Seed(17),
         3,
@@ -124,28 +115,66 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let first = episode.step(&grid_action(2))?;
     print_outcome("coarse grid", &first);
-    assert!(first.observation.vertices > 0 && first.observation.triangles > 0);
-    assert!((0.0..=1.0).contains(&first.reward));
+    assert!(
+        first.observation.vertices > 0 && first.observation.triangles > 0,
+        "coarse grid evaluation should produce vertices and triangles"
+    );
+    assert!(
+        (0.0..=1.0).contains(&first.reward),
+        "coarse grid reward should stay within its declared range"
+    );
 
     let second = episode.step(&grid_action(4))?;
     print_outcome("target grid", &second);
-    assert_eq!(second.observation.triangles, TARGET_TRIANGLES);
-    assert_eq!(second.status, EpisodeStatus::Terminated);
-    assert!((0.0..=1.0).contains(&second.reward));
+    assert_eq!(
+        second.observation.triangles, TARGET_TRIANGLES,
+        "target grid should reach the requested triangle count"
+    );
+    assert_eq!(
+        second.status,
+        EpisodeStatus::Terminated,
+        "episode should terminate when target triangle count is reached"
+    );
+    assert!(
+        (0.0..=1.0).contains(&second.reward),
+        "target grid reward should stay within its declared range"
+    );
 
     let reset = episode.reset()?;
-    assert_eq!(reset.step, 0);
-    assert_eq!(episode.graph(), &graph);
+    assert_eq!(
+        reset.step, 0,
+        "reset should return the episode to step zero"
+    );
+    assert_eq!(
+        episode.graph(),
+        &graph,
+        "reset should restore the initial graph"
+    );
     let replay_first = episode.step(&grid_action(2))?;
     let replay_second = episode.step(&grid_action(4))?;
-    assert_eq!(replay_first.observation, first.observation);
-    assert_eq!(replay_first.reward, first.reward);
-    assert_eq!(replay_second.observation, second.observation);
-    assert_eq!(replay_second.reward, second.reward);
-    assert_eq!(replay_second.status, second.status);
+    assert_eq!(
+        replay_first.observation, first.observation,
+        "reset replay changed first observation"
+    );
+    assert_eq!(
+        replay_first.reward, first.reward,
+        "reset replay changed first reward"
+    );
+    assert_eq!(
+        replay_second.observation, second.observation,
+        "reset replay changed second observation"
+    );
+    assert_eq!(
+        replay_second.reward, second.reward,
+        "reset replay changed second reward"
+    );
+    assert_eq!(
+        replay_second.status, second.status,
+        "reset replay changed terminal status"
+    );
     println!("reset replay: identical observations and rewards");
 
-    let mut bounded_episode = GraphEnvironment::new(
+    let mut bounded_episode = GraphEnvironment::try_new(
         graph,
         Seed(17),
         1,
@@ -157,6 +186,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let truncated = bounded_episode.step(&grid_action(2))?;
     print_outcome("one-step budget", &truncated);
-    assert_eq!(truncated.status, EpisodeStatus::Truncated);
+    assert_eq!(
+        truncated.status,
+        EpisodeStatus::Truncated,
+        "one-step budget should truncate before reaching the target"
+    );
     Ok(())
 }

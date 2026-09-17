@@ -22,7 +22,7 @@ fn obj_closure_includes_source_and_material_library() {
     let mut recipe = AssetRecipe::cube("dependency-obj", [1.0; 3]);
     recipe.generator = "blender".into();
     recipe.objects[0].geometry = GeometrySource::Import { path: obj.clone() };
-    let generator = BlenderGenerator::new().expect("initialize Blender runtime");
+    let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     let files = generator
         .input_files(&recipe)
         .expect("discover input closure");

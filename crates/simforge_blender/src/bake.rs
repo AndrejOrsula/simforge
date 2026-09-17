@@ -1,31 +1,36 @@
 //! Bounded Cycles CPU texture baking for the `blender:bake` recipe extension.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs,
-    path::PathBuf,
-};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::PathBuf;
 
-use blr::{
-    BlenderSession,
-    pyo3::{
-        self,
-        prelude::*,
-        types::{PyDict, PyList},
-    },
-};
+use blr::BlenderSession;
+use blr::pyo3;
+use blr::pyo3::prelude::*;
+use blr::pyo3::types::{PyDict, PyList};
 use serde::Deserialize;
 use simforge_core::{AssetRecipe, Error, GenerationRequest, ProducedArtifact, Result};
 
+/// Recipe extension key for the schema-1 Cycles CPU texture-bake request.
+///
+/// Its value is an object with `schema_version`, `resolution`, `samples`,
+/// `margin`, and `maps` fields, as described by [`BakeSpec`].
 pub const BAKE_EXTENSION: &str = "blender:bake";
 const MAX_RESOLUTION: u32 = 4096;
 const MAX_SAMPLES: u32 = 4096;
 
+/// A material channel that can be baked to a PNG texture.
+///
+/// The serialized values are `BaseColor`, `Roughness`, and `Normal`.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub enum BakeMap {
+    /// Base color, baked from the diffuse color pass and saved as sRGB.
     BaseColor,
+    /// Roughness, saved as Non-Color data.
     Roughness,
+    /// Tangent-space normal, saved as Non-Color data.
     Normal,
 }
 
@@ -39,19 +44,64 @@ impl BakeMap {
     }
 }
 
+/// Schema-1 request for the `blender:bake` recipe extension.
+///
+/// The extension value must be an object containing exactly these fields.
+/// Resolution is square and ranges from 16 through 4096 pixels per side;
+/// samples range from 1 through 4096. `margin` is the bake margin in pixels
+/// and must be less than half the resolution. `maps` must be nonempty and
+/// contain no duplicate channels. Each requested channel is baked for every
+/// recipe object, preserving the listed order. Unknown fields and schema
+/// versions other than 1 are rejected.
+#[non_exhaustive]
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BakeSpec {
+    /// Extension schema version; currently must be `1`.
     pub schema_version: u32,
+    /// Width and height of each square output texture, in pixels (16–4096).
     pub resolution: u32,
+    /// Cycles CPU bake samples (1–4096).
     pub samples: u32,
+    /// Bake margin in pixels; must be strictly less than half `resolution`.
     pub margin: u32,
+    /// Nonempty, duplicate-free ordered list of channels to bake for each object.
     pub maps: Vec<BakeMap>,
 }
 
+impl BakeSpec {
+    /// Create a schema-1 bake request without validating its values.
+    ///
+    /// Use [`parse_bake`] to validate a request stored in a recipe extension.
+    #[must_use]
+    pub fn new(resolution: u32, samples: u32, margin: u32, maps: Vec<BakeMap>) -> Self {
+        Self {
+            schema_version: 1,
+            resolution,
+            samples,
+            margin,
+            maps,
+        }
+    }
+}
+
+/// Image artifacts and manifest metadata produced by a bake request.
+///
+/// Textures are written beneath `textures/` as
+/// `object_<zero-padded object index>_<map slug>.png`, in recipe-object and
+/// requested-map order. Metadata records `blender_bake_engine=cycles_cpu`,
+/// schema version `1`, the decimal resolution, samples and pixel margin, and
+/// the comma-separated map slugs under the `blender_bake_*` keys.
+#[non_exhaustive]
 #[derive(Clone, Debug, Default)]
 pub struct BakeOutput {
+    /// Produced texture artifacts; each output object/channel pair contributes
+    /// one PNG artifact.
     pub artifacts: Vec<ProducedArtifact>,
+    /// String-valued `blender_bake_engine`, `blender_bake_schema_version`,
+    /// `blender_bake_resolution`, `blender_bake_samples`,
+    /// `blender_bake_margin`, and `blender_bake_maps` entries. Map slugs are
+    /// `base_color`, `roughness`, or `normal`.
     pub metadata: BTreeMap<String, String>,
 }
 
@@ -401,7 +451,11 @@ fn realize_and_preflight(
                 py,
                 &[(
                     "target",
-                    "MESH".into_pyobject(py).unwrap().into_any().unbind(),
+                    "MESH"
+                        .into_pyobject(py)
+                        .expect("string conversion to Python is infallible")
+                        .into_any()
+                        .unbind(),
                 )],
             )?),
         )?;
@@ -446,7 +500,11 @@ fn realize_and_preflight(
                 py,
                 &[(
                     "mode",
-                    "EDIT".into_pyobject(py).unwrap().into_any().unbind(),
+                    "EDIT"
+                        .into_pyobject(py)
+                        .expect("string conversion to Python is infallible")
+                        .into_any()
+                        .unbind(),
                 )],
             )?),
         )?;
@@ -457,7 +515,11 @@ fn realize_and_preflight(
                 py,
                 &[(
                     "action",
-                    "SELECT".into_pyobject(py).unwrap().into_any().unbind(),
+                    "SELECT"
+                        .into_pyobject(py)
+                        .expect("string conversion to Python is infallible")
+                        .into_any()
+                        .unbind(),
                 )],
             )?),
         )?;
@@ -474,7 +536,7 @@ fn realize_and_preflight(
                     "name",
                     "SimForgeBakeUV"
                         .into_pyobject(py)
-                        .unwrap()
+                        .expect("string conversion to Python is infallible")
                         .into_any()
                         .unbind(),
                 )],
@@ -487,7 +549,7 @@ fn realize_and_preflight(
                     "angle_limit",
                     std::f64::consts::FRAC_PI_4
                         .into_pyobject(py)
-                        .unwrap()
+                        .expect("f64 conversion to Python is infallible")
                         .into_any()
                         .unbind(),
                 ),
@@ -495,7 +557,7 @@ fn realize_and_preflight(
                     "island_margin",
                     (f64::from(spec.margin.max(1)) / f64::from(spec.resolution))
                         .into_pyobject(py)
-                        .unwrap()
+                        .expect("f64 conversion to Python is infallible")
                         .into_any()
                         .unbind(),
                 ),
@@ -503,18 +565,22 @@ fn realize_and_preflight(
                     "rotate_method",
                     "AXIS_ALIGNED"
                         .into_pyobject(py)
-                        .unwrap()
+                        .expect("string conversion to Python is infallible")
                         .into_any()
                         .unbind(),
                 ),
                 (
                     "margin_method",
-                    "ADD".into_pyobject(py).unwrap().into_any().unbind(),
+                    "ADD"
+                        .into_pyobject(py)
+                        .expect("string conversion to Python is infallible")
+                        .into_any()
+                        .unbind(),
                 ),
                 (
                     "scale_to_bounds",
                     true.into_pyobject(py)
-                        .unwrap()
+                        .expect("bool conversion to Python is infallible")
                         .to_owned()
                         .into_any()
                         .unbind(),
@@ -531,7 +597,11 @@ fn realize_and_preflight(
                 py,
                 &[(
                     "mode",
-                    "OBJECT".into_pyobject(py).unwrap().into_any().unbind(),
+                    "OBJECT"
+                        .into_pyobject(py)
+                        .expect("string conversion to Python is infallible")
+                        .into_any()
+                        .unbind(),
                 )],
             )?),
         )?;
@@ -574,8 +644,8 @@ fn realize_and_preflight(
 ///
 /// # Panics
 ///
-/// Panics if `PyO3` cannot convert one of the fixed internal bake settings into a
-/// Python object.
+/// Panics only if a fixed primitive conversion unexpectedly fails despite `PyO3`'s
+/// `Infallible` conversion contract.
 // This is one ordered Blender operator transaction; splitting it risks changing
 // scene state, bake order, or material restoration behavior.
 #[allow(clippy::too_many_lines)]
@@ -693,7 +763,7 @@ pub fn apply(
                             "alpha",
                             false
                                 .into_pyobject(py)
-                                .unwrap()
+                                .expect("bool conversion to Python is infallible")
                                 .to_owned()
                                 .into_any()
                                 .unbind(),
@@ -701,7 +771,7 @@ pub fn apply(
                         (
                             "float_buffer",
                             true.into_pyobject(py)
-                                .unwrap()
+                                .expect("bool conversion to Python is infallible")
                                 .to_owned()
                                 .into_any()
                                 .unbind(),
@@ -710,7 +780,7 @@ pub fn apply(
                             "is_data",
                             is_data
                                 .into_pyobject(py)
-                                .unwrap()
+                                .expect("bool conversion to Python is infallible")
                                 .to_owned()
                                 .into_any()
                                 .unbind(),
@@ -749,19 +819,17 @@ pub fn apply(
                         bake_settings.setattr("use_pass_color", true)?;
                         bake_settings.setattr("use_pass_direct", false)?;
                         bake_settings.setattr("use_pass_indirect", false)?;
-                        let metallic_defaults = plans
-                            .iter()
-                            .map(|plan| {
-                                let socket = plan
-                                    .principled
-                                    .bind(py)
-                                    .getattr("inputs")?
-                                    .get_item("Metallic")?;
-                                let value = socket.getattr("default_value")?.extract::<f64>()?;
-                                socket.setattr("default_value", 0.0)?;
-                                Ok((socket.unbind(), value))
-                            })
-                            .collect::<PyResult<Vec<_>>>()?;
+                        let mut metallic_defaults = Vec::with_capacity(plans.len());
+                        for plan in plans {
+                            let socket = plan
+                                .principled
+                                .bind(py)
+                                .getattr("inputs")?
+                                .get_item("Metallic")?;
+                            let value = socket.getattr("default_value")?.extract::<f64>()?;
+                            socket.setattr("default_value", 0.0)?;
+                            metallic_defaults.push((socket.unbind(), value));
+                        }
                         let bake_result = bpy.getattr("ops")?.getattr("object")?.call_method(
                             "bake",
                             (),
@@ -770,7 +838,11 @@ pub fn apply(
                                 &[
                                     (
                                         "type",
-                                        "DIFFUSE".into_pyobject(py).unwrap().into_any().unbind(),
+                                        "DIFFUSE"
+                                            .into_pyobject(py)
+                                            .expect("string conversion to Python is infallible")
+                                            .into_any()
+                                            .unbind(),
                                     ),
                                     (
                                         "pass_filter",
@@ -796,7 +868,11 @@ pub fn apply(
                                 py,
                                 &[(
                                     "type",
-                                    "ROUGHNESS".into_pyobject(py).unwrap().into_any().unbind(),
+                                    "ROUGHNESS"
+                                        .into_pyobject(py)
+                                        .expect("string conversion to Python is infallible")
+                                        .into_any()
+                                        .unbind(),
                                 )],
                             )?),
                         )?;
@@ -811,7 +887,11 @@ pub fn apply(
                                 py,
                                 &[(
                                     "type",
-                                    "NORMAL".into_pyobject(py).unwrap().into_any().unbind(),
+                                    "NORMAL"
+                                        .into_pyobject(py)
+                                        .expect("string conversion to Python is infallible")
+                                        .into_any()
+                                        .unbind(),
                                 )],
                             )?),
                         )?;
@@ -886,10 +966,10 @@ pub fn apply(
         if total_bytes > request.limits.max_artifact_bytes {
             return Err(invalid("bake image files exceed artifact byte limit"));
         }
-        artifacts.push(ProducedArtifact {
-            path: PathBuf::from(relative),
-            format: request.formats[0],
-        });
+        artifacts.push(ProducedArtifact::new(
+            PathBuf::from(relative),
+            request.formats[0],
+        ));
     }
     let mut metadata = BTreeMap::new();
     metadata.insert("blender_bake_engine".into(), "cycles_cpu".into());

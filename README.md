@@ -35,11 +35,39 @@ Repeated `--format` options require exact format coverage. Without them, verific
 cargo run --locked -p simforge -- analyze crates/simforge/examples/cube.json --seed 7
 ```
 
+`quality` returns the same analysis identity and geometry metrics plus topology and surface diagnostics for each object. `mesh-quality` accepts a raw mesh JSON document, so it can diagnose structurally valid meshes that native recipe generation would reject for degenerate geometry:
+
+```sh
+cargo run --locked -p simforge -- quality crates/simforge/examples/primitives.json --seed 7
+cargo run --locked -p simforge -- mesh-quality mesh.json
+```
+
+Quality topology follows vertex indices; coincident positions are not welded. Boundary, nonmanifold, winding and degenerate-face counts are diagnostics. Signed volume is algebraic and is present only for a nonempty closed, consistently oriented edge-manifold mesh without degenerate triangles. Surface area and volume are `null` when the result cannot be represented as a finite `f64`.
+
+## Primitive and batch workflows
+
+Graph v1 includes `Cylinder` and `Cone` operations. Both take positive finite `radius` and `depth` plus `segments >= 3`; they are closed and centered on the right-handed Z-up axis. A cone has a bottom rim with the requested radius and an apex at the top. Graph validation accepts finite positive `f64` dimensions, but extremely small or large values can still cause a backend error when intermediate geometry is not representable. Generation is not guaranteed for every positive finite `f64` dimension.
+
+The [primitive recipe](crates/simforge/examples/primitives.json) combines an offset cylinder and cone. Generate or inspect its native geometry with:
+
+```sh
+cargo run --locked -p simforge -- validate crates/simforge/examples/primitives.json
+cargo run --locked -p simforge -- generate crates/simforge/examples/primitives.json --out primitive-output --format glb
+```
+
+`batch` reads schema-versioned JSON containing an ordered list of embedded recipe/seed jobs. [The batch example](crates/simforge/examples/batch.json) runs the same recipe at explicit seeds, including a repeated job that can reuse the cache:
+
+```sh
+cargo run --locked -p simforge -- batch crates/simforge/examples/batch.json --out batch-output --format glb
+```
+
+The CLI accepts batch documents up to 8 MiB; recipe and raw-mesh files remain capped at 1 MiB. Jobs run sequentially and return results in input order. A failure or cancellation in a later job can leave earlier job outputs published.
+
 ## Interfaces
 
 | Crate | Public role |
 | --- | --- |
-| `crates/simforge` | CLI and Rust facade for validation, inspection, examples, generation, delivered-artifact verification and native recipe analysis. |
+| `crates/simforge` | CLI and Rust facade for validation, inspection, examples, generation, delivered-artifact verification, native recipe analysis, quality reports and generation batches. |
 | `crates/simforge_graph`, `crates/simforge_core` | Portable graph operations and shared recipe, mesh, generator and limit contracts. |
 | `crates/simforge_format`, `crates/simforge_native`, `crates/simforge_engine`, `crates/simforge_agent` | Export, native evaluation, bounded cache/publication, and proposal/evaluator interfaces. |
 | `crates/simforge_blender` | Optional Blender backend; the CLI runs it through a child worker. |
@@ -57,7 +85,31 @@ fn parse_format(name: &str) -> Result<OutputFormat, simforge::ParseOutputFormatE
 }
 ```
 
-The standalone Python package exposes native recipe validation, capabilities, graph evaluation, generation, artifact verification and recipe analysis. `verify_artifacts(path, formats=None, max_bytes=4294967296)` accepts an output directory or manifest; a supplied `formats` list requires exact coverage. `analyze_recipe(recipe, seed=0)` reports native geometry metrics without writing artifacts. Both return typed dictionaries and use the package's existing error subclasses. Build it with `python3 -m pip install .`. It has its own Cargo workspace and lockfile.
+Extensible public enums and records use `#[non_exhaustive]`. Existing enum variants remain constructible, but downstream exhaustive matches need a fallback arm. For records, external struct literals—including `..Default::default()`—are no longer available; use the type's constructor, then assign public fields when needed. Option structs such as `GenerateOptions`, `BatchOptions` and `VerifyOptions` retain `Default` and struct-update syntax. These annotations do not change JSON fields or schema versions. They do affect downstream Rust source that uses exhaustive matches or record literals.
+
+For example, build a recipe with constructors and customize its public metadata afterward:
+
+```rust
+use simforge::graph::Graph;
+use simforge::{AssetKind, AssetRecipe, GeometrySource, ObjectSpec};
+
+let mut recipe = AssetRecipe::new(
+    "box",
+    AssetKind::Model,
+    "native",
+    vec![ObjectSpec::new(
+        "body",
+        GeometrySource::Graph {
+            graph: Graph::cube([1.0; 3]),
+        },
+    )],
+);
+recipe.metadata.insert("purpose".into(), "example".into());
+```
+
+Fallible Blender setup is available as `BlenderGenerator::try_new()`. The existing `BlenderGenerator::new()` remains as a compatibility alias and returns the same `Result`.
+
+The standalone Python package exposes native recipe validation, capabilities, graph evaluation, generation, artifact verification, recipe analysis and the quality/batch workflows. `verify_artifacts(path, formats=None, max_bytes=4294967296)` accepts an output directory or manifest; a supplied `formats` list requires exact coverage. `analyze_recipe(recipe, seed=0)` reports native geometry metrics without writing artifacts. `mesh_quality(mesh)` and `analyze_recipe_quality(recipe, seed=0)` return typed index-based diagnostics. `generate_batch(batch, output_dir, formats=None, use_cache=True)` accepts the schema used by the CLI. These functions return typed dictionaries and use the package's existing error subclasses. Long-running calls accept an optional keyword-only `CancellationToken`; it is cloneable and shared, and `cancel()` requests cooperative cancellation. Build it with `python3 -m pip install .`. It has its own Cargo workspace and lockfile.
 
 ```python
 import json
@@ -69,6 +121,12 @@ simforge.validate_recipe(recipe)
 results = simforge.generate(recipe, "output", seed=7, count=2, formats=["glb"])
 verification = simforge.verify_artifacts(results[0]["directory"], formats=["glb"])
 analysis = simforge.analyze_recipe(recipe, seed=7)
+quality = simforge.analyze_recipe_quality(recipe, seed=7)
+batch = json.loads(Path("crates/simforge/examples/batch.json").read_text())
+token = simforge.CancellationToken()
+batch_results = simforge.generate_batch(
+    batch, "batch-output", formats=["glb"], cancellation=token
+)
 ```
 
 Native delivery formats: OBJ/MTL, STL, PLY, glTF, GLB and static SDF bundles. Blender adds its native project format, Alembic, FBX and USD variants.

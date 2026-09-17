@@ -5,74 +5,107 @@
 //! and receives a [`GenerationRequest`] for each variant. The engine uses the
 //! descriptor and declared input files when identifying cached output.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fmt, io,
-    path::{Path, PathBuf},
-    str::FromStr,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-};
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::fmt;
+use std::io;
+use std::path::Path;
+use std::path::PathBuf;
+use std::str::FromStr;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 
 use serde::{Deserialize, Serialize};
-use simforge_graph::{Graph, GraphLimits};
+use simforge_graph::{Graph, GraphLimits, Operation};
 use thiserror::Error as ThisError;
 
+/// Re-export of the portable graph contract types and validation API.
 pub use simforge_graph;
 
 /// Errors returned by portable validation and generation contracts.
+#[must_use]
+#[non_exhaustive]
 #[derive(Debug, ThisError)]
 pub enum Error {
+    /// Recipe structure, values, or configured limits are invalid.
     #[error("invalid recipe: {0}")]
     InvalidRecipe(String),
+    /// The requested operation is valid structurally but unsupported here.
     #[error("unsupported: {0}")]
     Unsupported(String),
+    /// A backend could not complete its operation.
     #[error("backend error: {0}")]
     Backend(String),
+    /// A cached result failed validation or cache I/O.
     #[error("cache error: {0}")]
     Cache(String),
+    /// Cooperative cancellation was observed.
     #[error("operation cancelled")]
     Cancelled,
+    /// An underlying filesystem operation failed.
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
+    /// JSON encoding or decoding failed.
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
+    /// Portable graph validation failed.
     #[error("graph error: {0}")]
     Graph(#[from] simforge_graph::GraphError),
 }
 
+/// Result type used by the core contracts, defaulting to [`Error`].
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// Stable asset categories used in recipes and manifests.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AssetKind {
+    /// A geometric asset without a stronger classification.
     Geometry,
+    /// A model composed of one or more objects.
     Model,
+    /// An asset classified as a scene.
     Scene,
+    /// A material asset.
     Material,
+    /// An image asset.
     Image,
+    /// An articulated asset.
     Articulation,
 }
 
 /// Supported output encodings. Capability is determined by each generator.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OutputFormat {
+    /// Wavefront OBJ, with a material sidecar when needed.
     Obj,
+    /// Triangle-only STL.
     Stl,
+    /// Polygon File Format mesh.
     Ply,
+    /// Binary glTF.
     Glb,
+    /// JSON glTF, which may reference sidecar files.
     Gltf,
+    /// Static Simulation Description Format bundle.
     Sdf,
+    /// Blender project.
     Blend,
+    /// Alembic cache.
     Abc,
+    /// Filmbox interchange file.
     Fbx,
+    /// Universal Scene Description binary file.
     Usd,
+    /// Universal Scene Description ASCII file.
     Usda,
+    /// Universal Scene Description crate.
     Usdc,
+    /// Universal Scene Description archive.
     Usdz,
 }
 
@@ -136,24 +169,26 @@ impl FromStr for OutputFormat {
 }
 
 /// Error returned when a string is not a canonical output format name.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[must_use]
+#[derive(Clone, Debug, Eq, PartialEq, ThisError)]
+#[error("unknown output format {input:?}")]
 pub struct ParseOutputFormatError {
+    /// The unrecognized input, retained as owned text.
     input: String,
 }
 
-impl fmt::Display for ParseOutputFormatError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "unknown output format {:?}", self.input)
-    }
-}
-
-impl std::error::Error for ParseOutputFormatError {}
-
+/// Translation, XYZ Euler rotation in radians, and nonzero scale applied to geometry.
+///
+/// This fixed value record intentionally supports struct update syntax with
+/// [`Default`]. Call [`Transform::validate`] before using caller-supplied values.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Transform {
+    /// Translation in meters, in right-handed Z-up coordinates.
     pub translation: [f64; 3],
+    /// XYZ Euler angles in radians.
     pub rotation_xyz: [f64; 3],
+    /// Per-axis scale; every component must be finite and nonzero.
     pub scale: [f64; 3],
 }
 
@@ -193,18 +228,38 @@ impl Transform {
     }
 }
 
+/// Triangle mesh with optional per-position normals and texture coordinates.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Mesh {
+    /// Vertex positions in meters and right-handed Z-up coordinates.
     pub positions: Vec<[f64; 3]>,
+    /// Triangle vertex indices into [`Mesh::positions`].
     pub triangles: Vec<[u32; 3]>,
+    /// Optional normals, either empty or one per position.
     #[serde(default)]
     pub normals: Vec<[f64; 3]>,
+    /// Optional UV coordinates, either empty or one per position.
     #[serde(default)]
     pub uvs: Vec<[f64; 2]>,
 }
 
 impl Mesh {
+    /// Create a mesh without optional normals or texture coordinates.
+    ///
+    /// Assign [`Mesh::normals`] or [`Mesh::uvs`] afterward when needed. This
+    /// constructor does not validate the data; call [`Mesh::validate`].
+    #[must_use]
+    pub fn new(positions: Vec<[f64; 3]>, triangles: Vec<[u32; 3]>) -> Self {
+        Self {
+            positions,
+            triangles,
+            normals: Vec::new(),
+            uvs: Vec::new(),
+        }
+    }
+
     /// # Errors
     ///
     /// Returns [`Error::InvalidRecipe`] when values are non-finite, optional
@@ -244,30 +299,76 @@ impl Mesh {
     }
 }
 
+/// Geometry supplied as a portable graph, inline mesh, or imported file.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GeometrySource {
-    Graph { graph: Graph },
-    Mesh { mesh: Mesh },
-    Import { path: PathBuf },
+    /// A portable graph definition, validated by [`AssetRecipe::validate`].
+    Graph {
+        /// Graph definition evaluated by a compatible generator.
+        graph: Graph,
+    },
+    /// Inline triangle mesh data.
+    Mesh {
+        /// Mesh positions, triangles, and optional attributes.
+        mesh: Mesh,
+    },
+    /// A file path resolved by the selected generator.
+    Import {
+        /// Nonempty path, interpreted from the process working directory.
+        path: PathBuf,
+    },
 }
 
+/// Named recipe object with geometry and optional transform and material reference.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObjectSpec {
+    /// Nonempty object name, unique within the recipe.
     pub name: String,
+    /// Source geometry for this object.
     pub geometry: GeometrySource,
+    /// Transform applied to the object's source geometry.
     #[serde(default)]
     pub transform: Transform,
+    /// Key in the recipe's `materials` map, if present.
     #[serde(default)]
     pub material: Option<String>,
 }
 
+impl ObjectSpec {
+    /// Create an object with the identity transform and no material reference.
+    ///
+    /// This constructor does not validate the data; call
+    /// [`AssetRecipe::validate`] after assembling the recipe.
+    #[must_use]
+    pub fn new(name: impl Into<String>, geometry: GeometrySource) -> Self {
+        Self {
+            name: name.into(),
+            geometry,
+            transform: Transform::default(),
+            material: None,
+        }
+    }
+}
+
+/// Bounded base color and metallic/roughness material parameters.
+///
+/// Defaults are opaque light gray (`[0.8, 0.8, 0.8, 1.0]`), nonmetallic
+/// (`0.0`), and medium roughness (`0.5`).
+///
+/// This fixed value record intentionally supports struct update syntax with
+/// [`Default`]. Call [`Material::validate`] before using caller-supplied values.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Material {
+    /// RGBA base color; every component is in `[0, 1]`.
     pub base_color: [f64; 4],
+    /// Metallic factor in `[0, 1]`.
     pub metallic: f64,
+    /// Roughness factor in `[0, 1]`.
     pub roughness: f64,
 }
 
@@ -309,24 +410,59 @@ impl Material {
     }
 }
 
+/// Versioned asset recipe with geometry, material references, and metadata.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssetRecipe {
+    /// Recipe schema version; currently [`AssetRecipe::SCHEMA_VERSION`].
     pub schema_version: u32,
+    /// Nonempty recipe name without control characters.
     pub name: String,
+    /// Broad asset classification.
     pub kind: AssetKind,
+    /// Generator registry ID requested for this recipe.
     pub generator: String,
+    /// Ordered objects that make up the recipe.
     pub objects: Vec<ObjectSpec>,
+    /// Materials keyed by recipe-local material name.
     #[serde(default)]
     pub materials: BTreeMap<String, Material>,
+    /// String metadata carried through generation where supported.
     #[serde(default)]
     pub metadata: BTreeMap<String, String>,
+    /// Generator-specific values keyed as `namespace:name`.
     #[serde(default)]
     pub extensions: BTreeMap<String, serde_json::Value>,
 }
 
 impl AssetRecipe {
+    /// Current recipe schema version.
     pub const SCHEMA_VERSION: u32 = 1;
+
+    /// Create a schema-version 1 recipe with empty material, metadata, and
+    /// extension maps.
+    ///
+    /// This constructor does not validate the data; call [`Self::validate`]
+    /// before passing externally supplied parameters to a generator.
+    #[must_use]
+    pub fn new(
+        name: impl Into<String>,
+        kind: AssetKind,
+        generator: impl Into<String>,
+        objects: Vec<ObjectSpec>,
+    ) -> Self {
+        Self {
+            schema_version: Self::SCHEMA_VERSION,
+            name: name.into(),
+            kind,
+            generator: generator.into(),
+            objects,
+            materials: BTreeMap::new(),
+            metadata: BTreeMap::new(),
+            extensions: BTreeMap::new(),
+        }
+    }
 
     /// Create a schema-version 1 recipe containing one native cube graph.
     ///
@@ -341,10 +477,11 @@ impl AssetRecipe {
     ///     .validate(&GenerationLimits::default())
     ///     .expect("cube recipe is valid");
     /// ```
+    #[must_use]
     pub fn cube(name: impl Into<String>, size: [f64; 3]) -> Self {
         let name = name.into();
         let mut nodes = BTreeMap::new();
-        nodes.insert("cube".to_owned(), simforge_graph::Operation::Cube { size });
+        nodes.insert("cube".to_owned(), Operation::Cube { size });
         Self {
             schema_version: Self::SCHEMA_VERSION,
             name: name.clone(),
@@ -353,11 +490,7 @@ impl AssetRecipe {
             objects: vec![ObjectSpec {
                 name,
                 geometry: GeometrySource::Graph {
-                    graph: Graph {
-                        schema_version: 1,
-                        nodes,
-                        output: "cube".into(),
-                    },
+                    graph: Graph::new(nodes, "cube"),
                 },
                 transform: Transform::default(),
                 material: None,
@@ -375,8 +508,9 @@ impl AssetRecipe {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidRecipe`] when the schema, names, references,
-    /// geometry, extensions, or configured limits are invalid.
+    /// Returns [`Error::InvalidRecipe`] when the schema, names, material
+    /// references, geometry, extensions, or configured limits are invalid, or
+    /// [`Error::Graph`] when an embedded graph fails validation.
     pub fn validate(&self, limits: &GenerationLimits) -> Result<()> {
         if self.schema_version != Self::SCHEMA_VERSION {
             return Err(Error::InvalidRecipe(format!(
@@ -532,9 +666,13 @@ fn versioned_hash(domain: &[u8], version: u32, bytes: &[u8]) -> String {
     hasher.finalize().to_hex().to_string()
 }
 
+/// Unsigned deterministic random seed.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct Seed(pub u64);
+pub struct Seed(
+    /// Raw unsigned seed value.
+    pub u64,
+);
 
 impl Seed {
     /// Derive a deterministic seed from this seed, a domain string, and an index.
@@ -574,31 +712,67 @@ impl Seed {
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+/// Axis-aligned bounds in right-handed Z-up coordinates, in meters.
 pub struct Bounds {
+    /// Minimum coordinate on each axis.
     pub min: [f64; 3],
+    /// Maximum coordinate on each axis.
     pub max: [f64; 3],
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+/// Aggregate object and geometry counts with optional scene bounds.
+///
+/// This report record intentionally supports struct update syntax with
+/// [`Default`].
 pub struct GeometryStats {
+    /// Number of mesh objects.
     pub objects: usize,
+    /// Total number of mesh positions, including unused positions.
     pub vertices: usize,
+    /// Total number of triangle entries.
     pub triangles: usize,
+    /// Bounds over all mesh positions, absent when there are no positions.
     pub bounds: Option<Bounds>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+/// Mesh, name, and optional inline material for a scene object.
+#[non_exhaustive]
 pub struct MeshObject {
+    /// Nonempty object name, unique within its scene.
     pub name: String,
+    /// Geometry for this object.
     pub mesh: Mesh,
+    /// Material values attached to this object, if present.
     pub material: Option<Material>,
+}
+
+impl MeshObject {
+    /// Create a named mesh object without an inline material.
+    ///
+    /// Assign [`MeshObject::material`] afterward when needed. This constructor
+    /// does not validate the data; call [`Scene::validate`].
+    #[must_use]
+    pub fn new(name: impl Into<String>, mesh: Mesh) -> Self {
+        Self {
+            name: name.into(),
+            mesh,
+            material: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+/// Collection of mesh objects used by generators and exporters.
+///
+/// This collection intentionally supports struct update syntax with
+/// [`Default`]. Call [`Scene::validate`] before exporting caller-supplied data.
 pub struct Scene {
+    /// Scene objects in output order.
     pub objects: Vec<MeshObject>,
 }
 
@@ -662,15 +836,25 @@ impl Scene {
 /// The defaults cap graph size, geometry counts, artifacts, declared input bytes,
 /// and batch variants. These checks bound accepted inputs and outputs; they are
 /// not operating-system memory or disk quotas for backend work.
+///
+/// This options record intentionally supports struct update syntax with
+/// [`Default`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GenerationLimits {
+    /// Limits for each graph embedded in the recipe.
     pub graph: GraphLimits,
+    /// Maximum recipe or scene object count.
     pub max_objects: usize,
+    /// Maximum total vertices across recipe objects.
     pub max_vertices: usize,
+    /// Maximum total triangles across recipe objects.
     pub max_triangles: usize,
+    /// Maximum aggregate bytes of produced artifacts.
     pub max_artifact_bytes: u64,
+    /// Maximum aggregate bytes of declared input files.
     pub max_input_bytes: u64,
+    /// Maximum number of generated variants or batch jobs.
     pub max_variants: u32,
 }
 
@@ -695,6 +879,7 @@ impl Default for GenerationLimits {
 }
 
 #[derive(Clone, Debug, Default)]
+/// Cloneable shared signal for cooperative cancellation.
 pub struct CancellationToken(Arc<AtomicBool>);
 
 impl CancellationToken {
@@ -728,6 +913,7 @@ impl CancellationToken {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+/// Declared execution arrangement for a generator.
 pub enum ExecutionModel {
     /// The generator runs in the caller's process.
     InProcess,
@@ -743,22 +929,67 @@ pub enum ExecutionModel {
 /// generator accepts; it does not certify compatibility with every consumer.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct GeneratorDescriptor {
+    /// Stable registry ID, matched against [`AssetRecipe::generator`].
     pub id: String,
+    /// Version changed when output behavior changes.
     pub version: String,
+    /// Formats accepted by this generator.
     pub formats: Vec<OutputFormat>,
+    /// Declared execution arrangement; does not itself create a worker.
     pub execution: ExecutionModel,
+}
+
+impl GeneratorDescriptor {
+    /// Create a generator identity and its advertised capabilities.
+    ///
+    /// This constructor does not validate the values. The engine checks the
+    /// ID and version during registration and checks identity and formats when
+    /// generating.
+    #[must_use]
+    pub fn new(
+        id: impl Into<String>,
+        version: impl Into<String>,
+        formats: Vec<OutputFormat>,
+        execution: ExecutionModel,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            version: version.into(),
+            formats,
+            execution,
+        }
+    }
 }
 
 /// A requested file and its declared output format, relative to the staging directory.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ProducedArtifact {
+    /// Relative path inside the request's staging directory.
     pub path: PathBuf,
+    /// Format declared for this file.
     pub format: OutputFormat,
 }
 
+impl ProducedArtifact {
+    /// Create a produced file declaration relative to the staging directory.
+    ///
+    /// This constructor does not validate the path or format. The engine checks
+    /// produced files and requested-format coverage before publication.
+    #[must_use]
+    pub fn new(path: impl Into<PathBuf>, format: OutputFormat) -> Self {
+        Self {
+            path: path.into(),
+            format,
+        }
+    }
+}
+
 /// Result returned by a generator after writing artifacts to its staging directory.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GenerationOutput {
@@ -770,12 +1001,29 @@ pub struct GenerationOutput {
     pub metadata: BTreeMap<String, String>,
 }
 
+impl GenerationOutput {
+    /// Create a generation result with empty metadata.
+    ///
+    /// Assign [`GenerationOutput::metadata`] afterward when needed. This
+    /// constructor does not validate the result; the engine checks metrics and
+    /// artifacts before publication.
+    #[must_use]
+    pub fn new(artifacts: Vec<ProducedArtifact>, metrics: GeometryStats) -> Self {
+        Self {
+            artifacts,
+            metrics,
+            metadata: BTreeMap::new(),
+        }
+    }
+}
+
 /// Borrowed inputs for one generator invocation.
 ///
 /// The engine owns the request data and staging directory for the duration of
 /// [`Generator::generate`]. A backend should check `cancellation` during long
 /// work; the engine also checks it between its own stages.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct GenerationRequest<'a> {
     /// Validated recipe for this variant.
     pub recipe: &'a AssetRecipe,
@@ -791,6 +1039,35 @@ pub struct GenerationRequest<'a> {
     pub cancellation: &'a CancellationToken,
 }
 
+impl<'a> GenerationRequest<'a> {
+    /// Borrow the inputs and limits for one generator invocation.
+    ///
+    /// This constructor only groups borrowed values. The engine validates the
+    /// recipe and limits before invoking a generator.
+    #[must_use]
+    pub fn new(
+        recipe: &'a AssetRecipe,
+        output_dir: &'a Path,
+        formats: &'a [OutputFormat],
+        seed: Seed,
+        limits: &'a GenerationLimits,
+        cancellation: &'a CancellationToken,
+    ) -> Self {
+        Self {
+            recipe,
+            output_dir,
+            formats,
+            seed,
+            limits,
+            cancellation,
+        }
+    }
+}
+
+/// Backend interface registered with the generation engine.
+///
+/// Implementations run on the caller thread. They receive a fresh staging
+/// directory and must declare every external input that can affect output.
 pub trait Generator {
     /// Return this generator's current identity and advertised formats.
     ///
@@ -854,13 +1131,41 @@ pub trait Generator {
     }
 }
 
+/// One generated file recorded in a manifest with its format, size, and digest.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Artifact {
+    /// Relative path within the published generation directory.
     pub path: PathBuf,
+    /// Declared encoding of the artifact.
     pub format: OutputFormat,
+    /// Artifact byte length.
     pub bytes: u64,
+    /// Lowercase BLAKE3 digest of the artifact bytes.
     pub blake3: String,
+}
+
+impl Artifact {
+    /// Create a manifest entry for one generated file.
+    ///
+    /// This constructor does not check the path, byte length, or digest. The
+    /// engine derives these values from staged files and verifies them when
+    /// reusing cached output.
+    #[must_use]
+    pub fn new(
+        path: impl Into<PathBuf>,
+        format: OutputFormat,
+        bytes: u64,
+        blake3: impl Into<String>,
+    ) -> Self {
+        Self {
+            path: path.into(),
+            format,
+            bytes,
+            blake3: blake3.into(),
+        }
+    }
 }
 
 /// Versioned record describing one published generation variant.
@@ -869,17 +1174,53 @@ pub struct Artifact {
 /// descriptor, variant seed, requested formats, limits, and declared input
 /// paths and contents. The manifest also records artifact sizes and BLAKE3
 /// digests, which are checked when a cache entry is reused.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssetManifest {
+    /// Manifest schema version.
     pub schema_version: u32,
+    /// Engine cache and output identity key.
     pub key: String,
+    /// Versioned canonical recipe digest.
     pub recipe_hash: String,
+    /// Generator identity and advertised capabilities.
     pub generator: GeneratorDescriptor,
+    /// Seed used for this variant.
     pub seed: Seed,
+    /// Files published for the requested formats.
     pub artifacts: Vec<Artifact>,
+    /// Backend-reported geometry metrics.
     pub metrics: GeometryStats,
+    /// String metadata returned by the generator.
     pub metadata: BTreeMap<String, String>,
+}
+
+impl AssetManifest {
+    /// Create a schema-version 1 manifest with empty metadata.
+    ///
+    /// Assign [`AssetManifest::metadata`] afterward when needed. This
+    /// constructor does not establish engine identity or validate its fields.
+    #[must_use]
+    pub fn new(
+        key: impl Into<String>,
+        recipe_hash: impl Into<String>,
+        generator: GeneratorDescriptor,
+        seed: Seed,
+        artifacts: Vec<Artifact>,
+        metrics: GeometryStats,
+    ) -> Self {
+        Self {
+            schema_version: 1,
+            key: key.into(),
+            recipe_hash: recipe_hash.into(),
+            generator,
+            seed,
+            artifacts,
+            metrics,
+            metadata: BTreeMap::new(),
+        }
+    }
 }
 
 /// Compute a canonical, domain-separated digest for versioned serialized data.

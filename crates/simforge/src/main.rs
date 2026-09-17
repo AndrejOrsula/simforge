@@ -1,21 +1,21 @@
-use std::{
-    error::Error,
-    fs::File,
-    io::{self, Read, Write},
-    path::{Path, PathBuf},
-};
+use std::collections::BTreeSet;
+use std::error::Error;
+use std::fs::File;
+use std::io;
+use std::path::{Path, PathBuf};
 
-use clap::{
-    Parser, Subcommand, ValueEnum,
-    builder::{PossibleValuesParser, TypedValueParser as _},
-};
+use clap::builder::{PossibleValuesParser, TypedValueParser};
+use clap::{Parser, Subcommand, ValueEnum};
+#[cfg(feature = "blender")]
+use simforge::blender_worker::IsolatedBlenderGenerator;
 use simforge::{
-    AssetManifest, AssetRecipe, Engine, GenerateOptions, GenerationLimits, Generator,
-    MAX_MANIFEST_BYTES, NativeGenerator, OutputFormat, Seed, VerifyOptions, analyze,
-    verify_artifacts,
+    AssetManifest, AssetRecipe, BatchOptions, Engine, GenerateOptions, GenerationBatch,
+    GenerationLimits, Generator, MAX_MANIFEST_BYTES, Mesh, NativeGenerator, OutputFormat, Seed,
+    VerifyOptions,
 };
 
 const MAX_RECIPE_BYTES: u64 = 1_048_576;
+const MAX_BATCH_BYTES: u64 = 8 * 1_048_576;
 
 #[derive(Debug, Parser)]
 #[command(name = "simforge", version, about = "Procedural asset generation")]
@@ -62,6 +62,25 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         seed: u64,
     },
+    /// Analyze native recipe geometry and per-object mesh quality.
+    Quality {
+        recipe: PathBuf,
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+    },
+    /// Analyze topology and surface quality of a raw mesh JSON file.
+    MeshQuality { mesh: PathBuf },
+    /// Generate an ordered batch of explicit recipe/seed jobs.
+    Batch {
+        batch: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+        /// Output format. Repeat to request multiple formats.
+        #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
+        format: Vec<OutputFormat>,
+        #[arg(long)]
+        no_cache: bool,
+    },
     /// List generators and their advertised formats.
     Generators,
     /// Print a built-in recipe template as JSON.
@@ -76,7 +95,7 @@ enum Command {
     },
 }
 
-fn output_format_parser() -> impl clap::builder::TypedValueParser<Value = OutputFormat> {
+fn output_format_parser() -> impl TypedValueParser<Value = OutputFormat> {
     PossibleValuesParser::new(OutputFormat::ALL.iter().map(|format| format.as_str()))
         .try_map(|value: String| value.parse::<OutputFormat>())
 }
@@ -111,26 +130,9 @@ fn run() -> Result<(), Box<dyn Error>> {
             if count > limits.max_variants {
                 return Err(format!("count exceeds CLI limit of {}", limits.max_variants).into());
             }
-            let formats = if format.is_empty() {
-                vec![OutputFormat::Glb]
-            } else {
-                format
-            };
+            let formats = output_formats_or_glb(format);
             let mut engine = Engine::new();
-            match recipe.generator.as_str() {
-                "native" => engine.register(Box::new(NativeGenerator::new()))?,
-                "blender" => {
-                    #[cfg(feature = "blender")]
-                    engine.register(Box::new(
-                        simforge::blender_worker::IsolatedBlenderGenerator::new()?,
-                    ))?;
-                    #[cfg(not(feature = "blender"))]
-                    return Err(
-                        "Blender support is disabled; rebuild with --features blender".into(),
-                    );
-                }
-                _ => {}
-            }
+            register_generator(&mut engine, &recipe.generator)?;
             let records = engine.generate(
                 &recipe,
                 &GenerateOptions {
@@ -203,21 +205,67 @@ fn run() -> Result<(), Box<dyn Error>> {
                 limits,
                 expected_formats: (!format.is_empty()).then_some(format),
             };
-            let report = verify_artifacts(path, &options)?;
+            let report = simforge::engine::verify_artifacts(path, &options)?;
             write_json(&serde_json::to_value(report)?)?;
         }
         Command::Analyze { recipe, seed } => {
             let recipe = read_recipe(&recipe)?;
-            let analysis = analyze(&recipe, Seed(seed), &GenerationLimits::default())?;
+            let analysis =
+                simforge::native::analyze(&recipe, Seed(seed), &GenerationLimits::default())?;
             write_json(&serde_json::to_value(analysis)?)?;
+        }
+        Command::Quality { recipe, seed } => {
+            let recipe = read_recipe(&recipe)?;
+            let analysis = simforge::native::analyze_quality(
+                &recipe,
+                Seed(seed),
+                &GenerationLimits::default(),
+            )?;
+            write_json(&serde_json::to_value(analysis)?)?;
+        }
+        Command::MeshQuality { mesh } => {
+            let bytes = read_bounded(&mesh, MAX_RECIPE_BYTES)?;
+            let mesh: Mesh = serde_json::from_slice(&bytes)?;
+            let report = simforge::native::mesh_quality(&mesh, &GenerationLimits::default())?;
+            write_json(&serde_json::to_value(report)?)?;
+        }
+        Command::Batch {
+            batch,
+            out,
+            format,
+            no_cache,
+        } => {
+            let bytes = read_bounded(&batch, MAX_BATCH_BYTES)?;
+            let batch: GenerationBatch = serde_json::from_slice(&bytes)?;
+            let limits = GenerationLimits::default();
+            batch.validate(&limits)?;
+            let formats = output_formats_or_glb(format);
+            let mut engine = Engine::new();
+            let generator_ids: BTreeSet<_> = batch
+                .jobs
+                .iter()
+                .map(|job| job.recipe.generator.as_str())
+                .collect();
+            for generator_id in generator_ids {
+                register_generator(&mut engine, generator_id)?;
+            }
+            let results = engine.generate_batch(
+                &batch,
+                &BatchOptions {
+                    output_dir: out,
+                    formats,
+                    use_cache: !no_cache,
+                    limits,
+                },
+            )?;
+            write_json(&serde_json::to_value(results)?)?;
         }
         Command::Generators => {
             let generators = vec![NativeGenerator::new().descriptor()];
             #[cfg(feature = "blender")]
             let generators = {
                 let mut generators = generators;
-                generators
-                    .push(simforge::blender_worker::IsolatedBlenderGenerator::new()?.descriptor());
+                generators.push(IsolatedBlenderGenerator::try_new()?.descriptor());
                 generators
             };
             write_json(&serde_json::to_value(generators)?)?;
@@ -243,6 +291,28 @@ fn run() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn register_generator(engine: &mut Engine, generator_id: &str) -> Result<(), Box<dyn Error>> {
+    match generator_id {
+        "native" => engine.register(Box::new(NativeGenerator::new()))?,
+        "blender" => {
+            #[cfg(feature = "blender")]
+            engine.register(Box::new(IsolatedBlenderGenerator::try_new()?))?;
+            #[cfg(not(feature = "blender"))]
+            return Err("Blender support is disabled; rebuild with --features blender".into());
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn output_formats_or_glb(formats: Vec<OutputFormat>) -> Vec<OutputFormat> {
+    if formats.is_empty() {
+        vec![OutputFormat::Glb]
+    } else {
+        formats
+    }
+}
+
 fn read_recipe(path: &Path) -> Result<AssetRecipe, Box<dyn Error>> {
     Ok(serde_json::from_slice(&read_bounded(
         path,
@@ -251,6 +321,8 @@ fn read_recipe(path: &Path) -> Result<AssetRecipe, Box<dyn Error>> {
 }
 
 fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, Box<dyn Error>> {
+    use std::io::Read;
+
     let file = File::open(path).map_err(|error| {
         io::Error::new(
             error.kind(),
@@ -269,6 +341,8 @@ fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, Box<dyn Error>> {
 }
 
 fn write_json(value: &serde_json::Value) -> Result<(), Box<dyn Error>> {
+    use std::io::Write;
+
     let stdout = io::stdout();
     let mut output = stdout.lock();
     serde_json::to_writer_pretty(&mut output, value)?;

@@ -6,11 +6,15 @@ from typing import Any
 from ._simforge import (
     BackendError,
     CacheError,
+    CancellationToken,
     CancelledError,
     InvalidRecipeError,
     SimForgeError,
     UnsupportedError,
     _analyze_recipe,
+    _analyze_recipe_quality,
+    _generate_batch,
+    _mesh_quality,
     _verify_artifacts,
     capabilities,
     evaluate_graph,
@@ -21,14 +25,18 @@ from ._simforge import (
 __all__ = [
     "BackendError",
     "CacheError",
+    "CancellationToken",
     "CancelledError",
     "InvalidRecipeError",
     "SimForgeError",
     "UnsupportedError",
     "analyze_recipe",
+    "analyze_recipe_quality",
     "capabilities",
     "evaluate_graph",
     "generate",
+    "generate_batch",
+    "mesh_quality",
     "validate_recipe",
     "verify_artifacts",
 ]
@@ -46,13 +54,50 @@ def verify_artifacts(
     path: str | os.PathLike[str],
     formats: list[str] | None = None,
     max_bytes: int = 4294967296,
+    *,
+    cancellation: CancellationToken | None = None,
 ) -> dict[str, Any]:
     """Verify a delivered directory or manifest without modifying its files."""
-    return _verify_artifacts(path, formats, _checked_u64(max_bytes, "max_bytes"))
+    return _verify_artifacts(
+        path,
+        formats,
+        _checked_u64(max_bytes, "max_bytes"),
+        cancellation=cancellation,
+    )
 
 
 def analyze_recipe(
-    recipe: str | dict[str, Any], seed: int = 0
+    recipe: str | dict[str, Any], seed: int = 0, *, cancellation: CancellationToken | None = None
 ) -> dict[str, Any]:
     """Analyze a native recipe without exporting artifacts or writing files."""
-    return _analyze_recipe(recipe, _checked_u64(seed, "seed"))
+    return _analyze_recipe(recipe, _checked_u64(seed, "seed"), cancellation=cancellation)
+
+
+def mesh_quality(
+    mesh: str | dict[str, Any], *, cancellation: CancellationToken | None = None
+) -> dict[str, Any]:
+    """Report index-based mesh topology and finite surface metrics."""
+    return _mesh_quality(mesh, cancellation=cancellation)
+
+
+def analyze_recipe_quality(
+    recipe: str | dict[str, Any], seed: int = 0, *, cancellation: CancellationToken | None = None
+) -> dict[str, Any]:
+    """Analyze native recipe geometry and report per-object mesh quality."""
+    return _analyze_recipe_quality(
+        recipe, _checked_u64(seed, "seed"), cancellation=cancellation
+    )
+
+
+def generate_batch(
+    batch: str | dict[str, Any],
+    output_dir: str | os.PathLike[str],
+    formats: list[str] | None = None,
+    use_cache: bool = True,
+    *,
+    cancellation: CancellationToken | None = None,
+) -> list[dict[str, Any]]:
+    """Generate ordered explicit recipe/seed jobs using the native backend."""
+    return _generate_batch(
+        batch, output_dir, formats, use_cache, cancellation=cancellation
+    )

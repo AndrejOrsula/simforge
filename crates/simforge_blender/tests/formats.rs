@@ -1,9 +1,10 @@
-use std::{fs, path::Path};
+use std::fs;
+use std::path::Path;
 
 use simforge_blender::BlenderGenerator;
 use simforge_core::{
-    AssetRecipe, CancellationToken, GenerationLimits, GenerationRequest, Generator, GeometrySource,
-    OutputFormat, Seed,
+    AssetRecipe, CancellationToken, GenerationLimits, GenerationOutput, GenerationRequest,
+    Generator, GeometrySource, OutputFormat, Seed,
 };
 
 const FIXTURE: &str = include_str!("../../simforge/tests/fixtures/asymmetric.json");
@@ -19,25 +20,31 @@ fn generate(
     recipe: &AssetRecipe,
     output: &Path,
     formats: &[OutputFormat],
-) -> simforge_core::GenerationOutput {
+) -> GenerationOutput {
     let limits = GenerationLimits::default();
     let cancellation = CancellationToken::new();
     generator
-        .generate(&GenerationRequest {
+        .generate(&GenerationRequest::new(
             recipe,
-            output_dir: output,
+            output,
             formats,
-            seed: Seed(31),
-            limits: &limits,
-            cancellation: &cancellation,
-        })
+            Seed(31),
+            &limits,
+            &cancellation,
+        ))
         .expect("Blender generation succeeds")
 }
 
-fn assert_fixture_metrics(output: &simforge_core::GenerationOutput) {
-    assert_eq!(output.metrics.objects, 2);
-    assert_eq!(output.metrics.vertices, 16);
-    assert_eq!(output.metrics.triangles, 24);
+fn assert_fixture_metrics(output: &GenerationOutput) {
+    assert_eq!(output.metrics.objects, 2, "asymmetric fixture object count");
+    assert_eq!(
+        output.metrics.vertices, 16,
+        "asymmetric fixture vertex count"
+    );
+    assert_eq!(
+        output.metrics.triangles, 24,
+        "asymmetric fixture triangle count"
+    );
     let bounds = output.metrics.bounds.expect("evaluated bounds");
     for (actual, expected) in bounds.min.into_iter().zip([-3.5, -1.5, -5.0]) {
         assert!((actual - expected).abs() < 1e-5, "min bounds: {bounds:?}");
@@ -47,10 +54,7 @@ fn assert_fixture_metrics(output: &simforge_core::GenerationOutput) {
     }
 }
 
-fn assert_reimported_fixture_metrics(
-    output: &simforge_core::GenerationOutput,
-    format: OutputFormat,
-) {
+fn assert_reimported_fixture_metrics(output: &GenerationOutput, format: OutputFormat) {
     assert!(
         output.metrics.objects >= 1,
         "{format:?} importer created no mesh objects"
@@ -79,7 +83,7 @@ fn assert_reimported_fixture_metrics(
     }
 }
 
-fn artifact(output: &simforge_core::GenerationOutput, format: OutputFormat) -> &Path {
+fn artifact(output: &GenerationOutput, format: OutputFormat) -> &Path {
     output
         .artifacts
         .iter()
@@ -100,6 +104,7 @@ fn artifact(output: &simforge_core::GenerationOutput, format: OutputFormat) -> &
                         OutputFormat::Usdc => "usdc",
                         OutputFormat::Usdz => "usdz",
                         OutputFormat::Sdf => "sdf",
+                        _ => panic!("unsupported Blender output format {format:?}"),
                     })
                 })
         })
@@ -184,11 +189,13 @@ fn assert_signature(path: &Path, format: OutputFormat) {
                     .is_file()
             );
         }
+        _ => panic!("cannot verify signature for unsupported Blender output format {format:?}"),
     }
 }
 
 fn assert_pbr_materials(recipe: &AssetRecipe) {
-    use blr::{BlenderSession, pyo3::prelude::*};
+    use blr::BlenderSession;
+    use blr::pyo3::prelude::*;
 
     Python::attach(BlenderSession::from_attached)
         .expect("attach Blender for material inspection")
@@ -225,7 +232,11 @@ fn assert_pbr_materials(recipe: &AssetRecipe) {
                     .getattr("default_value")?
                     .extract()?;
                 for (actual, expected) in color.into_iter().zip(expected.base_color) {
-                    assert!((f64::from(actual) - expected).abs() < 1e-5);
+                    assert!(
+                        (f64::from(actual) - expected).abs() < 1e-5,
+                        "{} base color differs: actual={actual}, expected={expected}",
+                        spec.name
+                    );
                 }
                 let metallic: f32 = inputs
                     .get_item("Metallic")?
@@ -235,8 +246,18 @@ fn assert_pbr_materials(recipe: &AssetRecipe) {
                     .get_item("Roughness")?
                     .getattr("default_value")?
                     .extract()?;
-                assert!((f64::from(metallic) - expected.metallic).abs() < 1e-5);
-                assert!((f64::from(roughness) - expected.roughness).abs() < 1e-5);
+                assert!(
+                    (f64::from(metallic) - expected.metallic).abs() < 1e-5,
+                    "{} metallic differs: actual={metallic}, expected={}",
+                    spec.name,
+                    expected.metallic
+                );
+                assert!(
+                    (f64::from(roughness) - expected.roughness).abs() < 1e-5,
+                    "{} roughness differs: actual={roughness}, expected={}",
+                    spec.name,
+                    expected.roughness
+                );
             }
             Ok(())
         })
@@ -244,7 +265,8 @@ fn assert_pbr_materials(recipe: &AssetRecipe) {
 }
 
 fn reopen_blend_and_assert_scene(path: &Path, recipe: &AssetRecipe) {
-    use blr::{BlendProject, BlenderSession, pyo3::prelude::*};
+    use blr::pyo3::prelude::*;
+    use blr::{BlendProject, BlenderSession};
 
     let session = Python::attach(BlenderSession::from_attached)
         .expect("attach Blender for saved project inspection");
@@ -293,7 +315,11 @@ fn reopen_blend_and_assert_scene(path: &Path, recipe: &AssetRecipe) {
                     .getattr("default_value")?
                     .extract()?;
                 for (actual, expected) in color.into_iter().zip(expected.base_color) {
-                    assert!((f64::from(actual) - expected).abs() < 1e-5);
+                    assert!(
+                        (f64::from(actual) - expected).abs() < 1e-5,
+                        "saved {} base color differs: actual={actual}, expected={expected}",
+                        spec.name
+                    );
                 }
                 let metallic: f32 = inputs
                     .get_item("Metallic")?
@@ -303,8 +329,18 @@ fn reopen_blend_and_assert_scene(path: &Path, recipe: &AssetRecipe) {
                     .get_item("Roughness")?
                     .getattr("default_value")?
                     .extract()?;
-                assert!((f64::from(metallic) - expected.metallic).abs() < 1e-5);
-                assert!((f64::from(roughness) - expected.roughness).abs() < 1e-5);
+                assert!(
+                    (f64::from(metallic) - expected.metallic).abs() < 1e-5,
+                    "saved {} metallic differs: actual={metallic}, expected={}",
+                    spec.name,
+                    expected.metallic
+                );
+                assert!(
+                    (f64::from(roughness) - expected.roughness).abs() < 1e-5,
+                    "saved {} roughness differs: actual={roughness}, expected={}",
+                    spec.name,
+                    expected.roughness
+                );
             }
             Ok(())
         })
@@ -314,7 +350,7 @@ fn reopen_blend_and_assert_scene(path: &Path, recipe: &AssetRecipe) {
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
 fn live_portable_exports_have_real_signatures_geometry_and_materials() {
-    let generator = BlenderGenerator::new().expect("initialize Blender runtime");
+    let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     let recipe = fixture();
     let root = tempfile::tempdir().expect("output root");
 
@@ -335,7 +371,7 @@ fn live_portable_exports_have_real_signatures_geometry_and_materials() {
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
 fn live_all_formats_export_in_one_request() {
-    let generator = BlenderGenerator::new().expect("initialize Blender runtime");
+    let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     let recipe = fixture();
     let root = tempfile::tempdir().expect("output root");
     let formats = [
@@ -364,7 +400,7 @@ fn live_all_formats_export_in_one_request() {
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
 fn live_legacy_exports_have_real_signatures_and_companions() {
-    let generator = BlenderGenerator::new().expect("initialize Blender runtime");
+    let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     let recipe = fixture();
     let root = tempfile::tempdir().expect("output root");
 
@@ -386,7 +422,7 @@ fn live_legacy_exports_have_real_signatures_and_companions() {
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
 fn live_usd_exports_have_real_signatures() {
-    let generator = BlenderGenerator::new().expect("initialize Blender runtime");
+    let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     let recipe = fixture();
     let root = tempfile::tempdir().expect("output root");
 
@@ -407,7 +443,7 @@ fn live_usd_exports_have_real_signatures() {
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
 fn live_sdf_export_has_model_mesh_and_reimported_interchange_geometry() {
-    let generator = BlenderGenerator::new().expect("initialize Blender runtime");
+    let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     let recipe = fixture();
     let root = tempfile::tempdir().expect("output root");
     let sdf_dir = root.path().join("sdf");

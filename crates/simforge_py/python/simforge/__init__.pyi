@@ -78,6 +78,40 @@ class _NativeAnalysis(TypedDict):
     metrics: _GeometryStats
 
 
+class _MeshQuality(TypedDict):
+    schema_version: int
+    vertices: int
+    triangles: int
+    unique_edges: int
+    boundary_edges: int
+    nonmanifold_edges: int
+    inconsistent_winding_edges: int
+    connected_components: int
+    isolated_vertices: int
+    degenerate_triangles: int
+    surface_area: float | None
+    signed_volume: float | None
+
+
+class _ObjectQuality(TypedDict):
+    name: str
+    quality: _MeshQuality
+
+
+class _NativeQualityAnalysis(TypedDict):
+    schema_version: int
+    recipe_hash: str
+    generator: _GeneratorDescriptor
+    seed: int
+    metrics: _GeometryStats
+    objects: list[_ObjectQuality]
+
+
+class _BatchResult(TypedDict):
+    job_index: int
+    record: _GenerationResult
+
+
 class _Capabilities(TypedDict):
     generators: list[_GeneratorDescriptor]
     backends: list[str]
@@ -91,6 +125,13 @@ class CacheError(SimForgeError): ...
 class CancelledError(SimForgeError): ...
 
 
+class CancellationToken:
+    def __init__(self) -> None: ...
+    def cancel(self) -> None: ...
+    def is_cancelled(self) -> bool: ...
+    def clone(self) -> CancellationToken: ...
+
+
 def validate_recipe(recipe: str | dict[str, Any]) -> _ValidationResult: ...
 
 
@@ -98,7 +139,7 @@ def capabilities() -> _Capabilities: ...
 
 
 def evaluate_graph(
-    graph: str | dict[str, Any], seed: int = 0
+    graph: str | dict[str, Any], seed: int = 0, *, cancellation: CancellationToken | None = None
 ) -> _Mesh: ...
 
 
@@ -109,6 +150,8 @@ def generate(
     seed: int = 0,
     count: int = 1,
     use_cache: bool = True,
+    *,
+    cancellation: CancellationToken | None = None,
 ) -> list[_GenerationResult]: ...
 
 
@@ -116,10 +159,34 @@ def verify_artifacts(
     path: str | os.PathLike[str],
     formats: list[str] | None = None,
     max_bytes: int = 4294967296,
+    *,
+    cancellation: CancellationToken | None = None,
 ) -> _VerificationReport: ...
 
 
-def analyze_recipe(recipe: str | dict[str, Any], seed: int = 0) -> _NativeAnalysis: ...
+def analyze_recipe(
+    recipe: str | dict[str, Any], seed: int = 0, *, cancellation: CancellationToken | None = None
+) -> _NativeAnalysis: ...
+
+
+def mesh_quality(
+    mesh: str | dict[str, Any], *, cancellation: CancellationToken | None = None
+) -> _MeshQuality: ...
+
+
+def analyze_recipe_quality(
+    recipe: str | dict[str, Any], seed: int = 0, *, cancellation: CancellationToken | None = None
+) -> _NativeQualityAnalysis: ...
+
+
+def generate_batch(
+    batch: str | dict[str, Any],
+    output_dir: str | os.PathLike[str],
+    formats: list[str] | None = None,
+    use_cache: bool = True,
+    *,
+    cancellation: CancellationToken | None = None,
+) -> list[_BatchResult]: ...
 
 
 __all__: list[str]

@@ -1,0 +1,1904 @@
+// Engine implementation and its tests.
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::{Component, Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use simforge_core::Artifact;
+use simforge_core::AssetManifest;
+use simforge_core::AssetRecipe;
+use simforge_core::CancellationToken;
+use simforge_core::Error;
+use simforge_core::GenerationLimits;
+use simforge_core::GenerationRequest;
+use simforge_core::Generator;
+use simforge_core::GeneratorDescriptor;
+use simforge_core::OutputFormat;
+use simforge_core::ProducedArtifact;
+use simforge_core::Result;
+use simforge_core::Seed;
+
+pub(super) const MANIFEST_FILE: &str = "manifest.json";
+pub(super) const MANIFEST_SCHEMA_VERSION: u32 = 1;
+const GENERATION_BATCH_SCHEMA_VERSION: u32 = 1;
+/// Maximum encoded manifest size accepted by cache and delivered-artifact verification.
+pub const MAX_MANIFEST_BYTES: usize = 8 * 1024 * 1024;
+
+/// Ordered explicit recipe/seed generation request.
+#[non_exhaustive]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GenerationBatch {
+    /// Batch schema version. Currently only version 1 is supported.
+    pub schema_version: u32,
+    /// Ordered recipe and seed pairs to generate.
+    pub jobs: Vec<GenerationJob>,
+}
+
+impl GenerationBatch {
+    /// Create a schema-version 1 batch.
+    ///
+    /// This constructor does not validate jobs; call [`GenerationBatch::validate`]
+    /// before backend construction or generation.
+    #[must_use]
+    pub fn new(jobs: Vec<GenerationJob>) -> Self {
+        Self {
+            schema_version: GENERATION_BATCH_SCHEMA_VERSION,
+            jobs,
+        }
+    }
+
+    /// Validate the batch schema, job count, and every embedded recipe.
+    ///
+    /// This structural preflight does not inspect registered generators, formats,
+    /// imports, or output paths, so callers can run it before constructing a backend.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidRecipe`] for an unsupported schema, an empty or
+    /// over-limit job list, or any invalid recipe.
+    pub fn validate(&self, limits: &GenerationLimits) -> Result<()> {
+        if self.schema_version != GENERATION_BATCH_SCHEMA_VERSION {
+            return Err(Error::InvalidRecipe(format!(
+                "unsupported generation batch schema version {}",
+                self.schema_version
+            )));
+        }
+        if self.jobs.is_empty() {
+            return Err(Error::InvalidRecipe(
+                "generation batch must contain at least one job".into(),
+            ));
+        }
+        if self.jobs.len() > limits.max_variants as usize {
+            return Err(Error::InvalidRecipe(format!(
+                "requested job count {} exceeds limit {}",
+                self.jobs.len(),
+                limits.max_variants
+            )));
+        }
+        for job in &self.jobs {
+            job.recipe.validate(limits)?;
+        }
+        Ok(())
+    }
+}
+
+/// One explicit recipe and seed in a [`GenerationBatch`].
+#[non_exhaustive]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GenerationJob {
+    /// Recipe evaluated for this job.
+    pub recipe: AssetRecipe,
+    /// Explicit generation seed for this job.
+    pub seed: Seed,
+}
+
+impl GenerationJob {
+    /// Create a job from its recipe and explicit seed.
+    ///
+    /// This constructor does not validate the recipe; use
+    /// [`GenerationBatch::validate`] or [`AssetRecipe::validate`] before generation.
+    #[must_use]
+    pub fn new(recipe: AssetRecipe, seed: Seed) -> Self {
+        Self { recipe, seed }
+    }
+}
+
+/// Shared options for ordered recipe/seed batch generation.
+///
+/// The default output root is `simforge-output`, with GLB output, cache reads
+/// enabled, and [`GenerationLimits::default()`]. This options bag intentionally
+/// supports struct update syntax from `Default` for caller customization.
+#[derive(Clone, Debug)]
+pub struct BatchOptions {
+    /// Root directory where each job's generated assets are published.
+    pub output_dir: PathBuf,
+    /// Distinct formats requested from every job's generator.
+    pub formats: Vec<OutputFormat>,
+    /// Read and populate entries keyed by generation identity when true.
+    pub use_cache: bool,
+    /// Input, geometry, and artifact bounds for every job.
+    pub limits: GenerationLimits,
+}
+
+impl Default for BatchOptions {
+    fn default() -> Self {
+        Self {
+            output_dir: PathBuf::from("simforge-output"),
+            formats: vec![OutputFormat::Glb],
+            use_cache: true,
+            limits: GenerationLimits::default(),
+        }
+    }
+}
+
+/// Result of one explicit batch job, preserving its input index.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GenerationJobResult {
+    /// Zero-based index of the job in the submitted batch.
+    pub job_index: usize,
+    /// Published or cached generation record for this job.
+    pub record: GenerationRecord,
+}
+
+/// Inputs controlling one batch.
+///
+/// Defaults match the CLI generation defaults: output root `simforge-output`,
+/// GLB format, seed zero, one variant, cache enabled, and
+/// [`GenerationLimits::default()`].
+///
+/// `formats` must be nonempty and contain no duplicates. The seed is incremented
+/// by one per variant, and the complete range must fit in `u64`. A zero `count`
+/// returns an empty vector after recipe, format, and generator capability
+/// validation. `limits` apply to recipe validation, declared inputs, generated
+/// metrics, artifact bytes, and variant count. This options bag intentionally
+/// supports struct update syntax from `Default` for caller customization.
+///
+/// With `use_cache`, a corrupt entry for the expected key returns [`Error::Cache`]
+/// and remains untouched. Without cache reads, each successful run is published
+/// in a unique directory. Batch variants publish independently, so a later
+/// failure can leave directories published by earlier variants.
+#[derive(Clone, Debug)]
+pub struct GenerateOptions {
+    /// Output root. Published paths are returned in [`GenerationRecord::directory`].
+    pub output_dir: PathBuf,
+    /// Distinct formats the selected generator must advertise.
+    pub formats: Vec<OutputFormat>,
+    /// Seed assigned to the first variant.
+    pub seed: Seed,
+    /// Number of variants to generate.
+    pub count: u32,
+    /// Read and populate entries keyed by generation identity when true.
+    pub use_cache: bool,
+    /// Input and output bounds used for this batch.
+    pub limits: GenerationLimits,
+}
+
+impl Default for GenerateOptions {
+    fn default() -> Self {
+        Self {
+            output_dir: PathBuf::from("simforge-output"),
+            formats: vec![OutputFormat::Glb],
+            seed: Seed(0),
+            count: 1,
+            use_cache: true,
+            limits: GenerationLimits::default(),
+        }
+    }
+}
+
+fn validate_generator_capabilities(
+    mut descriptor: GeneratorDescriptor,
+    expected_id: &str,
+    formats: &[OutputFormat],
+) -> Result<GeneratorDescriptor> {
+    descriptor.formats.sort_unstable();
+    descriptor.formats.dedup();
+    if descriptor.id != expected_id {
+        return Err(Error::Backend(format!(
+            "registered generator identity changed from {:?} to {:?}",
+            expected_id, descriptor.id
+        )));
+    }
+    if let Some(format) = formats
+        .iter()
+        .find(|format| !descriptor.formats.contains(format))
+    {
+        return Err(Error::Unsupported(format!(
+            "generator {:?} does not support {format:?}",
+            descriptor.id
+        )));
+    }
+    Ok(descriptor)
+}
+
+/// One completed variant and its verified manifest.
+///
+/// `cache_hit` is true when this record reuses an existing validated entry,
+/// including when another concurrent generation published the winning entry.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GenerationRecord {
+    /// Directory containing the generated artifacts and manifest.
+    pub directory: PathBuf,
+    /// Manifest validated before this record was returned.
+    pub manifest: AssetManifest,
+    /// Whether a previously published cache entry was reused.
+    pub cache_hit: bool,
+}
+
+/// Explicit generator registry and batch generation engine.
+///
+/// Registered generator objects are stored and invoked on the thread that calls
+/// [`generate`](Self::generate); `ExecutionModel` in a descriptor does not cause
+/// this engine to spawn a process. The engine checks recipe and generator
+/// capabilities, hashes declared inputs, stages each variant, validates its
+/// output, then publishes it. Errors are returned as [`Error`].
+pub struct Engine {
+    generators: BTreeMap<String, Box<dyn Generator>>,
+}
+
+impl fmt::Debug for Engine {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let registered_generator_ids: Vec<_> = self.generators.keys().collect();
+        formatter
+            .debug_struct("Engine")
+            .field("registered_generator_ids", &registered_generator_ids)
+            .finish()
+    }
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Engine {
+    /// Create an empty registry.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            generators: BTreeMap::new(),
+        }
+    }
+
+    /// Register a generator under its descriptor ID.
+    ///
+    /// Registration rejects empty IDs or versions and duplicate IDs. The
+    /// descriptor's format list is sorted and deduplicated for later capability
+    /// checks. A registered generator remains owned and called by this engine on
+    /// the caller's thread; registration does not start a worker.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidRecipe`] for an empty or duplicate generator ID.
+    pub fn register(&mut self, generator: Box<dyn Generator>) -> Result<()> {
+        let mut descriptor = generator.descriptor();
+        descriptor.formats.sort_unstable();
+        descriptor.formats.dedup();
+        if descriptor.id.trim().is_empty() || descriptor.version.trim().is_empty() {
+            return Err(Error::InvalidRecipe(
+                "generator ID and version must be nonempty".into(),
+            ));
+        }
+        if self.generators.contains_key(&descriptor.id) {
+            return Err(Error::InvalidRecipe(format!(
+                "generator {:?} is already registered",
+                descriptor.id
+            )));
+        }
+        self.generators.insert(descriptor.id, generator);
+        Ok(())
+    }
+
+    /// Generate all requested variants without a caller-provided cancellation signal.
+    ///
+    /// This is equivalent to [`generate_cancellable`](Self::generate_cancellable)
+    /// with a new token. Returns [`Error::InvalidRecipe`] for invalid recipe,
+    /// formats, limits, or seed range; [`Error::Unsupported`] for an unregistered
+    /// generator or unsupported format; and propagates I/O, backend, cache, and
+    /// cancellation errors encountered during generation.
+    ///
+    /// # Errors
+    ///
+    /// Returns validation, unsupported-generator/format, I/O, backend, cache,
+    /// or cancellation errors encountered while generating the variants.
+    pub fn generate(
+        &self,
+        recipe: &AssetRecipe,
+        options: &GenerateOptions,
+    ) -> Result<Vec<GenerationRecord>> {
+        self.generate_cancellable(recipe, options, &CancellationToken::new())
+    }
+
+    /// Generate ordered recipe/seed jobs using the engine's existing per-job
+    /// staging, cache, input identity, and publication behavior.
+    ///
+    /// # Errors
+    ///
+    /// Returns validation, unsupported-generator/format, I/O, backend, cache,
+    /// or cancellation errors encountered while generating the jobs.
+    pub fn generate_batch(
+        &self,
+        batch: &GenerationBatch,
+        options: &BatchOptions,
+    ) -> Result<Vec<GenerationJobResult>> {
+        self.generate_batch_cancellable(batch, options, &CancellationToken::new())
+    }
+
+    /// Cancellable form of [`Engine::generate_batch`]. All jobs are structurally
+    /// validated and checked against registered generator capabilities before
+    /// output-root work begins. Jobs then run sequentially on the caller thread.
+    /// A later input-discovery, backend, or cancellation error can leave prior
+    /// job outputs published; the batch is not atomic and never removes them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidRecipe`] for invalid batch, recipes, or formats;
+    /// [`Error::Unsupported`] for unregistered generators or unsupported formats;
+    /// and propagates I/O, backend, cache, or cancellation errors from generation.
+    pub fn generate_batch_cancellable(
+        &self,
+        batch: &GenerationBatch,
+        options: &BatchOptions,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<GenerationJobResult>> {
+        batch.validate(&options.limits)?;
+        validate_formats(&options.formats)?;
+
+        // Validate the complete batch before generate() can create the output
+        // root, discover imports, or invoke a backend for the first job.
+        for job in &batch.jobs {
+            let generator = self.generators.get(&job.recipe.generator).ok_or_else(|| {
+                Error::Unsupported(format!(
+                    "generator {:?} is not registered",
+                    job.recipe.generator
+                ))
+            })?;
+            let _descriptor = validate_generator_capabilities(
+                generator.descriptor(),
+                &job.recipe.generator,
+                &options.formats,
+            )?;
+        }
+
+        cancellation.check()?;
+        let mut results = Vec::new();
+        results.try_reserve(batch.jobs.len()).map_err(|_| {
+            Error::InvalidRecipe("generation job count exceeds available memory".into())
+        })?;
+        for (job_index, job) in batch.jobs.iter().enumerate() {
+            cancellation.check()?;
+            let single_options = GenerateOptions {
+                output_dir: options.output_dir.clone(),
+                formats: options.formats.clone(),
+                seed: job.seed,
+                count: 1,
+                use_cache: options.use_cache,
+                limits: options.limits.clone(),
+            };
+            let mut records =
+                self.generate_cancellable(&job.recipe, &single_options, cancellation)?;
+            let record = records.pop().ok_or_else(|| {
+                Error::Backend("single-variant generation returned no record".into())
+            })?;
+            results.push(GenerationJobResult { job_index, record });
+        }
+        Ok(results)
+    }
+
+    /// Generate a batch with cooperative cancellation.
+    ///
+    /// The default input-discovery method checks the token before and after
+    /// discovery; implementations doing lengthy discovery should check it while
+    /// enumerating. The engine checks the token during input hashing, between
+    /// variants and generation stages, and during cache and artifact validation.
+    /// Backend generation code must also check the token during long-running work. A
+    /// published variant remains published if cancellation or another error
+    /// occurs while processing a later variant.
+    ///
+    /// Cache identity includes the canonical recipe, normalized generator
+    /// descriptor, variant seed, sorted requested formats, limits, and the paths,
+    /// canonical paths, byte lengths, and BLAKE3 digests of files returned by
+    /// [`Generator::input_files_cancellable`]. The engine hashes inputs before
+    /// generation and rechecks them before accepting a cache hit or publishing
+    /// generated output. Keep those files stable throughout the call: this is
+    /// not a filesystem snapshot, and a change restored before a recheck may go
+    /// undetected. Missing declared files or incomplete dependency lists cause
+    /// errors or incorrect cache reuse, respectively.
+    ///
+    /// A newly generated variant is written to a temporary directory and
+    /// published by a directory rename after validation. This provides per-
+    /// variant publication; it does not make the whole batch atomic.
+    ///
+    /// A corrupt cache entry for the expected key returns [`Error::Cache`] and
+    /// is left in place. The engine does not replace it with newly generated data.
+    ///
+    /// # Errors
+    ///
+    /// Returns validation, unsupported-generator/format, I/O, backend, cache,
+    /// or cancellation errors encountered while generating the variants.
+    #[allow(clippy::too_many_lines)] // Keep cancellation and per-variant publication order explicit.
+    pub fn generate_cancellable(
+        &self,
+        recipe: &AssetRecipe,
+        options: &GenerateOptions,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<GenerationRecord>> {
+        recipe.validate(&options.limits)?;
+        validate_formats(&options.formats)?;
+        let generator = self.generators.get(&recipe.generator).ok_or_else(|| {
+            Error::Unsupported(format!(
+                "generator {:?} is not registered",
+                recipe.generator
+            ))
+        })?;
+        let descriptor = validate_generator_capabilities(
+            generator.descriptor(),
+            &recipe.generator,
+            &options.formats,
+        )?;
+        if options.count == 0 {
+            return Ok(Vec::new());
+        }
+        if options.count > options.limits.max_variants {
+            return Err(Error::InvalidRecipe(format!(
+                "requested variant count {} exceeds limit {}",
+                options.count, options.limits.max_variants
+            )));
+        }
+        let last_offset = u64::from(options.count - 1);
+        options.seed.checked_add(last_offset)?;
+
+        fs::create_dir_all(&options.output_dir)?;
+        let output_root = fs::canonicalize(&options.output_dir)?;
+        let imports = collect_imports(
+            generator.as_ref(),
+            recipe,
+            options.limits.max_input_bytes,
+            cancellation,
+        )?;
+        let recipe_hash = recipe.canonical_hash()?;
+        let mut formats = options.formats.clone();
+        formats.sort_unstable();
+        let mut records = Vec::new();
+        records.try_reserve(options.count as usize).map_err(|_| {
+            Error::InvalidRecipe("generation count exceeds available memory".into())
+        })?;
+
+        for offset in 0..options.count {
+            cancellation.check()?;
+            let seed = options.seed.checked_add(u64::from(offset))?;
+            let identity = CacheIdentity {
+                recipe,
+                generator: &descriptor,
+                seed,
+                formats: &formats,
+                limits: &options.limits,
+                imports: &imports,
+            };
+            let key = simforge_core::canonical_hash("simforge.engine.cache", 1, &identity)?;
+            let target = output_root.join(&key);
+            if options.use_cache && target.exists() {
+                let expectation = CacheExpectation {
+                    key: &key,
+                    recipe_hash: &recipe_hash,
+                    generator: &descriptor,
+                    seed,
+                    formats: &formats,
+                    limits: &options.limits,
+                    cancellation,
+                };
+                let manifest = verify_cache(&target, &expectation)?;
+                ensure_inputs_unchanged(
+                    generator.as_ref(),
+                    recipe,
+                    &imports,
+                    options.limits.max_input_bytes,
+                    cancellation,
+                )?;
+                records.push(GenerationRecord {
+                    directory: target,
+                    manifest,
+                    cache_hit: true,
+                });
+                continue;
+            }
+
+            let staging = tempfile::Builder::new()
+                .prefix(".simforge-stage-")
+                .tempdir_in(&output_root)?;
+            let generated = generator.generate(&GenerationRequest::new(
+                recipe,
+                staging.path(),
+                &formats,
+                seed,
+                &options.limits,
+                cancellation,
+            ))?;
+            cancellation.check()?;
+            ensure_inputs_unchanged(
+                generator.as_ref(),
+                recipe,
+                &imports,
+                options.limits.max_input_bytes,
+                cancellation,
+            )?;
+            validate_metrics(generated.metrics, &options.limits)?;
+            let artifacts = collect_artifacts(
+                staging.path(),
+                &generated.artifacts,
+                &formats,
+                options.limits.max_artifact_bytes,
+                cancellation,
+            )?;
+            let mut manifest = AssetManifest::new(
+                key.clone(),
+                recipe_hash.clone(),
+                descriptor.clone(),
+                seed,
+                artifacts,
+                generated.metrics,
+            );
+            debug_assert_eq!(manifest.schema_version, MANIFEST_SCHEMA_VERSION);
+            manifest.metadata = generated.metadata;
+            write_manifest(staging.path(), &manifest, cancellation)?;
+            cancellation.check()?;
+            ensure_inputs_unchanged(
+                generator.as_ref(),
+                recipe,
+                &imports,
+                options.limits.max_input_bytes,
+                cancellation,
+            )?;
+
+            if options.use_cache {
+                match fs::rename(staging.path(), &target) {
+                    Ok(()) => {
+                        // Prevent TempDir cleanup from touching the renamed directory.
+                        let _ = staging.keep();
+                        sync_directory(&output_root)?;
+                        records.push(GenerationRecord {
+                            directory: target,
+                            manifest,
+                            cache_hit: false,
+                        });
+                    }
+                    Err(_error) if target.exists() => {
+                        drop(staging);
+                        let expectation = CacheExpectation {
+                            key: &key,
+                            recipe_hash: &recipe_hash,
+                            generator: &descriptor,
+                            seed,
+                            formats: &formats,
+                            limits: &options.limits,
+                            cancellation,
+                        };
+                        let winner = verify_cache(&target, &expectation)?;
+                        ensure_inputs_unchanged(
+                            generator.as_ref(),
+                            recipe,
+                            &imports,
+                            options.limits.max_input_bytes,
+                            cancellation,
+                        )?;
+                        records.push(GenerationRecord {
+                            directory: target,
+                            manifest: winner,
+                            cache_hit: true,
+                        });
+                    }
+                    Err(error) => return Err(Error::Io(error)),
+                }
+            } else {
+                let published = publish_unique(staging, &output_root, &key)?;
+                sync_directory(&output_root)?;
+                records.push(GenerationRecord {
+                    directory: published,
+                    manifest,
+                    cache_hit: false,
+                });
+            }
+        }
+        Ok(records)
+    }
+}
+
+#[derive(Serialize)]
+struct CacheIdentity<'a> {
+    recipe: &'a AssetRecipe,
+    generator: &'a GeneratorDescriptor,
+    seed: Seed,
+    formats: &'a [OutputFormat],
+    limits: &'a GenerationLimits,
+    imports: &'a [ImportIdentity],
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+struct ImportIdentity {
+    path: PathBuf,
+    canonical_path: PathBuf,
+    bytes: u64,
+    blake3: String,
+}
+
+fn collect_imports(
+    generator: &dyn Generator,
+    recipe: &AssetRecipe,
+    max_bytes: u64,
+    cancellation: &CancellationToken,
+) -> Result<Vec<ImportIdentity>> {
+    let mut imports = Vec::new();
+    let mut paths = generator.input_files_cancellable(recipe, cancellation)?;
+    cancellation.check()?;
+    paths.sort();
+    paths.dedup();
+    let mut total = 0_u64;
+    for path in paths {
+        cancellation.check()?;
+        let canonical_path = fs::canonicalize(&path)?;
+        let remaining = max_bytes.checked_sub(total).ok_or_else(|| {
+            Error::InvalidRecipe(format!(
+                "declared input files exceed byte limit {max_bytes}"
+            ))
+        })?;
+        let digest = digest_file(&canonical_path, cancellation, remaining)?;
+        total = total
+            .checked_add(digest.bytes)
+            .ok_or_else(|| Error::InvalidRecipe("declared input byte count overflow".into()))?;
+        if total > max_bytes {
+            return Err(Error::InvalidRecipe(format!(
+                "declared input files exceed byte limit {max_bytes}"
+            )));
+        }
+        imports.push(ImportIdentity {
+            path,
+            canonical_path,
+            bytes: digest.bytes,
+            blake3: digest.blake3,
+        });
+    }
+    Ok(imports)
+}
+
+fn ensure_inputs_unchanged(
+    generator: &dyn Generator,
+    recipe: &AssetRecipe,
+    expected: &[ImportIdentity],
+    max_bytes: u64,
+    cancellation: &CancellationToken,
+) -> Result<()> {
+    let current = collect_imports(generator, recipe, max_bytes, cancellation)?;
+    if current != expected {
+        return Err(Error::InvalidRecipe(
+            "declared input paths or resource contents changed during generation".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub(super) struct FileDigest {
+    pub(super) bytes: u64,
+    pub(super) blake3: String,
+}
+
+pub(super) fn digest_file(
+    path: &Path,
+    cancellation: &CancellationToken,
+    max_bytes: u64,
+) -> Result<FileDigest> {
+    cancellation.check()?;
+    let metadata = fs::metadata(path)?;
+    if !metadata.is_file() {
+        return Err(Error::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("expected a regular file at {}", path.display()),
+        )));
+    }
+    if metadata.len() > max_bytes {
+        return Err(Error::InvalidRecipe(format!(
+            "file {} exceeds byte limit {max_bytes}",
+            path.display()
+        )));
+    }
+    let mut file = File::open(path)?;
+    let mut hasher = blake3::Hasher::new();
+    let mut bytes = 0_u64;
+    let mut buffer = vec![0_u8; 64 * 1024];
+    loop {
+        cancellation.check()?;
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        bytes = bytes
+            .checked_add(read as u64)
+            .ok_or_else(|| Error::InvalidRecipe("import resource size overflow".into()))?;
+        if bytes > max_bytes {
+            return Err(Error::InvalidRecipe(format!(
+                "file {} exceeds byte limit {max_bytes}",
+                path.display()
+            )));
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(FileDigest {
+        bytes,
+        blake3: hasher.finalize().to_hex().to_string(),
+    })
+}
+
+pub(super) fn validate_formats(formats: &[OutputFormat]) -> Result<()> {
+    if formats.is_empty() {
+        return Err(Error::InvalidRecipe(
+            "at least one output format is required".into(),
+        ));
+    }
+    let distinct: BTreeSet<_> = formats.iter().copied().collect();
+    if distinct.len() != formats.len() {
+        return Err(Error::InvalidRecipe(
+            "output formats must not contain duplicates".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn validate_metrics(
+    metrics: simforge_core::GeometryStats,
+    limits: &GenerationLimits,
+) -> Result<()> {
+    if metrics.objects > limits.max_objects
+        || metrics.vertices > limits.max_vertices
+        || metrics.triangles > limits.max_triangles
+    {
+        return Err(Error::Backend(
+            "generator metrics exceed generation limits".into(),
+        ));
+    }
+    if let Some(bounds) = metrics.bounds
+        && (bounds
+            .min
+            .iter()
+            .chain(&bounds.max)
+            .any(|value| !value.is_finite())
+            || (0..3).any(|axis| bounds.min[axis] > bounds.max[axis]))
+    {
+        return Err(Error::Backend(
+            "generator returned invalid geometry bounds".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn collect_artifacts(
+    root: &Path,
+    produced: &[ProducedArtifact],
+    formats: &[OutputFormat],
+    max_bytes: u64,
+    cancellation: &CancellationToken,
+) -> Result<Vec<Artifact>> {
+    let expected: BTreeSet<_> = formats.iter().copied().collect();
+    let mut covered = BTreeSet::new();
+    let mut artifacts = Vec::with_capacity(produced.len());
+    let mut total_bytes = 0_u64;
+    let mut seen_paths = BTreeSet::new();
+    for item in produced {
+        cancellation.check()?;
+        if !expected.contains(&item.format) {
+            return Err(Error::Backend(format!(
+                "generator produced unrequested format {:?}",
+                item.format
+            )));
+        }
+        let path = safe_artifact_path(root, &item.path)?;
+        if !seen_paths.insert(item.path.as_path()) {
+            return Err(Error::Backend(format!(
+                "generator reported artifact path more than once: {}",
+                item.path.display()
+            )));
+        }
+        let remaining = max_bytes
+            .checked_sub(total_bytes)
+            .ok_or_else(|| Error::Backend(format!("artifacts exceed byte limit {max_bytes}")))?;
+        let digest = digest_file(&path, cancellation, remaining)?;
+        if digest.bytes == 0 {
+            return Err(Error::Backend(format!(
+                "generator produced empty artifact {}",
+                item.path.display()
+            )));
+        }
+        total_bytes = total_bytes
+            .checked_add(digest.bytes)
+            .ok_or_else(|| Error::Backend("artifact byte count overflow".into()))?;
+        if total_bytes > max_bytes {
+            return Err(Error::Backend(format!(
+                "artifacts exceed byte limit {max_bytes}"
+            )));
+        }
+        covered.insert(item.format);
+        artifacts.push(Artifact::new(
+            item.path.clone(),
+            item.format,
+            digest.bytes,
+            digest.blake3,
+        ));
+    }
+    if covered != expected {
+        return Err(Error::Backend(format!(
+            "generator output formats {covered:?} do not cover requested formats {expected:?}"
+        )));
+    }
+    artifacts.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(artifacts)
+}
+
+pub(super) fn safe_artifact_path(root: &Path, relative: &Path) -> Result<PathBuf> {
+    if relative.as_os_str().is_empty()
+        || relative.is_absolute()
+        || relative
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return Err(Error::Backend(format!(
+            "artifact path is not a confined relative path: {}",
+            relative.display()
+        )));
+    }
+    let mut current = root.to_path_buf();
+    for component in relative.components() {
+        let Component::Normal(name) = component else {
+            unreachable!()
+        };
+        current.push(name);
+        let metadata = fs::symlink_metadata(&current)?;
+        if metadata.file_type().is_symlink() {
+            return Err(Error::Backend(format!(
+                "artifact path contains a symlink: {}",
+                relative.display()
+            )));
+        }
+    }
+    let canonical_root = fs::canonicalize(root)?;
+    let canonical_file = fs::canonicalize(&current)?;
+    if !canonical_file.starts_with(&canonical_root) || !fs::metadata(&canonical_file)?.is_file() {
+        return Err(Error::Backend(format!(
+            "artifact is not a regular file under staging root: {}",
+            relative.display()
+        )));
+    }
+    Ok(canonical_file)
+}
+
+struct CappedWriter<'a, W> {
+    inner: &'a mut W,
+    written: usize,
+    exceeded: bool,
+    cancellation: &'a CancellationToken,
+}
+
+impl<W: Write> Write for CappedWriter<'_, W> {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        if self.cancellation.is_cancelled() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "manifest serialization cancelled",
+            ));
+        }
+        if buffer.len() > MAX_MANIFEST_BYTES - self.written {
+            self.exceeded = true;
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "encoded manifest exceeds 8 MiB",
+            ));
+        }
+        let written = self.inner.write(buffer)?;
+        self.written += written;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if self.cancellation.is_cancelled() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "manifest serialization cancelled",
+            ));
+        }
+        self.inner.flush()
+    }
+}
+
+fn write_manifest(
+    directory: &Path,
+    manifest: &AssetManifest,
+    cancellation: &CancellationToken,
+) -> Result<()> {
+    cancellation.check()?;
+    let path = directory.join(MANIFEST_FILE);
+    let mut file = File::options().write(true).create_new(true).open(path)?;
+    {
+        let mut writer = CappedWriter {
+            inner: &mut file,
+            written: 0,
+            exceeded: false,
+            cancellation,
+        };
+        let serialization = serde_json::to_writer(&mut writer, manifest);
+        if cancellation.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        if writer.exceeded {
+            return Err(Error::Backend(
+                "encoded manifest exceeds the 8 MiB size limit".into(),
+            ));
+        }
+        serialization?;
+        let newline = writer.write_all(b"\n");
+        if cancellation.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        if writer.exceeded {
+            return Err(Error::Backend(
+                "encoded manifest exceeds the 8 MiB size limit".into(),
+            ));
+        }
+        newline?;
+        let flush = writer.flush();
+        if cancellation.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        flush?;
+    }
+    cancellation.check()?;
+    file.sync_all()?;
+    Ok(())
+}
+
+struct CacheExpectation<'a> {
+    key: &'a str,
+    recipe_hash: &'a str,
+    generator: &'a GeneratorDescriptor,
+    seed: Seed,
+    formats: &'a [OutputFormat],
+    limits: &'a GenerationLimits,
+    cancellation: &'a CancellationToken,
+}
+
+fn verify_cache(directory: &Path, expected: &CacheExpectation<'_>) -> Result<AssetManifest> {
+    let invalid = |message: String| {
+        Error::Cache(format!(
+            "corrupt cache entry {}: {message}",
+            directory.display()
+        ))
+    };
+    let directory_meta = fs::symlink_metadata(directory).map_err(|e| invalid(e.to_string()))?;
+    if directory_meta.file_type().is_symlink() || !directory_meta.is_dir() {
+        return Err(invalid("cache path is not a directory".into()));
+    }
+    let manifest_path = directory.join(MANIFEST_FILE);
+    let metadata = fs::symlink_metadata(&manifest_path).map_err(|e| invalid(e.to_string()))?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(invalid("manifest is not a regular file".into()));
+    }
+    let encoded =
+        read_manifest(&manifest_path, expected.cancellation).map_err(|error| match error {
+            Error::Cancelled => Error::Cancelled,
+            other => invalid(other.to_string()),
+        })?;
+    let manifest: AssetManifest =
+        serde_json::from_slice(&encoded).map_err(|e| invalid(e.to_string()))?;
+    if manifest.schema_version != MANIFEST_SCHEMA_VERSION
+        || manifest.key != expected.key
+        || manifest.recipe_hash != expected.recipe_hash
+        || manifest.generator != *expected.generator
+        || manifest.seed != expected.seed
+    {
+        return Err(invalid(
+            "manifest identity does not match requested generation".into(),
+        ));
+    }
+    validate_metrics(manifest.metrics, expected.limits)
+        .map_err(|error| invalid(error.to_string()))?;
+    let expected_formats: BTreeSet<_> = expected.formats.iter().copied().collect();
+    let mut covered = BTreeSet::new();
+    let mut seen_paths = BTreeSet::new();
+    let mut total = 0_u64;
+    for artifact in &manifest.artifacts {
+        expected.cancellation.check()?;
+        if !expected_formats.contains(&artifact.format)
+            || !seen_paths.insert(artifact.path.as_path())
+        {
+            return Err(invalid(
+                "artifact format or path is unexpected or duplicated".into(),
+            ));
+        }
+        let path =
+            safe_artifact_path(directory, &artifact.path).map_err(|e| invalid(e.to_string()))?;
+        let remaining = expected
+            .limits
+            .max_artifact_bytes
+            .checked_sub(total)
+            .ok_or_else(|| invalid("artifacts exceed current byte limit".into()))?;
+        let digest =
+            digest_file(&path, expected.cancellation, remaining).map_err(|error| match error {
+                Error::Cancelled => Error::Cancelled,
+                other => invalid(other.to_string()),
+            })?;
+        if digest.bytes == 0 || digest.bytes != artifact.bytes || digest.blake3 != artifact.blake3 {
+            return Err(invalid(format!(
+                "artifact {} length or digest mismatch",
+                artifact.path.display()
+            )));
+        }
+        total = total
+            .checked_add(digest.bytes)
+            .ok_or_else(|| invalid("artifact byte count overflow".into()))?;
+        if total > expected.limits.max_artifact_bytes {
+            return Err(invalid("artifacts exceed current byte limit".into()));
+        }
+        covered.insert(artifact.format);
+    }
+    if covered != expected_formats {
+        return Err(invalid(
+            "manifest does not cover every requested format".into(),
+        ));
+    }
+    Ok(manifest)
+}
+
+pub(super) fn read_manifest(path: &Path, cancellation: &CancellationToken) -> Result<Vec<u8>> {
+    cancellation.check()?;
+    let metadata = fs::metadata(path)?;
+    if !metadata.is_file() {
+        return Err(Error::Cache("manifest is not a regular file".into()));
+    }
+    if metadata.len() > MAX_MANIFEST_BYTES as u64 {
+        return Err(Error::Cache(
+            "encoded manifest exceeds the 8 MiB size limit".into(),
+        ));
+    }
+    let mut file = File::open(path)?;
+    let initial_capacity = usize::try_from(metadata.len())
+        .map_err(|_| Error::Cache("manifest size exceeds addressable memory".into()))?;
+    let mut contents = Vec::with_capacity(initial_capacity);
+    let mut buffer = vec![0_u8; 64 * 1024];
+    loop {
+        cancellation.check()?;
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        if contents.len() > MAX_MANIFEST_BYTES - read {
+            return Err(Error::Cache(
+                "encoded manifest exceeds the 8 MiB size limit".into(),
+            ));
+        }
+        contents.extend_from_slice(&buffer[..read]);
+    }
+    cancellation.check()?;
+    Ok(contents)
+}
+
+fn publish_unique(staging: tempfile::TempDir, root: &Path, key: &str) -> Result<PathBuf> {
+    let staging_path = staging.path().to_path_buf();
+    let base = format!(
+        "{key}-{}",
+        staging_path
+            .file_name()
+            .and_then(|v| v.to_str())
+            .unwrap_or("generated")
+    );
+    let target = root.join(base);
+    fs::rename(&staging_path, &target)?;
+    let _ = staging.keep();
+    Ok(target)
+}
+
+fn sync_directory(path: &Path) -> Result<()> {
+    File::open(path)?.sync_all()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::VerifyOptions;
+    use std::fs;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+
+    use super::*;
+    use simforge_core::{ExecutionModel, GenerationOutput, GeometrySource, GeometryStats};
+
+    #[derive(Clone)]
+    enum Mode {
+        Good,
+        ErrorAfterWrite,
+        Duplicate,
+        Traversal,
+        Empty,
+        OverLimitMetrics,
+        OversizedMetadata,
+        ChangeImport(PathBuf),
+        Sidecar(PathBuf),
+        CancelInput,
+        Wait(Arc<Barrier>),
+    }
+
+    struct MockGenerator {
+        calls: Arc<AtomicUsize>,
+        mode: Mode,
+    }
+
+    impl Generator for MockGenerator {
+        fn descriptor(&self) -> GeneratorDescriptor {
+            GeneratorDescriptor::new(
+                "mock",
+                "1",
+                vec![OutputFormat::Obj],
+                ExecutionModel::InProcess,
+            )
+        }
+
+        fn generate(&self, request: &GenerationRequest<'_>) -> Result<GenerationOutput> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            fs::write(request.output_dir.join("asset.obj"), b"mesh")?;
+            match &self.mode {
+                Mode::ErrorAfterWrite => return Err(Error::Backend("mock failure".into())),
+                Mode::ChangeImport(path) => fs::write(path, b"changed import")?,
+                Mode::Wait(barrier) => {
+                    barrier.wait();
+                }
+                _ => {}
+            }
+            if matches!(&self.mode, Mode::Empty) {
+                return Ok(GenerationOutput::new(Vec::new(), GeometryStats::default()));
+            }
+            let path = if matches!(&self.mode, Mode::Traversal) {
+                PathBuf::from("../escape.obj")
+            } else {
+                PathBuf::from("asset.obj")
+            };
+            let metrics = if matches!(&self.mode, Mode::OverLimitMetrics) {
+                GeometryStats {
+                    vertices: usize::MAX,
+                    ..GeometryStats::default()
+                }
+            } else {
+                GeometryStats::default()
+            };
+            let mut metadata = BTreeMap::new();
+            if matches!(&self.mode, Mode::OversizedMetadata) {
+                metadata.insert("large".into(), "x".repeat(MAX_MANIFEST_BYTES + 1));
+            }
+            let mut artifacts = vec![ProducedArtifact::new(path, OutputFormat::Obj)];
+            if matches!(&self.mode, Mode::Duplicate) {
+                artifacts.push(artifacts[0].clone());
+            }
+            let mut output = GenerationOutput::new(artifacts, metrics);
+            output.metadata = metadata;
+            Ok(output)
+        }
+
+        fn input_files(&self, recipe: &AssetRecipe) -> Result<Vec<PathBuf>> {
+            let mut paths: Vec<_> = recipe
+                .objects
+                .iter()
+                .filter_map(|object| match &object.geometry {
+                    GeometrySource::Import { path } => Some(path.clone()),
+                    _ => None,
+                })
+                .collect();
+            if let Mode::Sidecar(path) = &self.mode {
+                paths.push(path.clone());
+            }
+            Ok(paths)
+        }
+
+        fn input_files_cancellable(
+            &self,
+            recipe: &AssetRecipe,
+            cancellation: &CancellationToken,
+        ) -> Result<Vec<PathBuf>> {
+            if matches!(&self.mode, Mode::CancelInput) {
+                cancellation.cancel();
+            }
+            self.input_files(recipe)
+        }
+    }
+
+    fn engine(mode: Mode, calls: Arc<AtomicUsize>) -> Engine {
+        let mut engine = Engine::new();
+        engine
+            .register(Box::new(MockGenerator { calls, mode }))
+            .expect("register mock generator in engine setup");
+        engine
+    }
+
+    fn recipe() -> AssetRecipe {
+        let mut recipe = AssetRecipe::cube("test", [1.0; 3]);
+        recipe.generator = "mock".into();
+        recipe
+    }
+
+    fn options(directory: &Path) -> GenerateOptions {
+        GenerateOptions {
+            output_dir: directory.to_path_buf(),
+            formats: vec![OutputFormat::Obj],
+            seed: Seed(4),
+            count: 1,
+            use_cache: true,
+            limits: GenerationLimits::default(),
+        }
+    }
+
+    fn verification_options() -> VerifyOptions {
+        VerifyOptions::default()
+    }
+
+    #[test]
+    fn generation_option_defaults_match_cli_defaults() {
+        let options = GenerateOptions::default();
+        assert_eq!(options.output_dir, PathBuf::from("simforge-output"));
+        assert_eq!(options.formats, vec![OutputFormat::Glb]);
+        assert_eq!(options.seed, Seed(0));
+        assert_eq!(options.count, 1);
+        assert!(options.use_cache);
+        assert_eq!(options.limits, GenerationLimits::default());
+
+        let batch = BatchOptions::default();
+        assert_eq!(batch.output_dir, PathBuf::from("simforge-output"));
+        assert_eq!(batch.formats, vec![OutputFormat::Glb]);
+        assert!(batch.use_cache);
+        assert_eq!(batch.limits, GenerationLimits::default());
+    }
+
+    #[test]
+    fn delivered_artifact_verification_accepts_directory_manifest_and_multifile_format() {
+        let tmp = tempfile::tempdir().expect("create temporary directory in delivered_artifact_verification_accepts_directory_manifest_and_multifile_format");
+        let engine = engine(Mode::Good, Arc::new(AtomicUsize::new(0)));
+        let record = engine
+            .generate(&recipe(), &options(tmp.path()))
+            .expect("generate test artifacts in delivered_artifact_verification_accepts_directory_manifest_and_multifile_format")
+            .remove(0);
+        fs::write(record.directory.join("asset.mtl"), b"materials")
+            .expect("write test file in delivered_artifact_verification_accepts_directory_manifest_and_multifile_format");
+        let mut manifest = record.manifest.clone();
+        let sidecar = Artifact::new(
+            "asset.mtl",
+            OutputFormat::Obj,
+            9,
+            blake3::hash(b"materials").to_hex().to_string(),
+        );
+        manifest.artifacts.push(sidecar);
+        manifest
+            .artifacts
+            .sort_by(|left, right| left.path.cmp(&right.path));
+        fs::write(
+            record.directory.join(MANIFEST_FILE),
+            serde_json::to_vec(&manifest).expect("serialize manifest in delivered_artifact_verification_accepts_directory_manifest_and_multifile_format"),
+        )
+        .expect("write manifest in delivered_artifact_verification_accepts_directory_manifest_and_multifile_format");
+
+        let report = crate::verify_artifacts(&record.directory, &verification_options())
+            .expect("verify delivered artifacts in delivered_artifact_verification_accepts_directory_manifest_and_multifile_format");
+        assert_eq!(report.schema_version, 1);
+        assert_eq!(
+            report.directory,
+            fs::canonicalize(&record.directory).expect("canonicalize generated directory in delivered_artifact_verification_accepts_directory_manifest_and_multifile_format")
+        );
+        assert_eq!(report.total_bytes, 13);
+        assert_eq!(report.manifest.artifacts.len(), 2);
+        let from_file = crate::verify_artifacts(
+            record.directory.join(MANIFEST_FILE),
+            &verification_options(),
+        )
+        .expect("verify delivered artifacts in delivered_artifact_verification_accepts_directory_manifest_and_multifile_format");
+        assert_eq!(from_file, report);
+    }
+
+    #[test]
+    fn duplicate_artifact_paths_are_rejected_without_mutation() {
+        let tmp = tempfile::tempdir().expect(
+            "create temporary directory in duplicate_artifact_paths_are_rejected_without_mutation",
+        );
+        let good_engine = engine(Mode::Good, Arc::new(AtomicUsize::new(0)));
+        let record = good_engine
+            .generate(&recipe(), &options(tmp.path()))
+            .expect(
+                "generate test artifacts in duplicate_artifact_paths_are_rejected_without_mutation",
+            )
+            .remove(0);
+        let manifest_path = record.directory.join(MANIFEST_FILE);
+        let mut manifest = record.manifest.clone();
+        manifest.artifacts.push(manifest.artifacts[0].clone());
+        let encoded = serde_json::to_vec(&manifest)
+            .expect("serialize manifest in duplicate_artifact_paths_are_rejected_without_mutation");
+        fs::write(&manifest_path, &encoded)
+            .expect("write test file in duplicate_artifact_paths_are_rejected_without_mutation");
+        let entries_before = fs::read_dir(&record.directory)
+            .expect("read output directory entries in duplicate_artifact_paths_are_rejected_without_mutation")
+            .count();
+
+        assert!(matches!(
+            crate::verify_artifacts(&record.directory, &verification_options()),
+            Err(Error::Cache(_))
+        ));
+        assert_eq!(
+            fs::read(&manifest_path).expect("read manifest or artifact bytes in duplicate_artifact_paths_are_rejected_without_mutation"),
+            encoded
+        );
+
+        let expectation = CacheExpectation {
+            key: &record.manifest.key,
+            recipe_hash: &record.manifest.recipe_hash,
+            generator: &record.manifest.generator,
+            seed: record.manifest.seed,
+            formats: &[OutputFormat::Obj],
+            limits: &GenerationLimits::default(),
+            cancellation: &CancellationToken::new(),
+        };
+        assert!(matches!(
+            verify_cache(&record.directory, &expectation),
+            Err(Error::Cache(_))
+        ));
+        assert_eq!(
+            fs::read_dir(&record.directory)
+                .expect("read output directory entries in duplicate_artifact_paths_are_rejected_without_mutation")
+                .count(),
+            entries_before
+        );
+
+        let generated = engine(Mode::Duplicate, Arc::new(AtomicUsize::new(0)));
+        let mut uncached_options = options(tmp.path());
+        uncached_options.use_cache = false;
+        assert!(matches!(
+            generated.generate(&recipe(), &uncached_options),
+            Err(Error::Backend(_))
+        ));
+        assert_eq!(
+            fs::read_dir(tmp.path())
+                .expect("read output directory entries in duplicate_artifact_paths_are_rejected_without_mutation")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn delivered_verification_requires_explicit_format_coverage_and_respects_limits() {
+        let tmp = tempfile::tempdir().expect("create temporary directory in delivered_verification_requires_explicit_format_coverage_and_respects_limits");
+        let engine = engine(Mode::Good, Arc::new(AtomicUsize::new(0)));
+        let record = engine
+            .generate(&recipe(), &options(tmp.path()))
+            .expect("generate test artifacts in delivered_verification_requires_explicit_format_coverage_and_respects_limits")
+            .remove(0);
+        let mut manifest = record.manifest.clone();
+        manifest.generator.formats.push(OutputFormat::Stl);
+        fs::write(
+            record.directory.join(MANIFEST_FILE),
+            serde_json::to_vec(&manifest).expect("serialize manifest in delivered_verification_requires_explicit_format_coverage_and_respects_limits"),
+        )
+        .expect("write manifest in delivered_verification_requires_explicit_format_coverage_and_respects_limits");
+        let mut options = verification_options();
+        options.expected_formats = Some(vec![OutputFormat::Obj, OutputFormat::Stl]);
+        assert!(matches!(
+            crate::verify_artifacts(&record.directory, &options),
+            Err(Error::Cache(_))
+        ));
+        options.expected_formats = Some(vec![OutputFormat::Obj, OutputFormat::Obj]);
+        assert!(matches!(
+            crate::verify_artifacts(&record.directory, &options),
+            Err(Error::InvalidRecipe(_))
+        ));
+        options.expected_formats = None;
+        options.limits.max_artifact_bytes = 3;
+        assert!(matches!(
+            crate::verify_artifacts(&record.directory, &options),
+            Err(Error::Cache(_))
+        ));
+    }
+
+    #[test]
+    fn delivered_verification_rejects_corruption_and_does_not_modify_files() {
+        let tmp = tempfile::tempdir().expect("create temporary directory in delivered_verification_rejects_corruption_and_does_not_modify_files");
+        let engine = engine(Mode::Good, Arc::new(AtomicUsize::new(0)));
+        let record = engine
+            .generate(&recipe(), &options(tmp.path()))
+            .expect("generate test artifacts in delivered_verification_rejects_corruption_and_does_not_modify_files")
+            .remove(0);
+        let manifest_before =
+            fs::read(record.directory.join(MANIFEST_FILE)).expect("read manifest or artifact bytes in delivered_verification_rejects_corruption_and_does_not_modify_files");
+        fs::write(record.directory.join("asset.obj"), b"changed").expect("write test file in delivered_verification_rejects_corruption_and_does_not_modify_files");
+        let artifact_before =
+            fs::read(record.directory.join("asset.obj")).expect("read manifest or artifact bytes in delivered_verification_rejects_corruption_and_does_not_modify_files");
+        assert!(matches!(
+            crate::verify_artifacts(&record.directory, &verification_options()),
+            Err(Error::Cache(_))
+        ));
+        assert_eq!(
+            fs::read(record.directory.join(MANIFEST_FILE)).expect("read manifest or artifact bytes in delivered_verification_rejects_corruption_and_does_not_modify_files"),
+            manifest_before
+        );
+        assert_eq!(
+            fs::read(record.directory.join("asset.obj")).expect("read manifest or artifact bytes in delivered_verification_rejects_corruption_and_does_not_modify_files"),
+            artifact_before
+        );
+    }
+
+    #[test]
+    fn delivered_verification_rejects_inconsistent_geometry_metrics() {
+        let tmp = tempfile::tempdir().expect("create temporary directory in delivered_verification_rejects_inconsistent_geometry_metrics");
+        let engine = engine(Mode::Good, Arc::new(AtomicUsize::new(0)));
+        let record = engine
+            .generate(&recipe(), &options(tmp.path()))
+            .expect("generate test artifacts in delivered_verification_rejects_inconsistent_geometry_metrics")
+            .remove(0);
+        let bounds = Some(simforge_core::Bounds {
+            min: [0.0; 3],
+            max: [1.0; 3],
+        });
+        let invalid_metrics = [
+            GeometryStats {
+                objects: 0,
+                vertices: 0,
+                triangles: 0,
+                bounds,
+            },
+            GeometryStats {
+                objects: 1,
+                vertices: 1,
+                triangles: 0,
+                bounds: None,
+            },
+            GeometryStats {
+                objects: 0,
+                vertices: 3,
+                triangles: 0,
+                bounds,
+            },
+            GeometryStats {
+                objects: 0,
+                vertices: 0,
+                triangles: 1,
+                bounds: None,
+            },
+        ];
+        let manifest_path = record.directory.join(MANIFEST_FILE);
+        for metrics in invalid_metrics {
+            let mut manifest = record.manifest.clone();
+            manifest.metrics = metrics;
+            fs::write(
+                &manifest_path,
+                serde_json::to_vec(&manifest).expect("serialize manifest in delivered_verification_rejects_inconsistent_geometry_metrics"),
+            )
+            .expect("write manifest in delivered_verification_rejects_inconsistent_geometry_metrics");
+            assert!(matches!(
+                crate::verify_artifacts(&record.directory, &verification_options()),
+                Err(Error::Cache(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn delivered_verification_accepts_metrics_without_decoding_geometry() {
+        let tmp = tempfile::tempdir().expect("create temporary directory in delivered_verification_accepts_metrics_without_decoding_geometry");
+        let engine = engine(Mode::Good, Arc::new(AtomicUsize::new(0)));
+        let record = engine
+            .generate(&recipe(), &options(tmp.path()))
+            .expect("generate test artifacts in delivered_verification_accepts_metrics_without_decoding_geometry")
+            .remove(0);
+        let mut manifest = record.manifest.clone();
+        manifest.metrics = GeometryStats {
+            objects: 1,
+            vertices: 1,
+            triangles: 1,
+            bounds: Some(simforge_core::Bounds {
+                min: [0.0; 3],
+                max: [1.0; 3],
+            }),
+        };
+        fs::write(
+            record.directory.join(MANIFEST_FILE),
+            serde_json::to_vec(&manifest).expect("serialize manifest in delivered_verification_accepts_metrics_without_decoding_geometry"),
+        )
+        .expect("write manifest in delivered_verification_accepts_metrics_without_decoding_geometry");
+        let report = crate::verify_artifacts(&record.directory, &verification_options())
+            .expect("verify delivered artifacts in delivered_verification_accepts_metrics_without_decoding_geometry");
+        assert_eq!(report.manifest.metrics, manifest.metrics);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delivered_verification_rejects_symlink_manifest() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().expect(
+            "create temporary directory in delivered_verification_rejects_symlink_manifest",
+        );
+        let engine = engine(Mode::Good, Arc::new(AtomicUsize::new(0)));
+        let record = engine
+            .generate(&recipe(), &options(tmp.path()))
+            .expect("generate test artifacts in delivered_verification_rejects_symlink_manifest")
+            .remove(0);
+        let manifest = record.directory.join(MANIFEST_FILE);
+        let backup = record.directory.join("manifest.backup");
+        fs::rename(&manifest, &backup).expect(
+            "move manifest to backup path in delivered_verification_rejects_symlink_manifest",
+        );
+        symlink(&backup, &manifest)
+            .expect("create filesystem symlink in delivered_verification_rejects_symlink_manifest");
+        assert!(matches!(
+            crate::verify_artifacts(&record.directory, &verification_options()),
+            Err(Error::Cache(_))
+        ));
+    }
+
+    #[test]
+    fn delivered_verification_preserves_cancellation() {
+        let tmp = tempfile::tempdir()
+            .expect("create temporary directory in delivered_verification_preserves_cancellation");
+        let token = CancellationToken::new();
+        token.cancel();
+        let before = fs::read_dir(tmp.path())
+            .expect(
+                "read output directory entries in delivered_verification_preserves_cancellation",
+            )
+            .count();
+        assert!(matches!(
+            crate::verify_artifacts_cancellable(tmp.path(), &verification_options(), &token),
+            Err(Error::Cancelled)
+        ));
+        assert_eq!(
+            fs::read_dir(tmp.path())
+                .expect(
+                    "read output directory entries in delivered_verification_preserves_cancellation"
+                )
+                .count(),
+            before
+        );
+    }
+
+    #[test]
+    fn cache_hit_revalidates_artifact_content_and_rejects_corruption() {
+        let tmp = tempfile::tempdir().expect("create temporary directory in cache_hit_revalidates_artifact_content_and_rejects_corruption");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let engine = engine(Mode::Good, calls.clone());
+        let options = options(tmp.path());
+        let first = engine
+            .generate(&recipe(), &options)
+            .expect("generate test artifacts in cache_hit_revalidates_artifact_content_and_rejects_corruption")
+            .remove(0);
+        assert!(!first.cache_hit);
+        let hit = engine
+            .generate(&recipe(), &options)
+            .expect("generate test artifacts in cache_hit_revalidates_artifact_content_and_rejects_corruption")
+            .remove(0);
+        assert!(hit.cache_hit);
+        fs::write(hit.directory.join("asset.obj"), b"tampered").expect(
+            "write test file in cache_hit_revalidates_artifact_content_and_rejects_corruption",
+        );
+        assert!(matches!(
+            engine.generate(&recipe(), &options),
+            Err(Error::Cache(_))
+        ));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn oversized_sparse_cache_manifest_is_rejected_before_read() {
+        let tmp = tempfile::tempdir().expect(
+            "create temporary directory in oversized_sparse_cache_manifest_is_rejected_before_read",
+        );
+        let engine = engine(Mode::Good, Arc::new(AtomicUsize::new(0)));
+        let options = options(tmp.path());
+        let record = engine
+            .generate(&recipe(), &options)
+            .expect("generate test artifacts in oversized_sparse_cache_manifest_is_rejected_before_read")
+            .remove(0);
+        let manifest_path = record.directory.join(MANIFEST_FILE);
+        let cancellation = CancellationToken::new();
+        cancellation.cancel();
+        let expectation = CacheExpectation {
+            key: &record.manifest.key,
+            recipe_hash: &record.manifest.recipe_hash,
+            generator: &record.manifest.generator,
+            seed: record.manifest.seed,
+            formats: &options.formats,
+            limits: &options.limits,
+            cancellation: &cancellation,
+        };
+        assert!(matches!(
+            verify_cache(&record.directory, &expectation),
+            Err(Error::Cancelled)
+        ));
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&manifest_path)
+            .expect("open manifest for truncation in oversized_sparse_cache_manifest_is_rejected_before_read");
+        file.set_len(MAX_MANIFEST_BYTES as u64 + 1).expect(
+            "set sparse manifest length in oversized_sparse_cache_manifest_is_rejected_before_read",
+        );
+        assert!(matches!(
+            engine.generate(&recipe(), &options),
+            Err(Error::Cache(_))
+        ));
+        assert_eq!(
+            fs::metadata(manifest_path)
+                .expect("read artifact metadata in oversized_sparse_cache_manifest_is_rejected_before_read")
+                .len(),
+            MAX_MANIFEST_BYTES as u64 + 1
+        );
+    }
+
+    #[test]
+    fn oversized_generated_manifest_is_bounded_and_staging_is_cleaned() {
+        let tmp = tempfile::tempdir().expect("create temporary directory in oversized_generated_manifest_is_bounded_and_staging_is_cleaned");
+        let engine = engine(Mode::OversizedMetadata, Arc::new(AtomicUsize::new(0)));
+        assert!(matches!(
+            engine.generate(&recipe(), &options(tmp.path())),
+            Err(Error::Backend(_))
+        ));
+        assert_eq!(
+            fs::read_dir(tmp.path())
+                .expect("read output directory entries in oversized_generated_manifest_is_bounded_and_staging_is_cleaned")
+                .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn failed_generation_and_bad_artifact_paths_leave_no_cache_entry() {
+        for mode in [
+            Mode::ErrorAfterWrite,
+            Mode::Traversal,
+            Mode::Empty,
+            Mode::OverLimitMetrics,
+        ] {
+            let tmp = tempfile::tempdir().expect("create temporary directory in failed_generation_and_bad_artifact_paths_leave_no_cache_entry");
+            let calls = Arc::new(AtomicUsize::new(0));
+            let engine = engine(mode, calls);
+            assert!(engine.generate(&recipe(), &options(tmp.path())).is_err());
+            let entries = fs::read_dir(tmp.path())
+                .expect("read output directory entries in failed_generation_and_bad_artifact_paths_leave_no_cache_entry")
+                .count();
+            assert_eq!(entries, 0);
+        }
+    }
+
+    #[test]
+    fn registration_seed_range_byte_limit_and_cancellation_are_checked() {
+        let tmp = tempfile::tempdir().expect("create temporary directory in registration_seed_range_byte_limit_and_cancellation_are_checked");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let engine = engine(Mode::Good, calls.clone());
+        let mut duplicate = Engine::new();
+        duplicate
+            .register(Box::new(MockGenerator {
+                calls: Arc::new(AtomicUsize::new(0)),
+                mode: Mode::Good,
+            }))
+            .expect("register mock generator in registration_seed_range_byte_limit_and_cancellation_are_checked");
+        assert!(
+            duplicate
+                .register(Box::new(MockGenerator {
+                    calls: Arc::new(AtomicUsize::new(0)),
+                    mode: Mode::Good
+                }))
+                .is_err()
+        );
+        let mut opts = options(tmp.path());
+        opts.seed = Seed(u64::MAX);
+        opts.count = 2;
+        assert!(engine.generate(&recipe(), &opts).is_err());
+        opts = options(tmp.path());
+        opts.limits.max_artifact_bytes = 3;
+        assert!(engine.generate(&recipe(), &opts).is_err());
+        opts = options(tmp.path());
+        opts.limits.max_variants = 0;
+        assert!(engine.generate(&recipe(), &opts).is_err());
+        let token = CancellationToken::new();
+        token.cancel();
+        assert!(matches!(
+            engine.generate_cancellable(&recipe(), &options(tmp.path()), &token),
+            Err(Error::Cancelled)
+        ));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn cancellation_during_input_discovery_prevents_generation_and_publication() {
+        let tmp = tempfile::tempdir().expect("create temporary directory in cancellation_during_input_discovery_prevents_generation_and_publication");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let engine = engine(Mode::CancelInput, calls.clone());
+        let cancellation = CancellationToken::new();
+
+        assert!(matches!(
+            engine.generate_cancellable(&recipe(), &options(tmp.path()), &cancellation),
+            Err(Error::Cancelled)
+        ));
+        assert!(cancellation.is_cancelled());
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            fs::read_dir(tmp.path())
+                .expect("read output directory entries in cancellation_during_input_discovery_prevents_generation_and_publication")
+                .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn no_cache_runs_publish_independent_results() {
+        let tmp = tempfile::tempdir()
+            .expect("create temporary directory in no_cache_runs_publish_independent_results");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let engine = engine(Mode::Good, calls.clone());
+        let mut options = options(tmp.path());
+        options.use_cache = false;
+        let first = engine
+            .generate(&recipe(), &options)
+            .expect("generate test artifacts in no_cache_runs_publish_independent_results")
+            .remove(0);
+        let second = engine
+            .generate(&recipe(), &options)
+            .expect("generate test artifacts in no_cache_runs_publish_independent_results")
+            .remove(0);
+        assert!(
+            !first.cache_hit && !second.cache_hit,
+            "uncached generation records must both report cache misses"
+        );
+        assert_ne!(first.directory, second.directory);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn concurrent_cache_publication_converges_without_deleting_winner() {
+        let tmp = tempfile::tempdir().expect("create temporary directory in concurrent_cache_publication_converges_without_deleting_winner");
+        let barrier = Arc::new(Barrier::new(2));
+        let mut workers = Vec::new();
+        for _ in 0..2 {
+            let root = tmp.path().to_path_buf();
+            let barrier = barrier.clone();
+            workers.push(thread::spawn(move || {
+                let calls = Arc::new(AtomicUsize::new(0));
+                engine(Mode::Wait(barrier), calls)
+                    .generate(&recipe(), &options(&root))
+                    .expect("generate test artifacts in concurrent_cache_publication_converges_without_deleting_winner")
+                    .remove(0)
+            }));
+        }
+        let results: Vec<_> = workers
+            .into_iter()
+            .map(|worker| worker.join().expect("join generation worker in concurrent_cache_publication_converges_without_deleting_winner"))
+            .collect();
+        assert_eq!(results[0].directory, results[1].directory);
+        assert!(
+            results.iter().any(|record| record.cache_hit),
+            "concurrent generation should reuse the published cache entry"
+        );
+        let expectation = CacheExpectation {
+            key: &results[0].manifest.key,
+            recipe_hash: &results[0].manifest.recipe_hash,
+            generator: &results[0].manifest.generator,
+            seed: results[0].manifest.seed,
+            formats: &[OutputFormat::Obj],
+            limits: &GenerationLimits::default(),
+            cancellation: &CancellationToken::new(),
+        };
+        let validated =
+            verify_cache(&results[0].directory, &expectation).expect("verify cached generation in concurrent_cache_publication_converges_without_deleting_winner");
+        assert_eq!(validated, results[0].manifest);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn artifact_symlink_is_rejected() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir()
+            .expect("create temporary directory in artifact_symlink_is_rejected");
+        let staging = tmp.path().join("stage");
+        let outside = tmp.path().join("outside");
+        fs::create_dir(&staging).expect("create staging directory in artifact_symlink_is_rejected");
+        fs::write(&outside, b"mesh").expect("write test file in artifact_symlink_is_rejected");
+        symlink(&outside, staging.join("asset.obj"))
+            .expect("create filesystem symlink in artifact_symlink_is_rejected");
+        assert!(safe_artifact_path(&staging, Path::new("asset.obj")).is_err());
+    }
+
+    #[test]
+    fn imported_resources_must_remain_unchanged_through_generation() {
+        let tmp = tempfile::tempdir().expect("create temporary directory in imported_resources_must_remain_unchanged_through_generation");
+        let source = tmp.path().join("source.bin");
+        fs::write(&source, b"original").expect(
+            "write test file in imported_resources_must_remain_unchanged_through_generation",
+        );
+        let calls = Arc::new(AtomicUsize::new(0));
+        let engine = engine(Mode::ChangeImport(source.clone()), calls);
+        let mut recipe = recipe();
+        recipe.objects[0].geometry = GeometrySource::Import { path: source };
+        assert!(matches!(
+            engine.generate(&recipe, &options(tmp.path())),
+            Err(Error::InvalidRecipe(_))
+        ));
+        assert_eq!(
+            fs::read_dir(tmp.path())
+                .expect("read output directory entries in imported_resources_must_remain_unchanged_through_generation")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn non_regular_import_resources_are_rejected() {
+        let tmp = tempfile::tempdir()
+            .expect("create temporary directory in non_regular_import_resources_are_rejected");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let engine = engine(Mode::Good, calls.clone());
+        let mut recipe = recipe();
+        recipe.objects[0].geometry = GeometrySource::Import {
+            path: tmp.path().to_path_buf(),
+        };
+        assert!(matches!(
+            engine.generate(&recipe, &options(tmp.path())),
+            Err(Error::Io(_))
+        ));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn plugin_extensions_participate_in_cache_identity() {
+        let tmp = tempfile::tempdir().expect(
+            "create temporary directory in plugin_extensions_participate_in_cache_identity",
+        );
+        let calls = Arc::new(AtomicUsize::new(0));
+        let engine = engine(Mode::Good, calls.clone());
+        let mut recipe = recipe();
+        recipe
+            .extensions
+            .insert("mock:quality".into(), serde_json::json!({ "level": 1 }));
+        let first = engine
+            .generate(&recipe, &options(tmp.path()))
+            .expect("generate test artifacts in plugin_extensions_participate_in_cache_identity")
+            .remove(0);
+        recipe
+            .extensions
+            .insert("mock:quality".into(), serde_json::json!({ "level": 2 }));
+        let second = engine
+            .generate(&recipe, &options(tmp.path()))
+            .expect("generate test artifacts in plugin_extensions_participate_in_cache_identity")
+            .remove(0);
+        assert_ne!(first.manifest.key, second.manifest.key);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn declared_sidecar_changes_invalidate_cache_and_input_bytes_are_bounded() {
+        let tmp = tempfile::tempdir().expect("create temporary directory in declared_sidecar_changes_invalidate_cache_and_input_bytes_are_bounded");
+        let sidecar = tmp.path().join("dependency.bin");
+        fs::write(&sidecar, b"first").expect("write test file in declared_sidecar_changes_invalidate_cache_and_input_bytes_are_bounded");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let engine = engine(Mode::Sidecar(sidecar.clone()), calls.clone());
+        let mut options = options(tmp.path());
+        options.limits.max_input_bytes = 5;
+        let first = engine
+            .generate(&recipe(), &options)
+            .expect("generate test artifacts in declared_sidecar_changes_invalidate_cache_and_input_bytes_are_bounded")
+            .remove(0);
+        assert!(!first.cache_hit);
+        fs::write(&sidecar, b"other").expect("write test file in declared_sidecar_changes_invalidate_cache_and_input_bytes_are_bounded");
+        let second = engine
+            .generate(&recipe(), &options)
+            .expect("generate test artifacts in declared_sidecar_changes_invalidate_cache_and_input_bytes_are_bounded")
+            .remove(0);
+        assert_ne!(first.manifest.key, second.manifest.key);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        fs::write(&sidecar, b"too large").expect("write test file in declared_sidecar_changes_invalidate_cache_and_input_bytes_are_bounded");
+        assert!(engine.generate(&recipe(), &options).is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+}

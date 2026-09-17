@@ -1,16 +1,14 @@
 //! Process boundary for Blender's Python-owning generator.
 
-use std::{
-    fs::{self, File, OpenOptions},
-    io::{Read, Write},
-    path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
-    thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::fs::{self, File, OpenOptions};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use simforge_blender::BlenderGenerator;
 use simforge_core::{
     AssetRecipe, CancellationToken, Error, ExecutionModel, GenerationLimits, GenerationOutput,
     GenerationRequest, Generator, GeneratorDescriptor, OutputFormat, Result, Seed,
@@ -70,8 +68,20 @@ pub struct IsolatedBlenderGenerator {
 }
 
 impl IsolatedBlenderGenerator {
-    /// Probe Blender in the child process so cache identity always includes live runtime identity.
+    /// Compatibility alias for [`Self::try_new`].
+    ///
+    /// Prefer [`Self::try_new`] to make the fallible construction explicit.
     pub fn new() -> Result<Self> {
+        Self::try_new()
+    }
+
+    /// Probe Blender in the child process so cache identity includes live runtime identity.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the worker cannot be started, queried, or reports an
+    /// unexpected response or generator identity.
+    pub fn try_new() -> Result<Self> {
         let WorkerValue::Descriptor(mut descriptor) = invoke_worker(WorkerAction::Describe, None)?
         else {
             return Err(Error::Backend(
@@ -159,8 +169,15 @@ impl Generator for IsolatedBlenderGenerator {
     }
 }
 
-/// Entry point for the hidden CLI worker command.
+/// Handles one bounded JSON request for the hidden CLI worker command.
+///
+/// The function validates and executes the request in this process, then writes a
+/// response to `response_path`. Request, protocol, and generator failures are
+/// encoded in that response; response encoding and writing failures are returned
+/// directly.
 pub fn run_worker(request_path: &Path, response_path: &Path) -> std::io::Result<()> {
+    use std::io::Write;
+
     let result = (|| -> Result<WorkerValue> {
         let request_bytes = read_limited(request_path, MAX_REQUEST_BYTES)?;
         let request: WorkerRequest = serde_json::from_slice(&request_bytes)?;
@@ -170,7 +187,7 @@ pub fn run_worker(request_path: &Path, response_path: &Path) -> std::io::Result<
                 request.protocol_version
             )));
         }
-        let generator = simforge_blender::BlenderGenerator::new()?;
+        let generator = BlenderGenerator::try_new()?;
         match request.action {
             WorkerAction::Describe => Ok(WorkerValue::Descriptor(generator.descriptor())),
             WorkerAction::Dependencies { recipe } => {
@@ -185,14 +202,15 @@ pub fn run_worker(request_path: &Path, response_path: &Path) -> std::io::Result<
             } => {
                 let descriptor = generator.descriptor();
                 let cancellation = CancellationToken::new();
-                let output = generator.generate(&GenerationRequest {
-                    recipe: &recipe,
-                    output_dir: &output_dir,
-                    formats: &formats,
+                let request = GenerationRequest::new(
+                    &recipe,
+                    &output_dir,
+                    &formats,
                     seed,
-                    limits: &limits,
-                    cancellation: &cancellation,
-                })?;
+                    &limits,
+                    &cancellation,
+                );
+                let output = generator.generate(&request)?;
                 Ok(WorkerValue::Generated { descriptor, output })
             }
         }
@@ -219,6 +237,8 @@ fn invoke_worker(
     action: WorkerAction,
     cancellation: Option<&CancellationToken>,
 ) -> Result<WorkerValue> {
+    use std::io::Write;
+
     if let Some(cancellation) = cancellation {
         cancellation.check()?;
     }
@@ -327,7 +347,7 @@ fn wait_bounded(
     loop {
         if let Some(status) = child
             .child_mut()
-            .expect("worker child is armed while waiting")
+            .expect("worker child remains owned until its exit status is collected")
             .try_wait()?
         {
             child.disarm();
@@ -337,7 +357,7 @@ fn wait_bounded(
             terminate_and_reap(
                 child
                     .child_mut()
-                    .expect("worker child is armed while waiting"),
+                    .expect("worker child remains owned until cancellation cleanup completes"),
             )
             .map_err(|error| {
                 Error::Backend(format!(
@@ -351,7 +371,7 @@ fn wait_bounded(
             terminate_and_reap(
                 child
                     .child_mut()
-                    .expect("worker child is armed while waiting"),
+                    .expect("worker child remains owned until timeout cleanup completes"),
             )
             .map_err(|error| {
                 Error::Backend(format!(
@@ -403,6 +423,8 @@ fn terminate_and_reap(child: &mut Child) -> std::io::Result<()> {
 }
 
 fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>> {
+    use std::io::Read;
+
     let file = File::open(path)?;
     if file.metadata()?.len() > limit {
         return Err(Error::Backend(format!(

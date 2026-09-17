@@ -4,17 +4,15 @@
 //! loaders. Blender then imports each source in its owning session so file paths
 //! resolved by Blender (notably images and cache files) join the closure.
 
-use std::{
-    collections::BTreeSet,
-    fs::{self, File},
-    io::{Read, Seek, SeekFrom},
-    path::{Path, PathBuf},
-};
+use std::collections::BTreeSet;
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
-use blr::{
-    BlendProject, BlenderSession,
-    pyo3::{prelude::*, types::PyDict},
-};
+use blr::error::BlError;
+use blr::pyo3::prelude::*;
+use blr::pyo3::types::PyDict;
+use blr::{BlendProject, BlenderSession};
 use simforge_core::{AssetRecipe, Error, GeometrySource, Result};
 
 const MAX_METADATA_BYTES: u64 = 16 * 1024 * 1024;
@@ -361,7 +359,7 @@ fn scan_usd(session: &BlenderSession, root: &Path, files: &mut BTreeSet<PathBuf>
             .getattr("Open")?
             .call1((root.to_string_lossy().as_ref(),))?;
         if stage.is_none() {
-            return Err(blr::BlError::PyError(
+            return Err(BlError::PyError(
                 blr::pyo3::exceptions::PyValueError::new_err(format!(
                     "USD stage cannot be opened: {}",
                     root.display()
@@ -377,7 +375,7 @@ fn scan_usd(session: &BlenderSession, root: &Path, files: &mut BTreeSet<PathBuf>
         let mut paths = Vec::new();
         for (index, group) in closure.try_iter()?.enumerate() {
             if index > 2 {
-                return Err(blr::BlError::PyError(
+                return Err(BlError::PyError(
                     blr::pyo3::exceptions::PyValueError::new_err(
                         "ComputeAllDependencies returned an unexpected tuple",
                     ),
@@ -385,7 +383,7 @@ fn scan_usd(session: &BlenderSession, root: &Path, files: &mut BTreeSet<PathBuf>
             }
             let group = group?;
             if index == 2 && group.try_iter()?.next().is_some() {
-                return Err(blr::BlError::PyError(
+                return Err(BlError::PyError(
                     blr::pyo3::exceptions::PyValueError::new_err(
                         "USD dependency closure has unresolved assets",
                     ),
@@ -413,7 +411,7 @@ fn scan_usd(session: &BlenderSession, root: &Path, files: &mut BTreeSet<PathBuf>
                 let asset_result = resolver.call_method1("Resolve", (&asset_identifier,))?;
                 let resolved_path = asset_result.to_string();
                 if resolved_path.is_empty() {
-                    return Err(blr::BlError::PyError(
+                    return Err(BlError::PyError(
                         blr::pyo3::exceptions::PyValueError::new_err(format!(
                             "USD dependency cannot be resolved: {asset_identifier}"
                         )),
@@ -916,7 +914,6 @@ fn read_metadata(path: &Path) -> Result<Vec<u8>> {
             path.display()
         )));
     }
-    file.seek(SeekFrom::Start(0))?;
     let capacity = usize::try_from(len).map_err(|_| {
         Error::Unsupported("dependency metadata is too large for this platform".into())
     })?;

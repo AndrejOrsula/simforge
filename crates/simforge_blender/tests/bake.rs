@@ -1,8 +1,13 @@
-use simforge_blender::bake::{BAKE_EXTENSION, BakeMap, parse_bake};
-use simforge_core::{
-    AssetRecipe, CancellationToken, GenerationLimits, GenerationRequest, Generator, OutputFormat,
-    Seed,
-};
+use simforge_blender::bake;
+use simforge_blender::bake::{BAKE_EXTENSION, BakeMap};
+use simforge_core::AssetRecipe;
+use simforge_core::CancellationToken;
+use simforge_core::GenerationLimits;
+use simforge_core::GenerationRequest;
+use simforge_core::Generator;
+use simforge_core::Material;
+use simforge_core::OutputFormat;
+use simforge_core::Seed;
 
 #[test]
 fn bake_extension_is_strict_and_validated() {
@@ -11,7 +16,7 @@ fn bake_extension_is_strict_and_validated() {
         BAKE_EXTENSION.into(),
         serde_json::json!({"schema_version":1,"resolution":16,"samples":1,"margin":0,"maps":["BaseColor","Normal"]}),
     );
-    let spec = parse_bake(&recipe)
+    let spec = bake::parse_bake(&recipe)
         .expect("valid bake extension parses")
         .expect("bake extension is present");
     assert_eq!(spec.maps, [BakeMap::BaseColor, BakeMap::Normal]);
@@ -27,7 +32,7 @@ fn bake_extension_is_strict_and_validated() {
         serde_json::json!({"schema_version":1,"resolution":16,"samples":1,"margin":0,"maps":["BaseColor"],"unknown":true}),
     ] {
         recipe.extensions.insert(BAKE_EXTENSION.into(), invalid);
-        assert!(parse_bake(&recipe).is_err());
+        assert!(bake::parse_bake(&recipe).is_err());
     }
 }
 
@@ -36,21 +41,17 @@ fn bake_extension_is_strict_and_validated() {
 // Keep generation, pixel checks, and reimport checks in one live bake lifecycle.
 #[allow(clippy::too_many_lines)]
 fn live_bake_writes_pixels_and_baked_glb_material() {
-    use blr::{
-        BlenderSession,
-        pyo3::{
-            Python,
-            types::{PyAnyMethods, PyDictMethods},
-        },
-        types::{Image, ImageExt},
-    };
+    use blr::BlenderSession;
+    use blr::pyo3::Python;
+    use blr::pyo3::types::{PyAnyMethods, PyDictMethods};
+    use blr::types::{Image, ImageExt};
 
-    let generator = simforge_blender::BlenderGenerator::new().expect("initialize Blender");
+    let generator = simforge_blender::BlenderGenerator::try_new().expect("initialize Blender");
     let mut recipe = AssetRecipe::cube("bake-fixture", [1.0; 3]);
     recipe.generator = "blender".into();
     recipe.materials.insert(
         "red".into(),
-        simforge_core::Material {
+        Material {
             base_color: [0.9, 0.1, 0.05, 1.0],
             metallic: 0.3,
             roughness: 0.35,
@@ -65,14 +66,14 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
     let formats = [OutputFormat::Glb];
     let limits = GenerationLimits::default();
     let cancellation = CancellationToken::new();
-    let request = GenerationRequest {
-        recipe: &recipe,
-        output_dir: output.path(),
-        formats: &formats,
-        seed: Seed(11),
-        limits: &limits,
-        cancellation: &cancellation,
-    };
+    let request = GenerationRequest::new(
+        &recipe,
+        output.path(),
+        &formats,
+        Seed(11),
+        &limits,
+        &cancellation,
+    );
     let generated = generator.generate(&request).expect("bake and export");
     assert_eq!(
         generated
@@ -203,10 +204,10 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
 // Keep material setup, baking, and evaluated-output assertions together.
 #[allow(clippy::too_many_lines)]
 fn live_bake_replaces_surface_connected_principled_not_first_node() {
-    use blr::{
-        BlendProject, BlenderSession,
-        pyo3::{Python, types::PyAnyMethods},
-    };
+    use blr::BlendProject;
+    use blr::BlenderSession;
+    use blr::pyo3::Python;
+    use blr::pyo3::types::PyAnyMethods;
 
     Python::initialize();
     let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
@@ -266,18 +267,18 @@ fn live_bake_replaces_surface_connected_principled_not_first_node() {
     let formats = [OutputFormat::Glb];
     let limits = GenerationLimits::default();
     let cancellation = CancellationToken::new();
-    let request = GenerationRequest {
-        recipe: &recipe,
-        output_dir: output_dir.path(),
-        formats: &formats,
-        seed: Seed(29),
-        limits: &limits,
-        cancellation: &cancellation,
-    };
-    let bake = parse_bake(&recipe)
+    let request = GenerationRequest::new(
+        &recipe,
+        output_dir.path(),
+        &formats,
+        Seed(29),
+        &limits,
+        &cancellation,
+    );
+    let bake = bake::parse_bake(&recipe)
         .expect("valid bake extension parses")
         .expect("bake extension is present");
-    simforge_blender::bake::apply(&session, &request, &bake).expect("bake active shader");
+    bake::apply(&session, &request, &bake).expect("bake active shader");
     let glb = output_dir.path().join("unused-first.glb");
     project.export_default(&glb).expect("export baked material");
     session
@@ -346,10 +347,10 @@ fn live_bake_replaces_surface_connected_principled_not_first_node() {
 // Keep evaluated material fixture setup, bake, export, and verification together.
 #[allow(clippy::too_many_lines)]
 fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
-    use blr::{
-        BlendProject, BlenderSession,
-        pyo3::{Python, types::PyAnyMethods},
-    };
+    use blr::BlendProject;
+    use blr::BlenderSession;
+    use blr::pyo3::Python;
+    use blr::pyo3::types::PyAnyMethods;
 
     Python::initialize();
     let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
@@ -455,18 +456,18 @@ fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
     let formats = [OutputFormat::Glb];
     let limits = GenerationLimits::default();
     let cancellation = CancellationToken::new();
-    let request = GenerationRequest {
-        recipe: &recipe,
-        output_dir: output_dir.path(),
-        formats: &formats,
-        seed: Seed(31),
-        limits: &limits,
-        cancellation: &cancellation,
-    };
-    let bake = parse_bake(&recipe)
+    let request = GenerationRequest::new(
+        &recipe,
+        output_dir.path(),
+        &formats,
+        Seed(31),
+        &limits,
+        &cancellation,
+    );
+    let bake = bake::parse_bake(&recipe)
         .expect("valid bake extension parses")
         .expect("bake extension is present");
-    simforge_blender::bake::apply(&session, &request, &bake).expect("bake evaluated material");
+    bake::apply(&session, &request, &bake).expect("bake evaluated material");
     project
         .export_default(output_dir.path().join("gn-material-override.glb"))
         .expect("export baked material");

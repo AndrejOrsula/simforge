@@ -1,16 +1,18 @@
 use std::path::PathBuf;
 
-use pyo3::{
-    create_exception,
-    exceptions::{PyIOError, PyValueError},
-    prelude::*,
-    types::{PyList, PyModule, PyString},
-};
+use pyo3::create_exception;
+use pyo3::exceptions::{PyIOError, PyValueError};
+use pyo3::prelude::{Bound, Py, PyAny, PyErr, PyRef, PyResult, Python};
+use pyo3::pyfunction;
+use pyo3::pymodule;
+use pyo3::types::{PyAnyMethods, PyList, PyModule, PyString, PyStringMethods};
+use pyo3::{pyclass, pymethods, wrap_pyfunction};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
-use simforge_core::{AssetRecipe, Error, GenerationLimits, Generator, OutputFormat, Seed};
-use simforge_engine::{
-    Engine, GenerateOptions, VerifyOptions, verify_artifacts as verify_native_artifacts,
+use simforge_core::{
+    AssetRecipe, CancellationToken, Error, GenerationLimits, Generator, Mesh, OutputFormat, Seed,
 };
+use simforge_engine::{BatchOptions, Engine, GenerateOptions, GenerationBatch, VerifyOptions};
 use simforge_native::NativeGenerator;
 
 create_exception!(_simforge, SimForgeError, pyo3::exceptions::PyException);
@@ -21,6 +23,37 @@ create_exception!(_simforge, CacheError, SimForgeError);
 create_exception!(_simforge, CancelledError, SimForgeError);
 
 const MAX_JSON_INPUT_BYTES: usize = 1024 * 1024;
+const MAX_BATCH_JSON_INPUT_BYTES: usize = 8 * 1024 * 1024;
+
+#[pyclass(name = "CancellationToken", module = "simforge._simforge")]
+#[derive(Clone, Debug)]
+struct PyCancellationToken {
+    inner: CancellationToken,
+}
+
+#[pymethods]
+impl PyCancellationToken {
+    #[new]
+    fn new() -> Self {
+        Self {
+            inner: CancellationToken::new(),
+        }
+    }
+
+    fn cancel(&self) {
+        self.inner.cancel();
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.inner.is_cancelled()
+    }
+
+    fn clone(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+        }
+    }
+}
 
 fn error_to_python(error: &Error) -> PyErr {
     let message = error.to_string();
@@ -29,39 +62,42 @@ fn error_to_python(error: &Error) -> PyErr {
             InvalidRecipeError::new_err(message)
         }
         Error::Unsupported(_) => UnsupportedError::new_err(message),
-        Error::Backend(_) => BackendError::new_err(message),
         Error::Cache(_) => CacheError::new_err(message),
         Error::Cancelled => CancelledError::new_err(message),
         Error::Io(_) => PyIOError::new_err(message),
+        // Backend and future unclassified core errors use the backend exception.
+        _ => BackendError::new_err(message),
     }
 }
 
 fn recipe_json(recipe: &Bound<'_, PyAny>) -> PyResult<String> {
-    if let Ok(json_string) = recipe.cast::<PyString>() {
+    bounded_json(recipe, MAX_JSON_INPUT_BYTES)
+}
+
+fn bounded_json(value: &Bound<'_, PyAny>, max_bytes: usize) -> PyResult<String> {
+    if let Ok(json_string) = value.cast::<PyString>() {
         let json = json_string.to_str()?;
-        if json.len() > MAX_JSON_INPUT_BYTES {
+        if json.len() > max_bytes {
             return Err(PyValueError::new_err(format!(
-                "JSON input exceeds {MAX_JSON_INPUT_BYTES} byte limit"
+                "JSON input exceeds {max_bytes} byte limit"
             )));
         }
         return Ok(json.to_owned());
     }
 
-    let json = recipe.py().import("json")?;
+    let json = value.py().import("json")?;
     let encoder = json.getattr("JSONEncoder")?.call0()?;
-    let chunks = encoder.call_method1("iterencode", (recipe,))?;
+    let chunks = encoder.call_method1("iterencode", (value,))?;
     let mut output = String::new();
     for chunk in chunks.try_iter()? {
         let chunk = chunk?;
         let chunk = chunk.cast::<PyString>()?.to_str()?;
         let size = output.len().checked_add(chunk.len()).ok_or_else(|| {
-            PyValueError::new_err(format!(
-                "JSON input exceeds {MAX_JSON_INPUT_BYTES} byte limit"
-            ))
+            PyValueError::new_err(format!("JSON input exceeds {max_bytes} byte limit"))
         })?;
-        if size > MAX_JSON_INPUT_BYTES {
+        if size > max_bytes {
             return Err(PyValueError::new_err(format!(
-                "JSON input exceeds {MAX_JSON_INPUT_BYTES} byte limit"
+                "JSON input exceeds {max_bytes} byte limit"
             )));
         }
         output.push_str(chunk);
@@ -77,7 +113,28 @@ fn parse_recipe(recipe: &Bound<'_, PyAny>) -> PyResult<AssetRecipe> {
     parse_json(&recipe_json(recipe)?)
 }
 
-fn json_value<'py>(py: Python<'py>, value: &impl serde::Serialize) -> PyResult<Bound<'py, PyAny>> {
+fn parse_value<T: DeserializeOwned>(value: &Bound<'_, PyAny>, max_bytes: usize) -> PyResult<T> {
+    parse_json(&bounded_json(value, max_bytes)?)
+}
+
+fn cancellation_token(token: Option<PyRef<'_, PyCancellationToken>>) -> CancellationToken {
+    token.map_or_else(CancellationToken::new, |token| token.inner.clone())
+}
+
+fn path_buf(py: Python<'_>, path: &Bound<'_, PyAny>) -> PyResult<PathBuf> {
+    let value = py
+        .import("os")?
+        .getattr("fspath")?
+        .call1((path,))
+        .map_err(|_| InvalidRecipeError::new_err("path must be a string or os.PathLike"))?;
+    let value = value
+        .cast::<PyString>()
+        .map_err(|_| InvalidRecipeError::new_err("path must resolve to a string"))?
+        .to_str()?;
+    Ok(PathBuf::from(value))
+}
+
+fn json_value<'py>(py: Python<'py>, value: &impl Serialize) -> PyResult<Bound<'py, PyAny>> {
     let json =
         serde_json::to_string(value).map_err(|error| PyValueError::new_err(error.to_string()))?;
     py.import("json")?.call_method1("loads", (json,))
@@ -88,7 +145,17 @@ fn output_format(name: &str) -> PyResult<OutputFormat> {
         .map_err(|error| UnsupportedError::new_err(error.to_string()))
 }
 
+fn generation_formats(formats: Option<Vec<String>>) -> PyResult<Vec<OutputFormat>> {
+    formats
+        .unwrap_or_else(|| vec!["obj".to_owned()])
+        .iter()
+        .map(|format| output_format(format))
+        .collect()
+}
+
 fn verify_formats(formats: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<OutputFormat>>> {
+    use pyo3::types::PyListMethods;
+
     let Some(formats) = formats else {
         return Ok(None);
     };
@@ -150,19 +217,29 @@ fn capabilities(py: Python<'_>) -> PyResult<Py<PyAny>> {
 
 /// Evaluate a portable geometry graph and return the shared mesh JSON contract.
 #[pyfunction]
-#[pyo3(signature = (graph, seed=0))]
-fn evaluate_graph(py: Python<'_>, graph: &Bound<'_, PyAny>, seed: u64) -> PyResult<Py<PyAny>> {
+#[pyo3(signature = (graph, seed=0, *, cancellation=None))]
+fn evaluate_graph(
+    py: Python<'_>,
+    graph: &Bound<'_, PyAny>,
+    seed: u64,
+    cancellation: Option<PyRef<'_, PyCancellationToken>>,
+) -> PyResult<Py<PyAny>> {
     let graph = parse_json(&recipe_json(graph)?)?;
     let limits = GenerationLimits::default();
+    let cancellation = cancellation_token(cancellation);
     let mesh = py
-        .detach(move || simforge_native::evaluate_graph(&graph, Seed(seed), &limits))
+        .detach(move || {
+            simforge_native::evaluate_graph_cancellable(&graph, Seed(seed), &limits, &cancellation)
+        })
         .map_err(|error| error_to_python(&error))?;
     Ok(json_value(py, &mesh)?.unbind())
 }
 
 /// Generate a batch of native assets and return their verified manifests.
 #[pyfunction]
-#[pyo3(signature = (recipe, output_dir, formats=None, seed=0, count=1, use_cache=true))]
+#[pyo3(signature = (recipe, output_dir, formats=None, seed=0, count=1, use_cache=true, *, cancellation=None))]
+// Preserve every existing positional parameter; cancellation is keyword-only.
+#[allow(clippy::too_many_arguments)]
 fn generate(
     py: Python<'_>,
     recipe: &Bound<'_, PyAny>,
@@ -171,18 +248,16 @@ fn generate(
     seed: u64,
     count: u32,
     use_cache: bool,
+    cancellation: Option<PyRef<'_, PyCancellationToken>>,
 ) -> PyResult<Py<PyAny>> {
     let recipe = parse_recipe(recipe)?;
-    let formats = formats
-        .unwrap_or_else(|| vec!["obj".to_owned()])
-        .iter()
-        .map(|format| output_format(format))
-        .collect::<PyResult<Vec<_>>>()?;
+    let formats = generation_formats(formats)?;
+    let cancellation = cancellation_token(cancellation);
     let records = py
         .detach(move || {
             let mut engine = Engine::new();
             engine.register(Box::new(NativeGenerator::new()))?;
-            engine.generate(
+            engine.generate_cancellable(
                 &recipe,
                 &GenerateOptions {
                     output_dir,
@@ -192,6 +267,7 @@ fn generate(
                     use_cache,
                     limits: GenerationLimits::default(),
                 },
+                &cancellation,
             )
         })
         .map_err(|error| error_to_python(&error))?;
@@ -210,24 +286,17 @@ fn generate(
 
 /// Verify a delivered directory or manifest without modifying its files.
 #[pyfunction(name = "_verify_artifacts")]
-#[pyo3(signature = (path, formats=None, max_bytes=4_294_967_296))]
+#[pyo3(signature = (path, formats=None, max_bytes=4_294_967_296, *, cancellation=None))]
 fn py_verify_artifacts(
     py: Python<'_>,
     path: &Bound<'_, PyAny>,
     formats: Option<&Bound<'_, PyAny>>,
     max_bytes: u64,
+    cancellation: Option<PyRef<'_, PyCancellationToken>>,
 ) -> PyResult<Py<PyAny>> {
-    let path = py
-        .import("os")?
-        .getattr("fspath")?
-        .call1((path,))
-        .map_err(|_| InvalidRecipeError::new_err("path must be a string or os.PathLike"))?
-        .cast::<PyString>()
-        .map_err(|_| InvalidRecipeError::new_err("path must resolve to a string"))?
-        .to_str()?
-        .to_owned();
-    let path = PathBuf::from(path);
+    let path = path_buf(py, path)?;
     let formats = verify_formats(formats)?;
+    let cancellation = cancellation_token(cancellation);
     let report = py
         .detach(move || {
             let options = VerifyOptions {
@@ -237,7 +306,7 @@ fn py_verify_artifacts(
                 },
                 expected_formats: formats,
             };
-            verify_native_artifacts(path, &options)
+            simforge_engine::verify_artifacts_cancellable(path, &options, &cancellation)
         })
         .map_err(|error| error_to_python(&error))?;
     Ok(json_value(py, &report)?.unbind())
@@ -245,18 +314,97 @@ fn py_verify_artifacts(
 
 /// Analyze a native recipe without exporting artifacts or writing files.
 #[pyfunction(name = "_analyze_recipe")]
-#[pyo3(signature = (recipe, seed=0))]
-fn py_analyze_recipe(py: Python<'_>, recipe: &Bound<'_, PyAny>, seed: u64) -> PyResult<Py<PyAny>> {
+#[pyo3(signature = (recipe, seed=0, *, cancellation=None))]
+fn py_analyze_recipe(
+    py: Python<'_>,
+    recipe: &Bound<'_, PyAny>,
+    seed: u64,
+    cancellation: Option<PyRef<'_, PyCancellationToken>>,
+) -> PyResult<Py<PyAny>> {
     let recipe = parse_recipe(recipe)?;
     let limits = GenerationLimits::default();
+    let cancellation = cancellation_token(cancellation);
     let analysis = py
-        .detach(move || simforge_native::analyze(&recipe, Seed(seed), &limits))
+        .detach(move || {
+            simforge_native::analyze_cancellable(&recipe, Seed(seed), &limits, &cancellation)
+        })
         .map_err(|error| error_to_python(&error))?;
     Ok(json_value(py, &analysis)?.unbind())
 }
 
+#[pyfunction(name = "_mesh_quality")]
+#[pyo3(signature = (mesh, *, cancellation=None))]
+fn py_mesh_quality(
+    py: Python<'_>,
+    mesh: &Bound<'_, PyAny>,
+    cancellation: Option<PyRef<'_, PyCancellationToken>>,
+) -> PyResult<Py<PyAny>> {
+    let mesh: Mesh = parse_value(mesh, MAX_JSON_INPUT_BYTES)?;
+    let limits = GenerationLimits::default();
+    let cancellation = cancellation_token(cancellation);
+    let report = py
+        .detach(move || simforge_native::mesh_quality_cancellable(&mesh, &limits, &cancellation))
+        .map_err(|error| error_to_python(&error))?;
+    Ok(json_value(py, &report)?.unbind())
+}
+
+#[pyfunction(name = "_analyze_recipe_quality")]
+#[pyo3(signature = (recipe, seed=0, *, cancellation=None))]
+fn py_analyze_recipe_quality(
+    py: Python<'_>,
+    recipe: &Bound<'_, PyAny>,
+    seed: u64,
+    cancellation: Option<PyRef<'_, PyCancellationToken>>,
+) -> PyResult<Py<PyAny>> {
+    let recipe = parse_recipe(recipe)?;
+    let limits = GenerationLimits::default();
+    let cancellation = cancellation_token(cancellation);
+    let report = py
+        .detach(move || {
+            simforge_native::analyze_quality_cancellable(
+                &recipe,
+                Seed(seed),
+                &limits,
+                &cancellation,
+            )
+        })
+        .map_err(|error| error_to_python(&error))?;
+    Ok(json_value(py, &report)?.unbind())
+}
+
+#[pyfunction(name = "_generate_batch")]
+#[pyo3(signature = (batch, output_dir, formats=None, use_cache=true, *, cancellation=None))]
+fn py_generate_batch(
+    py: Python<'_>,
+    batch: &Bound<'_, PyAny>,
+    output_dir: &Bound<'_, PyAny>,
+    formats: Option<Vec<String>>,
+    use_cache: bool,
+    cancellation: Option<PyRef<'_, PyCancellationToken>>,
+) -> PyResult<Py<PyAny>> {
+    let batch: GenerationBatch = parse_value(batch, MAX_BATCH_JSON_INPUT_BYTES)?;
+    let output_dir = path_buf(py, output_dir)?;
+    let formats = generation_formats(formats)?;
+    let options = BatchOptions {
+        output_dir,
+        formats,
+        use_cache,
+        limits: GenerationLimits::default(),
+    };
+    let cancellation = cancellation_token(cancellation);
+    let results = py
+        .detach(move || {
+            let mut engine = Engine::new();
+            engine.register(Box::new(NativeGenerator::new()))?;
+            engine.generate_batch_cancellable(&batch, &options, &cancellation)
+        })
+        .map_err(|error| error_to_python(&error))?;
+    Ok(json_value(py, &results)?.unbind())
+}
+
 #[pymodule]
 fn _simforge(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    use pyo3::types::PyModuleMethods;
     module.add("SimForgeError", module.py().get_type::<SimForgeError>())?;
     module.add(
         "InvalidRecipeError",
@@ -269,11 +417,15 @@ fn _simforge(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("BackendError", module.py().get_type::<BackendError>())?;
     module.add("CacheError", module.py().get_type::<CacheError>())?;
     module.add("CancelledError", module.py().get_type::<CancelledError>())?;
+    module.add_class::<PyCancellationToken>()?;
     module.add_function(wrap_pyfunction!(validate_recipe, module)?)?;
     module.add_function(wrap_pyfunction!(generate, module)?)?;
     module.add_function(wrap_pyfunction!(capabilities, module)?)?;
     module.add_function(wrap_pyfunction!(evaluate_graph, module)?)?;
     module.add_function(wrap_pyfunction!(py_verify_artifacts, module)?)?;
     module.add_function(wrap_pyfunction!(py_analyze_recipe, module)?)?;
+    module.add_function(wrap_pyfunction!(py_mesh_quality, module)?)?;
+    module.add_function(wrap_pyfunction!(py_analyze_recipe_quality, module)?)?;
+    module.add_function(wrap_pyfunction!(py_generate_batch, module)?)?;
     Ok(())
 }

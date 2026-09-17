@@ -1,4 +1,6 @@
-use std::{env, fs, path::PathBuf};
+use std::env;
+use std::fs;
+use std::path::PathBuf;
 
 use simforge_blender::BlenderGenerator;
 use simforge_core::{
@@ -23,21 +25,22 @@ const FORMATS: &[OutputFormat] = &[
     OutputFormat::Sdf,
 ];
 
-fn primary_extension(format: OutputFormat) -> &'static str {
+fn primary_extension(format: OutputFormat) -> Result<&'static str, String> {
     match format {
-        OutputFormat::Glb => "glb",
-        OutputFormat::Gltf => "gltf",
-        OutputFormat::Blend => "blend",
-        OutputFormat::Obj => "obj",
-        OutputFormat::Ply => "ply",
-        OutputFormat::Stl => "stl",
-        OutputFormat::Abc => "abc",
-        OutputFormat::Fbx => "fbx",
-        OutputFormat::Usd => "usd",
-        OutputFormat::Usda => "usda",
-        OutputFormat::Usdc => "usdc",
-        OutputFormat::Usdz => "usdz",
-        OutputFormat::Sdf => "sdf",
+        OutputFormat::Glb => Ok("glb"),
+        OutputFormat::Gltf => Ok("gltf"),
+        OutputFormat::Blend => Ok("blend"),
+        OutputFormat::Obj => Ok("obj"),
+        OutputFormat::Ply => Ok("ply"),
+        OutputFormat::Stl => Ok("stl"),
+        OutputFormat::Abc => Ok("abc"),
+        OutputFormat::Fbx => Ok("fbx"),
+        OutputFormat::Usd => Ok("usd"),
+        OutputFormat::Usda => Ok("usda"),
+        OutputFormat::Usdc => Ok("usdc"),
+        OutputFormat::Usdz => Ok("usdz"),
+        OutputFormat::Sdf => Ok("sdf"),
+        _ => Err(format!("unsupported Blender output format {format:?}")),
     }
 }
 
@@ -54,20 +57,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut recipe: AssetRecipe = serde_json::from_str(FIXTURE)?;
     recipe.name = "model".into();
     recipe.generator = "blender".into();
-    let generator = BlenderGenerator::new()?;
+    let generator = BlenderGenerator::try_new()?;
     let limits = GenerationLimits::default();
     let cancellation = CancellationToken::new();
-    let generated = generator.generate(&GenerationRequest {
-        recipe: &recipe,
-        output_dir: &output_dir,
-        formats: FORMATS,
-        seed: Seed(31),
-        limits: &limits,
-        cancellation: &cancellation,
-    })?;
+    let generated = generator.generate(&GenerationRequest::new(
+        &recipe,
+        &output_dir,
+        FORMATS,
+        Seed(31),
+        &limits,
+        &cancellation,
+    ))?;
 
     for format in FORMATS {
-        let extension = primary_extension(*format);
+        let extension = primary_extension(*format)?;
         let found = generated.artifacts.iter().any(|artifact| {
             artifact.format == *format
                 && artifact.path.extension() == Some(std::ffi::OsStr::new(extension))

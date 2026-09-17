@@ -122,12 +122,7 @@ fn recipe_limits_and_extension_support_are_explicit() {
 
 #[test]
 fn mesh_scene_transform_and_material_reject_invalid_values() {
-    let mesh = Mesh {
-        positions: vec![[0.0, 0.0, 0.0]],
-        triangles: vec![[0, 0, 1]],
-        normals: vec![],
-        uvs: vec![],
-    };
+    let mesh = Mesh::new(vec![[0.0, 0.0, 0.0]], vec![[0, 0, 1]]);
     assert!(matches!(mesh.validate(), Err(Error::InvalidRecipe(_))));
     assert!(
         Transform {
@@ -147,16 +142,10 @@ fn mesh_scene_transform_and_material_reject_invalid_values() {
     );
 
     let scene = Scene {
-        objects: vec![MeshObject {
-            name: "point".into(),
-            mesh: Mesh {
-                positions: vec![[2.0, -1.0, 3.0]],
-                triangles: vec![],
-                normals: vec![],
-                uvs: vec![],
-            },
-            material: None,
-        }],
+        objects: vec![MeshObject::new(
+            "point",
+            Mesh::new(vec![[2.0, -1.0, 3.0]], vec![]),
+        )],
     };
     let stats = scene.validate().expect("point scene is valid");
     assert_eq!((stats.objects, stats.vertices, stats.triangles), (1, 1, 0));
@@ -193,12 +182,12 @@ struct InputListingGenerator;
 
 impl Generator for InputListingGenerator {
     fn descriptor(&self) -> GeneratorDescriptor {
-        GeneratorDescriptor {
-            id: "input-test".into(),
-            version: "1".into(),
-            formats: vec![OutputFormat::Obj],
-            execution: ExecutionModel::InProcess,
-        }
+        GeneratorDescriptor::new(
+            "input-test",
+            "1",
+            vec![OutputFormat::Obj],
+            ExecutionModel::InProcess,
+        )
     }
 
     fn generate(&self, _request: &GenerationRequest<'_>) -> Result<GenerationOutput> {
