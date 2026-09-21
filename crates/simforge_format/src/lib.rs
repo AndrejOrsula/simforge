@@ -264,6 +264,53 @@ pub fn export_scene_with_options(
     Ok(artifacts)
 }
 
+/// Encode a scene as a binary glTF (GLB) document in memory.
+///
+/// The returned vector contains one complete GLB file. `options.max_bytes`
+/// limits its encoded length, and cancellation is checked during geometry
+/// encoding and at the return boundary. The limit bounds the returned bytes;
+/// it is not a peak-allocation or process-memory bound because geometry,
+/// document metadata, and the final vector may coexist during encoding.
+///
+/// # Errors
+///
+/// Returns an error when scene validation, cancellation, output limits, or
+/// encoding fails.
+pub fn encode_glb(scene: &Scene, options: &ExportOptions) -> Result<Vec<u8>> {
+    let mut state = ExportState {
+        options,
+        encoded_bytes: 0,
+    };
+    state.check()?;
+    scene.validate()?;
+    validate_export_geometry(scene)?;
+    state.check()?;
+    let (data, json_bytes) = assemble_gltf(scene, &mut state, GltfContainer::Binary, "buffer.bin")?;
+    state.check()?;
+    let total_length_u32 = glb_total_length(json_bytes.len(), data.binary.len())?;
+    let total_length = usize::try_from(total_length_u32)
+        .map_err(|_| Error::InvalidRecipe("GLB byte size exceeds usize".into()))?;
+    if u64::from(total_length_u32) > options.max_bytes {
+        return Err(Error::InvalidRecipe(format!(
+            "encoded GLB exceeds export byte limit of {}",
+            options.max_bytes
+        )));
+    }
+    state.charge(28)?;
+    state.check()?;
+    let mut output = Vec::new();
+    output
+        .try_reserve_exact(total_length)
+        .map_err(|error| Error::Backend(format!("cannot reserve in-memory GLB output: {error}")))?;
+    encode_glb_chunks(&json_bytes, &data.binary, &state, |chunk, state| {
+        output.extend_from_slice(chunk);
+        state.check()
+    })?;
+    debug_assert_eq!(output.len(), total_length);
+    state.check()?;
+    Ok(output)
+}
+
 fn validate_stem(stem: &str) -> Result<()> {
     if stem.is_empty()
         || stem == "."
@@ -661,6 +708,40 @@ fn export_gltf(
     container: GltfContainer,
     state: &mut ExportState<'_>,
 ) -> Result<Vec<ProducedArtifact>> {
+    let buffer_name = format!("{stem}.bin");
+    let json_name = format!("{stem}.gltf");
+    let (data, json_bytes) = assemble_gltf(scene, state, container, &buffer_name)?;
+    let mut artifacts = Vec::new();
+    if container == GltfContainer::Binary {
+        state.charge(28)?;
+        glb_total_length(json_bytes.len(), data.binary.len())?;
+        let name = format!("{stem}.glb");
+        let mut file = File::create(output_dir.join(&name))?;
+        encode_glb_chunks(&json_bytes, &data.binary, state, |chunk, state| {
+            write_checked(&mut file, chunk, state)
+        })?;
+        file.sync_all()?;
+        artifacts.push(artifact(name, OutputFormat::Glb));
+    } else {
+        let mut bin = File::create(output_dir.join(&buffer_name))?;
+        write_checked(&mut bin, &data.binary, state)?;
+        bin.sync_all()?;
+        let mut json_file = File::create(output_dir.join(&json_name))?;
+        write_checked(&mut json_file, &json_bytes, state)?;
+        json_file.sync_all()?;
+        artifacts.push(artifact(json_name, OutputFormat::Gltf));
+        artifacts.push(artifact(buffer_name, OutputFormat::Gltf));
+    }
+    Ok(artifacts)
+}
+
+#[allow(clippy::too_many_lines)]
+fn assemble_gltf(
+    scene: &Scene,
+    state: &mut ExportState<'_>,
+    container: GltfContainer,
+    buffer_name: &str,
+) -> Result<(GltfData, Vec<u8>)> {
     let binary_size = gltf_binary_size(scene)?;
     state.charge(binary_size)?;
     let mut data = GltfData::with_binary_capacity(binary_size)?;
@@ -749,8 +830,6 @@ fn export_gltf(
     }
     debug_assert_eq!(data.binary.len(), binary_size);
 
-    let buffer_name = format!("{stem}.bin");
-    let json_name = format!("{stem}.gltf");
     let mut document = json!({
         "asset": { "version": "2.0", "generator": "simforge_format" },
         "scene": 0,
@@ -768,49 +847,59 @@ fn export_gltf(
     state.check()?;
     let mut json_bytes = serde_json::to_vec(&document)?;
     state.charge(json_bytes.len())?;
-    let mut artifacts = Vec::new();
     if container == GltfContainer::Binary {
         while !json_bytes.len().is_multiple_of(4) {
             state.charge(1)?;
             json_bytes.push(b' ');
         }
-        let json_chunk_len = u32::try_from(json_bytes.len())
-            .map_err(|_| Error::InvalidRecipe("GLB JSON chunk exceeds u32".into()))?;
-        let binary_chunk_len = u32::try_from(data.binary.len())
-            .map_err(|_| Error::InvalidRecipe("GLB binary chunk exceeds u32".into()))?;
-        state.charge(28)?;
-        let total_length = 12_usize
-            .checked_add(8)
-            .and_then(|n| n.checked_add(json_bytes.len()))
-            .and_then(|n| n.checked_add(8))
-            .and_then(|n| n.checked_add(data.binary.len()))
-            .ok_or_else(|| Error::InvalidRecipe("GLB byte size overflow".into()))?;
-        let total_length = u32::try_from(total_length)
-            .map_err(|_| Error::InvalidRecipe("GLB exceeds 4 GiB".into()))?;
-        let name = format!("{stem}.glb");
-        let mut file = File::create(output_dir.join(&name))?;
-        write_checked(&mut file, b"glTF", state)?;
-        write_checked(&mut file, &2_u32.to_le_bytes(), state)?;
-        write_checked(&mut file, &total_length.to_le_bytes(), state)?;
-        write_checked(&mut file, &json_chunk_len.to_le_bytes(), state)?;
-        write_checked(&mut file, &GLB_JSON_CHUNK.to_le_bytes(), state)?;
-        write_checked(&mut file, &json_bytes, state)?;
-        write_checked(&mut file, &binary_chunk_len.to_le_bytes(), state)?;
-        write_checked(&mut file, &GLB_BIN_CHUNK.to_le_bytes(), state)?;
-        write_checked(&mut file, &data.binary, state)?;
-        file.sync_all()?;
-        artifacts.push(artifact(name, OutputFormat::Glb));
-    } else {
-        let mut bin = File::create(output_dir.join(&buffer_name))?;
-        write_checked(&mut bin, &data.binary, state)?;
-        bin.sync_all()?;
-        let mut json_file = File::create(output_dir.join(&json_name))?;
-        write_checked(&mut json_file, &json_bytes, state)?;
-        json_file.sync_all()?;
-        artifacts.push(artifact(json_name, OutputFormat::Gltf));
-        artifacts.push(artifact(buffer_name, OutputFormat::Gltf));
     }
-    Ok(artifacts)
+    Ok((data, json_bytes))
+}
+
+fn glb_total_length(json_len: usize, binary_len: usize) -> Result<u32> {
+    let total_length = 12_usize
+        .checked_add(8)
+        .and_then(|n| n.checked_add(json_len))
+        .and_then(|n| n.checked_add(8))
+        .and_then(|n| n.checked_add(binary_len))
+        .ok_or_else(|| Error::InvalidRecipe("GLB byte size overflow".into()))?;
+    u32::try_from(total_length).map_err(|_| Error::InvalidRecipe("GLB exceeds 4 GiB".into()))
+}
+
+fn encode_glb_chunks(
+    json_bytes: &[u8],
+    binary: &[u8],
+    state: &ExportState<'_>,
+    mut write: impl FnMut(&[u8], &ExportState<'_>) -> Result<()>,
+) -> Result<()> {
+    let json_chunk_len = u32::try_from(json_bytes.len())
+        .map_err(|_| Error::InvalidRecipe("GLB JSON chunk exceeds u32".into()))?;
+    let binary_chunk_len = u32::try_from(binary.len())
+        .map_err(|_| Error::InvalidRecipe("GLB binary chunk exceeds u32".into()))?;
+    let total_length = glb_total_length(json_bytes.len(), binary.len())?;
+    let version_bytes = 2_u32.to_le_bytes();
+    let total_length_bytes = total_length.to_le_bytes();
+    let json_length_bytes = json_chunk_len.to_le_bytes();
+    let json_type_bytes = GLB_JSON_CHUNK.to_le_bytes();
+    let binary_length_bytes = binary_chunk_len.to_le_bytes();
+    let binary_type_bytes = GLB_BIN_CHUNK.to_le_bytes();
+    for section in [
+        b"glTF".as_slice(),
+        version_bytes.as_slice(),
+        total_length_bytes.as_slice(),
+        json_length_bytes.as_slice(),
+        json_type_bytes.as_slice(),
+        json_bytes,
+        binary_length_bytes.as_slice(),
+        binary_type_bytes.as_slice(),
+        binary,
+    ] {
+        for chunk in section.chunks(WRITE_CHUNK_BYTES) {
+            state.check()?;
+            write(chunk, state)?;
+        }
+    }
+    state.check()
 }
 
 fn write_checked(file: &mut File, bytes: &[u8], state: &ExportState<'_>) -> Result<()> {
@@ -1190,6 +1279,67 @@ mod tests {
         let parsed = Gltf::from_slice(&bytes).expect("exported GLB is valid glTF");
         assert_eq!(parsed.document.meshes().count(), 1);
         assert_eq!(parsed.document.materials().count(), 1);
+    }
+
+    #[test]
+    fn in_memory_glb_matches_file_encoding_and_has_same_decoded_scene() {
+        let scene = sample_scene();
+        let encoded = encode_glb(&scene, &ExportOptions::default())
+            .expect("sample scene can be encoded in memory");
+        let dir = temp();
+        export_scene(&scene, OutputFormat::Glb, dir.path(), "part")
+            .expect("sample scene can be encoded to a file");
+        let file = fs::read(dir.path().join("part.glb")).expect("file GLB can be read");
+        assert_eq!(encoded, file, "memory and file GLB bytes must be identical");
+
+        let parsed = Gltf::from_slice(&encoded).expect("memory GLB is valid glTF");
+        assert_eq!(parsed.document.meshes().count(), 1);
+        assert_eq!(parsed.document.materials().count(), 1);
+        assert_eq!(parsed.document.accessors().count(), 4);
+    }
+
+    #[test]
+    fn in_memory_glb_accepts_exact_byte_limit_and_rejects_one_byte_less() {
+        let scene = sample_scene();
+        let encoded = encode_glb(&scene, &ExportOptions::default())
+            .expect("sample scene can be encoded in memory");
+        let exact = ExportOptions {
+            max_bytes: encoded.len() as u64,
+            cancellation: CancellationToken::new(),
+        };
+        assert_eq!(
+            encode_glb(&scene, &exact).expect("exact output limit must be accepted"),
+            encoded
+        );
+        let too_small = ExportOptions {
+            max_bytes: encoded.len() as u64 - 1,
+            cancellation: CancellationToken::new(),
+        };
+        assert!(
+            encode_glb(&scene, &too_small).is_err(),
+            "output one byte larger than the configured limit must be rejected"
+        );
+    }
+
+    #[test]
+    fn in_memory_glb_checks_cancellation_and_scene_validation() {
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        let options = ExportOptions {
+            max_bytes: 1024,
+            cancellation: cancelled,
+        };
+        assert!(matches!(
+            encode_glb(&sample_scene(), &options),
+            Err(Error::Cancelled)
+        ));
+
+        let mut empty = sample_scene();
+        empty.objects[0].mesh.triangles.clear();
+        assert!(
+            encode_glb(&empty, &ExportOptions::default()).is_err(),
+            "memory GLB encoding must use the same nonempty geometry validation"
+        );
     }
 
     #[test]

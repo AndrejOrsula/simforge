@@ -13,6 +13,13 @@ target/
 **/*.pyc
 **/*$py.class
 
+## Web demo
+web/node_modules/
+web/dist/
+web/public/wasm/
+web/test-results/
+web/playwright-report/
+
 ## Shared Objects
 **/*.so
 

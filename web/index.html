@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1f1f1f" />
+    <meta name="description" content="Shape procedural 3D assets with SimForge, then inspect and download the native result." />
+    <title>SimForge — Procedural asset lab</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <script src="./demo-kit/theme.js"></script>
+    <link rel="stylesheet" href="./demo-kit/tokens.css" />
+    <link rel="stylesheet" href="./src/style.css" />
+    <style>
+      @font-face {
+        font-family: 'Inter SimForge';
+        src: url('./fonts/Inter4.woff2') format('woff2');
+        font-weight: 100 900;
+        font-display: swap;
+      }
+      :root { --demo-font: 'Inter SimForge', Inter, Helvetica, Arial, sans-serif; }
+    </style>
+  </head>
+  <body>
+    <a class="skip-link" href="#workspace">Skip to the asset workspace</a>
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="SimForge home">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span>SimForge</span>
+      </a>
+      <nav class="top-links" aria-label="Demo links">
+        <a class="demo-home" href="https://andrejorsula.github.io/">Portfolio</a>
+        <button class="demo-theme-toggle" type="button" data-demo-theme-toggle aria-label="Toggle color theme" aria-pressed="false"></button>
+        <a class="footer-link" href="https://andrejorsula.github.io/demos/">More demos</a>
+      </nav>
+    </header>
+
+    <main id="workspace" class="page-shell">
+      <section class="intro" aria-labelledby="page-title">
+        <div>
+          <p class="eyebrow"><span class="eyebrow-dot"></span> Browser-based asset studio</p>
+          <h1 id="page-title">Procedural assets, <span>from a recipe.</span></h1>
+          <p class="intro-copy">Shape a model, tune its surface, and inspect the mesh. Every result is generated locally with SimForge.</p>
+        </div>
+      </section>
+
+      <div class="workspace-grid">
+        <section class="preview-card" aria-label="3D asset preview">
+          <div class="preview-topline">
+            <div class="preview-title-wrap">
+              <span class="live-dot" aria-hidden="true"></span>
+              <div>
+                <p class="section-kicker">Live preview</p>
+                <p id="asset-title" class="asset-title">Rock study</p>
+              </div>
+            </div>
+            <div class="viewport-tools" role="group" aria-label="Preview options">
+              <button id="wireframe-toggle" class="tool-button" type="button" aria-pressed="false" title="Show wireframe">Wireframe</button>
+              <button id="grid-toggle" class="tool-button" type="button" aria-pressed="true" title="Toggle ground grid">Grid</button>
+              <button id="fit-button" class="tool-button tool-square" type="button" aria-label="Fit model in view" title="Fit model">⌗</button>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="asset-canvas" aria-label="Interactive 3D preview" aria-describedby="canvas-help" tabindex="0"></canvas>
+            <div id="preview-message" class="preview-message" role="status" hidden></div>
+            <p id="canvas-help" class="canvas-hint"><span>Drag to orbit · scroll to zoom</span><span class="keyboard-hint">Arrows orbit · +/− zoom · Home fit</span></p>
+          </div>
+          <div class="preview-foot">
+            <p id="generation-status" class="status-line" role="status" aria-live="polite">Preparing the first model…</p>
+            <div class="preview-actions">
+              <button id="cancel-button" class="button button-quiet" type="button" hidden>Cancel</button>
+              <button id="generate-button" class="button button-primary" type="button">Generate asset <span aria-hidden="true">↗</span></button>
+            </div>
+          </div>
+        </section>
+
+        <aside class="controls-card" aria-labelledby="controls-title">
+          <div class="panel-heading">
+            <div>
+              <p class="section-kicker">Build settings</p>
+              <h2 id="controls-title">Make it yours</h2>
+            </div>
+            <span class="local-label"><span aria-hidden="true">●</span> Local</span>
+          </div>
+
+          <fieldset class="control-group preset-group">
+            <legend>Starting point</legend>
+            <div id="preset-list" class="preset-list" aria-label="Choose an asset preset"></div>
+          </fieldset>
+
+          <fieldset class="control-group">
+            <legend>Geometry</legend>
+            <div class="field seed-field">
+              <label for="seed-input">Seed <span>Unsigned 64-bit integer</span></label>
+              <div class="seed-control">
+                <input id="seed-input" name="seed" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="seed-help" />
+                <button id="random-seed" class="button button-quiet random-button" type="button" aria-label="Choose a random seed">Random</button>
+              </div>
+              <small id="seed-help" class="field-error" hidden></small>
+            </div>
+            <label class="range-field" for="detail-input"><span>Detail <output id="detail-value" for="detail-input"></output></span><input id="detail-input" type="range" min="1" max="5" step="1" /></label>
+            <label class="range-field" for="amplitude-input"><span>Relief <output id="amplitude-value" for="amplitude-input"></output></span><input id="amplitude-input" type="range" min="0" max="0.45" step="0.01" /></label>
+            <label class="range-field" for="frequency-input"><span>Pattern scale <output id="frequency-value" for="frequency-input"></output></span><input id="frequency-input" type="range" min="0.1" max="8" step="0.1" /></label>
+            <label class="range-field" for="scale-input"><span>Object scale <output id="scale-value" for="scale-input"></output></span><input id="scale-input" type="range" min="0.25" max="3" step="0.05" /></label>
+          </fieldset>
+
+          <fieldset class="control-group material-group">
+            <legend>Surface</legend>
+            <div class="material-row">
+              <label for="color-input">Color</label>
+              <input id="color-input" type="color" aria-label="Surface color" />
+              <output id="color-value" for="color-input"></output>
+            </div>
+            <label class="range-field" for="roughness-input"><span>Roughness <output id="roughness-value" for="roughness-input"></output></span><input id="roughness-input" type="range" min="0" max="1" step="0.01" /></label>
+          </fieldset>
+
+          <div class="download-row">
+            <button id="download-glb" class="button button-download" type="button" disabled><span aria-hidden="true">↓</span> Download GLB</button>
+            <button id="download-recipe" class="button button-text" type="button">Recipe JSON</button>
+            <button id="share-button" class="button button-text" type="button" aria-describedby="share-note">Share setup</button>
+          </div>
+        </aside>
+      </div>
+
+      <details class="inspector" id="inspector">
+        <summary>
+          <span><span class="section-kicker">Inspection</span><strong>Recipe &amp; mesh quality</strong></span>
+          <span class="inspector-summary"><span id="summary-counts">Waiting for first generation</span><span class="summary-chevron" aria-hidden="true">⌄</span></span>
+        </summary>
+        <div class="inspector-content">
+          <section class="recipe-pane" aria-labelledby="recipe-heading">
+            <div class="pane-heading"><div><p class="section-kicker">Editable source</p><h2 id="recipe-heading">Recipe JSON</h2></div><button id="apply-recipe" class="button button-small" type="button">Apply recipe</button></div>
+            <label class="visually-hidden" for="recipe-editor">Edit the SimForge recipe JSON</label>
+            <textarea id="recipe-editor" rows="15" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="recipe-help"></textarea>
+            <p id="recipe-help" class="pane-note">Edit the recipe, then apply it to generate a new preview. Invalid JSON stays here so you can correct it.</p>
+            <p id="recipe-error" class="error-line" role="alert" hidden></p>
+          </section>
+          <section class="quality-pane" aria-labelledby="quality-heading">
+            <div class="pane-heading"><div><p class="section-kicker">Native diagnostics</p><h2 id="quality-heading">Mesh quality</h2></div><span id="quality-badge" class="quality-badge">No result yet</span></div>
+            <p id="quality-note" class="pane-note quality-intro">Generate an asset to inspect its topology and bounds.</p>
+            <div id="stats-grid" class="stats-grid" aria-live="polite"></div>
+            <div id="quality-list" class="quality-list"></div>
+          </section>
+        </div>
+      </details>
+
+      <footer class="page-footer">
+        <span>SimForge <span class="footer-separator">·</span> Procedural geometry, shaped in your browser.</span>
+        <a class="footer-link" href="https://andrejorsula.github.io/demos/">Explore more demos <span aria-hidden="true">↗</span></a>
+      </footer>
+    </main>
+    <p id="share-note" class="visually-hidden">Copies a link to the current preset and controls.</p>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

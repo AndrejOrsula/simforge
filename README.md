@@ -4,7 +4,7 @@ SimForge generates procedural assets from versioned JSON recipes. Native Rust ge
 
 The Rust API defines a bounded recipe/graph contract. It is not a drop-in replacement for the earlier Python package.
 
-All nine Rust packages live under `crates/`, with each crate's source, tests and examples kept together. Root workspace configuration, Python packaging metadata, scripts, CI and documentation stay at the repository root. The standalone Python extension and its Python sources live in `crates/simforge_py/`; it remains outside the root Cargo workspace with its own lockfile.
+All ten Rust packages live under `crates/`, with each crate's source, tests and examples kept together. Root workspace configuration, Python packaging metadata, scripts, CI and documentation stay at the repository root. The standalone Python extension and browser WASM adapter live outside the root Cargo workspace, each with its own Cargo manifest; Python sources live in `crates/simforge_py/`.
 
 ## Quick start
 
@@ -128,6 +128,18 @@ batch_results = simforge.generate_batch(
     batch, "batch-output", formats=["glb"], cancellation=token
 )
 ```
+
+## Browser demo
+
+Open the [live SimForge demo](https://andrejorsula.github.io/simforge-demo/).
+
+The standalone web demo runs the native Rust recipe evaluator and GLB encoder as WebAssembly in a worker. It offers rock, terrain, primitive and assembly presets, recipe editing, seed and geometry/material controls, preview tools, topology reports, and recipe/GLB downloads. Generation runs in the browser, with no API, server-side generation or Blender/BLR service. Input is capped at 256 KiB, graphs at 128 nodes, 1,024 edges and depth 32, output at 16 objects, 32,000 vertices, 64,000 triangles and a 16 MiB GLB.
+
+The canvas supports arrow keys to orbit, `+`/`-` to zoom and `Home` to fit. Recipe downloads match the most recent successful GLB; editing the recipe or controls leaves that result available until another generation succeeds. Selecting a preset returns to its generated recipe. Share links preserve preset controls; download custom recipe JSON to share it, since it is not embedded in a URL.
+
+Reuse a downloaded recipe with the CLI's `validate` and `generate` commands using the same seed. Runs are deterministic within a build and platform; compare floating-point results across platforms with tolerances, not byte equality. Topology diagnostics use triangle vertex indices and do not weld coincident positions. Degenerate triangles are excluded from topology and area; signed volume requires a closed, consistently oriented manifold without degenerate faces.
+
+The built `web/dist/` directory is a static artifact that can be served at a nested URL path. Serve its scripts, worker and WASM files from the same origin, with `.wasm` served as `application/wasm`; cross-origin isolation headers are not required. The demo vendors byte-identical `theme.js` and `tokens.css` from portfolio demo kit v1. Keep them with the app and same-origin for the embedded theme contract. The app selects a separate font face using relative `./fonts/Inter4.woff2`; retain the bundled SIL Open Font License notice. The deployment repository adds app/dependency license notices and verifies its complete file manifest before publishing through Actions.
 
 Native delivery formats: OBJ/MTL, STL, PLY, glTF, GLB and static SDF bundles. Blender adds its native project format, Alembic, FBX and USD variants.
 
