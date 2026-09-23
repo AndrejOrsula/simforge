@@ -242,6 +242,7 @@ pub struct GenerationRecord {
 /// output, then publishes it. Errors are returned as [`Error`].
 pub struct Engine {
     generators: BTreeMap<String, Box<dyn Generator>>,
+    allowed_input_roots: Option<Vec<PathBuf>>,
 }
 
 impl fmt::Debug for Engine {
@@ -250,6 +251,7 @@ impl fmt::Debug for Engine {
         formatter
             .debug_struct("Engine")
             .field("registered_generator_ids", &registered_generator_ids)
+            .field("allowed_input_roots", &self.allowed_input_roots)
             .finish()
     }
 }
@@ -266,7 +268,58 @@ impl Engine {
     pub fn new() -> Self {
         Self {
             generators: BTreeMap::new(),
+            allowed_input_roots: None,
         }
+    }
+
+    /// Confine every generator-declared input to one of these directories.
+    ///
+    /// Roots are canonicalized, resolving symlinks. An empty iterator rejects
+    /// every declared input; a new engine is unrestricted. The complete declared
+    /// closure is checked before hashing and on input rechecks, for both single
+    /// and batch generation, including cache hits. Callers accepting proposals
+    /// should pass the same roots used by their proposal policy.
+    ///
+    /// Discovery may read files before returning their paths. This does not
+    /// sandbox trusted generator code or snapshot the filesystem; keep inputs
+    /// and directories stable throughout generation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidRecipe`] if a root cannot be canonicalized or is
+    /// not a directory. The previous restriction is preserved on error.
+    pub fn restrict_inputs_to_roots<I, P>(&mut self, roots: I) -> Result<()>
+    where
+        I: IntoIterator<Item = P>,
+        P: AsRef<Path>,
+    {
+        let roots = roots
+            .into_iter()
+            .map(|root| {
+                let root = root.as_ref();
+                let canonical = root.canonicalize().map_err(|error| {
+                    Error::InvalidRecipe(format!(
+                        "cannot resolve allowed input root {}: {error}",
+                        root.display()
+                    ))
+                })?;
+                if !canonical.is_dir() {
+                    return Err(Error::InvalidRecipe(format!(
+                        "allowed input root is not a directory: {}",
+                        root.display()
+                    )));
+                }
+                Ok(canonical)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        self.allowed_input_roots = Some(roots);
+        Ok(())
+    }
+
+    /// Return canonical allowed input directories, or `None` when unrestricted.
+    #[must_use]
+    pub fn allowed_input_roots(&self) -> Option<&[PathBuf]> {
+        self.allowed_input_roots.as_deref()
     }
 
     /// Register a generator under its descriptor ID.
@@ -463,6 +516,7 @@ impl Engine {
             generator.as_ref(),
             recipe,
             options.limits.max_input_bytes,
+            self.allowed_input_roots(),
             cancellation,
         )?;
         let recipe_hash = recipe.canonical_hash()?;
@@ -502,6 +556,7 @@ impl Engine {
                     recipe,
                     &imports,
                     options.limits.max_input_bytes,
+                    self.allowed_input_roots(),
                     cancellation,
                 )?;
                 records.push(GenerationRecord {
@@ -529,6 +584,7 @@ impl Engine {
                 recipe,
                 &imports,
                 options.limits.max_input_bytes,
+                self.allowed_input_roots(),
                 cancellation,
             )?;
             validate_metrics(generated.metrics, &options.limits)?;
@@ -556,6 +612,7 @@ impl Engine {
                 recipe,
                 &imports,
                 options.limits.max_input_bytes,
+                self.allowed_input_roots(),
                 cancellation,
             )?;
 
@@ -588,6 +645,7 @@ impl Engine {
                             recipe,
                             &imports,
                             options.limits.max_input_bytes,
+                            self.allowed_input_roots(),
                             cancellation,
                         )?;
                         records.push(GenerationRecord {
@@ -634,6 +692,7 @@ fn collect_imports(
     generator: &dyn Generator,
     recipe: &AssetRecipe,
     max_bytes: u64,
+    allowed_roots: Option<&[PathBuf]>,
     cancellation: &CancellationToken,
 ) -> Result<Vec<ImportIdentity>> {
     let mut imports = Vec::new();
@@ -645,6 +704,14 @@ fn collect_imports(
     for path in paths {
         cancellation.check()?;
         let canonical_path = fs::canonicalize(&path)?;
+        if allowed_roots
+            .is_some_and(|roots| !roots.iter().any(|root| canonical_path.starts_with(root)))
+        {
+            return Err(Error::InvalidRecipe(format!(
+                "declared input is outside allowed input roots: {}",
+                canonical_path.display()
+            )));
+        }
         let remaining = max_bytes.checked_sub(total).ok_or_else(|| {
             Error::InvalidRecipe(format!(
                 "declared input files exceed byte limit {max_bytes}"
@@ -674,9 +741,10 @@ fn ensure_inputs_unchanged(
     recipe: &AssetRecipe,
     expected: &[ImportIdentity],
     max_bytes: u64,
+    allowed_roots: Option<&[PathBuf]>,
     cancellation: &CancellationToken,
 ) -> Result<()> {
-    let current = collect_imports(generator, recipe, max_bytes, cancellation)?;
+    let current = collect_imports(generator, recipe, max_bytes, allowed_roots, cancellation)?;
     if current != expected {
         return Err(Error::InvalidRecipe(
             "declared input paths or resource contents changed during generation".into(),
@@ -1241,6 +1309,151 @@ mod tests {
 
     fn verification_options() -> VerifyOptions {
         VerifyOptions::default()
+    }
+
+    #[test]
+    fn input_roots_reject_outside_declared_sidecars_before_generation() {
+        let root = tempfile::tempdir().expect("allowed input root");
+        let outside = tempfile::tempdir().expect("outside input root");
+        let input = outside.path().join("sidecar.bin");
+        fs::write(&input, b"outside").expect("write sidecar");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut engine = engine(Mode::Sidecar(input.clone()), calls.clone());
+        engine
+            .restrict_inputs_to_roots([root.path()])
+            .expect("restrict input roots");
+        let error = engine
+            .generate(&recipe(), &options(&root.path().join("output")))
+            .expect_err("outside sidecar must be rejected");
+        assert!(
+            matches!(error, Error::InvalidRecipe(ref message) if message.contains(&input.display().to_string()))
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn input_roots_accept_inside_inputs_and_recheck_cached_and_batch_jobs() {
+        let root = tempfile::tempdir().expect("allowed input root");
+        let input = root.path().join("sidecar.bin");
+        fs::write(&input, b"inside").expect("write sidecar");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut engine = engine(Mode::Sidecar(input), calls.clone());
+        engine
+            .restrict_inputs_to_roots([root.path().join(".")])
+            .expect("restrict input roots");
+        assert_eq!(
+            engine.allowed_input_roots(),
+            Some([root.path().canonicalize().expect("canonical root")].as_slice())
+        );
+        let options = options(&root.path().join("output"));
+        let first = engine.generate(&recipe(), &options).expect("generate");
+        assert_eq!(first.len(), 1);
+        assert!(first[0].directory.join("asset.obj").is_file());
+        let cached = engine.generate(&recipe(), &options).expect("cache hit");
+        assert!(cached[0].cache_hit);
+        let batch = GenerationBatch::new(vec![GenerationJob::new(recipe(), options.seed)]);
+        let batch_options = BatchOptions {
+            output_dir: options.output_dir,
+            formats: options.formats,
+            ..BatchOptions::default()
+        };
+        let records = engine
+            .generate_batch(&batch, &batch_options)
+            .expect("batch");
+        assert_eq!(records.len(), 1);
+        assert!(records[0].record.cache_hit);
+        engine
+            .restrict_inputs_to_roots(Vec::<PathBuf>::new())
+            .expect("deny every input");
+        assert!(matches!(
+            engine.generate_batch(&batch, &batch_options),
+            Err(Error::InvalidRecipe(_))
+        ));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn input_roots_reject_symlinks_to_outside_files() {
+        let root = tempfile::tempdir().expect("allowed input root");
+        let outside = tempfile::tempdir().expect("outside input root");
+        let target = outside.path().join("target.bin");
+        fs::write(&target, b"outside").expect("write symlink target");
+        let link = root.path().join("sidecar.bin");
+        std::os::unix::fs::symlink(&target, &link).expect("create input symlink");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut engine = engine(Mode::Sidecar(link), calls.clone());
+        engine
+            .restrict_inputs_to_roots([root.path()])
+            .expect("restrict input roots");
+        assert!(matches!(
+            engine.generate(&recipe(), &options(&root.path().join("output"))),
+            Err(Error::InvalidRecipe(ref message)) if message.contains(&target.display().to_string())
+        ));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn invalid_input_roots_preserve_the_previous_restriction() {
+        let root = tempfile::tempdir().expect("allowed input root");
+        let file = root.path().join("file.bin");
+        fs::write(&file, b"file").expect("write file root");
+        let mut engine = Engine::new();
+        assert_eq!(engine.allowed_input_roots(), None);
+        engine
+            .restrict_inputs_to_roots([root.path()])
+            .expect("restrict input roots");
+        let expected = engine.allowed_input_roots().expect("set roots").to_vec();
+        for invalid in [file, root.path().join("missing")] {
+            assert!(matches!(
+                engine.restrict_inputs_to_roots([root.path().to_path_buf(), invalid]),
+                Err(Error::InvalidRecipe(_))
+            ));
+            assert_eq!(engine.allowed_input_roots(), Some(expected.as_slice()));
+        }
+        assert!(format!("{engine:?}").contains("allowed_input_roots"));
+    }
+
+    #[test]
+    fn empty_input_roots_deny_declared_inputs_but_allow_input_free_generation() {
+        let root = tempfile::tempdir().expect("input directory");
+        let input = root.path().join("sidecar.bin");
+        fs::write(&input, b"input").expect("write sidecar");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut restricted = engine(Mode::Sidecar(input), calls.clone());
+        restricted
+            .restrict_inputs_to_roots(Vec::<PathBuf>::new())
+            .expect("set empty roots");
+        assert_eq!(restricted.allowed_input_roots(), Some([].as_slice()));
+        assert!(matches!(
+            restricted.generate(&recipe(), &options(&root.path().join("denied"))),
+            Err(Error::InvalidRecipe(_))
+        ));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        let mut input_free = engine(Mode::Good, calls.clone());
+        input_free
+            .restrict_inputs_to_roots(Vec::<PathBuf>::new())
+            .expect("set empty roots");
+        let records = input_free
+            .generate(&recipe(), &options(&root.path().join("allowed")))
+            .expect("input-free generation");
+        assert_eq!(records.len(), 1);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn default_engine_leaves_declared_inputs_unrestricted() {
+        let root = tempfile::tempdir().expect("input directory");
+        let input = root.path().join("sidecar.bin");
+        fs::write(&input, b"input").expect("write sidecar");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let engine = engine(Mode::Sidecar(input), calls.clone());
+        assert_eq!(engine.allowed_input_roots(), None);
+        let records = engine
+            .generate(&recipe(), &options(&root.path().join("output")))
+            .expect("unrestricted generation");
+        assert_eq!(records.len(), 1);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
     #[test]

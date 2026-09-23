@@ -16,6 +16,53 @@ use simforge_graph::Operation;
 
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn live_generation_rejects_gltf_image_escaping_its_import_directory() {
+    let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
+    let dir = tempfile::tempdir().expect("temporary fixture directory");
+    let import_dir = dir.path().join("asset");
+    std::fs::create_dir(&import_dir).expect("create import directory");
+    let texture = dir.path().join("outside.png");
+    std::fs::write(&texture, b"outside image").expect("write external image");
+    let scene = import_dir.join("scene.gltf");
+    std::fs::write(
+        &scene,
+        br#"{"asset":{"version":"2.0"},"images":[{"uri":"../outside.png"}]}"#,
+    )
+    .expect("write escaping glTF");
+    let mut recipe = AssetRecipe::cube("escaping-import", [1.0; 3]);
+    recipe.generator = "blender".into();
+    recipe.objects[0].geometry = GeometrySource::Import { path: scene };
+    let output = tempfile::tempdir().expect("temporary output directory");
+    let limits = GenerationLimits::default();
+    let cancellation = CancellationToken::new();
+    let request = GenerationRequest::new(
+        &recipe,
+        output.path(),
+        &[OutputFormat::Glb],
+        Seed(0),
+        &limits,
+        &cancellation,
+    );
+    // Follow the engine's discovery-before-generation order. Direct backend
+    // generate calls alone do not perform input-closure discovery.
+    let error = generator
+        .input_files(&recipe)
+        .and_then(|_| generator.generate(&request))
+        .expect_err("reject escaping image");
+    assert!(
+        matches!(error, simforge_core::Error::Unsupported(ref message)
+        if message.contains("outside.png") && message.contains("outside allowed import directories"))
+    );
+    assert_eq!(
+        std::fs::read_dir(output.path())
+            .expect("read output")
+            .count(),
+        0
+    );
+}
+
+#[test]
+#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
 fn live_blender_integration_contract() {
     let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     live_geometry_nodes_evaluate_and_export_real_geometry(&generator);

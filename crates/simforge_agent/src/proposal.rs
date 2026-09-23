@@ -51,10 +51,13 @@ pub struct Proposal {
 /// The defaults accept only the `native` generator, deny imports, and allow no
 /// extensions. Callers choose the generator and extension allowlists; accepting
 /// an extension grants the selected generator/backend authority to interpret
-/// it. In particular, an approved Blender resource extension is not confined
-/// by `allowed_import_roots`. These checks validate a proposal and its declared
-/// policy bounds; they do not sandbox trusted generator code or freeze input
-/// files after validation.
+/// it. `allowed_import_roots` confines direct imports only. Blender confines
+/// discovered import dependencies to import directories by default, but approved
+/// Blender resource extensions have no directory restriction in that backend.
+/// Call `Engine::restrict_inputs_to_roots` with the same roots to confine the
+/// complete generator-declared closure, including plugin and resource files.
+/// Discovery can read files before reporting them; these checks do not sandbox
+/// trusted generator code or freeze input files after validation.
 ///
 /// This policy record intentionally supports [`Default`] and functional record
 /// update syntax so callers can override selected bounds while retaining the
@@ -72,7 +75,7 @@ pub struct ProposalPolicy {
     pub allowed_extensions: Vec<String>,
     /// Imports remain denied unless explicitly enabled and confined to roots.
     pub allow_imports: bool,
-    /// Canonical roots that imported files must remain within.
+    /// Roots that direct imported files must remain within after canonicalization.
     pub allowed_import_roots: Vec<PathBuf>,
     /// Maximum combined byte length of provenance strings and metadata.
     pub max_provenance_bytes: usize,
@@ -148,6 +151,15 @@ impl Proposal {
     /// import contents, may change after validation. [`Self::parse_json`] stores
     /// permitted imports as canonical paths so later source-symlink changes do
     /// not redirect an already parsed proposal.
+    ///
+    /// Roots check direct imports only; paths are literal filesystem paths,
+    /// never percent-decoded. To confine the complete declared input closure,
+    /// pass `policy.allowed_import_roots` to `Engine::restrict_inputs_to_roots`
+    /// before generation. Blender additionally confines discovered import
+    /// dependencies to import directories by default. Metadata-parsed and
+    /// nested-library references are checked before Blender loads them; USD
+    /// layers and importer-resolved files may be read during discovery but are
+    /// rejected before generation, hashing, and output if outside those directories.
     ///
     /// # Errors
     ///
@@ -500,6 +512,41 @@ mod tests {
             ),
             "imports outside configured roots must be rejected"
         );
+    }
+
+    #[test]
+    fn proposal_import_paths_reject_escapes_and_do_not_decode_percent_segments() {
+        let dir = successful(tempfile::tempdir());
+        let root = dir.path().join("root");
+        successful(std::fs::create_dir(&root));
+        let outside = dir.path().join("outside.obj");
+        successful(std::fs::write(&outside, b"outside mesh"));
+        let policy = ProposalPolicy {
+            allow_imports: true,
+            allowed_import_roots: vec![root.clone()],
+            ..ProposalPolicy::default()
+        };
+        // A decoded URI would point to an existing allowed file. Proposal paths
+        // are literal and this percent-containing path does not exist.
+        successful(std::fs::write(root.join("mesh.obj"), b"allowed mesh"));
+        successful(std::fs::create_dir(root.join("sub")));
+        for path in [
+            root.join("../outside.obj"),
+            outside,
+            root.join("sub%2F..%2Fmesh.obj"),
+        ] {
+            let mut proposal = Proposal::new(recipe());
+            proposal.recipe.objects[0].geometry = GeometrySource::Import { path: path.clone() };
+            assert!(matches!(
+                proposal.validate(&policy),
+                Err(ProposalError::ImportOutsideRoots(ref rejected)) if rejected == &path
+            ));
+            let json = successful(serde_json::to_vec(&proposal));
+            assert!(matches!(
+                Proposal::parse_json(&json, &policy),
+                Err(ProposalError::ImportOutsideRoots(ref rejected)) if rejected == &path
+            ));
+        }
     }
 
     #[test]

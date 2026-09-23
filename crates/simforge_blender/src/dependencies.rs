@@ -40,19 +40,16 @@ pub(crate) fn input_files(session: &BlenderSession, recipe: &AssetRecipe) -> Res
             continue;
         };
         let main = canonical_file(path)?;
-        files.insert(main.clone());
-        match extension(&main).as_str() {
-            "gltf" => scan_gltf(&main, &mut files)?,
-            "glb" => scan_glb(&main, &mut files)?,
-            "obj" => scan_obj(&main, &mut files)?,
-            "usd" | "usda" | "usdc" | "usdz" => scan_usd(session, &main, &mut files)?,
-            "abc" | "fbx" | "ply" | "stl" | "svg" => {}
-            ext => {
-                return Err(Error::Unsupported(format!(
-                    "Blender input dependency closure is not supported for .{ext}"
-                )));
-            }
+        let mut dependencies = scan_import_sidecars(&main)?;
+        if matches!(extension(&main).as_str(), "usd" | "usda" | "usdc" | "usdz") {
+            scan_usd(session, &main, &mut dependencies)?;
         }
+        let import_dir = main.parent().expect("canonical file has a parent");
+        for dependency in &dependencies {
+            require_import_directory(dependency, &[import_dir.to_path_buf()])?;
+        }
+        files.insert(main.clone());
+        files.extend(dependencies);
         imports.insert(main);
     }
 
@@ -114,6 +111,41 @@ pub(crate) fn input_files(session: &BlenderSession, recipe: &AssetRecipe) -> Res
     Ok(files.into_iter().collect())
 }
 
+/// Parse sidecars and reject escapes before any external importer loads them.
+fn scan_import_sidecars(main: &Path) -> Result<BTreeSet<PathBuf>> {
+    let main = canonical_file(main)?;
+    let import_dir = main.parent().expect("canonical file has a parent");
+    let mut files = BTreeSet::new();
+    match extension(&main).as_str() {
+        "gltf" => scan_gltf(&main, &mut files)?,
+        "glb" => scan_glb(&main, &mut files)?,
+        "obj" => scan_obj(&main, &mut files)?,
+        "usd" | "usda" | "usdc" | "usdz" | "abc" | "fbx" | "ply" | "stl" | "svg" => {}
+        ext => {
+            return Err(Error::Unsupported(format!(
+                "Blender input dependency closure is not supported for .{ext}"
+            )));
+        }
+    }
+    for dependency in &files {
+        require_import_directory(dependency, &[import_dir.to_path_buf()])?;
+    }
+    Ok(files)
+}
+
+fn require_import_directory(path: &Path, directories: &[PathBuf]) -> Result<()> {
+    if directories
+        .iter()
+        .any(|directory| path.starts_with(directory))
+    {
+        return Ok(());
+    }
+    Err(Error::Unsupported(format!(
+        "Blender import dependency {} is outside allowed import directories {directories:?}",
+        path.display()
+    )))
+}
+
 fn discover_with_blender(
     session: &BlenderSession,
     imports: &BTreeSet<PathBuf>,
@@ -143,7 +175,7 @@ fn discover_with_blender(
                 .into_iter()
                 .filter(|path| extension(path) == "blend" && !resource_main_paths.contains(path))
                 .collect::<BTreeSet<_>>();
-            paths.extend(discover_nested_blend_paths(session, &nested_seeds)?);
+            paths.extend(discover_nested_blend_paths(session, &nested_seeds, None)?);
             for path in paths {
                 let path = canonical_file(&path)?;
                 if !declared_resource_paths.contains(&path) {
@@ -159,21 +191,38 @@ fn discover_with_blender(
     }
 
     if !imports.is_empty() {
+        let import_dirs = imports
+            .iter()
+            .map(|path| {
+                path.parent()
+                    .expect("canonical file has a parent")
+                    .to_path_buf()
+            })
+            .collect::<Vec<_>>();
         with_empty_project(session, |project| {
             for path in imports {
                 project.import_default(path).map_err(backend)?;
             }
             let mut paths = discover_blender_paths(session)?;
-            let nested_seeds = paths
+            let canonical_paths = paths
                 .iter()
                 .map(|path| canonical_file(path))
-                .collect::<Result<Vec<_>>>()?
+                .collect::<Result<Vec<_>>>()?;
+            for path in &canonical_paths {
+                require_import_directory(path, &import_dirs)?;
+            }
+            let nested_seeds = canonical_paths
                 .into_iter()
                 .filter(|path| extension(path) == "blend")
                 .collect::<BTreeSet<_>>();
-            paths.extend(discover_nested_blend_paths(session, &nested_seeds)?);
+            paths.extend(discover_nested_blend_paths(
+                session,
+                &nested_seeds,
+                Some(&import_dirs),
+            )?);
             for path in paths {
                 let path = canonical_file(&path)?;
+                require_import_directory(&path, &import_dirs)?;
                 files.insert(path);
             }
             Ok(())
@@ -250,28 +299,23 @@ fn discover_blender_paths(session: &BlenderSession) -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-fn discover_nested_blend_paths(
-    session: &BlenderSession,
-    roots: &BTreeSet<PathBuf>,
-) -> Result<Vec<PathBuf>> {
-    if roots.is_empty() {
-        return Ok(Vec::new());
-    }
-    let roots = roots
-        .iter()
-        .map(|path| path.to_string_lossy().into_owned())
-        .collect::<Vec<_>>();
-    let discovered = session
-        .with_python(|access| {
-            let py = access.raw_python();
-            let globals = PyDict::new(py);
-            globals.set_item("roots", roots)?;
-            globals.set_item("max_depth", MAX_NESTED_BLEND_DEPTH)?;
-            globals.set_item("max_files", MAX_DISCOVERED_FILES)?;
-            globals.set_item("max_bytes", MAX_NESTED_BLEND_BYTES)?;
-            let script = r"
+/// Embedded Blender Python that walks nested `.blend` libraries. It reads the
+/// `roots`, `allowed_directories`, `max_depth`, `max_files` and `max_bytes` globals
+/// and leaves sorted dependency paths in `outputs`.
+const NESTED_BLEND_SCANNER: &str = r"
 import bpy
 import os
+
+def _simforge_check_path(path):
+    resolved = os.path.realpath(path)
+    if allowed_directories is not None and not any(
+        os.path.commonpath((resolved, directory)) == directory
+        for directory in allowed_directories
+    ):
+        raise RuntimeError('Blender import dependency ' + resolved
+                           + ' is outside allowed import directories '
+                           + repr(allowed_directories))
+    return resolved
 
 def _simforge_resolve(owner, raw, library=None):
     if not raw:
@@ -291,7 +335,7 @@ total_bytes = 0
 total_ids = 0
 while queue:
     owner, depth = queue.pop()
-    owner = os.path.realpath(owner)
+    owner = _simforge_check_path(owner)
     if owner in visited:
         continue
     if depth > max_depth or len(visited) >= max_files:
@@ -305,6 +349,12 @@ while queue:
     visited.add(owner)
     with bpy.data.libraries.load(owner, link=True) as (data_from, data_to):
         library_names = list(data_from.libraries)
+        # Reject escaping libraries before requesting them, whatever this
+        # Blender version reads when a library entry is requested.
+        for library in library_names:
+            resolved = _simforge_resolve(owner, getattr(library, 'filepath', library))
+            if resolved:
+                _simforge_check_path(resolved)
         data_to.libraries = library_names
         categories = ('images', 'movieclips', 'sounds', 'fonts', 'volumes', 'cache_files')
         for category in categories:
@@ -317,6 +367,7 @@ while queue:
         raw = library.filepath
         resolved = _simforge_resolve(owner, raw)
         if resolved:
+            _simforge_check_path(resolved)
             outputs.add(resolved)
             queue.append((resolved, depth + 1))
     for category in categories:
@@ -326,13 +377,42 @@ while queue:
                 continue
             resolved = _simforge_resolve(owner, raw, getattr(block, 'library', None))
             if resolved:
+                _simforge_check_path(resolved)
                 outputs.add(resolved)
             if len(outputs) > max_files:
                 raise RuntimeError('nested Blender dependency file limit exceeded')
 outputs = sorted(outputs)
 ";
+
+fn discover_nested_blend_paths(
+    session: &BlenderSession,
+    roots: &BTreeSet<PathBuf>,
+    allowed_directories: Option<&[PathBuf]>,
+) -> Result<Vec<PathBuf>> {
+    if roots.is_empty() {
+        return Ok(Vec::new());
+    }
+    let roots = roots
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+    let allowed_directories = allowed_directories.map(|directories| {
+        directories
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+    });
+    let discovered = session
+        .with_python(|access| {
+            let py = access.raw_python();
+            let globals = PyDict::new(py);
+            globals.set_item("roots", roots)?;
+            globals.set_item("allowed_directories", allowed_directories)?;
+            globals.set_item("max_depth", MAX_NESTED_BLEND_DEPTH)?;
+            globals.set_item("max_files", MAX_DISCOVERED_FILES)?;
+            globals.set_item("max_bytes", MAX_NESTED_BLEND_BYTES)?;
             py.import("builtins")?
-                .call_method1("exec", (script, globals.clone()))?;
+                .call_method1("exec", (NESTED_BLEND_SCANNER, globals.clone()))?;
             Ok(globals
                 .get_item("outputs")?
                 .ok_or_else(|| {
@@ -553,16 +633,20 @@ fn resolve_local_uris(uri: &str, owner: &Path) -> Result<Vec<PathBuf>> {
         )));
     }
     let decoded = percent_decode(uri)?;
+    if has_uri_scheme(&decoded)
+        || Path::new(&decoded).is_absolute()
+        || decoded.starts_with(['/', '\\'])
+    {
+        return Err(Error::Unsupported(format!(
+            "external URI must be a relative local file reference: {uri:?}"
+        )));
+    }
     let decoded = decoded.replace('/', std::path::MAIN_SEPARATOR_STR);
     let reference = Path::new(&decoded);
-    let resolved = if reference.is_absolute() {
-        reference.to_owned()
-    } else {
-        owner
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join(reference)
-    };
+    let resolved = owner
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join(reference);
     expand_udim(&resolved.to_string_lossy())
 }
 
@@ -754,6 +838,13 @@ fn scan_obj(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
                 let mtl = resolve_local_uri(name, path)?.ok_or_else(|| {
                     Error::Unsupported("OBJ mtllib cannot be an embedded data URI".into())
                 })?;
+                // Check the library before reading its metadata. Its textures
+                // may use `..` as long as they stay under the OBJ directory.
+                let import_dir = canonical_file(path)?
+                    .parent()
+                    .expect("canonical file has a parent")
+                    .to_path_buf();
+                require_import_directory(&mtl, &[import_dir])?;
                 files.insert(mtl.clone());
                 scan_mtl(&mtl, files)?;
             }
@@ -1019,9 +1110,22 @@ mod tests {
         let dir = tempfile::tempdir().expect("temporary directory");
         let owner = dir.path().join("scene.gltf");
         fs::write(&owner, b"{}").expect("dependency fixture operation");
-        for uri in ["https://example.invalid/mesh.bin", "bad%2", "missing.bin"] {
+        for uri in [
+            "https://example.invalid/mesh.bin",
+            "bad%2",
+            "missing.bin",
+            "",
+            "image.png?query",
+            "image.png#fragment",
+            "/etc/passwd",
+            "\\outside.png",
+            "%2Fetc%2Fpasswd",
+            "%5Coutside.png",
+            "file%3A/etc/passwd",
+            "C%3A/outside.png",
+        ] {
             assert!(
-                resolve_local_uri(uri, &owner).is_err(),
+                matches!(resolve_local_uri(uri, &owner), Err(Error::Unsupported(_))),
                 "accepted URI {uri}"
             );
         }
@@ -1029,6 +1133,90 @@ mod tests {
             resolve_local_uri("data:image/png;base64,AA==", &owner)
                 .expect("dependency fixture operation"),
             None
+        );
+        for uri in [
+            "/absolute.png",
+            "\\absolute.png",
+            "%2Fabsolute.png",
+            "%5Cabsolute.png",
+            "file%3A/absolute.png",
+            "C%3A/absolute.png",
+        ] {
+            assert!(
+                matches!(resolve_local_uri(uri, &owner), Err(Error::Unsupported(ref message))
+                if message.contains("must be a relative local file reference")),
+                "URI must be rejected before filesystem lookup: {uri}"
+            );
+        }
+    }
+
+    #[test]
+    fn import_sidecars_reject_parent_escapes_and_allow_normalized_local_paths() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let import_dir = dir.path().join("asset");
+        fs::create_dir_all(import_dir.join("sub")).expect("create import subdirectory");
+        let outside = dir.path().join("outside.png");
+        let texture = import_dir.join("tex.png");
+        fs::write(&outside, b"outside").expect("outside texture");
+        fs::write(&texture, b"inside").expect("inside texture");
+        let scene = import_dir.join("scene.gltf");
+        for uri in ["../outside.png", "%2E%2E%2Foutside.png"] {
+            fs::write(
+                &scene,
+                serde_json::json!({"images": [{"uri": uri}]}).to_string(),
+            )
+            .expect("write escaping glTF");
+            let error = scan_import_sidecars(&scene).expect_err("reject parent escape");
+            assert!(matches!(error, Error::Unsupported(ref message)
+                if message.contains("outside.png") && message.contains(&import_dir.display().to_string())));
+        }
+        fs::write(&scene, br#"{"images":[{"uri":"sub/../tex.png"}]}"#).expect("write local glTF");
+        assert_eq!(
+            scan_import_sidecars(&scene).expect("allow normalized local texture"),
+            BTreeSet::from([canonical_file(&texture).expect("canonical texture")])
+        );
+
+        let obj = import_dir.join("mesh.obj");
+        let mtl = import_dir.join("sub/material.mtl");
+        fs::write(&obj, "mtllib sub/material.mtl\n").expect("write OBJ");
+        fs::write(&mtl, "newmtl local\nmap_Kd ../tex.png\n").expect("write local MTL");
+        assert_eq!(
+            scan_import_sidecars(&obj).expect("allow texture under OBJ directory"),
+            BTreeSet::from([
+                canonical_file(&mtl).expect("canonical MTL"),
+                canonical_file(&texture).expect("canonical texture"),
+            ])
+        );
+        fs::write(&mtl, "map_Kd ../../outside.png\n").expect("write escaping MTL");
+        assert!(matches!(
+            scan_import_sidecars(&obj),
+            Err(Error::Unsupported(_))
+        ));
+
+        // Invalid external metadata must be rejected by path before it is read.
+        fs::write(dir.path().join("outside.mtl"), [0xff]).expect("write external MTL");
+        fs::write(&obj, "mtllib ../outside.mtl\n").expect("write escaping OBJ");
+        assert!(
+            matches!(scan_import_sidecars(&obj), Err(Error::Unsupported(ref message))
+            if message.contains("outside allowed import directories"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn import_sidecars_reject_symlinks_to_outside_files() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let import_dir = dir.path().join("asset");
+        fs::create_dir(&import_dir).expect("create import directory");
+        let outside = dir.path().join("outside.png");
+        fs::write(&outside, b"outside").expect("write outside texture");
+        std::os::unix::fs::symlink(&outside, import_dir.join("tex.png"))
+            .expect("create texture symlink");
+        let scene = import_dir.join("scene.gltf");
+        fs::write(&scene, br#"{"images":[{"uri":"tex.png"}]}"#).expect("write glTF");
+        assert!(
+            matches!(scan_import_sidecars(&scene), Err(Error::Unsupported(ref message))
+            if message.contains("outside.png"))
         );
     }
 
@@ -1144,6 +1332,97 @@ mod tests {
 
     #[test]
     #[ignore = "requires pinned Blender 5.2.2 runtime"]
+    fn nested_blend_scanner_rejects_escaping_library_without_linking_it() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let import_dir = dir.path().join("asset");
+        fs::create_dir(&import_dir).expect("dependency fixture operation");
+        let outside = dir.path().join("outside.blend");
+        let root = import_dir.join("root.blend");
+        let texture = dir.path().join("texture.png");
+        fs::write(&texture, b"image").expect("dependency fixture operation");
+        Python::initialize();
+        let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
+        let outside_linked = |session: &BlenderSession| {
+            session
+                .with_python(|access| {
+                    let py = access.raw_python();
+                    let globals = PyDict::new(py);
+                    py.import("builtins")?.call_method1(
+                        "exec",
+                        (
+                            "import bpy, os\n".to_owned()
+                                + "linked = any(os.path.basename(library.filepath) == 'outside.blend'\n"
+                                + "             for library in bpy.data.libraries)\n",
+                            globals.clone(),
+                        ),
+                    )?;
+                    Ok(globals
+                        .get_item("linked")?
+                        .expect("scanner probe result")
+                        .extract::<bool>()?)
+                })
+                .expect("inspect linked libraries")
+        };
+        session
+            .with_python(|access| {
+                let py = access.raw_python();
+                let globals = PyDict::new(py);
+                globals.set_item("outside", outside.to_string_lossy().as_ref())?;
+                globals.set_item("root", root.to_string_lossy().as_ref())?;
+                globals.set_item("texture", texture.to_string_lossy().as_ref())?;
+                py.import("builtins")?.call_method1(
+                    "exec",
+                    (
+                        "import bpy\n".to_owned()
+                            + "image = bpy.data.images.load(texture)\n"
+                            + "bpy.data.libraries.write(outside, {image}, fake_user=True)\n"
+                            + "with bpy.data.libraries.load(outside, link=True) as (src, dst):\n"
+                            + "    dst.images = [src.images[0]]\n"
+                            + "material = bpy.data.materials.new('EscapingLibraryUser')\n"
+                            + "material.use_nodes = True\n"
+                            + "material.use_fake_user = True\n"
+                            + "texture_node = material.node_tree.nodes.new('ShaderNodeTexImage')\n"
+                            + "texture_node.image = dst.images[0]\n"
+                            + "bpy.ops.wm.save_as_mainfile(filepath=root)\n",
+                        globals,
+                    ),
+                )?;
+                Ok(())
+            })
+            .expect("author escaping Blender fixtures inside Blender Python");
+        let _empty = BlendProject::empty(&session).expect("clear fixture project");
+        assert!(
+            !outside_linked(&session),
+            "fixture project must start clean"
+        );
+        let allowed = [fs::canonicalize(&import_dir).expect("dependency fixture operation")];
+        let error =
+            discover_nested_blend_paths(&session, &BTreeSet::from([root.clone()]), Some(&allowed))
+                .expect_err("escaping nested library must be rejected");
+        assert!(
+            error
+                .to_string()
+                .contains("outside allowed import directories"),
+            "unexpected error: {error}"
+        );
+        assert!(
+            !outside_linked(&session),
+            "the escaping library must be rejected without being linked"
+        );
+        let parent = [fs::canonicalize(dir.path()).expect("dependency fixture operation")];
+        let found = discover_nested_blend_paths(&session, &BTreeSet::from([root]), Some(&parent))
+            .expect("a library inside the allowed directory is accepted")
+            .into_iter()
+            .map(|path| canonical_file(&path).expect("dependency fixture operation"))
+            .collect::<BTreeSet<_>>();
+        assert!(
+            found.contains(&fs::canonicalize(&outside).expect("dependency fixture operation")),
+            "found: {found:?}"
+        );
+    }
+
+    #[test]
+    #[ignore = "requires pinned Blender 5.2.2 runtime"]
     fn nested_blend_closure_follows_linked_libraries_and_external_images() {
         let dir = tempfile::tempdir().expect("temporary directory");
         let nested = dir.path().join("nested.blend");
@@ -1180,7 +1459,7 @@ mod tests {
             })
             .expect("author nested Blender fixtures inside Blender Python");
         let _empty = BlendProject::empty(&session).expect("clear fixture project");
-        let found = discover_nested_blend_paths(&session, &BTreeSet::from([root]))
+        let found = discover_nested_blend_paths(&session, &BTreeSet::from([root]), None)
             .expect("dependency fixture operation");
         let found = found
             .into_iter()
