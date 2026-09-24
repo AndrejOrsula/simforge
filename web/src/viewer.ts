@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { opaqueCssColor } from './color';
 import type { SceneData } from './types';
 
 export interface Viewer {
@@ -98,11 +99,7 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
   function cssColor(variables: string[], fallback: string): THREE.Color {
     const style = getComputedStyle(canvas);
     const value = variables.map((name) => style.getPropertyValue(name).trim()).find(Boolean) || fallback;
-    const rgba = value.match(/^rgba\(\s*(.+),\s*[^,]+\s*\)$/i);
-    if (rgba) return new THREE.Color(`rgb(${rgba[1]})`);
-    const modernRgba = value.match(/^rgba?\((.*)\s*\/\s*[^)]+\)$/i);
-    if (modernRgba) return new THREE.Color(`rgb(${modernRgba[1].trim()})`);
-    return new THREE.Color(value);
+    return new THREE.Color(opaqueCssColor(value));
   }
 
   function themeColors(): { grid: THREE.Color; gridMajor: THREE.Color } {
@@ -112,7 +109,7 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
       style.getPropertyValue('--demo-bg').trim() ||
       style.getPropertyValue('--lab-canvas').trim() ||
       style.backgroundColor;
-    const background = new THREE.Color(bg || '#111827');
+    const background = new THREE.Color(opaqueCssColor(bg || '#111827'));
     const isLight = background.getHSL({ h: 0, s: 0, l: 0 }).l > 0.52;
     return {
       grid: cssColor(

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Generator } from '../src/generator.ts';
-import { buildRecipe, PRESETS } from '../src/presets.ts';
+import { buildRecipe, graphEdgeCount, PRESETS } from '../src/presets.ts';
 import { DEFAULT_SETTINGS, parseSettings, settingsQuery, validateSettings } from '../src/state.ts';
-import type { GenerationReport, Settings } from '../src/types.ts';
+import { CONTROL_LIMITS, MAX_GRAPH_EDGES, MAX_GRAPH_NODES, type GenerationReport, type Settings } from '../src/types.ts';
 
 class FakeWorker {
   onmessage: ((event: MessageEvent) => void) | null = null;
@@ -69,6 +69,26 @@ test('four deterministic presets cover the native graph v1 operation set', () =>
   assert.deepEqual([...operations].sort(), [
     'Cone', 'Cube', 'Cylinder', 'Grid', 'Join', 'NoiseDisplace', 'Transform', 'UvSphere',
   ]);
+});
+
+test('graph edges count every input reference and presets stay within the demo graph limits', () => {
+  assert.equal(graphEdgeCount({
+    a: { op: 'Cube' },
+    joined: { op: 'Join', inputs: ['a', 'a'] },
+    moved: { op: 'Transform', input: 'joined' },
+  }), 3);
+  for (const preset of PRESETS) {
+    for (const detail of [CONTROL_LIMITS.detail.min, CONTROL_LIMITS.detail.max]) {
+      const recipe = JSON.parse(buildRecipe({ ...DEFAULT_SETTINGS, preset: preset.id, detail })) as {
+        objects: { geometry: { graph: { nodes: Record<string, Record<string, unknown>> } } }[];
+      };
+      for (const object of recipe.objects) {
+        const { nodes } = object.geometry.graph;
+        assert.ok(Object.keys(nodes).length <= MAX_GRAPH_NODES, `${preset.id} node count`);
+        assert.ok(graphEdgeCount(nodes) <= MAX_GRAPH_EDGES, `${preset.id} edge count`);
+      }
+    }
+  }
 });
 
 test('preset controls alter generated recipe geometry and material values', () => {

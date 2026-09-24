@@ -27,6 +27,30 @@ function run(program, args, options = {}) {
   return result;
 }
 
+// Inherited compiler flags would change the release WASM bytes, and CARGO_ENCODED_RUSTFLAGS would
+// replace the path remaps below, so only warning denial passes through.
+function inheritedRustFlags() {
+  if (process.env.CARGO_ENCODED_RUSTFLAGS) {
+    throw new Error('CARGO_ENCODED_RUSTFLAGS would override the reproducible WASM flags; unset it');
+  }
+  const tokens = process.env.RUSTFLAGS?.trim().split(/\s+/).filter(Boolean) ?? [];
+  const allowed = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token === '-Dwarnings' || token === '--deny=warnings') {
+      allowed.push(token);
+    } else if ((token === '-D' || token === '--deny') && tokens[index + 1] === 'warnings') {
+      allowed.push(token, tokens[index + 1]);
+      index += 1;
+    } else {
+      throw new Error(
+        `RUSTFLAGS entry ${JSON.stringify(token)} is not allowed for the reproducible WASM build; only -D warnings passes through`,
+      );
+    }
+  }
+  return allowed;
+}
+
 function bindgenCliVersion() {
   const result = spawnSync('wasm-bindgen', ['--version'], { encoding: 'utf8' });
   if (result.error) throw new Error(`wasm-bindgen CLI is required (${bindgenVersion})`, { cause: result.error });
@@ -48,7 +72,7 @@ const cargoArgs = [
   'wasm32-unknown-unknown',
   '--release',
 ];
-const existingRustFlags = process.env.RUSTFLAGS?.trim();
+const existingRustFlags = inheritedRustFlags();
 const userHome = resolve(process.env.HOME || homedir());
 const cargoHome = resolve(process.env.CARGO_HOME || join(homedir(), '.cargo'));
 const rustupHome = resolve(process.env.RUSTUP_HOME || join(homedir(), '.rustup'));
@@ -66,9 +90,7 @@ const remaps = [
   `--remap-path-prefix=${rustupHome}=/rustup`,
   `--remap-path-prefix=${rustSysroot}=/rust/toolchain`,
 ];
-const rustFlags = [existingRustFlags, ...remaps]
-  .filter(Boolean)
-  .join(' ');
+const rustFlags = [...existingRustFlags, ...remaps].join(' ');
 run('cargo', cargoArgs, {
   env: {
     ...process.env,

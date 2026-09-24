@@ -1,4 +1,4 @@
-import { MAX_GRAPH_NODES, MAX_OBJECTS, type Preset, type Settings } from './types.ts';
+import { MAX_GRAPH_EDGES, MAX_GRAPH_NODES, MAX_OBJECTS, type Preset, type Settings } from './types.ts';
 import { validateSettings } from './state.ts';
 
 export { CONTROL_LIMITS, MAX_RECIPE_BYTES } from './types.ts';
@@ -12,8 +12,19 @@ export const PRESETS: readonly Preset[] = [
 
 type JsonObject = Record<string, unknown>;
 
+/** Counts graph edges as native validation does: every input reference, repeated Join inputs included. */
+export function graphEdgeCount(nodes: Record<string, JsonObject>): number {
+  let edges = 0;
+  for (const node of Object.values(nodes)) {
+    if (typeof node.input === 'string') edges += 1;
+    if (Array.isArray(node.inputs)) edges += node.inputs.length;
+  }
+  return edges;
+}
+
 function graph(nodes: Record<string, JsonObject>, output: string): JsonObject {
   if (Object.keys(nodes).length > MAX_GRAPH_NODES) throw new RangeError('preset exceeds the graph node limit');
+  if (graphEdgeCount(nodes) > MAX_GRAPH_EDGES) throw new RangeError('preset exceeds the graph edge limit');
   return { schema_version: 1, nodes, output };
 }
 

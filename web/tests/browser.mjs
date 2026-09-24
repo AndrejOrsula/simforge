@@ -117,6 +117,10 @@ async function serveBuiltSite() {
 
 function attachDiagnostics(page, diagnostics, label, expectedOrigin) {
   page.on('console', (message) => {
+    if (message.type() === 'warning') {
+      diagnostics.consoleWarnings.push({ page: label, text: message.text() });
+      return;
+    }
     if (message.type() !== 'error') return;
     const text = message.text();
     const matchesInjectedAsset = diagnostics.injectedAssets?.some(({ path: injectedPath }) =>
@@ -359,7 +363,7 @@ async function main() {
   if (options.nativeGlb && !options.nativeReport) throw new Error('--native-glb requires --native-report');
   await mkdir(options.output, { recursive: true });
   const { server, requests, origin } = await serveBuiltSite();
-  const diagnostics = { consoleErrors: [], expectedConsoleErrors: [], pageErrors: [], requestFailures: [], expectedRequestFailures: [], badResponses: [], externalRequests: [], localRequests: [], injectedAssets: [] };
+  const diagnostics = { consoleErrors: [], expectedConsoleErrors: [], consoleWarnings: [], pageErrors: [], requestFailures: [], expectedRequestFailures: [], badResponses: [], externalRequests: [], localRequests: [], injectedAssets: [] };
   const results = {
     baseUrl: `${origin}${basePath}`,
     browser: {},
@@ -495,6 +499,15 @@ async function main() {
     });
     assert.equal(renderer.contextAvailable, true, 'WebGL context is available');
     results.renderer = renderer;
+    const contentSecurityPolicy = await page.evaluate(() =>
+      document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? null,
+    );
+    assert.ok(contentSecurityPolicy, 'built page delivers a Content-Security-Policy meta element');
+    for (const directive of ["default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "object-src 'none'", "base-uri 'self'"]) {
+      assert.ok(contentSecurityPolicy.split(';').map((part) => part.trim()).includes(directive), `CSP contains ${directive}`);
+    }
+    results.contentSecurityPolicy = contentSecurityPolicy;
+    results.checks.push('Content-Security-Policy is delivered and generation runs under it');
     results.checks.push('default generation reports visible mesh and geometry statistics');
 
     await page.locator('#inspector > summary').click();
@@ -685,9 +698,13 @@ async function main() {
     results.screenshots.desktopLight = await screenshotCanvas(page, path.join(options.output, 'desktop-light.png'));
     results.artifacts.desktopLight = 'desktop-light.png';
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
+    const gridToken = () => page.locator('#asset-canvas').evaluate((canvas) => getComputedStyle(canvas).getPropertyValue('--lab-canvas-grid').trim());
+    results.gridTokens = { light: await gridToken() };
     await page.locator('.top-links [data-demo-theme-toggle]').click();
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+    results.gridTokens.dark = await gridToken();
+    assert.ok(results.gridTokens.light && results.gridTokens.dark, `grid colour tokens resolve in both themes: ${JSON.stringify(results.gridTokens)}`);
     results.checks.push('light/dark toggle and fragment selection work');
 
     const host = page;
@@ -865,6 +882,8 @@ async function main() {
     assert.ok(fontAssets.length > 0 && fontAssets.every(({ path: requestPath }) => requestPath.startsWith(basePath)), 'font loaded successfully from nested base');
     assert.equal(diagnostics.pageErrors.length, 0, `no uncaught browser errors: ${JSON.stringify(diagnostics.pageErrors)}`);
     assert.equal(diagnostics.consoleErrors.length, 0, `no console errors: ${JSON.stringify(diagnostics.consoleErrors)}`);
+    const colorWarnings = diagnostics.consoleWarnings.filter(({ text }) => /\bColor: /.test(text));
+    assert.deepEqual(colorWarnings, [], 'theme colours parse without three.js Color warnings');
     assert.equal(diagnostics.requestFailures.length, 0, `no failed network requests: ${JSON.stringify(diagnostics.requestFailures)}`);
     assert.ok(diagnostics.expectedRequestFailures.length <= 2, `only bounded injected request failures were observed: ${JSON.stringify(diagnostics.expectedRequestFailures)}`);
     assert.ok(diagnostics.expectedRequestFailures.every(({ url }) => injected.assets.some(({ path: assetPath }) => new URL(url).pathname === assetPath)), 'expected failed requests match exact injected asset paths');
@@ -872,7 +891,7 @@ async function main() {
     assert.deepEqual(unexpectedHttpErrors, [], 'no unexpected non-success responses');
     results.injectedFailures = injected;
     results.nestedAssets = { worker: true, wasm: true, fonts: fontAssets.map(({ path: requestPath }) => requestPath) };
-    results.checks.push('no external runtime requests, uncaught errors, console errors, or unexpected HTTP failures');
+    results.checks.push('no external runtime requests, uncaught errors, console errors, three.js Color warnings, or unexpected HTTP failures');
     results.requests = requests;
     await writeFile(path.join(options.output, 'report.json'), `${JSON.stringify(results, null, 2)}\n`);
     process.stdout.write(`Browser acceptance passed: ${results.checks.length} checks; results ${options.output}\n`);

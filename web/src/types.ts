@@ -93,6 +93,7 @@ export const CONTROL_LIMITS = {
 
 export const MAX_RECIPE_BYTES = 256 * 1024;
 export const MAX_GRAPH_NODES = 128;
+export const MAX_GRAPH_EDGES = 1_024;
 export const MAX_GRAPH_DEPTH = 32;
 export const MAX_OBJECTS = 16;
 export const MAX_VERTICES = 32_000;

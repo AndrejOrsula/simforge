@@ -1,7 +1,7 @@
 //! Bounded adapter between browser recipe JSON and `SimForge`'s native evaluator.
 //!
 //! Protocol: pass a recipe JSON string (at most 256 KiB) and an exact base-10
-//! `u64` seed string. The adapter applies demo limits (128 graph nodes, 1,024
+//! `u64` seed string without leading zeros. The adapter applies demo limits (128 graph nodes, 1,024
 //! graph edges, depth 32, 16 objects, 32,000 vertices, 64,000 triangles, and a
 //! 16 MiB GLB), evaluates once, and returns a fixed schema-1 JSON report plus
 //! the actual native GLB bytes. It accepts only the native generator and the
@@ -75,8 +75,9 @@ impl GeneratedAsset {
 
 /// Evaluate one bounded native recipe and produce its report and actual GLB.
 ///
-/// The seed must contain only ASCII decimal digits and fit in `u64`; parsing
-/// never passes through a JavaScript number. Input and geometry limits apply
+/// The seed must contain only ASCII decimal digits, have no leading zero unless
+/// it is `0`, and fit in `u64`, matching the browser's `^(0|[1-9][0-9]*)$`
+/// grammar; parsing never passes through a JavaScript number. Input and geometry limits apply
 /// before or during native evaluation. Errors retain the native diagnostic.
 ///
 /// # Errors
@@ -147,7 +148,10 @@ fn parse_seed(seed: &str) -> Result<u64, String> {
     if seed.len() > 20 {
         return Err("seed is outside the u64 range".into());
     }
-    if seed.is_empty() || !seed.bytes().all(|byte| byte.is_ascii_digit()) {
+    if seed.is_empty()
+        || !seed.bytes().all(|byte| byte.is_ascii_digit())
+        || (seed.len() > 1 && seed.starts_with('0'))
+    {
         return Err("seed must be an unsigned decimal string".into());
     }
     seed.parse::<u64>()
@@ -212,6 +216,13 @@ mod tests {
             "seed is outside the u64 range"
         );
         assert!(expect_error(generate_asset(CUBE, "-1")).contains("decimal string"));
+        assert!(generate_asset(CUBE, "0").is_ok());
+        for leading_zero in ["00", "07", "0018446744073709551"] {
+            assert!(
+                expect_error(generate_asset(CUBE, leading_zero)).contains("decimal string"),
+                "{leading_zero} must be rejected like the browser grammar"
+            );
+        }
     }
 
     #[test]
