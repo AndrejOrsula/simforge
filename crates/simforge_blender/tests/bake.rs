@@ -201,6 +201,96 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
 
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn live_bake_error_restores_metallic_and_removes_temporary_nodes() {
+    use blr::BlendProject;
+    use blr::BlenderSession;
+    use blr::pyo3::Python;
+    use blr::pyo3::types::{PyAnyMethods, PyDict, PyDictMethods};
+
+    Python::initialize();
+    let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
+    let _project = BlendProject::empty(&session).expect("create empty project");
+    session
+        .with_python(|access| {
+            let py = access.raw_python();
+            let bpy = py.import("bpy")?;
+            bpy.getattr("ops")?
+                .getattr("mesh")?
+                .getattr("primitive_cube_add")?
+                .call0()?;
+            let object = bpy.getattr("context")?.getattr("object")?;
+            object.setattr("name", "bake-error-fixture")?;
+            let material = bpy
+                .getattr("data")?
+                .getattr("materials")?
+                .call_method1("new", ("BakeErrorMaterial",))?;
+            material.setattr("use_nodes", true)?;
+            let metallic = material
+                .getattr("node_tree")?
+                .getattr("nodes")?
+                .get_item("Principled BSDF")?
+                .getattr("inputs")?
+                .get_item("Metallic")?;
+            metallic.setattr("default_value", 0.7)?;
+            object
+                .getattr("data")?
+                .getattr("materials")?
+                .call_method1("append", (&material,))?;
+            // `bpy.ops.object` is rebuilt on every access, so shadow it with a
+            // module attribute that delegates everything except `bake`.
+            let namespace = PyDict::new(py);
+            namespace.set_item("bpy", &bpy)?;
+            py.run(
+                c"class _FailingObjectOps:\n    def __init__(self, real):\n        self._real = real\n    def __getattr__(self, name):\n        return getattr(self._real, name)\n    def bake(self, **kwargs):\n        raise RuntimeError('injected bake failure')\nbpy.ops.object = _FailingObjectOps(bpy.ops.object)\n",
+                Some(&namespace),
+                Some(&namespace),
+            )?;
+
+            let mut recipe = AssetRecipe::cube("bake-error-fixture", [1.0; 3]);
+            recipe.objects[0].name = "bake-error-fixture".into();
+            recipe.extensions.insert(
+                BAKE_EXTENSION.into(),
+                serde_json::json!({"schema_version":1,"resolution":16,"samples":1,"margin":0,"maps":["BaseColor"]}),
+            );
+            let output = tempfile::tempdir().expect("temporary output");
+            let formats = [OutputFormat::Glb];
+            let limits = GenerationLimits::default();
+            let cancellation = CancellationToken::new();
+            let request = GenerationRequest::new(
+                &recipe,
+                output.path(),
+                &formats,
+                Seed(43),
+                &limits,
+                &cancellation,
+            );
+            let spec = bake::parse_bake(&recipe)
+                .expect("valid bake extension parses")
+                .expect("bake extension is present");
+            let result = bake::apply(&session, &request, &spec);
+            py.run(c"del bpy.ops.object\n", Some(&namespace), Some(&namespace))?;
+            let error = result.expect_err("injected Blender bake failure must propagate");
+            assert!(
+                error.to_string().contains("injected bake failure"),
+                "unexpected bake error: {error}"
+            );
+
+            let metallic_value: f64 = metallic.getattr("default_value")?.extract()?;
+            assert!((metallic_value - 0.7).abs() < 0.001);
+            let mut image_nodes = 0;
+            for node in material.getattr("node_tree")?.getattr("nodes")?.try_iter()? {
+                if node?.getattr("type")?.extract::<String>()? == "TEX_IMAGE" {
+                    image_nodes += 1;
+                }
+            }
+            assert_eq!(image_nodes, 0, "temporary bake image nodes must be removed");
+            Ok(())
+        })
+        .expect("inject bake failure and verify cleanup");
+}
+
+#[test]
+#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
 // Keep material setup, baking, and evaluated-output assertions together.
 #[allow(clippy::too_many_lines)]
 fn live_bake_replaces_surface_connected_principled_not_first_node() {

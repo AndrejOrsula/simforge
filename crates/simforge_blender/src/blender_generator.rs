@@ -55,6 +55,7 @@ impl BlenderGenerator {
     pub fn try_new() -> Result<Self> {
         Python::initialize();
         let session = Python::attach(BlenderSession::from_attached).map_err(backend)?;
+        disable_scripts_auto_execute(&session)?;
         let runtime_version = blender_version(&session)?;
         Ok(Self {
             session,
@@ -66,6 +67,7 @@ impl BlenderGenerator {
     #[allow(clippy::too_many_lines)]
     fn generate_inner(&self, request: &GenerationRequest<'_>) -> Result<GenerationOutput> {
         request.cancellation.check()?;
+        disable_scripts_auto_execute(&self.session)?;
         request.recipe.validate(request.limits)?;
         validate_blender_recipe(request.recipe)?;
         for format in request.formats {
@@ -131,6 +133,7 @@ impl BlenderGenerator {
                             )));
                         }
                         let before = self.object_names()?;
+                        disable_scripts_auto_execute(&self.session)?;
                         project.import_default(path).map_err(backend)?;
                         self.configure_imported(
                             &before,
@@ -1205,6 +1208,32 @@ fn blender_version(session: &BlenderSession) -> Result<String> {
 
 fn backend(error: impl std::fmt::Display) -> Error {
     Error::Backend(error.to_string())
+}
+
+pub(crate) fn disable_scripts_auto_execute(session: &BlenderSession) -> Result<()> {
+    session
+        .with_python(|access| {
+            let bpy = access.raw_python().import("bpy")?;
+            let filepaths = bpy
+                .getattr("context")?
+                .getattr("preferences")?
+                .getattr("filepaths")?;
+            filepaths.setattr("use_scripts_auto_execute", false)?;
+            if filepaths
+                .getattr("use_scripts_auto_execute")?
+                .extract::<bool>()?
+            {
+                return Err(BlError::ValueError(
+                    "Blender did not disable script auto-execution".into(),
+                ));
+            }
+            Ok(())
+        })
+        .map_err(|error| {
+            Error::Backend(format!(
+                "failed to disable Blender script auto-execution: {error}"
+            ))
+        })
 }
 
 fn safe_stem(name: &str) -> String {

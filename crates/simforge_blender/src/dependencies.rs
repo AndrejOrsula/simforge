@@ -31,6 +31,7 @@ const MAX_NESTED_BLEND_BYTES: u64 = 1024 * 1024 * 1024;
 /// Sidecar formats are parsed with bounded metadata reads. Blender-resolved
 /// datablocks and `OpenUSD`'s resolver discover transitive references.
 pub(crate) fn input_files(session: &BlenderSession, recipe: &AssetRecipe) -> Result<Vec<PathBuf>> {
+    crate::blender_generator::disable_scripts_auto_execute(session)?;
     crate::resources::validate(recipe)?;
     let mut files = BTreeSet::new();
     let mut imports = BTreeSet::new();
@@ -158,11 +159,13 @@ fn discover_with_blender(
     if !resource_groups.is_empty() || !resource_materials.is_empty() {
         with_empty_project(session, |project| {
             for (path, group) in resource_groups {
+                crate::blender_generator::disable_scripts_auto_execute(session)?;
                 project
                     .append_node_groups(path, &[group.as_str()])
                     .map_err(backend)?;
             }
             for (path, material) in resource_materials {
+                crate::blender_generator::disable_scripts_auto_execute(session)?;
                 project
                     .append_materials(path, &[material.as_str()])
                     .map_err(backend)?;
@@ -201,6 +204,7 @@ fn discover_with_blender(
             .collect::<Vec<_>>();
         with_empty_project(session, |project| {
             for path in imports {
+                crate::blender_generator::disable_scripts_auto_execute(session)?;
                 project.import_default(path).map_err(backend)?;
             }
             let mut paths = discover_blender_paths(session)?;
@@ -402,6 +406,7 @@ fn discover_nested_blend_paths(
             .map(|path| path.to_string_lossy().into_owned())
             .collect::<Vec<_>>()
     });
+    crate::blender_generator::disable_scripts_auto_execute(session)?;
     let discovered = session
         .with_python(|access| {
             let py = access.raw_python();
@@ -427,6 +432,7 @@ fn discover_nested_blend_paths(
 }
 
 fn scan_usd(session: &BlenderSession, root: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
+    crate::blender_generator::disable_scripts_auto_execute(session)?;
     let result = session.with_python(|access| {
         let py = access.raw_python();
         let usd = py.import("pxr.Usd")?;

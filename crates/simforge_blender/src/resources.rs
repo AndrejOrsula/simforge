@@ -292,6 +292,7 @@ pub fn apply(
                 let key = (resource.clone(), group.clone());
                 if let std::collections::btree_map::Entry::Vacant(entry) = groups.entry(key) {
                     let path = &operations.resources[resource].path;
+                    crate::blender_generator::disable_scripts_auto_execute(session)?;
                     let mut loaded = project
                         .append_node_groups(path, &[group.as_str()])
                         .map_err(backend)?;
@@ -312,6 +313,7 @@ pub fn apply(
             };
             if let std::collections::btree_map::Entry::Vacant(entry) = materials.entry(key) {
                 let path = &operations.resources[resource].path;
+                crate::blender_generator::disable_scripts_auto_execute(session)?;
                 let mut loaded = project
                     .append_materials(path, &[material.as_str()])
                     .map_err(backend)?;
@@ -334,6 +336,7 @@ pub fn apply(
             };
             if let std::collections::btree_map::Entry::Vacant(entry) = materials.entry(shader_key) {
                 let path = &operations.resources[resource].path;
+                crate::blender_generator::disable_scripts_auto_execute(session)?;
                 let mut loaded = project
                     .append_node_groups(path, &[group.as_str()])
                     .map_err(backend)?;

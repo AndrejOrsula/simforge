@@ -710,242 +710,261 @@ pub fn apply(
     let result = session.with_python(|access| {
         let py = access.raw_python();
         let bpy = py.import("bpy")?;
-        let scene = bpy.getattr("context")?.getattr("scene")?;
-        let render = scene.getattr("render")?;
-        let cycles = scene.getattr("cycles")?;
-        render.setattr("engine", "CYCLES")?;
-        cycles.setattr("device", "CPU")?;
-        cycles.setattr("samples", spec.samples)?;
-        let bake_settings = render.getattr("bake")?;
-        bake_settings.setattr("margin", spec.margin)?;
-        bake_settings.setattr("target", "IMAGE_TEXTURES")?;
-        bake_settings.setattr("use_pass_color", true)?;
-        bake_settings.setattr("use_pass_direct", false)?;
-        bake_settings.setattr("use_pass_indirect", false)?;
-        let objects = bpy.getattr("data")?.getattr("objects")?;
-        let mut artifact_paths = Vec::<String>::new();
-        for (object_index, object_spec) in request.recipe.objects.iter().enumerate() {
-            if let Err(error) = request.cancellation.check() {
-                return Ok(Err(error));
-            }
-            let object = objects.get_item(object_spec.name.as_str())?;
-            let context = bpy.getattr("context")?;
-            context
-                .getattr("view_layer")?
-                .getattr("objects")?
-                .setattr("active", &object)?;
-            for other in objects.try_iter()? {
-                other?.call_method1("select_set", (false,))?;
-            }
-            object.call_method1("select_set", (true,))?;
-            let PreparedObject { materials, plans } = &prepared[object_index];
-            let mut base = None;
-            let mut roughness = None;
-            let mut normal = None;
-            for map in &spec.maps {
+        let mut temporary_nodes = Vec::<(Py<PyAny>, Py<PyAny>)>::new();
+        let mut metallic_defaults = Vec::<(Py<PyAny>, f64)>::new();
+        let result = (|| -> blr::BlResult<Result<Vec<String>>> {
+            let scene = bpy.getattr("context")?.getattr("scene")?;
+            let render = scene.getattr("render")?;
+            let cycles = scene.getattr("cycles")?;
+            render.setattr("engine", "CYCLES")?;
+            cycles.setattr("device", "CPU")?;
+            cycles.setattr("samples", spec.samples)?;
+            let bake_settings = render.getattr("bake")?;
+            bake_settings.setattr("margin", spec.margin)?;
+            bake_settings.setattr("target", "IMAGE_TEXTURES")?;
+            bake_settings.setattr("use_pass_color", true)?;
+            bake_settings.setattr("use_pass_direct", false)?;
+            bake_settings.setattr("use_pass_indirect", false)?;
+            let objects = bpy.getattr("data")?.getattr("objects")?;
+            let mut artifact_paths = Vec::<String>::new();
+            for (object_index, object_spec) in request.recipe.objects.iter().enumerate() {
                 if let Err(error) = request.cancellation.check() {
                     return Ok(Err(error));
                 }
-                let rel = format!("textures/object_{object_index:04}_{}.png", map.slug());
-                let abs = request.output_dir.join(&rel);
-                if abs.exists() {
-                    return Err(pyo3::exceptions::PyFileExistsError::new_err(format!(
-                        "bake output already exists: {}",
-                        abs.display()
-                    ))
-                    .into());
+                let object = objects.get_item(object_spec.name.as_str())?;
+                let context = bpy.getattr("context")?;
+                context
+                    .getattr("view_layer")?
+                    .getattr("objects")?
+                    .setattr("active", &object)?;
+                for other in objects.try_iter()? {
+                    other?.call_method1("select_set", (false,))?;
                 }
-                let is_data = !matches!(map, BakeMap::BaseColor);
-                let image_kwargs = kwargs(
-                    py,
-                    &[
-                        (
-                            "alpha",
-                            false
-                                .into_pyobject(py)
-                                .expect("bool conversion to Python is infallible")
-                                .to_owned()
-                                .into_any()
-                                .unbind(),
-                        ),
-                        (
-                            "float_buffer",
-                            true.into_pyobject(py)
-                                .expect("bool conversion to Python is infallible")
-                                .to_owned()
-                                .into_any()
-                                .unbind(),
-                        ),
-                        (
-                            "is_data",
-                            is_data
-                                .into_pyobject(py)
-                                .expect("bool conversion to Python is infallible")
-                                .to_owned()
-                                .into_any()
-                                .unbind(),
-                        ),
-                    ],
-                )?;
-                let image = bpy.getattr("data")?.getattr("images")?.call_method(
-                    "new",
-                    (
-                        format!("SimForgeBake_{object_index:04}_{}", map.slug()),
-                        i64::from(spec.resolution),
-                        i64::from(spec.resolution),
-                    ),
-                    Some(&image_kwargs),
-                )?;
-                image
-                    .getattr("colorspace_settings")?
-                    .setattr("name", if is_data { "Non-Color" } else { "sRGB" })?;
-                let mut nodes = Vec::new();
-                for material in materials {
-                    let material = material.bind(py);
-                    if !material.getattr("use_nodes")?.extract::<bool>()? {
-                        material.setattr("use_nodes", true)?;
+                object.call_method1("select_set", (true,))?;
+                let PreparedObject { materials, plans } = &prepared[object_index];
+                let mut base = None;
+                let mut roughness = None;
+                let mut normal = None;
+                for map in &spec.maps {
+                    if let Err(error) = request.cancellation.check() {
+                        return Ok(Err(error));
                     }
-                    let tree = material.getattr("node_tree")?;
-                    let node = tree
-                        .getattr("nodes")?
-                        .call_method1("new", ("ShaderNodeTexImage",))?;
-                    node.setattr("image", &image)?;
-                    node.setattr("select", true)?;
-                    tree.getattr("nodes")?.setattr("active", &node)?;
-                    nodes.push(node.unbind());
-                }
-                match map {
-                    BakeMap::BaseColor => {
-                        bake_settings.setattr("use_pass_color", true)?;
-                        bake_settings.setattr("use_pass_direct", false)?;
-                        bake_settings.setattr("use_pass_indirect", false)?;
-                        let mut metallic_defaults = Vec::with_capacity(plans.len());
-                        for plan in plans {
-                            let socket = plan
-                                .principled
-                                .bind(py)
-                                .getattr("inputs")?
-                                .get_item("Metallic")?;
-                            let value = socket.getattr("default_value")?.extract::<f64>()?;
-                            socket.setattr("default_value", 0.0)?;
-                            metallic_defaults.push((socket.unbind(), value));
+                    let rel = format!("textures/object_{object_index:04}_{}.png", map.slug());
+                    let abs = request.output_dir.join(&rel);
+                    if abs.exists() {
+                        return Err(pyo3::exceptions::PyFileExistsError::new_err(format!(
+                            "bake output already exists: {}",
+                            abs.display()
+                        ))
+                        .into());
+                    }
+                    let is_data = !matches!(map, BakeMap::BaseColor);
+                    let image_kwargs = kwargs(
+                        py,
+                        &[
+                            (
+                                "alpha",
+                                false
+                                    .into_pyobject(py)
+                                    .expect("bool conversion to Python is infallible")
+                                    .to_owned()
+                                    .into_any()
+                                    .unbind(),
+                            ),
+                            (
+                                "float_buffer",
+                                true.into_pyobject(py)
+                                    .expect("bool conversion to Python is infallible")
+                                    .to_owned()
+                                    .into_any()
+                                    .unbind(),
+                            ),
+                            (
+                                "is_data",
+                                is_data
+                                    .into_pyobject(py)
+                                    .expect("bool conversion to Python is infallible")
+                                    .to_owned()
+                                    .into_any()
+                                    .unbind(),
+                            ),
+                        ],
+                    )?;
+                    let image = bpy.getattr("data")?.getattr("images")?.call_method(
+                        "new",
+                        (
+                            format!("SimForgeBake_{object_index:04}_{}", map.slug()),
+                            i64::from(spec.resolution),
+                            i64::from(spec.resolution),
+                        ),
+                        Some(&image_kwargs),
+                    )?;
+                    image
+                        .getattr("colorspace_settings")?
+                        .setattr("name", if is_data { "Non-Color" } else { "sRGB" })?;
+                    let first_map_node = temporary_nodes.len();
+                    for material in materials {
+                        let material = material.bind(py);
+                        if !material.getattr("use_nodes")?.extract::<bool>()? {
+                            material.setattr("use_nodes", true)?;
                         }
-                        let bake_result = bpy.getattr("ops")?.getattr("object")?.call_method(
-                            "bake",
-                            (),
-                            Some(&kwargs(
-                                py,
-                                &[
-                                    (
+                        let tree = material.getattr("node_tree")?;
+                        let node = tree
+                            .getattr("nodes")?
+                            .call_method1("new", ("ShaderNodeTexImage",))?;
+                        temporary_nodes
+                            .push((tree.getattr("nodes")?.unbind(), node.clone().unbind()));
+                        node.setattr("image", &image)?;
+                        node.setattr("select", true)?;
+                        tree.getattr("nodes")?.setattr("active", &node)?;
+                    }
+                    match map {
+                        BakeMap::BaseColor => {
+                            bake_settings.setattr("use_pass_color", true)?;
+                            bake_settings.setattr("use_pass_direct", false)?;
+                            bake_settings.setattr("use_pass_indirect", false)?;
+                            for plan in plans {
+                                let socket = plan
+                                    .principled
+                                    .bind(py)
+                                    .getattr("inputs")?
+                                    .get_item("Metallic")?;
+                                let value = socket.getattr("default_value")?.extract::<f64>()?;
+                                metallic_defaults.push((socket.clone().unbind(), value));
+                                socket.setattr("default_value", 0.0)?;
+                            }
+                            let bake_result = bpy.getattr("ops")?.getattr("object")?.call_method(
+                                "bake",
+                                (),
+                                Some(&kwargs(
+                                    py,
+                                    &[
+                                        (
+                                            "type",
+                                            "DIFFUSE"
+                                                .into_pyobject(py)
+                                                .expect("string conversion to Python is infallible")
+                                                .into_any()
+                                                .unbind(),
+                                        ),
+                                        (
+                                            "pass_filter",
+                                            py.import("builtins")?
+                                                .getattr("set")?
+                                                .call1((PyList::new(py, ["COLOR"])?,))?
+                                                .unbind(),
+                                        ),
+                                    ],
+                                )?),
+                            );
+                            for (socket, value) in metallic_defaults.iter().rev() {
+                                socket.bind(py).setattr("default_value", value)?;
+                            }
+                            metallic_defaults.clear();
+                            bake_result?;
+                            base = Some(image.clone().unbind());
+                        }
+                        BakeMap::Roughness => {
+                            bpy.getattr("ops")?.getattr("object")?.call_method(
+                                "bake",
+                                (),
+                                Some(&kwargs(
+                                    py,
+                                    &[(
                                         "type",
-                                        "DIFFUSE"
+                                        "ROUGHNESS"
                                             .into_pyobject(py)
                                             .expect("string conversion to Python is infallible")
                                             .into_any()
                                             .unbind(),
-                                    ),
-                                    (
-                                        "pass_filter",
-                                        py.import("builtins")?
-                                            .getattr("set")?
-                                            .call1((PyList::new(py, ["COLOR"])?,))?
-                                            .unbind(),
-                                    ),
-                                ],
-                            )?),
-                        );
-                        for (socket, value) in metallic_defaults {
-                            socket.bind(py).setattr("default_value", value)?;
+                                    )],
+                                )?),
+                            )?;
+                            roughness = Some(image.clone().unbind());
                         }
-                        bake_result?;
-                        base = Some(image.clone().unbind());
+                        BakeMap::Normal => {
+                            bake_settings.setattr("normal_space", "TANGENT")?;
+                            bpy.getattr("ops")?.getattr("object")?.call_method(
+                                "bake",
+                                (),
+                                Some(&kwargs(
+                                    py,
+                                    &[(
+                                        "type",
+                                        "NORMAL"
+                                            .into_pyobject(py)
+                                            .expect("string conversion to Python is infallible")
+                                            .into_any()
+                                            .unbind(),
+                                    )],
+                                )?),
+                            )?;
+                            normal = Some(image.clone().unbind());
+                        }
                     }
-                    BakeMap::Roughness => {
-                        bpy.getattr("ops")?.getattr("object")?.call_method(
-                            "bake",
-                            (),
-                            Some(&kwargs(
-                                py,
-                                &[(
-                                    "type",
-                                    "ROUGHNESS"
-                                        .into_pyobject(py)
-                                        .expect("string conversion to Python is infallible")
-                                        .into_any()
-                                        .unbind(),
-                                )],
-                            )?),
-                        )?;
-                        roughness = Some(image.clone().unbind());
+                    for (nodes, node) in temporary_nodes[first_map_node..].iter().rev() {
+                        nodes.bind(py).call_method1("remove", (node.bind(py),))?;
                     }
-                    BakeMap::Normal => {
-                        bake_settings.setattr("normal_space", "TANGENT")?;
-                        bpy.getattr("ops")?.getattr("object")?.call_method(
-                            "bake",
-                            (),
-                            Some(&kwargs(
-                                py,
-                                &[(
-                                    "type",
-                                    "NORMAL"
-                                        .into_pyobject(py)
-                                        .expect("string conversion to Python is infallible")
-                                        .into_any()
-                                        .unbind(),
-                                )],
-                            )?),
-                        )?;
-                        normal = Some(image.clone().unbind());
+                    temporary_nodes.truncate(first_map_node);
+                    image.setattr("file_format", "PNG")?;
+                    image.setattr("filepath_raw", abs.to_string_lossy().as_ref())?;
+                    image.call_method0("save")?;
+                    image.setattr("filepath", abs.to_string_lossy().as_ref())?;
+                    image.call_method0("pack")?;
+                    image.setattr("filepath", format!("//{rel}"))?;
+                    if !abs.is_file() {
+                        return Err(pyo3::exceptions::PyIOError::new_err(format!(
+                            "bake did not write {}",
+                            abs.display()
+                        ))
+                        .into());
                     }
+                    artifact_paths.push(rel);
                 }
-                for (material, node) in materials.iter().zip(&nodes) {
-                    material
-                        .bind(py)
-                        .getattr("node_tree")?
-                        .getattr("nodes")?
-                        .call_method1("remove", (node.bind(py),))?;
-                }
-                image.setattr("file_format", "PNG")?;
-                image.setattr("filepath_raw", abs.to_string_lossy().as_ref())?;
-                image.call_method0("save")?;
-                image.setattr("filepath", abs.to_string_lossy().as_ref())?;
-                image.call_method0("pack")?;
-                image.setattr("filepath", format!("//{rel}"))?;
-                if !abs.is_file() {
-                    return Err(pyo3::exceptions::PyIOError::new_err(format!(
-                        "bake did not write {}",
-                        abs.display()
+                if materials.len() != plans.len() {
+                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                        "evaluated material plan count changed for {:?}: {} materials, {} plans",
+                        object_spec.name,
+                        materials.len(),
+                        plans.len()
                     ))
                     .into());
                 }
-                artifact_paths.push(rel);
+                for (slot_index, (material, plan)) in materials.iter().zip(plans).enumerate() {
+                    let delivery = material.bind(py).call_method0("copy")?;
+                    object
+                        .getattr("material_slots")?
+                        .get_item(slot_index)?
+                        .setattr("material", &delivery)?;
+                    wire_delivery_material(
+                        py,
+                        &delivery,
+                        plan.principled.bind(py),
+                        base.as_ref(),
+                        roughness.as_ref(),
+                        normal.as_ref(),
+                    )?;
+                }
             }
-            if materials.len() != plans.len() {
-                return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "evaluated material plan count changed for {:?}: {} materials, {} plans",
-                    object_spec.name,
-                    materials.len(),
-                    plans.len()
-                ))
-                .into());
-            }
-            for (slot_index, (material, plan)) in materials.iter().zip(plans).enumerate() {
-                let delivery = material.bind(py).call_method0("copy")?;
-                object
-                    .getattr("material_slots")?
-                    .get_item(slot_index)?
-                    .setattr("material", &delivery)?;
-                wire_delivery_material(
-                    py,
-                    &delivery,
-                    plan.principled.bind(py),
-                    base.as_ref(),
-                    roughness.as_ref(),
-                    normal.as_ref(),
-                )?;
+            Ok(Ok(artifact_paths))
+        })();
+        let mut cleanup_error = None;
+        for (socket, value) in metallic_defaults.iter().rev() {
+            if let Err(error) = socket.bind(py).setattr("default_value", value) {
+                cleanup_error.get_or_insert(error.into());
             }
         }
-        Ok(Ok(artifact_paths))
+        for (nodes, node) in temporary_nodes.iter().rev() {
+            if let Err(error) = nodes.bind(py).call_method1("remove", (node.bind(py),)) {
+                cleanup_error.get_or_insert(error.into());
+            }
+        }
+        match result {
+            Err(error) => Err(error),
+            Ok(Err(error)) => Ok(Err(error)),
+            Ok(Ok(_)) if cleanup_error.is_some() => Err(cleanup_error.expect("checked above")),
+            Ok(Ok(paths)) => Ok(Ok(paths)),
+        }
     });
     let paths = result.map_err(backend)??;
     let mut artifacts = Vec::new();
