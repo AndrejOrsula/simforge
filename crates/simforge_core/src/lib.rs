@@ -431,7 +431,9 @@ pub struct AssetRecipe {
     /// String metadata carried through generation where supported.
     #[serde(default)]
     pub metadata: BTreeMap<String, String>,
-    /// Generator-specific values keyed as `namespace:name`.
+    /// Generator-specific values keyed as `namespace:name`. Each side must be
+    /// nonempty and contain only lowercase ASCII letters, digits, `_`, `-`, or
+    /// `.`.
     #[serde(default)]
     pub extensions: BTreeMap<String, serde_json::Value>,
 }
@@ -592,12 +594,16 @@ impl AssetRecipe {
             material.validate()?;
         }
         for key in self.extensions.keys() {
-            let (namespace, _) = key.split_once(':').ok_or_else(|| {
-                Error::InvalidRecipe(format!(
-                    "extension key {key:?} must be namespaced as 'namespace:name'"
-                ))
-            })?;
-            if namespace.trim().is_empty() || key[namespace.len() + 1..].trim().is_empty() {
+            let valid = key.split_once(':').is_some_and(|(namespace, name)| {
+                !namespace.is_empty()
+                    && !name.is_empty()
+                    && namespace.bytes().chain(name.bytes()).all(|byte| {
+                        byte.is_ascii_lowercase()
+                            || byte.is_ascii_digit()
+                            || matches!(byte, b'_' | b'-' | b'.')
+                    })
+            });
+            if !valid {
                 return Err(Error::InvalidRecipe(format!(
                     "invalid extension key {key:?}"
                 )));
@@ -1235,4 +1241,36 @@ impl AssetManifest {
 pub fn canonical_hash(domain: &str, version: u32, value: &impl Serialize) -> Result<String> {
     let bytes = serde_json::to_vec(value)?;
     Ok(versioned_hash(domain.as_bytes(), version, &bytes))
+}
+
+#[cfg(test)]
+mod extension_key_tests {
+    use super::{AssetRecipe, GenerationLimits};
+
+    #[test]
+    fn extension_keys_follow_namespace_grammar() {
+        for key in ["a:b", "vendor_1:feature-x.v2", "blender:operations"] {
+            let mut recipe = AssetRecipe::cube("cube", [1.0; 3]);
+            recipe
+                .extensions
+                .insert(key.into(), serde_json::Value::Null);
+            assert!(
+                recipe.validate(&GenerationLimits::default()).is_ok(),
+                "valid extension key {key:?} was rejected"
+            );
+        }
+
+        for key in [
+            "a:b:c", "a b:c", "a:b c", "a:\tb", ":b", "a:", ":", "A:b", "a:B", "a:b/c", "a:b@c",
+        ] {
+            let mut recipe = AssetRecipe::cube("cube", [1.0; 3]);
+            recipe
+                .extensions
+                .insert(key.into(), serde_json::Value::Null);
+            assert!(
+                recipe.validate(&GenerationLimits::default()).is_err(),
+                "invalid extension key {key:?} was accepted"
+            );
+        }
+    }
 }

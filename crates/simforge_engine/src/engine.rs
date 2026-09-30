@@ -409,6 +409,7 @@ impl Engine {
         // Validate the complete batch before generate() can create the output
         // root, discover imports, or invoke a backend for the first job.
         for job in &batch.jobs {
+            cancellation.check()?;
             let generator = self.generators.get(&job.recipe.generator).ok_or_else(|| {
                 Error::Unsupported(format!(
                     "generator {:?} is not registered",
@@ -510,6 +511,7 @@ impl Engine {
         let last_offset = u64::from(options.count - 1);
         options.seed.checked_add(last_offset)?;
 
+        cancellation.check()?;
         fs::create_dir_all(&options.output_dir)?;
         let output_root = fs::canonicalize(&options.output_dir)?;
         let imports = collect_imports(
@@ -540,31 +542,42 @@ impl Engine {
             };
             let key = simforge_core::canonical_hash("simforge.engine.cache", 1, &identity)?;
             let target = output_root.join(&key);
-            if options.use_cache && target.exists() {
-                let expectation = CacheExpectation {
-                    key: &key,
-                    recipe_hash: &recipe_hash,
-                    generator: &descriptor,
-                    seed,
-                    formats: &formats,
-                    limits: &options.limits,
-                    cancellation,
-                };
-                let manifest = verify_cache(&target, &expectation)?;
-                ensure_inputs_unchanged(
-                    generator.as_ref(),
-                    recipe,
-                    &imports,
-                    options.limits.max_input_bytes,
-                    self.allowed_input_roots(),
-                    cancellation,
-                )?;
-                records.push(GenerationRecord {
-                    directory: target,
-                    manifest,
-                    cache_hit: true,
-                });
-                continue;
+            if options.use_cache {
+                match fs::symlink_metadata(&target) {
+                    Ok(_) => {
+                        let expectation = CacheExpectation {
+                            key: &key,
+                            recipe_hash: &recipe_hash,
+                            generator: &descriptor,
+                            seed,
+                            formats: &formats,
+                            limits: &options.limits,
+                            cancellation,
+                        };
+                        let manifest = verify_cache(&target, &expectation)?;
+                        ensure_inputs_unchanged(
+                            generator.as_ref(),
+                            recipe,
+                            &imports,
+                            options.limits.max_input_bytes,
+                            self.allowed_input_roots(),
+                            cancellation,
+                        )?;
+                        records.push(GenerationRecord {
+                            directory: target,
+                            manifest,
+                            cache_hit: true,
+                        });
+                        continue;
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(error) => {
+                        return Err(Error::Cache(format!(
+                            "could not inspect cache path {}: {error}",
+                            target.display()
+                        )));
+                    }
+                }
             }
 
             let staging = tempfile::Builder::new()
@@ -621,7 +634,7 @@ impl Engine {
                     Ok(()) => {
                         // Prevent TempDir cleanup from touching the renamed directory.
                         let _ = staging.keep();
-                        sync_directory(&output_root)?;
+                        sync_published_directory(&output_root, &target)?;
                         records.push(GenerationRecord {
                             directory: target,
                             manifest,
@@ -658,7 +671,7 @@ impl Engine {
                 }
             } else {
                 let published = publish_unique(staging, &output_root, &key)?;
-                sync_directory(&output_root)?;
+                sync_published_directory(&output_root, &published)?;
                 records.push(GenerationRecord {
                     directory: published,
                     manifest,
@@ -1174,6 +1187,19 @@ fn sync_directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
+fn sync_published_directory(output_root: &Path, published: &Path) -> Result<()> {
+    sync_directory(output_root).map_err(|error| match error {
+        Error::Io(error) => Error::Io(io::Error::new(
+            error.kind(),
+            format!(
+                "published output at {} but failed to sync output directory: {error}",
+                published.display()
+            ),
+        )),
+        other => other,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use crate::VerifyOptions;
@@ -1197,6 +1223,10 @@ mod tests {
         ChangeImport(PathBuf),
         Sidecar(PathBuf),
         CancelInput,
+        CancelPreflight {
+            token: Arc<CancellationToken>,
+            descriptor_calls: Arc<AtomicUsize>,
+        },
         Wait(Arc<Barrier>),
     }
 
@@ -1207,6 +1237,14 @@ mod tests {
 
     impl Generator for MockGenerator {
         fn descriptor(&self) -> GeneratorDescriptor {
+            if let Mode::CancelPreflight {
+                token,
+                descriptor_calls,
+            } = &self.mode
+                && descriptor_calls.fetch_add(1, Ordering::SeqCst) == 1
+            {
+                token.cancel();
+            }
             GeneratorDescriptor::new(
                 "mock",
                 "1",
@@ -1922,6 +1960,116 @@ mod tests {
             Err(Error::Cancelled)
         ));
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn cancelled_generation_does_not_create_output_root() {
+        let tmp = tempfile::tempdir().expect(
+            "create temporary directory in cancelled_generation_does_not_create_output_root",
+        );
+        let output = tmp.path().join("not-created");
+        let token = CancellationToken::new();
+        token.cancel();
+        let calls = Arc::new(AtomicUsize::new(0));
+        assert!(matches!(
+            engine(Mode::Good, calls.clone()).generate_cancellable(
+                &recipe(),
+                &options(&output),
+                &token
+            ),
+            Err(Error::Cancelled)
+        ));
+        assert!(!output.exists());
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn batch_preflight_checks_cancellation_between_jobs() {
+        let tmp = tempfile::tempdir().expect(
+            "create temporary directory in batch_preflight_checks_cancellation_between_jobs",
+        );
+        let token = Arc::new(CancellationToken::new());
+        let descriptor_calls = Arc::new(AtomicUsize::new(0));
+        let mut engine = Engine::new();
+        engine
+            .register(Box::new(MockGenerator {
+                calls: Arc::new(AtomicUsize::new(0)),
+                mode: Mode::CancelPreflight {
+                    token: token.clone(),
+                    descriptor_calls: descriptor_calls.clone(),
+                },
+            }))
+            .expect(
+                "register cancelling generator in batch_preflight_checks_cancellation_between_jobs",
+            );
+        let batch = GenerationBatch::new(vec![
+            GenerationJob::new(recipe(), Seed(1)),
+            GenerationJob::new(recipe(), Seed(2)),
+        ]);
+        let options = BatchOptions {
+            output_dir: tmp.path().join("not-created"),
+            formats: vec![OutputFormat::Obj],
+            use_cache: true,
+            limits: GenerationLimits::default(),
+        };
+
+        assert!(matches!(
+            engine.generate_batch_cancellable(&batch, &options, &token),
+            Err(Error::Cancelled)
+        ));
+        assert_eq!(descriptor_calls.load(Ordering::SeqCst), 2);
+        assert!(!options.output_dir.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_cache_symlink_is_a_cache_error_and_is_left_untouched() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().expect(
+            "create temporary directory in dangling_cache_symlink_is_a_cache_error_and_is_left_untouched",
+        );
+        let calls = Arc::new(AtomicUsize::new(0));
+        let engine = engine(Mode::Good, calls.clone());
+        let options = options(tmp.path());
+        let record = engine
+            .generate(&recipe(), &options)
+            .expect("generate cache entry in dangling_cache_symlink_is_a_cache_error_and_is_left_untouched")
+            .remove(0);
+        fs::remove_dir_all(&record.directory).expect(
+            "remove cache entry in dangling_cache_symlink_is_a_cache_error_and_is_left_untouched",
+        );
+        symlink("missing-cache-target", &record.directory)
+            .expect("create dangling cache symlink in dangling_cache_symlink_is_a_cache_error_and_is_left_untouched");
+
+        assert!(matches!(
+            engine.generate(&recipe(), &options),
+            Err(Error::Cache(_))
+        ));
+        assert!(fs::symlink_metadata(&record.directory)
+            .expect("inspect dangling cache symlink in dangling_cache_symlink_is_a_cache_error_and_is_left_untouched")
+            .file_type()
+            .is_symlink());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn directory_sync_error_names_the_published_output() {
+        let tmp = tempfile::tempdir().expect(
+            "create temporary directory in directory_sync_error_names_the_published_output",
+        );
+        let staging = tmp.path().join("staging");
+        let published = tmp.path().join("published-output");
+        fs::create_dir(&staging)
+            .expect("create staging directory in directory_sync_error_names_the_published_output");
+        fs::rename(&staging, &published)
+            .expect("publish staging directory in directory_sync_error_names_the_published_output");
+        let invalid_sync_root = tmp.path().join("not-a-directory");
+
+        let error = sync_published_directory(&invalid_sync_root, &published)
+            .expect_err("syncing a file path as a directory must fail");
+        assert!(matches!(error, Error::Io(_)));
+        assert!(error.to_string().contains(&published.display().to_string()));
+        assert!(published.is_dir(), "published output must remain in place");
     }
 
     #[test]

@@ -8,6 +8,43 @@ fn simforge() -> Command {
     Command::new(env!("CARGO_BIN_EXE_simforge"))
 }
 
+#[cfg(unix)]
+#[test]
+fn cli_rejects_fifo_inputs() {
+    let dir = tempdir().expect("create temporary directory for FIFO CLI test");
+    let fifo = dir.path().join("input.fifo");
+    let created = Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("run mkfifo to create CLI input fixture");
+    assert!(created.success(), "mkfifo failed with {created}");
+
+    let fifo = fifo.to_str().expect("FIFO path is UTF-8");
+    let batch_out = dir.path().join("batch-out");
+    let batch_out = batch_out.to_str().expect("batch output path is UTF-8");
+    let cases = [
+        vec!["validate", fifo],
+        vec!["mesh-quality", fifo],
+        vec!["batch", fifo, "--out", batch_out],
+        vec!["inspect", fifo],
+        vec!["verify", fifo],
+    ];
+
+    for args in cases {
+        let output = simforge()
+            .args(&args)
+            .output()
+            .expect("run CLI command with FIFO input");
+        assert_eq!(output.status.code(), Some(2), "args: {args:?}");
+        assert_eq!(output.stdout, Vec::<u8>::new(), "args: {args:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("not a regular file"),
+            "unexpected error for {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
 #[test]
 fn format_help_and_parser_keep_canonical_lowercase_values_in_order() {
     let help = simforge()

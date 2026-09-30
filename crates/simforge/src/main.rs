@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::error::Error;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -197,6 +197,11 @@ fn run() -> Result<(), Box<dyn Error>> {
             format,
             max_bytes,
         } => {
+            if path.is_dir() {
+                ensure_regular_input(&path.join("manifest.json"))?;
+            } else {
+                ensure_regular_input(&path)?;
+            }
             let limits = GenerationLimits {
                 max_artifact_bytes: max_bytes,
                 ..GenerationLimits::default()
@@ -323,12 +328,14 @@ fn read_recipe(path: &Path) -> Result<AssetRecipe, Box<dyn Error>> {
 fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, Box<dyn Error>> {
     use std::io::Read;
 
+    ensure_regular_path(path)?;
     let file = File::open(path).map_err(|error| {
         io::Error::new(
             error.kind(),
             format!("failed to open input {}: {error}", path.display()),
         )
     })?;
+    ensure_regular_handle(&file, path)?;
     if file.metadata()?.len() > limit {
         return Err(format!("input exceeds {limit} byte limit").into());
     }
@@ -338,6 +345,37 @@ fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, Box<dyn Error>> {
         return Err(format!("input exceeds {limit} byte limit").into());
     }
     Ok(bytes)
+}
+
+fn ensure_regular_input(path: &Path) -> Result<(), Box<dyn Error>> {
+    ensure_regular_path(path)?;
+    let file = File::open(path).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("failed to open input {}: {error}", path.display()),
+        )
+    })?;
+    ensure_regular_handle(&file, path)
+}
+
+fn ensure_regular_path(path: &Path) -> Result<(), Box<dyn Error>> {
+    let metadata = fs::metadata(path).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("failed to inspect input {}: {error}", path.display()),
+        )
+    })?;
+    if !metadata.is_file() {
+        return Err(format!("input {} is not a regular file", path.display()).into());
+    }
+    Ok(())
+}
+
+fn ensure_regular_handle(file: &File, path: &Path) -> Result<(), Box<dyn Error>> {
+    if !file.metadata()?.is_file() {
+        return Err(format!("input {} is not a regular file", path.display()).into());
+    }
+    Ok(())
 }
 
 fn write_json(value: &serde_json::Value) -> Result<(), Box<dyn Error>> {

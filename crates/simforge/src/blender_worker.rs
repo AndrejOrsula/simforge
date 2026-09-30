@@ -1,5 +1,6 @@
 //! Process boundary for Blender's Python-owning generator.
 
+use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -219,17 +220,13 @@ pub fn run_worker(request_path: &Path, response_path: &Path) -> std::io::Result<
         protocol_version: WORKER_PROTOCOL_VERSION,
         result: result.map_err(|error| error.to_string()),
     };
-    let bytes = serde_json::to_vec(&response).map_err(io_error)?;
-    if bytes.len() as u64 > MAX_RESPONSE_BYTES {
-        return Err(std::io::Error::other(
-            "Blender worker response exceeds size limit",
-        ));
-    }
+    let mut writer = CappedWriter::new(MAX_RESPONSE_BYTES);
+    serde_json::to_writer(&mut writer, &response).map_err(io_error)?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(response_path)?;
-    file.write_all(&bytes)?;
+    file.write_all(&writer.into_inner())?;
     file.sync_all()
 }
 
@@ -321,21 +318,45 @@ fn worker_executable() -> Result<PathBuf> {
             return Ok(sibling);
         }
     }
-    if let Some(path) = std::env::var_os("PATH") {
-        for directory in std::env::split_paths(&path) {
-            let candidate = directory.join(if cfg!(windows) {
-                "simforge.exe"
-            } else {
-                "simforge"
-            });
-            if candidate.is_file() {
-                return Ok(candidate);
-            }
-        }
+    if let Some(path) = std::env::var_os("PATH")
+        && let Some(candidate) = path_worker_executable(&path)
+    {
+        return Ok(candidate);
     }
     Err(Error::Backend(
         "could not locate the simforge worker executable; set SIMFORGE_WORKER_EXECUTABLE".into(),
     ))
+}
+
+fn path_worker_executable(path: &OsStr) -> Option<PathBuf> {
+    for directory in std::env::split_paths(path) {
+        if directory.as_os_str().is_empty() || !directory.is_absolute() {
+            continue;
+        }
+        let candidate = directory.join(if cfg!(windows) {
+            "simforge.exe"
+        } else {
+            "simforge"
+        });
+        if worker_candidate_is_usable(&candidate) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn worker_candidate_is_usable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // Follow symlinks so packaged installs that link the executable stay usable.
+        fs::metadata(path)
+            .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        path.is_file()
+    }
 }
 
 fn wait_bounded(
@@ -462,18 +483,17 @@ impl WorkerTempDir {
                 ".simforge-worker-{}-{nanos:x}-{counter:x}",
                 std::process::id()
             ));
-            match fs::create_dir(&path) {
+            #[cfg(unix)]
+            let create_result = {
+                use std::os::unix::fs::DirBuilderExt;
+                let mut builder = fs::DirBuilder::new();
+                builder.mode(0o700);
+                builder.create(&path)
+            };
+            #[cfg(not(unix))]
+            let create_result = fs::create_dir(&path);
+            match create_result {
                 Ok(()) => {
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::PermissionsExt;
-                        if let Err(error) =
-                            fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
-                        {
-                            let _ = fs::remove_dir(&path);
-                            return Err(error);
-                        }
-                    }
                     return Ok(Self { path });
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -487,6 +507,44 @@ impl WorkerTempDir {
     }
 }
 
+struct CappedWriter {
+    bytes: Vec<u8>,
+    limit: u64,
+}
+
+impl CappedWriter {
+    fn new(limit: u64) -> Self {
+        Self {
+            bytes: Vec::new(),
+            limit,
+        }
+    }
+
+    fn into_inner(self) -> Vec<u8> {
+        self.bytes
+    }
+}
+
+impl std::io::Write for CappedWriter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let next_len =
+            self.bytes.len().checked_add(bytes.len()).ok_or_else(|| {
+                std::io::Error::other("Blender worker response exceeds size limit")
+            })?;
+        if next_len as u64 > self.limit {
+            return Err(std::io::Error::other(
+                "Blender worker response exceeds size limit",
+            ));
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 impl Drop for WorkerTempDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
@@ -496,6 +554,7 @@ impl Drop for WorkerTempDir {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn cancellation_kills_and_reaps_worker_child() -> std::io::Result<()> {
@@ -577,6 +636,85 @@ mod tests {
         assert!(matches!(error, Error::Backend(message) if message.contains("was terminated")));
         assert!(started.elapsed() < Duration::from_secs(2));
         assert!(owner.0.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn path_worker_skips_empty_relative_dot_and_non_executable_entries() -> std::io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let non_executable_dir = root.path().join("non-executable");
+        let executable_dir = root.path().join("executable");
+        fs::create_dir(&non_executable_dir)?;
+        fs::create_dir(&executable_dir)?;
+
+        let non_executable = non_executable_dir.join("simforge");
+        File::create(&non_executable)?;
+        let executable = executable_dir.join("simforge");
+        File::create(&executable)?;
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700))?;
+
+        let relative = OsStr::new("relative-worker-dir");
+        let path = std::env::join_paths([
+            OsStr::new(""),
+            OsStr::new("."),
+            relative,
+            non_executable_dir.as_os_str(),
+            executable_dir.as_os_str(),
+        ])
+        .map_err(std::io::Error::other)?;
+        assert_eq!(path_worker_executable(&path), Some(executable));
+
+        let rejected = std::env::join_paths([
+            OsStr::new(""),
+            OsStr::new("."),
+            relative,
+            non_executable_dir.as_os_str(),
+        ])
+        .map_err(std::io::Error::other)?;
+        assert_eq!(path_worker_executable(&rejected), None);
+
+        let dangling_dir = root.path().join("dangling");
+        let linked_dir = root.path().join("linked");
+        fs::create_dir(&dangling_dir)?;
+        fs::create_dir(&linked_dir)?;
+        std::os::unix::fs::symlink(root.path().join("missing"), dangling_dir.join("simforge"))?;
+        let linked = linked_dir.join("simforge");
+        std::os::unix::fs::symlink(executable_dir.join("simforge"), &linked)?;
+        let symlinked = std::env::join_paths([dangling_dir.as_os_str(), linked_dir.as_os_str()])
+            .map_err(std::io::Error::other)?;
+        assert_eq!(path_worker_executable(&symlinked), Some(linked));
+        Ok(())
+    }
+
+    #[test]
+    fn response_writer_preserves_valid_json_and_rejects_oversize() {
+        let response = WorkerResponse {
+            protocol_version: WORKER_PROTOCOL_VERSION,
+            result: Ok(WorkerValue::Dependencies(Vec::new())),
+        };
+        let expected = serde_json::to_vec(&response).expect("response serializes");
+        let mut writer = CappedWriter::new(MAX_RESPONSE_BYTES);
+        serde_json::to_writer(&mut writer, &response).expect("response fits limit");
+        assert_eq!(writer.into_inner(), expected);
+
+        let oversized = WorkerResponse {
+            protocol_version: WORKER_PROTOCOL_VERSION,
+            result: Err(
+                "x".repeat(usize::try_from(MAX_RESPONSE_BYTES).expect("response cap fits usize"))
+            ),
+        };
+        let mut writer = CappedWriter::new(MAX_RESPONSE_BYTES);
+        let error = serde_json::to_writer(&mut writer, &oversized)
+            .expect_err("response exceeding limit is rejected during serialization");
+        assert!(error.to_string().contains("response exceeds size limit"));
+        assert!(writer.bytes.len() as u64 <= MAX_RESPONSE_BYTES);
+    }
+
+    #[test]
+    fn worker_protocol_directory_has_private_mode_at_creation() -> std::io::Result<()> {
+        let temp = WorkerTempDir::create()?;
+        let mode = fs::metadata(&temp.path)?.permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
         Ok(())
     }
 }
