@@ -88,7 +88,7 @@ jobs:
         run: |
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_dependency_exceptions -v
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B scripts/check_dependency_exceptions.py
-          cargo install cargo-deny --locked --root "$CI_ROOT/tools"
+          cargo install cargo-deny --version 0.20.2 --locked --root "$CI_ROOT/tools"
           cargo deny --manifest-path crates/simforge_py/Cargo.toml --config deny.toml --locked check
           cargo fmt --manifest-path crates/simforge_py/Cargo.toml --check
           cargo test --manifest-path crates/simforge_py/Cargo.toml --locked

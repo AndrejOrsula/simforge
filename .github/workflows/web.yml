@@ -1,0 +1,149 @@
+name: Web demo
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.event.pull_request.head.label || github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CI_ROOT: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web
+      CARGO_HOME: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/cargo-home
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/target
+      PIP_CACHE_DIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/pip-cache
+      RUSTUP_HOME: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/rustup-home
+      TMPDIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/tmp
+      TMP: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/tmp
+      TEMP: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/tmp
+      UV_CACHE_DIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/uv-cache
+      UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/python
+      UV_PYTHON_BIN_DIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/python-bin
+      XDG_CACHE_HOME: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/xdg-cache
+      UV_NO_CONFIG: "1"
+      PYTHONPATH: ""
+      PYTHONHOME: ""
+      RUSTUP_TOOLCHAIN: 1.99.1
+      CARGO_BUILD_JOBS: 4
+      RUST_TEST_THREADS: 4
+      npm_config_cache: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/npm-cache
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/playwright-browsers
+    steps:
+      - name: Prepare isolated job root
+        id: prepare_job_root
+        shell: bash
+        run: |
+          if [[ -L "$GITHUB_WORKSPACE/.ci" ]]; then
+            echo "Refusing symlink CI directory: $GITHUB_WORKSPACE/.ci" >&2
+            exit 2
+          fi
+          mkdir -p "$GITHUB_WORKSPACE/.ci"
+          if [[ -e "$CI_ROOT" || -L "$CI_ROOT" ]]; then
+            echo "Refusing preexisting CI_ROOT: $CI_ROOT" >&2
+            exit 2
+          fi
+          mkdir "$CI_ROOT"
+          printf 'created=true\n' >> "$GITHUB_OUTPUT"
+          mkdir "$CI_ROOT/tmp"
+          workspace_real="$(realpath -e -- "$GITHUB_WORKSPACE")"
+          ci_root_real="$(realpath -e -- "$CI_ROOT")"
+          case "$ci_root_real" in
+            "$workspace_real/.ci/"*) ;;
+            *) echo "CI_ROOT resolves outside the workspace .ci directory: $ci_root_real" >&2; exit 2 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge
+          persist-credentials: false
+
+      - name: Provision job-owned Rust toolchain
+        shell: bash
+        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge
+        run: bash scripts/ci_bootstrap_tools.sh web
+
+      - name: Test and lint native web adapter
+        shell: bash
+        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge
+        run: |
+          cargo test --manifest-path crates/simforge_web/Cargo.toml --locked --all-targets
+          cargo clippy --manifest-path crates/simforge_web/Cargo.toml --locked --all-targets -- -D warnings
+
+      - name: Install pinned WebAssembly target and bindings CLI
+        shell: bash
+        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge
+        run: |
+          rustup target add wasm32-unknown-unknown --toolchain 1.99.1
+          cargo install wasm-bindgen-cli --version 0.2.126 --locked --root "$CI_ROOT/tools"
+          wasm-bindgen --version
+
+      - name: Install web dependencies
+        shell: bash
+        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge/web
+        run: |
+          node --version
+          node -e "if (Number(process.versions.node.split('.')[0]) < 24) { console.error('Node 24+ is required'); process.exit(2); }"
+          npm ci --ignore-scripts
+
+      - name: Build WebAssembly and web app
+        shell: bash
+        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge/web
+        run: npm run build
+
+      - name: Run web unit tests
+        shell: bash
+        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge/web
+        run: npm run test:unit
+
+      - name: Provision job-owned Chromium
+        shell: bash
+        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge/web
+        run: |
+          ./node_modules/.bin/playwright-core install chromium
+          chrome_bin="$(node --input-type=module -e "import { chromium } from 'playwright-core'; console.log(chromium.executablePath());")"
+          case "$chrome_bin" in
+            "$PLAYWRIGHT_BROWSERS_PATH"/*) ;;
+            *) echo "Refusing browser outside the job root: $chrome_bin" >&2; exit 2 ;;
+          esac
+          test -x "$chrome_bin"
+          printf 'CHROME_BIN=%s\n' "$chrome_bin" >> "$GITHUB_ENV"
+
+      - name: Run browser acceptance
+        shell: bash
+        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge/web
+        run: node tests/browser.mjs --output "$CI_ROOT/browser-results"
+
+      - name: Remove this run's files
+        if: ${{ always() && steps.prepare_job_root.outputs.created == 'true' }}
+        env:
+          CI_ROOT_CREATED: ${{ steps.prepare_job_root.outputs.created }}
+        shell: bash
+        run: |
+          if [[ "$CI_ROOT_CREATED" != true ]]; then
+            echo "Refusing cleanup without this attempt's creation proof" >&2
+            exit 2
+          fi
+          case "$CI_ROOT" in
+            "$GITHUB_WORKSPACE/.ci/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-web") ;;
+            *) echo "Refusing to remove unexpected CI_ROOT: $CI_ROOT" >&2; exit 2 ;;
+          esac
+          [[ ! -L "$GITHUB_WORKSPACE/.ci" ]]
+          [[ ! -L "$CI_ROOT" ]]
+          workspace_real="$(realpath -e -- "$GITHUB_WORKSPACE")"
+          ci_root_real="$(realpath -e -- "$CI_ROOT")"
+          case "$ci_root_real" in
+            "$workspace_real/.ci/"*) ;;
+            *) echo "Refusing CI_ROOT outside the workspace .ci directory: $ci_root_real" >&2; exit 2 ;;
+          esac
+          rm -rf -- "$CI_ROOT"
+          [[ ! -e "$CI_ROOT" && ! -L "$CI_ROOT" ]]
+          echo "Removed and verified absence of $CI_ROOT" >> "$GITHUB_STEP_SUMMARY"

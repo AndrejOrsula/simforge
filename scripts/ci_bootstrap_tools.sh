@@ -2,7 +2,12 @@
 set -euo pipefail
 
 if [[ $# -lt 1 || $# -gt 2 ]]; then
-    printf 'usage: %s rust | python <3.10|3.13>\n' "$0" >&2
+    printf 'usage: %s rust | python <3.10|3.13> | web\n' "$0" >&2
+    exit 2
+fi
+
+if [[ "$(uname -s)" != Linux || "$(uname -m)" != x86_64 ]]; then
+    printf 'CI tool bootstrap supports x86_64 Linux only (got %s %s).\n' "$(uname -s)" "$(uname -m)" >&2
     exit 2
 fi
 
@@ -51,6 +56,14 @@ case "$mode" in
         rust_toolchains=(1.99.1 1.92.0)
         python_versions=(3.13)
         ;;
+    web)
+        if [[ $# -ne 1 ]]; then
+            printf 'web mode does not accept a Python version\n' >&2
+            exit 2
+        fi
+        rust_toolchains=(1.99.1)
+        python_versions=()
+        ;;
     python)
         if [[ $# -ne 2 || ( "$2" != 3.10 && "$2" != 3.13 ) ]]; then
             printf 'python mode requires version 3.10 or 3.13\n' >&2
@@ -66,9 +79,16 @@ mkdir -p "$CI_ROOT/tools/bin" "$CARGO_HOME" "$RUSTUP_HOME" "$UV_CACHE_DIR" \
     "$UV_PYTHON_INSTALL_DIR" "$UV_PYTHON_BIN_DIR" "$PIP_CACHE_DIR" "$TMPDIR" "$XDG_CACHE_HOME"
 
 export PATH="$CARGO_HOME/bin:$CI_ROOT/tools/bin:$PATH"
+rustup_init="$CI_ROOT/tools/rustup-init"
 curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
-    https://sh.rustup.rs -o "$CI_ROOT/tools/rustup-init.sh"
-sh "$CI_ROOT/tools/rustup-init.sh" -y --no-modify-path --profile minimal --default-toolchain none
+    https://static.rust-lang.org/rustup/archive/1.29.2/x86_64-unknown-linux-gnu/rustup-init \
+    -o "$rustup_init"
+printf '%s  %s\n' \
+    5be191e8c70a5007074254cb74d78dbfdd25cd5a61c27de7b8e5410122ec24f4 "$rustup_init" \
+    > "$CI_ROOT/tools/rustup-init.sha256"
+sha256sum --check --strict "$CI_ROOT/tools/rustup-init.sha256"
+chmod 700 "$rustup_init"
+"$rustup_init" -y --no-modify-path --profile minimal --default-toolchain none
 rustup set auto-self-update disable
 for toolchain in "${rust_toolchains[@]}"; do
     if [[ "$toolchain" == 1.99.1 ]]; then
@@ -82,10 +102,36 @@ done
 rustfmt +1.99.1 --version
 cargo +1.99.1 clippy --version
 
+uv_archive="$CI_ROOT/tools/uv-x86_64-unknown-linux-gnu.tar.gz"
 curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
-    https://releases.astral.sh/github/uv/releases/download/0.13.3/uv-installer.sh |
-env UV_UNMANAGED_INSTALL="$CI_ROOT/tools/bin" sh
+    https://github.com/astral-sh/uv/releases/download/0.13.3/uv-x86_64-unknown-linux-gnu.tar.gz \
+    -o "$uv_archive"
+printf '%s  %s\n' \
+    e4f169ec380f1793b898a6f1fcbacd22db25cf7ca0349a6e96ffb85b69998d04 "$uv_archive" \
+    > "$CI_ROOT/tools/uv.sha256"
+sha256sum --check --strict "$CI_ROOT/tools/uv.sha256"
+tar -xzf "$uv_archive" -C "$CI_ROOT/tools"
+install -m 755 "$CI_ROOT/tools/uv-x86_64-unknown-linux-gnu/uv" "$CI_ROOT/tools/bin/uv"
+install -m 755 "$CI_ROOT/tools/uv-x86_64-unknown-linux-gnu/uvx" "$CI_ROOT/tools/bin/uvx"
 uv --version
+uvx --version
+
+node_bin=
+if [[ "$mode" == web ]]; then
+    node_archive="$CI_ROOT/tools/node-v24.15.0-linux-x64.tar.gz"
+    curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
+        https://nodejs.org/dist/v24.15.0/node-v24.15.0-linux-x64.tar.gz \
+        -o "$node_archive"
+    printf '%s  %s\n' \
+        44836872d9aec49f1e6b52a9a922872db9a2b02d235a616a5681b6a85fec8d89 "$node_archive" \
+        > "$CI_ROOT/tools/node.sha256"
+    sha256sum --check --strict "$CI_ROOT/tools/node.sha256"
+    tar -xzf "$node_archive" -C "$CI_ROOT/tools"
+    node_bin="$CI_ROOT/tools/node-v24.15.0-linux-x64/bin"
+    export PATH="$node_bin:$PATH"
+    node --version
+    npm --version
+fi
 
 export UV_MANAGED_PYTHON=1
 for python_version in "${python_versions[@]}"; do
@@ -116,4 +162,10 @@ for python_version in "${python_versions[@]}"; do
 done
 
 printf '%s\n' "$CARGO_HOME/bin" "$CI_ROOT/tools/bin" >> "$GITHUB_PATH"
-printf 'CI provisioned Rust under %s and Python under %s.\n' "$RUSTUP_HOME" "$UV_PYTHON_INSTALL_DIR" >> "$GITHUB_STEP_SUMMARY"
+if [[ "$mode" == web ]]; then
+    printf '%s\n' "$node_bin" >> "$GITHUB_PATH"
+    printf 'CI provisioned Rust under %s and Node under %s.\n' "$RUSTUP_HOME" "$node_bin" >> "$GITHUB_STEP_SUMMARY"
+else
+    printf 'CI provisioned Rust under %s and Python under %s.\n' \
+        "$RUSTUP_HOME" "$UV_PYTHON_INSTALL_DIR" >> "$GITHUB_STEP_SUMMARY"
+fi
