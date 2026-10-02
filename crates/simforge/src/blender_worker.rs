@@ -52,7 +52,12 @@ struct WorkerResponse {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+#[serde(
+    tag = "kind",
+    content = "value",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 enum WorkerValue {
     Descriptor(GeneratorDescriptor),
     Generated {
@@ -684,6 +689,46 @@ mod tests {
             .map_err(std::io::Error::other)?;
         assert_eq!(path_worker_executable(&symlinked), Some(linked));
         Ok(())
+    }
+
+    #[test]
+    fn worker_response_rejects_unknown_fields_at_every_level() {
+        let valid =
+            r#"{"protocol_version":1,"result":{"Ok":{"kind":"dependencies","value":["/a"]}}}"#;
+        let response: WorkerResponse = serde_json::from_str(valid).expect("valid response parses");
+        assert!(matches!(
+            response.result,
+            Ok(WorkerValue::Dependencies(ref paths)) if paths == &[PathBuf::from("/a")]
+        ));
+        for invalid in [
+            r#"{"protocol_version":1,"result":{"Ok":{"kind":"dependencies","value":[],"extra":1}}}"#,
+            r#"{"protocol_version":1,"result":{"Ok":{"kind":"dependencies","value":[]}},"extra":1}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<WorkerResponse>(invalid).is_err(),
+                "accepted {invalid}"
+            );
+        }
+
+        let generated = WorkerResponse {
+            protocol_version: WORKER_PROTOCOL_VERSION,
+            result: Ok(WorkerValue::Generated {
+                descriptor: GeneratorDescriptor::new(
+                    "blender",
+                    "test",
+                    vec![OutputFormat::Glb],
+                    ExecutionModel::InProcess,
+                ),
+                output: GenerationOutput::new(Vec::new(), simforge_core::GeometryStats::default()),
+            }),
+        };
+        let mut value = serde_json::to_value(&generated).expect("response serializes");
+        serde_json::from_value::<WorkerResponse>(value.clone()).expect("generated response parses");
+        value["result"]["Ok"]["value"]
+            .as_object_mut()
+            .expect("generated value is an object")
+            .insert("extra".into(), serde_json::Value::from(1));
+        assert!(serde_json::from_value::<WorkerResponse>(value).is_err());
     }
 
     #[test]
