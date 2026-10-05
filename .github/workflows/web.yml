@@ -120,7 +120,17 @@ jobs:
       - name: Run browser acceptance
         shell: bash
         working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge/web
-        run: node tests/browser.mjs --output "$CI_ROOT/browser-results"
+        run: |
+          # Chromium's singleton socket lives under TMPDIR, and the job root is
+          # longer than the 108-byte Unix socket path limit, so this step alone
+          # uses a short directory it creates, removes and checks.
+          browser_tmp="$(mktemp -d /tmp/simforge-web.XXXXXXXX)"
+          status=0
+          TMPDIR="$browser_tmp" TMP="$browser_tmp" TEMP="$browser_tmp" \
+            node tests/browser.mjs --output "$CI_ROOT/browser-results" || status=$?
+          rm -rf -- "$browser_tmp"
+          [[ ! -e "$browser_tmp" && ! -L "$browser_tmp" ]]
+          exit "$status"
 
       - name: Remove this run's files
         if: ${{ always() && steps.prepare_job_root.outputs.created == 'true' }}
