@@ -1,4 +1,11 @@
-"""Type descriptions for SimForge's native Python API."""
+"""Type descriptions for SimForge's native Python API.
+
+Recipe, graph, and raw-mesh inputs accept JSON text or mappings, with a 1 MiB
+serialized JSON limit. Batch inputs have an 8 MiB limit. Mapping serialization
+checks the limit while encoding, but the JSON encoder may materialize one large
+string chunk before that chunk is rejected. JSON text is checked by UTF-8 byte
+length.
+"""
 
 import os
 from typing import Any, Literal, TypedDict

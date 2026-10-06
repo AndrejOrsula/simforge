@@ -15,8 +15,52 @@ class PackageCheckError(Exception):
     pass
 
 
+# These limits are deliberately well above current SimForge package sizes while
+# keeping archive inspection bounded when an input archive is untrusted.
+MAX_ARCHIVE_MEMBERS = 100_000
+MAX_MEMBER_UNCOMPRESSED_BYTES = 1 * 1024 * 1024 * 1024
+MAX_TOTAL_UNCOMPRESSED_BYTES = 4 * 1024 * 1024 * 1024
+
+
 def fail(message: str) -> None:
     raise PackageCheckError(message)
+
+
+def check_member_count(count: int, label: str) -> None:
+    if count > MAX_ARCHIVE_MEMBERS:
+        fail(
+            f"{label} exceeds archive member limit "
+            f"({count} > {MAX_ARCHIVE_MEMBERS})"
+        )
+
+
+def check_declared_size(size: int, total: int, label: str, member: str) -> None:
+    if size < 0:
+        fail(f"{label} has invalid declared size for {member}: {size}")
+    if size > MAX_MEMBER_UNCOMPRESSED_BYTES:
+        fail(
+            f"{label} member exceeds uncompressed size limit: {member} "
+            f"({size} > {MAX_MEMBER_UNCOMPRESSED_BYTES})"
+        )
+    if size > MAX_TOTAL_UNCOMPRESSED_BYTES - total:
+        fail(
+            f"{label} exceeds aggregate uncompressed size limit at {member} "
+            f"({total + size} > {MAX_TOTAL_UNCOMPRESSED_BYTES})"
+        )
+
+
+def read_bounded(stream, limit: int, label: str, member: str) -> bytes:
+    # Read one byte past the remaining budget so a false size header cannot
+    # make the checker accept more data than the declared cap.
+    data = bytearray()
+    while len(data) <= limit:
+        chunk = stream.read(limit + 1 - len(data))
+        if not chunk:
+            break
+        data.extend(chunk)
+    if len(data) > limit:
+        fail(f"{label} actual uncompressed data exceeds limit at {member}")
+    return bytes(data)
 
 
 _CACHE_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
@@ -30,6 +74,12 @@ _SDIST_NATIVE_CRATES = (
     "simforge_engine",
 )
 _SDIST_NATIVE_MODULE_FILES = {
+    "crates/simforge_core/src/cancellation.rs",
+    "crates/simforge_core/src/error.rs",
+    "crates/simforge_core/src/generation.rs",
+    "crates/simforge_core/src/recipe.rs",
+    "crates/simforge_core/src/scene.rs",
+    "crates/simforge_core/src/seed.rs",
     "crates/simforge_engine/src/engine.rs",
     "crates/simforge_engine/src/verify.rs",
     "crates/simforge_native/src/graph_eval.rs",
@@ -78,12 +128,23 @@ def wheel_members(path: str) -> tuple[set[str], dict[str, bytes]]:
     try:
         with zipfile.ZipFile(path) as archive:
             files: dict[str, bytes] = {}
-            for item in archive.infolist():
+            items = archive.infolist()
+            check_member_count(len(items), "wheel")
+            total_size = 0
+            for item in items:
                 if item.is_dir():
                     continue
                 if item.filename in files:
                     fail(f"wheel contains duplicate archive path: {item.filename}")
-                files[item.filename] = archive.read(item)
+                check_declared_size(item.file_size, total_size, "wheel", item.filename)
+                remaining = min(
+                    MAX_MEMBER_UNCOMPRESSED_BYTES,
+                    MAX_TOTAL_UNCOMPRESSED_BYTES - total_size,
+                )
+                with archive.open(item) as stream:
+                    contents = read_bounded(stream, remaining, "wheel", item.filename)
+                total_size += len(contents)
+                files[item.filename] = contents
     except (OSError, zipfile.BadZipFile) as error:
         fail(f"cannot read wheel {path}: {error}")
     return set(files), files
@@ -93,7 +154,11 @@ def sdist_members(path: str) -> tuple[set[str], dict[str, bytes]]:
     try:
         with tarfile.open(path, "r:gz") as archive:
             files: dict[str, bytes] = {}
-            for item in archive.getmembers():
+            total_size = 0
+            # Iterate lazily so the member cap applies before every header is
+            # materialized.
+            for count, item in enumerate(archive, start=1):
+                check_member_count(count, "sdist")
                 member_path = PurePosixPath(item.name)
                 if (
                     not item.name
@@ -109,10 +174,17 @@ def sdist_members(path: str) -> tuple[set[str], dict[str, bytes]]:
                 if item.isfile():
                     if item.name in files:
                         fail(f"sdist contains duplicate archive path: {item.name}")
+                    check_declared_size(item.size, total_size, "sdist", item.name)
                     stream = archive.extractfile(item)
                     if stream is None:
                         fail(f"cannot read sdist member {item.name}")
-                    files[item.name] = stream.read()
+                    remaining = min(
+                        MAX_MEMBER_UNCOMPRESSED_BYTES,
+                        MAX_TOTAL_UNCOMPRESSED_BYTES - total_size,
+                    )
+                    contents = read_bounded(stream, remaining, "sdist", item.name)
+                    total_size += len(contents)
+                    files[item.name] = contents
     except (OSError, tarfile.TarError) as error:
         fail(f"cannot read sdist {path}: {error}")
     return set(files), files
@@ -254,7 +326,7 @@ def check_sdist(path: str) -> None:
         f"and expected native crates present (crates/{', crates/'.join(_SDIST_NATIVE_CRATES)}); no caches"
     )
     print(
-        "sdist scope: checks the declared native crate manifests and src/lib.rs files, plus engine.rs/verify.rs and native graph_eval.rs/native_generator.rs/quality.rs; does not resolve Cargo dependencies or inspect other Rust module/include! references; agent modules are excluded"
+        "sdist scope: checks the declared native crate manifests and src/lib.rs files, plus core cancellation.rs/error.rs/generation.rs/recipe.rs/scene.rs/seed.rs, engine engine.rs/verify.rs and native graph_eval.rs/native_generator.rs/quality.rs; does not resolve Cargo dependencies or inspect other Rust module/include! references; agent modules are excluded"
     )
 
 

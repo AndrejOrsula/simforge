@@ -10,8 +10,9 @@ use simforge_core::{AssetRecipe, Error as CoreError, GenerationLimits, GeometryS
 /// Current version of the proposal envelope.
 pub const PROPOSAL_SCHEMA_VERSION: u32 = 1;
 
-/// Provenance describes where a proposal came from. Metadata must contain
-/// descriptive values only; credential-like metadata keys are rejected.
+/// Provenance describes where a proposal came from. Credential screening checks
+/// metadata key names only; metadata values are not screened. Callers must not
+/// put secrets in metadata values.
 ///
 /// This is an extensible record. Use [`Default`] or functional record update
 /// syntax when constructing it so future fields can retain their defaults.
@@ -24,12 +25,14 @@ pub struct ProposalProvenance {
     /// Model that produced the proposal, when known.
     #[serde(default)]
     pub model: Option<String>,
-    /// Descriptive, non-secret provenance metadata.
+    /// Provenance metadata. Credential screening checks key names only, not
+    /// values; callers must not put secrets in values.
     #[serde(default)]
     pub metadata: BTreeMap<String, String>,
 }
 
-/// A versioned recipe plus optional non-secret provenance.
+/// A versioned recipe plus optional provenance. Credential screening checks
+/// metadata key names only, not values; callers must not put secrets in values.
 ///
 /// This public record is non-exhaustive. Use [`Proposal::new`] to create a
 /// proposal with the current schema version and no provenance.
@@ -41,7 +44,8 @@ pub struct Proposal {
     pub schema_version: u32,
     /// Asset recipe described by this proposal.
     pub recipe: AssetRecipe,
-    /// Optional descriptive provenance; it must not contain credentials.
+    /// Optional provenance. Metadata key names are screened for credential-like
+    /// terms, but values are not; callers must not put secrets in values.
     #[serde(default)]
     pub provenance: Option<ProposalProvenance>,
 }

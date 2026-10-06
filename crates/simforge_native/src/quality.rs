@@ -149,10 +149,13 @@ fn mesh_quality_inner(
             limits.max_triangles
         )));
     }
-    // Core validation is intentionally preceded by a cancellation check. It
-    // checks all indices and optional attributes before any topology indexing.
+    // Validate indices and optional attributes before any topology indexing.
     check(cancellation)?;
-    mesh.validate()?;
+    if let Some(cancellation) = cancellation {
+        mesh.validate_cancellable(cancellation)?;
+    } else {
+        mesh.validate()?;
+    }
 
     let mut edges = BTreeMap::<(u32, u32), EdgeIncidence>::new();
     let mut used = vec![false; mesh.positions.len()];

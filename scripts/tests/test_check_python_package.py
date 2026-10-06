@@ -6,12 +6,19 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from check_python_package import PackageCheckError, check_sdist  # noqa: E402
+from check_python_package import (  # noqa: E402
+    PackageCheckError,
+    check_sdist,
+    sdist_members,
+    wheel_members,
+)
 
 
 _NATIVE_CRATES = (
@@ -45,6 +52,12 @@ def valid_members() -> dict[str, bytes]:
         members[f"crates/{crate}/src/lib.rs"] = b"// source\n"
     members.update(
         {
+            "crates/simforge_core/src/cancellation.rs": b"// cancellation module\n",
+            "crates/simforge_core/src/error.rs": b"// error module\n",
+            "crates/simforge_core/src/generation.rs": b"// generation module\n",
+            "crates/simforge_core/src/recipe.rs": b"// recipe module\n",
+            "crates/simforge_core/src/scene.rs": b"// scene module\n",
+            "crates/simforge_core/src/seed.rs": b"// seed module\n",
             "crates/simforge_engine/src/engine.rs": b"// engine module\n",
             "crates/simforge_engine/src/verify.rs": b"// verify module\n",
             "crates/simforge_native/src/graph_eval.rs": b"// graph evaluator module\n",
@@ -91,6 +104,7 @@ class SdistInspectorTests(unittest.TestCase):
 
     def test_rejects_missing_extracted_native_modules(self) -> None:
         for module in (
+            "crates/simforge_core/src/recipe.rs",
             "crates/simforge_engine/src/engine.rs",
             "crates/simforge_engine/src/verify.rs",
             "crates/simforge_native/src/graph_eval.rs",
@@ -117,6 +131,74 @@ class SdistInspectorTests(unittest.TestCase):
         members["../outside"] = b"unsafe\n"
         with self.assertRaisesRegex(PackageCheckError, "unsafe archive path"):
             self.inspect(members)
+
+
+class ArchiveBoundTests(unittest.TestCase):
+    def make_tar(self, path: Path, members: dict[str, bytes]) -> None:
+        make_sdist(path, members)
+
+    def make_zip(self, path: Path, members: dict[str, bytes]) -> None:
+        with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for name, contents in members.items():
+                archive.writestr(name, contents)
+
+    def test_member_count_cap_applies_to_wheel_and_sdist(self) -> None:
+        for kind, maker, reader in (
+            ("wheel", self.make_zip, wheel_members),
+            ("sdist", self.make_tar, sdist_members),
+        ):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "archive"
+                maker(path, {"one": b"1", "two": b"2"})
+                with patch("check_python_package.MAX_ARCHIVE_MEMBERS", 1):
+                    with self.assertRaisesRegex(PackageCheckError, "member limit"):
+                        reader(str(path))
+
+    def test_per_member_cap_applies_to_wheel_and_sdist(self) -> None:
+        for kind, maker, reader in (
+            ("wheel", self.make_zip, wheel_members),
+            ("sdist", self.make_tar, sdist_members),
+        ):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "archive"
+                maker(path, {"one": b"123"})
+                with patch("check_python_package.MAX_MEMBER_UNCOMPRESSED_BYTES", 2):
+                    with self.assertRaisesRegex(PackageCheckError, "member exceeds"):
+                        reader(str(path))
+
+    def test_aggregate_cap_applies_to_wheel_and_sdist(self) -> None:
+        for kind, maker, reader in (
+            ("wheel", self.make_zip, wheel_members),
+            ("sdist", self.make_tar, sdist_members),
+        ):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "archive"
+                maker(path, {"one": b"12", "two": b"34"})
+                with (
+                    patch("check_python_package.MAX_MEMBER_UNCOMPRESSED_BYTES", 8),
+                    patch("check_python_package.MAX_TOTAL_UNCOMPRESSED_BYTES", 3),
+                ):
+                    with self.assertRaisesRegex(
+                        PackageCheckError, "aggregate uncompressed size limit"
+                    ):
+                        reader(str(path))
+
+    def test_zip_size_header_understating_data_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "understated.whl"
+            self.make_zip(path, {"one": b"123456"})
+            data = bytearray(path.read_bytes())
+            central = data.find(b"PK\x01\x02")
+            self.assertGreaterEqual(central, 0)
+            # The central directory's uncompressed-size field is at offset 24.
+            data[central + 24 : central + 28] = (1).to_bytes(4, "little")
+            path.write_bytes(data)
+            with (
+                patch("check_python_package.MAX_MEMBER_UNCOMPRESSED_BYTES", 4),
+                patch("check_python_package.MAX_TOTAL_UNCOMPRESSED_BYTES", 8),
+            ):
+                with self.assertRaisesRegex(PackageCheckError, "Bad CRC-32"):
+                    wheel_members(str(path))
 
 
 if __name__ == "__main__":

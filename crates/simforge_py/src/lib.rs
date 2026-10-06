@@ -10,7 +10,8 @@ use pyo3::{pyclass, pymethods, wrap_pyfunction};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use simforge_core::{
-    AssetRecipe, CancellationToken, Error, GenerationLimits, Generator, Mesh, OutputFormat, Seed,
+    AssetRecipe, CancellationToken, Error, GenerationLimits, Generator, MAX_BATCH_JSON_BYTES,
+    MAX_RECIPE_JSON_BYTES, Mesh, OutputFormat, Seed,
 };
 use simforge_engine::{BatchOptions, Engine, GenerateOptions, GenerationBatch, VerifyOptions};
 use simforge_native::NativeGenerator;
@@ -22,8 +23,8 @@ create_exception!(_simforge, BackendError, SimForgeError);
 create_exception!(_simforge, CacheError, SimForgeError);
 create_exception!(_simforge, CancelledError, SimForgeError);
 
-const MAX_JSON_INPUT_BYTES: usize = 1024 * 1024;
-const MAX_BATCH_JSON_INPUT_BYTES: usize = 8 * 1024 * 1024;
+const MAX_JSON_INPUT_BYTES: usize = MAX_RECIPE_JSON_BYTES;
+const MAX_BATCH_JSON_INPUT_BYTES: usize = MAX_BATCH_JSON_BYTES;
 
 #[pyclass(name = "CancellationToken", module = "simforge._simforge")]
 #[derive(Clone, Debug)]

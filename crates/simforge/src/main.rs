@@ -13,9 +13,10 @@ use simforge::{
     GenerationLimits, Generator, MAX_MANIFEST_BYTES, Mesh, NativeGenerator, OutputFormat, Seed,
     VerifyOptions,
 };
+use simforge_core::{MAX_BATCH_JSON_BYTES, MAX_RECIPE_JSON_BYTES};
 
-const MAX_RECIPE_BYTES: u64 = 1_048_576;
-const MAX_BATCH_BYTES: u64 = 8 * 1_048_576;
+const MAX_RECIPE_BYTES: u64 = MAX_RECIPE_JSON_BYTES as u64;
+const MAX_BATCH_BYTES: u64 = MAX_BATCH_JSON_BYTES as u64;
 
 #[derive(Debug, Parser)]
 #[command(name = "simforge", version, about = "Procedural asset generation")]
