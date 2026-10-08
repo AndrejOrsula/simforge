@@ -6,6 +6,7 @@
 //! descriptor and declared input files when identifying cached output.
 
 mod cancellation;
+mod catalog;
 mod error;
 mod generation;
 mod recipe;
@@ -13,6 +14,7 @@ mod scene;
 mod seed;
 
 pub use cancellation::CancellationToken;
+pub use catalog::{AssetCatalog, CatalogAsset, CatalogParameter, ParameterType};
 pub use error::{Error, Result};
 pub use generation::{
     Artifact, AssetManifest, ExecutionModel, GenerationOutput, GenerationRequest, Generator,
@@ -29,6 +31,8 @@ pub use seed::Seed;
 pub const MAX_RECIPE_JSON_BYTES: usize = 1_048_576;
 /// Maximum JSON bytes accepted for generation batches.
 pub const MAX_BATCH_JSON_BYTES: usize = 8_388_608;
+/// Maximum JSON bytes accepted for asset catalogs.
+pub const MAX_CATALOG_JSON_BYTES: usize = 8_388_608;
 
 /// Re-export of the portable graph contract types and validation API.
 pub use simforge_graph;

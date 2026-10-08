@@ -392,6 +392,188 @@ fn generation_handles_zero_count_overflow_and_invalid_recipe() {
     assert!(String::from_utf8_lossy(&oversized.stderr).contains("byte limit"));
 }
 
+#[cfg(unix)]
+#[test]
+fn clean_lists_then_removes_only_engine_owned_entries() {
+    let dir = tempdir().expect("create temporary directory for CLI test");
+    let recipe_path = dir.path().join("cube.json");
+    fs::write(&recipe_path, include_str!("../examples/cube.json")).expect("write CLI test fixture");
+    let root = dir.path().join("out");
+    let generated = simforge()
+        .arg("generate")
+        .arg(&recipe_path)
+        .arg("--out")
+        .arg(&root)
+        .output()
+        .expect("generate into the output root");
+    assert!(
+        generated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&generated.stderr)
+    );
+    let records: Value = serde_json::from_slice(&generated.stdout).expect("parse CLI JSON output");
+    let published = records[0]["directory"]
+        .as_str()
+        .expect("published directory");
+    let stage = root.join(".simforge-stage-left");
+    fs::create_dir(&stage).expect("create leftover staging directory");
+    fs::write(stage.join("partial.glb"), b"partial").expect("write staged file");
+    let keep_file = root.join("notes.txt");
+    fs::write(&keep_file, b"keep").expect("write unrelated file");
+    let keyless = root.join("a".repeat(64));
+    fs::create_dir(&keyless).expect("create key-named directory without manifest");
+    let outside = dir.path().join("outside");
+    fs::create_dir(&outside).expect("create symlink target");
+    fs::write(outside.join("manifest.json"), b"{}").expect("write symlink target manifest");
+    std::os::unix::fs::symlink(&outside, root.join("b".repeat(64))).expect("create symlink");
+
+    let listed = simforge()
+        .arg("clean")
+        .arg(&root)
+        .output()
+        .expect("list engine-owned entries");
+    assert!(
+        listed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
+    let listed: Value = serde_json::from_slice(&listed.stdout).expect("parse clean listing");
+    assert_eq!(listed["removed"], false);
+    let paths: Vec<&str> = listed["entries"]
+        .as_array()
+        .expect("entry list")
+        .iter()
+        .map(|entry| entry["path"].as_str().expect("entry path"))
+        .collect();
+    let mut expected = vec![published.to_owned(), stage.display().to_string()];
+    expected.sort();
+    assert_eq!(paths, expected);
+    assert!(listed["bytes"].as_u64().expect("byte total") > 7);
+    assert!(stage.exists() && std::path::Path::new(published).exists());
+
+    assert_clean_lists_through_symlinked_root(&root, &dir.path().join("linked-out"), &listed);
+
+    let removed = simforge()
+        .args(["clean", "--yes"])
+        .arg(&root)
+        .output()
+        .expect("remove engine-owned entries");
+    assert!(
+        removed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&removed.stderr)
+    );
+    let removed: Value = serde_json::from_slice(&removed.stdout).expect("parse clean result");
+    assert_eq!(removed["removed"], true);
+    assert_eq!(removed["entries"], listed["entries"]);
+    assert!(!stage.exists() && !std::path::Path::new(published).exists());
+    assert!(keep_file.is_file() && keyless.is_dir());
+    assert!(outside.join("manifest.json").is_file());
+
+    let missing = simforge()
+        .args(["clean", "-y"])
+        .arg(dir.path().join("missing"))
+        .output()
+        .expect("clean a missing root");
+    assert!(missing.status.success());
+    let missing: Value = serde_json::from_slice(&missing.stdout).expect("parse clean result");
+    assert_eq!(missing["entries"], serde_json::json!([]));
+
+    let not_directory = simforge()
+        .arg("clean")
+        .arg(&keep_file)
+        .output()
+        .expect("reject a file root");
+    assert_eq!(not_directory.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&not_directory.stderr).contains("not a directory"));
+}
+
+/// Lists `root` through a new symlink at `linked` and expects the same entries under the link.
+#[cfg(unix)]
+fn assert_clean_lists_through_symlinked_root(
+    root: &std::path::Path,
+    linked: &std::path::Path,
+    listed: &Value,
+) {
+    std::os::unix::fs::symlink(root, linked).expect("create root symlink");
+    let output = simforge()
+        .arg("clean")
+        .arg(linked)
+        .output()
+        .expect("list through a symlinked root");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let through_link: Value =
+        serde_json::from_slice(&output.stdout).expect("parse symlinked-root listing");
+    let (root, linked) = (root.display().to_string(), linked.display().to_string());
+    let paths = |report: &Value| -> Vec<String> {
+        report["entries"]
+            .as_array()
+            .expect("entry list")
+            .iter()
+            .map(|entry| entry["path"].as_str().expect("entry path").to_owned())
+            .collect()
+    };
+    let relinked: Vec<String> = paths(listed)
+        .iter()
+        .map(|path| path.replacen(&root, &linked, 1))
+        .collect();
+    assert_eq!(paths(&through_link), relinked);
+    assert_eq!(through_link["bytes"], listed["bytes"]);
+}
+
+#[test]
+fn max_artifact_bytes_bounds_generate_and_batch() {
+    let dir = tempdir().expect("create temporary directory for CLI test");
+    let recipe_path = dir.path().join("cube.json");
+    fs::write(&recipe_path, include_str!("../examples/cube.json")).expect("write CLI test fixture");
+    let batch_path = dir.path().join("batch.json");
+    fs::write(&batch_path, include_str!("../examples/batch.json")).expect("write batch fixture");
+
+    for (command, input) in [("generate", &recipe_path), ("batch", &batch_path)] {
+        let out = dir.path().join(format!("{command}-bounded"));
+        let bounded = simforge()
+            .arg(command)
+            .arg(input)
+            .arg("--out")
+            .arg(&out)
+            .args(["--max-artifact-bytes", "16"])
+            .output()
+            .expect("run bounded generation command");
+        assert_eq!(bounded.status.code(), Some(2), "{command}");
+        assert_eq!(bounded.stdout, Vec::<u8>::new(), "{command}");
+        // The native exporter or the engine, whichever sees the bytes first, names the limit.
+        let stderr = String::from_utf8_lossy(&bounded.stderr);
+        assert!(
+            stderr.contains("byte limit") && stderr.trim_end().ends_with(" 16"),
+            "{command}: {stderr}"
+        );
+
+        let raised = simforge()
+            .arg(command)
+            .arg(input)
+            .arg("--out")
+            .arg(&out)
+            .args(["--max-artifact-bytes", "8589934592"])
+            .output()
+            .expect("run raised-bound generation command");
+        assert!(
+            raised.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&raised.stderr)
+        );
+        let records: Value = serde_json::from_slice(&raised.stdout).expect("parse CLI JSON output");
+        assert_ne!(
+            records.as_array().expect("record list").len(),
+            0,
+            "{command}"
+        );
+    }
+}
+
 #[allow(clippy::too_many_lines)] // Keep artifact generation, corruption, and failure checks in one lifecycle test.
 #[test]
 fn verify_checks_real_artifacts_and_reports_manifest_failures() {

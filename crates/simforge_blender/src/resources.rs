@@ -20,8 +20,10 @@ use blr::{BlendProject, BlenderSession};
 use serde::{Deserialize, Serialize};
 use simforge_core::{AssetRecipe, Error, Result, Seed};
 
-/// Recipe extension key for the Blender operations schema, currently version 1.
+/// Recipe extension key for the Blender operations schema.
 pub const OPERATIONS_EXTENSION: &str = "blender:operations";
+/// The only `blender:operations` schema version this reader accepts.
+pub const OPERATIONS_SCHEMA_VERSION: u32 = 2;
 const MAX_RESOURCE_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// A Blender resource file and its caller-declared external dependencies.
@@ -61,25 +63,33 @@ impl BlendResource {
 
 /// Versioned `blender:operations` extension data.
 ///
-/// Schema version 1 accepts only the fields shown here; unknown fields are rejected. Both maps
-/// default to empty when omitted. Resource and dependency paths use the process working
-/// directory for relative paths.
+/// Schema version 2 accepts only the fields shown here; unknown fields and every other schema
+/// version, including 1, are rejected. All maps default to empty when omitted. Resource and
+/// dependency paths use the process working directory for relative paths.
+///
+/// Version 2 added named operation materials, the `request_seed` and `named_material` node
+/// inputs, the `named` material source, and geometry node groups without a Geometry input.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct BlenderOperations {
-    /// Extension schema version. The only supported value is `1`.
+    /// Extension schema version. The only supported value is `2`.
     pub schema_version: u32,
     /// Named Blender files referenced by operations. Defaults to an empty map.
     #[serde(default)]
     pub resources: BTreeMap<String, BlendResource>,
+    /// Named materials shared by node inputs and object material sources. Each entry is a
+    /// library or shader-group source, creates one Blender material named after its key, and
+    /// must be referenced at least once. Defaults to an empty map.
+    #[serde(default)]
+    pub materials: BTreeMap<String, MaterialSource>,
     /// Operations keyed by recipe object name. Defaults to an empty map.
     #[serde(default)]
     pub objects: BTreeMap<String, ObjectOperations>,
 }
 
 impl BlenderOperations {
-    /// Creates operations using schema version 1.
+    /// Creates operations using schema version 2 with no named materials.
     ///
     /// This constructor does not validate the operations. Use [`validate`] to validate them as
     /// part of a recipe.
@@ -89,8 +99,9 @@ impl BlenderOperations {
         objects: BTreeMap<String, ObjectOperations>,
     ) -> Self {
         Self {
-            schema_version: 1,
+            schema_version: OPERATIONS_SCHEMA_VERSION,
             resources,
+            materials: BTreeMap::new(),
             objects,
         }
     }
@@ -116,7 +127,10 @@ pub struct ObjectOperations {
 ///
 /// The serialized `kind` is the snake-case variant name. Geometry node inputs use interface
 /// socket identifiers where possible; a display name is accepted only when it is unique. A
-/// geometry node group must expose a Geometry input as its first input socket.
+/// geometry node group must expose Geometry as its first output socket. A group with a Geometry
+/// input must expose it as its first input socket and modifies the object's geometry; a group
+/// without one is a generator whose output replaces the object's geometry, so generator groups
+/// are usually applied to an object with an empty mesh.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
@@ -154,9 +168,13 @@ pub enum ModifierSpec {
 ///
 /// The value kind must match the Blender socket type. Integers accept integer sockets, floats
 /// accept float sockets, vectors accept vector sockets, and colors, materials, objects, and
-/// booleans require their matching socket types. A material names a recipe material; an object
-/// names a recipe object. Seed values accept integer or float sockets and derive a repeatable
-/// value from the request seed and `stream`.
+/// booleans require their matching socket types. A material names a recipe material, a named
+/// material names an entry of [`BlenderOperations::materials`], and an object names a recipe
+/// object. Seed values accept integer or float sockets and derive a repeatable value from the
+/// request seed and `stream`: integer sockets receive a value in `0..=2^31-1`, float sockets a
+/// value in `[0, 1)`. A request seed passes the generation request's seed unchanged to an
+/// integer socket, which matches legacy Python seeding; generation fails when that seed
+/// exceeds `2^31-1`, Blender's integer socket range.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
@@ -177,12 +195,18 @@ pub enum NodeInput {
     Object { value: String },
     /// Nonempty deterministic seed stream name for an integer or float socket.
     Seed { stream: String },
+    /// The generation request's seed, unchanged, for an integer socket.
+    RequestSeed {},
+    /// Name of an entry in [`BlenderOperations::materials`] for a material socket.
+    NamedMaterial { value: String },
 }
 
 /// Source for the final material assigned to a recipe object.
 ///
 /// A shader group must expose exactly one shader output. Shader-group inputs cannot use material
-/// values; other input values follow [`NodeInput`] socket compatibility rules.
+/// or named-material values; other input values follow [`NodeInput`] socket compatibility rules.
+/// `named` refers to an entry of [`BlenderOperations::materials`] and is valid only as an object
+/// material source, not as such an entry itself.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
@@ -203,6 +227,11 @@ pub enum MaterialSource {
         /// Typed values for shader-group inputs, keyed by identifier or unique display name.
         #[serde(default)]
         inputs: BTreeMap<String, NodeInput>,
+    },
+    /// Use an entry of [`BlenderOperations::materials`].
+    Named {
+        /// Key in [`BlenderOperations::materials`].
+        material: String,
     },
 }
 
@@ -280,6 +309,13 @@ pub fn apply(
     for resource in operations.resources.values() {
         verify_resource_digest(resource)?;
     }
+    if i32::try_from(seed.0).is_err() && uses_request_seed(&operations) {
+        return Err(invalid(format!(
+            "request seed {} exceeds the Blender integer socket maximum {}",
+            seed.0,
+            i32::MAX
+        )));
+    }
     // Append each distinct requested datablock once and retain the returned Blender identity.
     let mut groups = BTreeMap::new();
     let mut materials = BTreeMap::new();
@@ -306,49 +342,14 @@ pub fn apply(
                 }
             }
         }
-        if let Some(MaterialSource::Library { resource, material }) = &object_ops.material {
-            let key = MaterialResourceKey::Library {
-                resource: resource.clone(),
-                material: material.clone(),
-            };
-            if let std::collections::btree_map::Entry::Vacant(entry) = materials.entry(key) {
-                let path = &operations.resources[resource].path;
-                crate::blender_generator::disable_scripts_auto_execute(session)?;
-                let mut loaded = project
-                    .append_materials(path, &[material.as_str()])
-                    .map_err(backend)?;
-                let mat = loaded.pop().ok_or_else(|| {
-                    Error::Backend(format!("BLR appended no material {material:?}"))
-                })?;
-                let handle = session
-                    .with_python(|access| Ok(mat.__pyo3_obj().clone_ref(access.raw_python())))
-                    .map_err(backend)?;
-                entry.insert(handle);
-            }
-        }
-        if let Some(MaterialSource::ShaderGroup {
-            resource, group, ..
-        }) = &object_ops.material
-        {
-            let shader_key = MaterialResourceKey::ShaderGroup {
-                resource: resource.clone(),
-                group: group.clone(),
-            };
-            if let std::collections::btree_map::Entry::Vacant(entry) = materials.entry(shader_key) {
-                let path = &operations.resources[resource].path;
-                crate::blender_generator::disable_scripts_auto_execute(session)?;
-                let mut loaded = project
-                    .append_node_groups(path, &[group.as_str()])
-                    .map_err(backend)?;
-                let tree = loaded.pop().ok_or_else(|| {
-                    Error::Backend(format!("BLR appended no shader group {group:?}"))
-                })?;
-                let handle = session
-                    .with_python(|access| Ok(tree.__pyo3_obj().clone_ref(access.raw_python())))
-                    .map_err(backend)?;
-                entry.insert(handle);
-            }
-        }
+    }
+    let material_sources = operations
+        .objects
+        .values()
+        .filter_map(|object_ops| object_ops.material.as_ref())
+        .chain(operations.materials.values());
+    for source in material_sources {
+        append_material_source(session, project, &operations, source, &mut materials)?;
     }
 
     session
@@ -388,41 +389,30 @@ pub fn apply(
                         preflight_inputs(&interface, inputs, true)?;
                     }
                 }
-                if let Some(MaterialSource::ShaderGroup {
-                    resource,
-                    group,
-                    inputs,
-                }) = &object_ops.material
-                {
-                    let tree = materials
-                        .get(&MaterialResourceKey::ShaderGroup {
-                            resource: resource.clone(),
-                            group: group.clone(),
-                        })
-                        .ok_or_else(|| {
-                            blr::pyo3::exceptions::PyValueError::new_err(
-                                "appended shader group identity missing",
-                            )
-                        })?
-                        .bind(py);
-                    if tree.getattr("bl_idname")?.extract::<String>()? != "ShaderNodeTree" {
-                        return Err(blr::pyo3::exceptions::PyTypeError::new_err(format!(
-                            "node group {group:?} is not a ShaderNodeTree"
-                        ))
-                        .into());
-                    }
-                    resolve_surface_output(tree)?;
-                    preflight_inputs(&tree.getattr("interface")?, inputs, false)?;
+                if let Some(source) = &object_ops.material {
+                    preflight_material_source(py, source, &materials)?;
                 }
+            }
+            for source in operations.materials.values() {
+                preflight_material_source(py, source, &materials)?;
             }
             // Retain core material datablock identities before extension sources replace slots.
             let core_materials = capture_core_materials(&bpy, recipe)?;
-            let context = ResourceApplyContext {
+            let mut context = ResourceApplyContext {
                 groups: &groups,
                 materials: &materials,
                 core_materials: &core_materials,
+                named_materials: BTreeMap::new(),
                 seed,
             };
+            // Shader-group inputs cannot reference named materials, so each named material is
+            // built before any node input or object source can use it.
+            let mut named_materials = BTreeMap::new();
+            for (name, source) in &operations.materials {
+                let material = build_material(py, name, source, &context)?;
+                named_materials.insert(name.clone(), material.unbind());
+            }
+            context.named_materials = named_materials;
             for (object_name, object_ops) in &operations.objects {
                 let object = bpy
                     .getattr("data")?
@@ -440,13 +430,107 @@ pub fn apply(
         .map_err(backend)
 }
 
+fn append_material_source(
+    session: &BlenderSession,
+    project: &BlendProject,
+    operations: &BlenderOperations,
+    source: &MaterialSource,
+    materials: &mut MaterialHandles,
+) -> Result<()> {
+    let (key, resource) = match source {
+        MaterialSource::Library { resource, material } => (
+            MaterialResourceKey::Library {
+                resource: resource.clone(),
+                material: material.clone(),
+            },
+            resource,
+        ),
+        MaterialSource::ShaderGroup {
+            resource, group, ..
+        } => (
+            MaterialResourceKey::ShaderGroup {
+                resource: resource.clone(),
+                group: group.clone(),
+            },
+            resource,
+        ),
+        MaterialSource::Named { .. } => return Ok(()),
+    };
+    let std::collections::btree_map::Entry::Vacant(entry) = materials.entry(key) else {
+        return Ok(());
+    };
+    let path = &operations.resources[resource].path;
+    crate::blender_generator::disable_scripts_auto_execute(session)?;
+    let handle = match entry.key() {
+        MaterialResourceKey::Library { material, .. } => {
+            let mut loaded = project
+                .append_materials(path, &[material.as_str()])
+                .map_err(backend)?;
+            let mat = loaded
+                .pop()
+                .ok_or_else(|| Error::Backend(format!("BLR appended no material {material:?}")))?;
+            session
+                .with_python(|access| Ok(mat.__pyo3_obj().clone_ref(access.raw_python())))
+                .map_err(backend)?
+        }
+        MaterialResourceKey::ShaderGroup { group, .. } => {
+            let mut loaded = project
+                .append_node_groups(path, &[group.as_str()])
+                .map_err(backend)?;
+            let tree = loaded
+                .pop()
+                .ok_or_else(|| Error::Backend(format!("BLR appended no shader group {group:?}")))?;
+            session
+                .with_python(|access| Ok(tree.__pyo3_obj().clone_ref(access.raw_python())))
+                .map_err(backend)?
+        }
+    };
+    entry.insert(handle);
+    Ok(())
+}
+
+fn preflight_material_source(
+    py: Python<'_>,
+    source: &MaterialSource,
+    materials: &MaterialHandles,
+) -> PyResult<()> {
+    let MaterialSource::ShaderGroup {
+        resource,
+        group,
+        inputs,
+    } = source
+    else {
+        return Ok(());
+    };
+    let tree = materials
+        .get(&MaterialResourceKey::ShaderGroup {
+            resource: resource.clone(),
+            group: group.clone(),
+        })
+        .ok_or_else(|| {
+            blr::pyo3::exceptions::PyValueError::new_err("appended shader group identity missing")
+        })?
+        .bind(py);
+    if tree.getattr("bl_idname")?.extract::<String>()? != "ShaderNodeTree" {
+        return Err(blr::pyo3::exceptions::PyTypeError::new_err(format!(
+            "node group {group:?} is not a ShaderNodeTree"
+        )));
+    }
+    resolve_surface_output(tree)?;
+    preflight_inputs(&tree.getattr("interface")?, inputs, false)
+}
+
 fn preflight_inputs(
     interface: &Bound<'_, PyAny>,
     inputs: &BTreeMap<String, NodeInput>,
     allow_material_inputs: bool,
 ) -> PyResult<()> {
     for (key, value) in inputs {
-        if matches!(value, NodeInput::Material { .. }) && !allow_material_inputs {
+        if matches!(
+            value,
+            NodeInput::Material { .. } | NodeInput::NamedMaterial { .. }
+        ) && !allow_material_inputs
+        {
             return Err(blr::pyo3::exceptions::PyTypeError::new_err(
                 "material inputs are supported only on geometry node groups",
             ));
@@ -512,30 +596,40 @@ fn capture_core_materials(
 }
 
 fn validate_geometry_interface(interface: &Bound<'_, PyAny>) -> PyResult<()> {
+    let mut input_types = Vec::new();
+    let mut first_output = None;
     for item in interface.getattr("items_tree")?.try_iter()? {
         let item = item?;
-        if item.getattr("item_type")?.extract::<String>()? != "SOCKET"
-            || item.getattr("in_out")?.extract::<String>()? != "INPUT"
-        {
+        if item.getattr("item_type")?.extract::<String>()? != "SOCKET" {
             continue;
         }
         let socket_type: String = item.getattr("bl_socket_idname")?.extract()?;
-        if socket_type != "NodeSocketGeometry" {
-            return Err(blr::pyo3::exceptions::PyValueError::new_err(
-                "geometry node group must expose Geometry as its first input socket",
-            ));
+        if item.getattr("in_out")?.extract::<String>()? == "INPUT" {
+            input_types.push(socket_type);
+        } else if first_output.is_none() {
+            first_output = Some(socket_type);
         }
-        return Ok(());
     }
-    Err(blr::pyo3::exceptions::PyValueError::new_err(
-        "geometry node group has no Geometry input socket",
-    ))
+    if first_output.as_deref() != Some("NodeSocketGeometry") {
+        return Err(blr::pyo3::exceptions::PyValueError::new_err(
+            "geometry node group must expose Geometry as its first output socket",
+        ));
+    }
+    // A generator group has no Geometry input; a modifier group takes it first.
+    if let Some(position) = input_types.iter().position(|t| t == "NodeSocketGeometry")
+        && position != 0
+    {
+        return Err(blr::pyo3::exceptions::PyValueError::new_err(
+            "geometry node group must expose its Geometry input as the first input socket",
+        ));
+    }
+    Ok(())
 }
 
 fn validate_operations(recipe: &AssetRecipe, operations: &BlenderOperations) -> Result<()> {
-    if operations.schema_version != 1 {
+    if operations.schema_version != OPERATIONS_SCHEMA_VERSION {
         return Err(invalid(format!(
-            "unsupported Blender operations schema version {}",
+            "unsupported Blender operations schema version {} (expected {OPERATIONS_SCHEMA_VERSION})",
             operations.schema_version
         )));
     }
@@ -579,7 +673,7 @@ fn validate_operations(recipe: &AssetRecipe, operations: &BlenderOperations) -> 
                 } => {
                     require_resource(operations, resource)?;
                     nonempty(group, "node group")?;
-                    validate_inputs(inputs, recipe, &object_names)?;
+                    validate_inputs(inputs, recipe, operations, &object_names)?;
                 }
                 ModifierSpec::Triangulate => {}
                 ModifierSpec::DecimateCollapse { ratio }
@@ -604,29 +698,98 @@ fn validate_operations(recipe: &AssetRecipe, operations: &BlenderOperations) -> 
             }
         }
         if let Some(source) = &ops.material {
-            match source {
-                MaterialSource::Library { resource, material } => {
-                    require_resource(operations, resource)?;
-                    nonempty(material, "material")?;
-                }
-                MaterialSource::ShaderGroup {
-                    resource,
-                    group,
-                    inputs,
-                } => {
-                    require_resource(operations, resource)?;
-                    nonempty(group, "shader group")?;
-                    validate_inputs(inputs, recipe, &object_names)?;
-                }
+            validate_material_source(source, recipe, operations, &object_names)?;
+        }
+    }
+    validate_named_materials(recipe, operations, &object_names)
+}
+
+fn uses_request_seed(operations: &BlenderOperations) -> bool {
+    let shader_inputs = |source: &MaterialSource| match source {
+        MaterialSource::ShaderGroup { inputs, .. } => inputs
+            .values()
+            .any(|input| matches!(input, NodeInput::RequestSeed {})),
+        _ => false,
+    };
+    operations.materials.values().any(shader_inputs)
+        || operations.objects.values().any(|ops| {
+            ops.material.as_ref().is_some_and(shader_inputs)
+                || ops.modifiers.iter().any(|modifier| match modifier {
+                    ModifierSpec::GeometryNodes { inputs, .. } => inputs
+                        .values()
+                        .any(|input| matches!(input, NodeInput::RequestSeed {})),
+                    _ => false,
+                })
+        })
+}
+
+fn validate_named_materials(
+    recipe: &AssetRecipe,
+    operations: &BlenderOperations,
+    object_names: &BTreeSet<&str>,
+) -> Result<()> {
+    let mut referenced = BTreeSet::new();
+    for ops in operations.objects.values() {
+        if let Some(MaterialSource::Named { material }) = &ops.material {
+            referenced.insert(material.as_str());
+        }
+        for modifier in &ops.modifiers {
+            if let ModifierSpec::GeometryNodes { inputs, .. } = modifier {
+                referenced.extend(inputs.values().filter_map(|input| match input {
+                    NodeInput::NamedMaterial { value } => Some(value.as_str()),
+                    _ => None,
+                }));
             }
+        }
+    }
+    for (name, source) in &operations.materials {
+        nonempty(name, "named material key")?;
+        if matches!(source, MaterialSource::Named { .. }) {
+            return Err(invalid(format!(
+                "named material {name:?} must be a library or shader_group source"
+            )));
+        }
+        validate_material_source(source, recipe, operations, object_names)?;
+        if !referenced.contains(name.as_str()) {
+            return Err(invalid(format!(
+                "named material {name:?} is not referenced by any node input or object"
+            )));
         }
     }
     Ok(())
 }
 
+fn validate_material_source(
+    source: &MaterialSource,
+    recipe: &AssetRecipe,
+    operations: &BlenderOperations,
+    objects: &BTreeSet<&str>,
+) -> Result<()> {
+    match source {
+        MaterialSource::Library { resource, material } => {
+            require_resource(operations, resource)?;
+            nonempty(material, "material")
+        }
+        MaterialSource::ShaderGroup {
+            resource,
+            group,
+            inputs,
+        } => {
+            require_resource(operations, resource)?;
+            nonempty(group, "shader group")?;
+            validate_inputs(inputs, recipe, operations, objects)
+        }
+        MaterialSource::Named { material } if operations.materials.contains_key(material) => Ok(()),
+        MaterialSource::Named { material } => Err(invalid(format!(
+            "object material references missing named material {material:?}"
+        ))),
+    }
+}
+
 fn validate_inputs(
     inputs: &BTreeMap<String, NodeInput>,
     recipe: &AssetRecipe,
+    operations: &BlenderOperations,
     objects: &BTreeSet<&str>,
 ) -> Result<()> {
     for (key, input) in inputs {
@@ -649,6 +812,11 @@ fn validate_inputs(
             NodeInput::Object { value } if !objects.contains(value.as_str()) => {
                 return Err(invalid(format!(
                     "node input references missing recipe object {value:?}"
+                )));
+            }
+            NodeInput::NamedMaterial { value } if !operations.materials.contains_key(value) => {
+                return Err(invalid(format!(
+                    "node input references missing named material {value:?}"
                 )));
             }
             NodeInput::Seed { stream } => nonempty(stream, "seed stream")?,
@@ -742,6 +910,7 @@ struct ResourceApplyContext<'a> {
     groups: &'a GroupHandles,
     materials: &'a MaterialHandles,
     core_materials: &'a CoreMaterialHandles,
+    named_materials: BTreeMap<String, PyHandle>,
     seed: Seed,
 }
 
@@ -814,13 +983,7 @@ fn apply_modifier(
                 let item = resolve_interface_socket(&interface, key)?;
                 let ident: String = item.getattr("identifier")?.extract()?;
                 let socket_type: String = item.getattr("bl_socket_idname")?.extract()?;
-                let value = input_value(
-                    py,
-                    value,
-                    &socket_type,
-                    context.core_materials,
-                    context.seed,
-                )?;
+                let value = input_value(py, value, &socket_type, context)?;
                 if identifier_collides_with_display_name(&interface, &ident)? {
                     // BLR's name-first convenience setter cannot express this rare collision;
                     // write the exact stable identifier property directly.
@@ -839,8 +1002,31 @@ fn apply_modifier(
                     })?;
                 }
             }
+            append_realize_instances_modifier(access, object_name)?;
         }
     }
+    Ok(())
+}
+
+/// Realize the instances a Geometry Nodes modifier outputs, as the legacy Python implementation did
+/// at every group output. Later modifiers, baking and every exporter then see the same plain mesh;
+/// mesh snapshots and object conversion would otherwise drop instanced geometry.
+fn append_realize_instances_modifier(
+    access: blr::runtime::SessionAccess<'_, '_>,
+    object_name: &str,
+) -> std::result::Result<(), blr::error::BlError> {
+    let object = Object::from_name(access, object_name)?;
+    let tree = GeometryNodeTree::new(access, &format!("SimForgeRealize_{object_name}"))?;
+    let interface = tree
+        .group_interface(access)?
+        .ok_or_else(|| blr::error::BlError::ValueError("geometry group has no interface".into()))?;
+    interface.add_geometry_io(access)?;
+    let group_input = tree.add_node::<NodeGroupInput>(access)?;
+    let realize = tree.add_node_by_name(access, "GeometryNodeRealizeInstances")?;
+    let group_output = tree.add_node::<NodeGroupOutput>(access)?;
+    tree.link(access, &group_input, "Geometry", &realize, "Geometry")?;
+    tree.link(access, &realize, "Geometry", &group_output, "Geometry")?;
+    object.add_geometry_nodes(access, &tree)?;
     Ok(())
 }
 
@@ -927,8 +1113,7 @@ fn input_value<'py>(
     py: Python<'py>,
     input: &NodeInput,
     socket_type: &str,
-    core_materials: &BTreeMap<String, Py<PyAny>>,
-    seed: Seed,
+    context: &ResourceApplyContext<'_>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use NodeInput as I;
     let compatible = input_compatible(input, socket_type);
@@ -946,7 +1131,7 @@ fn input_value<'py>(
         I::Vector { value } => Ok((*value).into_pyobject(py)?.into_any()),
         I::Color { value } => Ok((*value).into_pyobject(py)?.into_any()),
         I::Material { value } => {
-            let material = core_materials.get(value).ok_or_else(|| {
+            let material = context.core_materials.get(value).ok_or_else(|| {
                 blr::pyo3::exceptions::PyValueError::new_err(format!(
                     "core recipe material identity {value:?} was not captured"
                 ))
@@ -959,15 +1144,34 @@ fn input_value<'py>(
             .getattr("objects")?
             .get_item(value.as_str())?),
         I::Seed { stream } => {
-            let derived = seed.derive(stream, 0);
+            let derived = context.seed.derive(stream, 0);
             if socket_type.starts_with("NodeSocketInt") {
-                Ok((derived.0 & i64::MAX as u64).into_pyobject(py)?.into_any())
+                // Blender integer sockets hold a signed 32-bit value; keep the top 31 bits.
+                Ok((derived.0 >> 33).into_pyobject(py)?.into_any())
             } else {
                 Ok(derived
                     .unit_f64("blender:operations", 0)
                     .into_pyobject(py)?
                     .into_any())
             }
+        }
+        I::RequestSeed {} => {
+            let value = i32::try_from(context.seed.0).map_err(|_| {
+                blr::pyo3::exceptions::PyValueError::new_err(format!(
+                    "request seed {} exceeds the Blender integer socket maximum {}",
+                    context.seed.0,
+                    i32::MAX
+                ))
+            })?;
+            Ok(value.into_pyobject(py)?.into_any())
+        }
+        I::NamedMaterial { value } => {
+            let material = context.named_materials.get(value).ok_or_else(|| {
+                blr::pyo3::exceptions::PyValueError::new_err(format!(
+                    "named material {value:?} was not built"
+                ))
+            })?;
+            Ok(material.bind(py).clone())
         }
     }
 }
@@ -976,14 +1180,14 @@ fn input_compatible(input: &NodeInput, socket_type: &str) -> bool {
     use NodeInput as I;
     match input {
         I::Boolean { .. } => socket_type == "NodeSocketBool",
-        I::Integer { .. } => socket_type.starts_with("NodeSocketInt"),
+        I::Integer { .. } | I::RequestSeed {} => socket_type.starts_with("NodeSocketInt"),
         I::Float { .. } => socket_type.starts_with("NodeSocketFloat"),
         I::Seed { .. } => {
             socket_type.starts_with("NodeSocketInt") || socket_type.starts_with("NodeSocketFloat")
         }
         I::Vector { .. } => socket_type.starts_with("NodeSocketVector"),
         I::Color { .. } => socket_type == "NodeSocketColor",
-        I::Material { .. } => socket_type == "NodeSocketMaterial",
+        I::Material { .. } | I::NamedMaterial { .. } => socket_type == "NodeSocketMaterial",
         I::Object { .. } => socket_type == "NodeSocketObject",
     }
 }
@@ -996,9 +1200,25 @@ fn apply_material(
     source: &MaterialSource,
     context: &ResourceApplyContext<'_>,
 ) -> PyResult<()> {
-    let bpy = py.import("bpy")?;
-    let material = match source {
-        MaterialSource::Library { resource, material } => context
+    let material = build_material(py, "SimForgeShaderGroup", source, context)?;
+    // Clear existing slots, then retain and append the exact returned library/material identity.
+    let slots = object.getattr("data")?.getattr("materials")?;
+    slots.call_method0("clear")?;
+    slots.call_method1("append", (&material,))?;
+    append_material_override_modifier(access, object_name, &material)?;
+    Ok(())
+}
+
+/// Resolve a material source to a Blender material. A shader-group source creates a new material
+/// named `name` (Blender appends a numeric suffix if that name is taken).
+fn build_material<'py>(
+    py: Python<'py>,
+    name: &str,
+    source: &MaterialSource,
+    context: &ResourceApplyContext<'_>,
+) -> PyResult<Bound<'py, PyAny>> {
+    match source {
+        MaterialSource::Library { resource, material } => Ok(context
             .materials
             .get(&MaterialResourceKey::Library {
                 resource: resource.clone(),
@@ -1008,7 +1228,17 @@ fn apply_material(
                 blr::pyo3::exceptions::PyValueError::new_err("appended material identity missing")
             })?
             .bind(py)
-            .clone(),
+            .clone()),
+        MaterialSource::Named { material } => Ok(context
+            .named_materials
+            .get(material)
+            .ok_or_else(|| {
+                blr::pyo3::exceptions::PyValueError::new_err(format!(
+                    "named material {material:?} was not built"
+                ))
+            })?
+            .bind(py)
+            .clone()),
         MaterialSource::ShaderGroup {
             resource,
             group,
@@ -1027,45 +1257,44 @@ fn apply_material(
                     )
                 })?
                 .bind(py);
+            let bpy = py.import("bpy")?;
             let mat = bpy
                 .getattr("data")?
                 .getattr("materials")?
-                .call_method1("new", ("SimForgeShaderGroup",))?;
+                .call_method1("new", (name,))?;
             mat.setattr("use_nodes", true)?;
             let tree = mat.getattr("node_tree")?;
             let nodes = tree.getattr("nodes")?;
             let links = tree.getattr("links")?;
             let output = nodes.get_item("Material Output")?;
+            // New node materials start with a Principled BSDF. Exporters that take the first
+            // Principled node, such as Blender's USD preview-surface writer, would read that
+            // unused node instead of the shader group, so keep only the output.
+            let output_pointer: usize = output.call_method0("as_pointer")?.extract()?;
+            let seeded = nodes.try_iter()?.collect::<PyResult<Vec<_>>>()?;
+            for node in seeded {
+                if node.call_method0("as_pointer")?.extract::<usize>()? != output_pointer {
+                    nodes.call_method1("remove", (node,))?;
+                }
+            }
             let surface = resolve_surface_output(shader_tree)?;
             let instance = nodes.call_method1("new", ("ShaderNodeGroup",))?;
             instance.setattr("node_tree", shader_tree)?;
+            let interface = shader_tree.getattr("interface")?;
             for (input_key, value) in inputs {
-                let interface = shader_tree.getattr("interface")?;
                 let item = resolve_interface_socket(&interface, input_key)?;
                 let socket_id: String = item.getattr("identifier")?.extract()?;
                 let socket_type: String = item.getattr("bl_socket_idname")?.extract()?;
-                let value = input_value(
-                    py,
-                    value,
-                    &socket_type,
-                    context.core_materials,
-                    context.seed,
-                )?;
+                let value = input_value(py, value, &socket_type, context)?;
                 let socket = resolve_instance_socket(&instance.getattr("inputs")?, &socket_id)?;
                 socket.setattr("default_value", value)?;
             }
             let shader_out = resolve_instance_socket(&instance.getattr("outputs")?, &surface)?;
             let surf_in = output.getattr("inputs")?.get_item("Surface")?;
             links.call_method1("new", (shader_out, surf_in))?;
-            mat
+            Ok(mat)
         }
-    };
-    // Clear existing slots, then retain and append the exact returned library/material identity.
-    let slots = object.getattr("data")?.getattr("materials")?;
-    slots.call_method0("clear")?;
-    slots.call_method1("append", (&material,))?;
-    append_material_override_modifier(access, object_name, &material)?;
-    Ok(())
+    }
 }
 
 fn append_material_override_modifier(
@@ -1125,20 +1354,28 @@ mod tests {
         let mut recipe = AssetRecipe::cube("r", [1.0; 3]);
         recipe.extensions.insert(
             OPERATIONS_EXTENSION.into(),
-            serde_json::json!({"schema_version":1,"resources":{},"objects":{}}),
+            serde_json::json!({"schema_version":2,"resources":{},"objects":{}}),
         );
         assert!(matches!(parse_operations(&recipe), Ok(Some(_))));
         recipe.extensions.insert(
             OPERATIONS_EXTENSION.into(),
-            serde_json::json!({"schema_version":1,"wat":true}),
+            serde_json::json!({"schema_version":2,"wat":true}),
         );
         assert!(parse_operations(&recipe).is_err());
+        recipe.extensions.insert(
+            OPERATIONS_EXTENSION.into(),
+            serde_json::json!({"schema_version":1,"resources":{},"objects":{}}),
+        );
+        assert!(matches!(
+            parse_operations(&recipe),
+            Err(error) if error.to_string().contains("schema version 1")
+        ));
     }
 
     #[test]
     fn validates_resource_references_and_modifier_ranges() {
         let mut recipe = AssetRecipe::cube("r", [1.0; 3]);
-        recipe.extensions.insert(OPERATIONS_EXTENSION.into(), serde_json::json!({"schema_version":1,"resources":{},"objects":{"r":{"modifiers":[{"kind":"decimate_collapse","ratio":2.0}]}}}));
+        recipe.extensions.insert(OPERATIONS_EXTENSION.into(), serde_json::json!({"schema_version":2,"resources":{},"objects":{"r":{"modifiers":[{"kind":"decimate_collapse","ratio":2.0}]}}}));
         assert!(matches!(
             parse_operations(&recipe),
             Err(error) if error.to_string().contains("ratio")
@@ -1148,7 +1385,7 @@ mod tests {
     #[test]
     fn input_closure_is_sorted_and_deduplicated() {
         let mut recipe = AssetRecipe::cube("r", [1.0; 3]);
-        recipe.extensions.insert(OPERATIONS_EXTENSION.into(), serde_json::json!({"schema_version":1,"resources":{"b":{"path":"b.blend","blake3":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","dependencies":["z.png","a.png"]},"a":{"path":"a.blend","blake3":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","dependencies":["z.png"]}},"objects":{}}));
+        recipe.extensions.insert(OPERATIONS_EXTENSION.into(), serde_json::json!({"schema_version":2,"resources":{"b":{"path":"b.blend","blake3":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","dependencies":["z.png","a.png"]},"a":{"path":"a.blend","blake3":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","dependencies":["z.png"]}},"objects":{}}));
         assert!(matches!(
             input_files(&recipe),
             Ok(inputs) if inputs == [

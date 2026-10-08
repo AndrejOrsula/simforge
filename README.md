@@ -63,11 +63,31 @@ cargo run --locked -p simforge -- batch crates/simforge/examples/batch.json --ou
 
 The CLI accepts batch documents up to 8 MiB; recipe and raw-mesh files remain capped at 1 MiB. Jobs run sequentially and return results in input order. A failure or cancellation in a later job can leave earlier job outputs published.
 
+## Asset catalogs
+
+An asset catalog (schema 1) names recipe templates with typed, bounded parameters. The [foundry pack](catalogs/foundry/catalog.json) carries the 19 simforge-foundry 0.3.1 assets (CC0-1.0) under their legacy names, parameters and defaults, with node groups in BLAKE3-pinned blends. Listing, showing and instantiating work in any build:
+
+```sh
+cargo run --locked -p simforge -- catalog list catalogs/foundry/catalog.json
+cargo run --locked -p simforge -- catalog show catalogs/foundry/catalog.json moon_rock
+cargo run --locked -p simforge -- catalog recipe catalogs/foundry/catalog.json moon_rock --set 'scale=[0.2,0.2,0.1]' --set base_color_resolution=1024
+```
+
+`--params FILE` supplies a JSON object of values, and each `--set NAME=JSON` overrides one of them; unknown, mistyped or out-of-range values are rejected. Foundry recipes use the Blender generator, so `catalog generate` (which takes the `generate` options) needs a Blender-enabled build inside the pinned runtime:
+
+```sh
+cargo run --locked -p simforge --features blender -- catalog generate catalogs/foundry/catalog.json moon_rock --out output --seed 7 --count 8 --format usdz
+```
+
+Foundry models bake their textures on the CPU; the `<map>_resolution` parameters set each map's size, and `--max-artifact-bytes` (default 4 GiB) bounds both the artifacts and the bake buffer estimate. Generated assets reproduce the legacy parameter values, but Blender 5.2.2 evaluates the node groups differently from the 4.5.8 release legacy used, so individual samples differ.
+
+`simforge clean <out>` lists the engine-owned entries of an output root with their sizes, and `--yes` removes them; other files and symlinks stay. `simforge hash FILE...` prints BLAKE3 digests for pinning `blender:operations` resources.
+
 ## Interfaces
 
 | Crate | Public role |
 | --- | --- |
-| `crates/simforge` | CLI and Rust facade for validation, inspection, examples, generation, delivered-artifact verification, native recipe analysis, quality reports and generation batches. |
+| `crates/simforge` | CLI and Rust facade for validation, inspection, examples, generation, delivered-artifact verification, native recipe analysis, quality reports, generation batches, asset catalogs and output-root cleanup. |
 | `crates/simforge_graph`, `crates/simforge_core` | Portable graph operations and shared recipe, mesh, generator and limit contracts. |
 | `crates/simforge_format`, `crates/simforge_native`, `crates/simforge_engine`, `crates/simforge_agent` | Export, native evaluation, bounded cache/publication, and proposal/evaluator interfaces. |
 | `crates/simforge_blender` | Optional Blender backend; the CLI runs it through a child worker. |
@@ -126,6 +146,17 @@ batch = json.loads(Path("crates/simforge/examples/batch.json").read_text())
 token = simforge.CancellationToken()
 batch_results = simforge.generate_batch(
     batch, "batch-output", formats=["glb"], cancellation=token
+)
+```
+
+`load_catalog(path)`, `catalog_assets(path)` and `catalog_recipe(path, asset, params=None)` read catalogs and instantiate recipes natively. The stdlib-only `simforge.blender` module drives a Blender-capable CLI (an explicit `executable`, then `SIMFORGE_EXECUTABLE`, then `PATH`): `generate` and `generate_catalog_asset` return the CLI's JSON records, and `without_bake` (or `bake=False`) skips texture baking.
+
+```python
+from simforge import blender
+
+records = blender.generate_catalog_asset(
+    "catalogs/foundry/catalog.json", "moon_rock", {"scale": [0.2, 0.2, 0.1]},
+    "output", seed=7, count=8, formats=["usdz"],
 )
 ```
 

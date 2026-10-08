@@ -8,6 +8,7 @@ length.
 """
 
 import os
+from collections.abc import Mapping
 from typing import Any, Literal, TypedDict
 
 
@@ -124,6 +125,25 @@ class _Capabilities(TypedDict):
     backends: list[str]
 
 
+class _CatalogAsset(TypedDict):
+    name: str
+    kind: str
+    description: str | None
+    randomizable: bool
+    tags: list[str]
+    parameters: dict[str, dict[str, Any]]
+
+
+class _AssetCatalog(TypedDict):
+    schema_version: int
+    name: str
+    version: str
+    license: str | None
+    description: str | None
+    metadata: dict[str, str]
+    assets: dict[str, dict[str, Any]]
+
+
 class SimForgeError(Exception): ...
 class InvalidRecipeError(SimForgeError): ...
 class UnsupportedError(SimForgeError): ...
@@ -143,6 +163,19 @@ def validate_recipe(recipe: str | dict[str, Any]) -> _ValidationResult: ...
 
 
 def capabilities() -> _Capabilities: ...
+
+
+def load_catalog(path: str | os.PathLike[str]) -> _AssetCatalog: ...
+
+
+def catalog_assets(path: str | os.PathLike[str]) -> list[_CatalogAsset]: ...
+
+
+def catalog_recipe(
+    path: str | os.PathLike[str],
+    asset: str,
+    params: Mapping[str, Any] | None = None,
+) -> dict[str, Any]: ...
 
 
 def evaluate_graph(

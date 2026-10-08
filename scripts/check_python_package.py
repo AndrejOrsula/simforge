@@ -74,6 +74,7 @@ _SDIST_NATIVE_CRATES = (
     "simforge_engine",
 )
 _SDIST_NATIVE_MODULE_FILES = {
+    "crates/simforge_core/src/catalog.rs",
     "crates/simforge_core/src/cancellation.rs",
     "crates/simforge_core/src/error.rs",
     "crates/simforge_core/src/generation.rs",
@@ -326,7 +327,7 @@ def check_sdist(path: str) -> None:
         f"and expected native crates present (crates/{', crates/'.join(_SDIST_NATIVE_CRATES)}); no caches"
     )
     print(
-        "sdist scope: checks the declared native crate manifests and src/lib.rs files, plus core cancellation.rs/error.rs/generation.rs/recipe.rs/scene.rs/seed.rs, engine engine.rs/verify.rs and native graph_eval.rs/native_generator.rs/quality.rs; does not resolve Cargo dependencies or inspect other Rust module/include! references; agent modules are excluded"
+        "sdist scope: checks the declared native crate manifests and src/lib.rs files, plus core catalog.rs/cancellation.rs/error.rs/generation.rs/recipe.rs/scene.rs/seed.rs, engine engine.rs/verify.rs and native graph_eval.rs/native_generator.rs/quality.rs; does not resolve Cargo dependencies or inspect other Rust module/include! references; agent modules are excluded"
     )
 
 

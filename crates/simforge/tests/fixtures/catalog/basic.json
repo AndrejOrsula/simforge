@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "name": "cli-fixtures",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "description": "CLI catalog fixture",
+  "assets": {
+    "zeta": {
+      "kind": "model",
+      "description": "Second in sort order",
+      "randomizable": false,
+      "tags": ["fixture"],
+      "parameters": {},
+      "recipe": {
+        "schema_version": 1,
+        "name": "zeta",
+        "kind": "model",
+        "generator": "native",
+        "objects": [
+          {
+            "name": "cube",
+            "geometry": {
+              "kind": "graph",
+              "graph": {
+                "schema_version": 1,
+                "nodes": {"cube": {"op": "Cube", "size": [1.0, 1.0, 1.0]}},
+                "output": "cube"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "alpha": {
+      "kind": "model",
+      "description": "Parameterized cube",
+      "randomizable": true,
+      "tags": ["fixture", "cube"],
+      "parameters": {
+        "size": {
+          "type": "vector3",
+          "default": [1.0, 1.0, 1.0],
+          "minimum": 0.1,
+          "maximum": 10.0,
+          "description": "Cube dimensions"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "catalog-cube",
+        "kind": "model",
+        "generator": "native",
+        "objects": [
+          {
+            "name": "cube",
+            "geometry": {
+              "kind": "graph",
+              "graph": {
+                "schema_version": 1,
+                "nodes": {"cube": {"op": "Cube", "size": {"$param": "size"}}},
+                "output": "cube"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

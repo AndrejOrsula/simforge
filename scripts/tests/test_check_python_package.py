@@ -52,6 +52,7 @@ def valid_members() -> dict[str, bytes]:
         members[f"crates/{crate}/src/lib.rs"] = b"// source\n"
     members.update(
         {
+            "crates/simforge_core/src/catalog.rs": b"// catalog module\n",
             "crates/simforge_core/src/cancellation.rs": b"// cancellation module\n",
             "crates/simforge_core/src/error.rs": b"// error module\n",
             "crates/simforge_core/src/generation.rs": b"// generation module\n",
@@ -104,6 +105,7 @@ class SdistInspectorTests(unittest.TestCase):
 
     def test_rejects_missing_extracted_native_modules(self) -> None:
         for module in (
+            "crates/simforge_core/src/catalog.rs",
             "crates/simforge_core/src/recipe.rs",
             "crates/simforge_engine/src/engine.rs",
             "crates/simforge_engine/src/verify.rs",

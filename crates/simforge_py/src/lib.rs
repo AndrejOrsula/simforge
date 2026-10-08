@@ -1,4 +1,7 @@
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 use pyo3::create_exception;
 use pyo3::exceptions::{PyIOError, PyValueError};
@@ -10,8 +13,8 @@ use pyo3::{pyclass, pymethods, wrap_pyfunction};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use simforge_core::{
-    AssetRecipe, CancellationToken, Error, GenerationLimits, Generator, MAX_BATCH_JSON_BYTES,
-    MAX_RECIPE_JSON_BYTES, Mesh, OutputFormat, Seed,
+    AssetCatalog, AssetRecipe, CancellationToken, Error, GenerationLimits, Generator,
+    MAX_BATCH_JSON_BYTES, MAX_CATALOG_JSON_BYTES, MAX_RECIPE_JSON_BYTES, Mesh, OutputFormat, Seed,
 };
 use simforge_engine::{BatchOptions, Engine, GenerateOptions, GenerationBatch, VerifyOptions};
 use simforge_native::NativeGenerator;
@@ -133,6 +136,105 @@ fn path_buf(py: Python<'_>, path: &Bound<'_, PyAny>) -> PyResult<PathBuf> {
         .map_err(|_| InvalidRecipeError::new_err("path must resolve to a string"))?
         .to_str()?;
     Ok(PathBuf::from(value))
+}
+
+/// Read and validate a catalog without touching Python objects, so callers can detach.
+fn read_catalog(path: &Path) -> PyResult<(AssetCatalog, PathBuf)> {
+    let canonical =
+        std::fs::canonicalize(path).map_err(|error| PyIOError::new_err(error.to_string()))?;
+    let parent = canonical
+        .parent()
+        .ok_or_else(|| PyValueError::new_err("catalog path has no parent directory"))?
+        .to_path_buf();
+    let path_metadata =
+        std::fs::metadata(&canonical).map_err(|error| PyIOError::new_err(error.to_string()))?;
+    if !path_metadata.is_file() {
+        return Err(PyValueError::new_err("catalog path must be a regular file"));
+    }
+    if path_metadata.len() > MAX_CATALOG_JSON_BYTES as u64 {
+        return Err(PyValueError::new_err(format!(
+            "catalog JSON exceeds {MAX_CATALOG_JSON_BYTES} bytes"
+        )));
+    }
+    let file = File::open(&canonical).map_err(|error| PyIOError::new_err(error.to_string()))?;
+    let metadata = file
+        .metadata()
+        .map_err(|error| PyIOError::new_err(error.to_string()))?;
+    if !metadata.is_file() {
+        return Err(PyValueError::new_err("catalog path must be a regular file"));
+    }
+    if metadata.len() > MAX_CATALOG_JSON_BYTES as u64 {
+        return Err(PyValueError::new_err(format!(
+            "catalog JSON exceeds {MAX_CATALOG_JSON_BYTES} bytes"
+        )));
+    }
+    let mut bytes = Vec::with_capacity(MAX_CATALOG_JSON_BYTES);
+    file.take(MAX_CATALOG_JSON_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| PyIOError::new_err(error.to_string()))?;
+    if bytes.len() > MAX_CATALOG_JSON_BYTES {
+        return Err(PyValueError::new_err(format!(
+            "catalog JSON exceeds {MAX_CATALOG_JSON_BYTES} bytes"
+        )));
+    }
+    let catalog = AssetCatalog::from_json_slice(&bytes).map_err(|error| error_to_python(&error))?;
+    Ok((catalog, parent))
+}
+
+/// Load and validate a versioned catalog from a bounded regular JSON file.
+#[pyfunction]
+fn load_catalog(py: Python<'_>, path: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let path = path_buf(py, path)?;
+    let (catalog, _) = py.detach(move || read_catalog(&path))?;
+    Ok(json_value(py, &catalog)?.unbind())
+}
+
+/// List catalog assets in the same stable shape and order as `simforge catalog list`.
+#[pyfunction]
+fn catalog_assets(py: Python<'_>, path: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let path = path_buf(py, path)?;
+    let (catalog, _) = py.detach(move || read_catalog(&path))?;
+    let assets = catalog
+        .assets
+        .iter()
+        .map(|(name, asset)| {
+            serde_json::json!({
+                "name": name,
+                "kind": asset.kind,
+                "description": asset.description,
+                "randomizable": asset.randomizable,
+                "tags": asset.tags,
+                "parameters": asset.parameters,
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(json_value(py, &assets)?.unbind())
+}
+
+/// Instantiate one catalog asset, resolving `$path` against the catalog's canonical parent.
+#[pyfunction]
+#[pyo3(signature = (path, asset, params=None))]
+fn catalog_recipe(
+    py: Python<'_>,
+    path: &Bound<'_, PyAny>,
+    asset: &str,
+    params: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    let path = path_buf(py, path)?;
+    let params = match params {
+        Some(value) if !value.is_none() => {
+            parse_value::<BTreeMap<String, serde_json::Value>>(value, MAX_RECIPE_JSON_BYTES)?
+        }
+        _ => BTreeMap::new(),
+    };
+    let asset = asset.to_owned();
+    let recipe = py.detach(move || {
+        let (catalog, base_dir) = read_catalog(&path)?;
+        catalog
+            .instantiate(&asset, &params, &base_dir)
+            .map_err(|error| error_to_python(&error))
+    })?;
+    Ok(json_value(py, &recipe)?.unbind())
 }
 
 fn json_value<'py>(py: Python<'py>, value: &impl Serialize) -> PyResult<Bound<'py, PyAny>> {
@@ -420,6 +522,9 @@ fn _simforge(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("CancelledError", module.py().get_type::<CancelledError>())?;
     module.add_class::<PyCancellationToken>()?;
     module.add_function(wrap_pyfunction!(validate_recipe, module)?)?;
+    module.add_function(wrap_pyfunction!(load_catalog, module)?)?;
+    module.add_function(wrap_pyfunction!(catalog_assets, module)?)?;
+    module.add_function(wrap_pyfunction!(catalog_recipe, module)?)?;
     module.add_function(wrap_pyfunction!(generate, module)?)?;
     module.add_function(wrap_pyfunction!(capabilities, module)?)?;
     module.add_function(wrap_pyfunction!(evaluate_graph, module)?)?;

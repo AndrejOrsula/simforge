@@ -1,0 +1,1342 @@
+{
+  "schema_version": 1,
+  "source": {
+    "distribution": "simforge_foundry",
+    "version": "0.3.1",
+    "license": "CC0-1.0",
+    "metadata_sha256": "3647469f8113e9d882ef05b038e0171ec7c57c32b96b5910644b93637621398b",
+    "record_sha256": "73db907bf0832fbc05638fb9d4c816a30c66430b10d9b9fee50ff2a17d52dcc3"
+  },
+  "author_blender": "4.5.8 LTS",
+  "resave_blender": "5.2.2 LTS",
+  "builder": "scripts/build_foundry_catalog.py",
+  "blends": [
+    {
+      "blend": "geometry/asteroid.blend",
+      "script": "geometry/object/asteroid/nodes.py",
+      "script_sha256": "0954084e8ad03bce3f85d96fe9e29b7cf798eda7f60c5f0777c2a8edd3ae6e6d",
+      "group": "Asteroid",
+      "groups": [
+        "Asteroid",
+        "Random (Normal)",
+        "Random (Uniform)"
+      ],
+      "tree_type": "GeometryNodeTree",
+      "inputs": [
+        {
+          "name": "seed",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "detail",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "scale",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketVector"
+        },
+        {
+          "name": "scale_std",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketVector"
+        },
+        {
+          "name": "mat",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketMaterial"
+        }
+      ]
+    },
+    {
+      "blend": "geometry/bag.blend",
+      "script": "geometry/object/bag/nodes.py",
+      "script_sha256": "ef64d6ce0a0db8bd1a81fc1bc4de3dba21eacba82ae834029151728b9322ab56",
+      "group": "random_bag",
+      "groups": [
+        "Bag",
+        "Random (Normal)",
+        "Random (Uniform)",
+        "random_bag"
+      ],
+      "tree_type": "GeometryNodeTree",
+      "inputs": [
+        {
+          "name": "seed",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "detail",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "scale",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketVector"
+        },
+        {
+          "name": "mat",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketMaterial"
+        }
+      ]
+    },
+    {
+      "blend": "geometry/cubesat.blend",
+      "script": "geometry/object/cubesat/nodes.py",
+      "script_sha256": "bf85bb74706bde246506067ad41ecff9bd5b8c271c9430bfdcd4c30c4844692e",
+      "group": "Cubesat",
+      "groups": [
+        "Cubesat"
+      ],
+      "tree_type": "GeometryNodeTree",
+      "inputs": [
+        {
+          "name": "seed",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "rail_size",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "rail_end_length",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "border_size",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "cells_mat1",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "cells_mat2",
+          "identifier": "Socket_6",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "cells_mat3",
+          "identifier": "Socket_7",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "frame_mat1",
+          "identifier": "Socket_8",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "frame_mat2",
+          "identifier": "Socket_9",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "frame_mat3",
+          "identifier": "Socket_10",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "frame_mat4",
+          "identifier": "Socket_11",
+          "socket_type": "NodeSocketMaterial"
+        }
+      ]
+    },
+    {
+      "blend": "geometry/hole.blend",
+      "script": "geometry/object/peg_in_hole/nodes_hole.py",
+      "script_sha256": "93c3fe43c8b9da89c9f6d84b7848ad755d981c98f4784ea7f3933c79580608bc",
+      "group": "Hole",
+      "groups": [
+        "Hole",
+        "Peg",
+        "_decimate_planar",
+        "_get_parallel_vectors"
+      ],
+      "tree_type": "GeometryNodeTree",
+      "inputs": [
+        {
+          "name": "Geometry",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketGeometry"
+        },
+        {
+          "name": "random_seed",
+          "identifier": "Socket_6",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "peg",
+          "identifier": "Socket_7",
+          "socket_type": "NodeSocketObject"
+        },
+        {
+          "name": "hole_position_handle",
+          "identifier": "Socket_8",
+          "socket_type": "NodeSocketObject"
+        },
+        {
+          "name": "hole_position_offset_min",
+          "identifier": "Socket_9",
+          "socket_type": "NodeSocketVector"
+        },
+        {
+          "name": "hole_position_offset_max",
+          "identifier": "Socket_10",
+          "socket_type": "NodeSocketVector"
+        },
+        {
+          "name": "hole_orientation_offset_min",
+          "identifier": "Socket_11",
+          "socket_type": "NodeSocketVector"
+        },
+        {
+          "name": "hole_orientation_offset_max",
+          "identifier": "Socket_12",
+          "socket_type": "NodeSocketVector"
+        },
+        {
+          "name": "hole_insertion_angle_min",
+          "identifier": "Socket_13",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "hole_insertion_angle_max",
+          "identifier": "Socket_14",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "hole_depth_factor_min",
+          "identifier": "Socket_15",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "hole_depth_factor_max",
+          "identifier": "Socket_16",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "hole_size_tolerance",
+          "identifier": "Socket_17",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "wall_enable",
+          "identifier": "Socket_18",
+          "socket_type": "NodeSocketBool"
+        },
+        {
+          "name": "wall_remove_inner_holes",
+          "identifier": "Socket_19",
+          "socket_type": "NodeSocketBool"
+        },
+        {
+          "name": "wall_thickness",
+          "identifier": "Socket_20",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "wall_include_bottom",
+          "identifier": "Socket_21",
+          "socket_type": "NodeSocketBool"
+        }
+      ]
+    },
+    {
+      "blend": "geometry/module.blend",
+      "script": "geometry/object/peg_in_hole/nodes_module.py",
+      "script_sha256": "7d29992094066d587b86a6f0719601cbd813eebd0a647115d62ec13796ee8b15",
+      "group": "Module",
+      "groups": [
+        "Module"
+      ],
+      "tree_type": "GeometryNodeTree",
+      "inputs": [
+        {
+          "name": "module_centering",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketBool"
+        },
+        {
+          "name": "module_size",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "module_thickness",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "module_size_tolerance",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "module_count_x",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "module_count_y",
+          "identifier": "Socket_6",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "holes_enable",
+          "identifier": "Socket_7",
+          "socket_type": "NodeSocketBool"
+        },
+        {
+          "name": "holes_vertices",
+          "identifier": "Socket_8",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "holes_offset_from_corner",
+          "identifier": "Socket_9",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "holes_diameter",
+          "identifier": "Socket_10",
+          "socket_type": "NodeSocketFloat"
+        }
+      ]
+    },
+    {
+      "blend": "geometry/peg.blend",
+      "script": "geometry/object/peg_in_hole/nodes_peg.py",
+      "script_sha256": "756d7a745c6913757c9bda8099fdf58ea636ad1a3523d8fba6b5f5a8b3f903c3",
+      "group": "Peg",
+      "groups": [
+        "Peg"
+      ],
+      "tree_type": "GeometryNodeTree",
+      "inputs": [
+        {
+          "name": "random_seed",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "profile_p_circle",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "profile_n_vertices_circle",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "profile_n_vertices_ngon_min",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "profile_n_vertices_ngon_max",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "radius_min",
+          "identifier": "Socket_6",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "radius_max",
+          "identifier": "Socket_7",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "height_min",
+          "identifier": "Socket_8",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "height_max",
+          "identifier": "Socket_9",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "aspect_ratio_min",
+          "identifier": "Socket_10",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "aspect_ratio_max",
+          "identifier": "Socket_11",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "taper_factor_min",
+          "identifier": "Socket_12",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "taper_factor_max",
+          "identifier": "Socket_13",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "use_uniform_geometry",
+          "identifier": "Socket_14",
+          "socket_type": "NodeSocketBool"
+        }
+      ]
+    },
+    {
+      "blend": "geometry/rock.blend",
+      "script": "geometry/object/rock/nodes.py",
+      "script_sha256": "157b9c8ddfc87217d9e4bb3681f6f0b1827012e8547256fd2bb6969371d934fb",
+      "group": "Rock",
+      "groups": [
+        "Random (Normal)",
+        "Random (Uniform)",
+        "Rock"
+      ],
+      "tree_type": "GeometryNodeTree",
+      "inputs": [
+        {
+          "name": "seed",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "detail",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "scale",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketVector"
+        },
+        {
+          "name": "scale_std",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketVector"
+        },
+        {
+          "name": "horizontal_cut_enable",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketBool"
+        },
+        {
+          "name": "horizontal_cut_offset",
+          "identifier": "Socket_6",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "mat",
+          "identifier": "Socket_7",
+          "socket_type": "NodeSocketMaterial"
+        }
+      ]
+    },
+    {
+      "blend": "geometry/scoop.blend",
+      "script": "geometry/object/scoop/nodes.py",
+      "script_sha256": "9fac15a8e3ebadf8dadfab789a37bb95c9100bf22472f52d20f4f3a78dd430e5",
+      "group": "random_scoop",
+      "groups": [
+        "Random (Normal)",
+        "Random (Uniform)",
+        "random_scoop",
+        "scoop",
+        "shape_scoop_profile_x",
+        "shape_scoop_profile_y"
+      ],
+      "tree_type": "GeometryNodeTree",
+      "inputs": [
+        {
+          "name": "seed",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "subdivisions",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "material",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "tooth_subdivisions_offset",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "mount_radius",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "mount_vertices_ratio",
+          "identifier": "Socket_6",
+          "socket_type": "NodeSocketFloat"
+        }
+      ]
+    },
+    {
+      "blend": "geometry/solar_panel.blend",
+      "script": "geometry/object/solar_panel/nodes.py",
+      "script_sha256": "695a465a8a011c72f6f85dad4c068ed1b1571996f2bce04f9daa616db1585eb1",
+      "group": "SolarPanel",
+      "groups": [
+        "SolarPanel"
+      ],
+      "tree_type": "GeometryNodeTree",
+      "inputs": [
+        {
+          "name": "seed",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "scale",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketVector"
+        },
+        {
+          "name": "border_size",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "panel_depth",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "with_back_panel",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketBool"
+        },
+        {
+          "name": "frame_mat",
+          "identifier": "Socket_6",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "cells_mat",
+          "identifier": "Socket_7",
+          "socket_type": "NodeSocketMaterial"
+        }
+      ]
+    },
+    {
+      "blend": "geometry/mars_surface.blend",
+      "script": "geometry/terrain/mars_surface/nodes.py",
+      "script_sha256": "2a2d2f172d721e7557429338381e05580054bf00ca8da33079efbc109a8bd148",
+      "group": "MarsSurface",
+      "groups": [
+        "Crater Profile",
+        "MarsSurface",
+        "Random (Normal).001",
+        "Random (Uniform).001",
+        "Rock.001"
+      ],
+      "tree_type": "GeometryNodeTree",
+      "inputs": [
+        {
+          "name": "seed",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "scale",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketVector"
+        },
+        {
+          "name": "density",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "flat_area_size",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "rock_mesh_boolean_enable",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketBool"
+        },
+        {
+          "name": "mat",
+          "identifier": "Socket_6",
+          "socket_type": "NodeSocketMaterial"
+        }
+      ]
+    },
+    {
+      "blend": "geometry/moon_surface.blend",
+      "script": "geometry/terrain/moon_surface/nodes.py",
+      "script_sha256": "c88658af64d63169583a5b13d6cd8af03c337a2f53e7602be558de8f6bcf2a71",
+      "group": "MoonSurface",
+      "groups": [
+        "Crater Profile",
+        "LunarRock",
+        "MoonSurface",
+        "Random (Normal)",
+        "Random (Uniform)"
+      ],
+      "tree_type": "GeometryNodeTree",
+      "inputs": [
+        {
+          "name": "seed",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "scale",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketVector"
+        },
+        {
+          "name": "density",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "flat_area_size",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "rock_mesh_boolean_enable",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketBool"
+        },
+        {
+          "name": "mat",
+          "identifier": "Socket_6",
+          "socket_type": "NodeSocketMaterial"
+        }
+      ]
+    },
+    {
+      "blend": "material/random.blend",
+      "script": "material/random/nodes.py",
+      "script_sha256": "234f05830b02f45f988b4b6ba7ec5b478cfc10d703959a4b84070437361d8987",
+      "group": "random_material",
+      "groups": [
+        "Random (Uniform)",
+        "random_material"
+      ],
+      "tree_type": "GeometryNodeTree",
+      "inputs": [
+        {
+          "name": "Geometry",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketGeometry"
+        },
+        {
+          "name": "seed",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "mat_count",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketInt"
+        },
+        {
+          "name": "mat0",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat1",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat2",
+          "identifier": "Socket_6",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat3",
+          "identifier": "Socket_7",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat4",
+          "identifier": "Socket_8",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat5",
+          "identifier": "Socket_9",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat6",
+          "identifier": "Socket_10",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat7",
+          "identifier": "Socket_11",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat8",
+          "identifier": "Socket_12",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat9",
+          "identifier": "Socket_13",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat10",
+          "identifier": "Socket_14",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat11",
+          "identifier": "Socket_15",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat12",
+          "identifier": "Socket_16",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat13",
+          "identifier": "Socket_17",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat14",
+          "identifier": "Socket_18",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat15",
+          "identifier": "Socket_19",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat16",
+          "identifier": "Socket_20",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat17",
+          "identifier": "Socket_21",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat18",
+          "identifier": "Socket_22",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat19",
+          "identifier": "Socket_23",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat20",
+          "identifier": "Socket_24",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat21",
+          "identifier": "Socket_25",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat22",
+          "identifier": "Socket_26",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat23",
+          "identifier": "Socket_27",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat24",
+          "identifier": "Socket_28",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat25",
+          "identifier": "Socket_29",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat26",
+          "identifier": "Socket_30",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat27",
+          "identifier": "Socket_31",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat28",
+          "identifier": "Socket_32",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat29",
+          "identifier": "Socket_33",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat30",
+          "identifier": "Socket_34",
+          "socket_type": "NodeSocketMaterial"
+        },
+        {
+          "name": "mat31",
+          "identifier": "Socket_35",
+          "socket_type": "NodeSocketMaterial"
+        }
+      ]
+    },
+    {
+      "blend": "material/brushed_chrome.blend",
+      "script": "material/metal/brushed_chrome/nodes.py",
+      "script_sha256": "b61c360b490015ebe7341f1362c4e19ea065d3b3fe83b4a584617fe482edbeb8",
+      "group": "BrushedChrome",
+      "groups": [
+        "BrushedChrome"
+      ],
+      "tree_type": "ShaderNodeTree",
+      "inputs": [
+        {
+          "name": "Scale",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Base Color",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketColor"
+        },
+        {
+          "name": "Metallic",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Detail 1",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Detail 2",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Roughness",
+          "identifier": "Socket_6",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Bump Strength",
+          "identifier": "Socket_7",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Rotation",
+          "identifier": "Socket_8",
+          "socket_type": "NodeSocketVector"
+        },
+        {
+          "name": "Clear Coat Weight",
+          "identifier": "Socket_9",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Clear Coat Roughness",
+          "identifier": "Socket_10",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Clear Coat Tint",
+          "identifier": "Socket_11",
+          "socket_type": "NodeSocketColor"
+        }
+      ]
+    },
+    {
+      "blend": "material/scratched_metal.blend",
+      "script": "material/metal/scratched_metal/nodes.py",
+      "script_sha256": "84b70a9c00cd51c5b5f47fea48bf3104852c8019b9bffb3105b3c1bb9b1946e6",
+      "group": "ScratchedMetalShader",
+      "groups": [
+        "ScratchedMetalShader"
+      ],
+      "tree_type": "ShaderNodeTree",
+      "inputs": [
+        {
+          "name": "Scale",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Metallic",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Metal Color 1",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketColor"
+        },
+        {
+          "name": "Metal Color 2",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketColor"
+        },
+        {
+          "name": "Noise Scale",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Scratches Scale",
+          "identifier": "Socket_6",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Scratches Color",
+          "identifier": "Socket_7",
+          "socket_type": "NodeSocketColor"
+        },
+        {
+          "name": "Roughness",
+          "identifier": "Socket_8",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Noise Bump Strength",
+          "identifier": "Socket_9",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Scratches Bump Strength",
+          "identifier": "Socket_10",
+          "socket_type": "NodeSocketFloat"
+        }
+      ]
+    },
+    {
+      "blend": "material/smooth_gold.blend",
+      "script": "material/metal/smooth_gold/nodes.py",
+      "script_sha256": "dafb88a4f6007060bff5ae4feab080cca977eed52d72156e87d57e63fd0e7238",
+      "group": "GoldSmoothShader",
+      "groups": [
+        "GoldSmoothShader"
+      ],
+      "tree_type": "ShaderNodeTree",
+      "inputs": []
+    },
+    {
+      "blend": "material/smooth_metal.blend",
+      "script": "material/metal/smooth_metal/nodes.py",
+      "script_sha256": "d5e41bccd0990d9f04bf95c9fa09b569453ad97151a9ea2f85750cec24ab2037",
+      "group": "Smooth Metal",
+      "groups": [
+        "Smooth Metal"
+      ],
+      "tree_type": "ShaderNodeTree",
+      "inputs": [
+        {
+          "name": "Scale",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Base Color",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketColor"
+        },
+        {
+          "name": "Metallic",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Detail",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Roughness",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Bump Strength",
+          "identifier": "Socket_6",
+          "socket_type": "NodeSocketFloat"
+        }
+      ]
+    },
+    {
+      "blend": "material/asteroid.blend",
+      "script": "material/natural/asteroid/nodes.py",
+      "script_sha256": "f2f33ec04cbfd49a274b4a363fc5f3f51067a241a1d79c1675e25fb94f607ef4",
+      "group": "AsteroidShader",
+      "groups": [
+        "AsteroidShader",
+        "Random x4 | Mat"
+      ],
+      "tree_type": "ShaderNodeTree",
+      "inputs": [
+        {
+          "name": "scale",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "color1",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketColor"
+        },
+        {
+          "name": "color2",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketColor"
+        }
+      ]
+    },
+    {
+      "blend": "material/mars_rock.blend",
+      "script": "material/natural/mars_rock/nodes.py",
+      "script_sha256": "da52be38b45d8d4849b7844ca07817cd40d57817b1ac4d863fb15109a7b3dc87",
+      "group": "MarsRockShader",
+      "groups": [
+        "MarsRockShader",
+        "MoonRockShader",
+        "Random x2 | Mat",
+        "Random x4 | Mat.001",
+        "RockShader | 3",
+        "RockShader | 4"
+      ],
+      "tree_type": "ShaderNodeTree",
+      "inputs": []
+    },
+    {
+      "blend": "material/mars_surface.blend",
+      "script": "material/natural/mars_surface/nodes.py",
+      "script_sha256": "e0ddda10f462a5068827e0582ddbca514e699043b395cf3f17b3d7c5a8ebd23f",
+      "group": "MarsSurfaceShader",
+      "groups": [
+        "MarsRockShader.001",
+        "MarsSurfaceShader",
+        "MoonRockShader.001",
+        "Random x2 | Mat.001",
+        "Random x4 | Mat.002",
+        "RockShader | 3.001",
+        "RockShader | 4.001",
+        "RockyGroundShader",
+        "SandShader"
+      ],
+      "tree_type": "ShaderNodeTree",
+      "inputs": []
+    },
+    {
+      "blend": "material/moon_rock.blend",
+      "script": "material/natural/moon_rock/nodes.py",
+      "script_sha256": "77cea2c62bc73e6ef421d1c4841eafa8c74a2b7dec34000d27b67a0a08cda14e",
+      "group": "MoonRockShader",
+      "groups": [
+        "MoonRockShader",
+        "Random x4 | Mat.003"
+      ],
+      "tree_type": "ShaderNodeTree",
+      "inputs": [
+        {
+          "name": "scale",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "color1",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketColor"
+        },
+        {
+          "name": "color2",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketColor"
+        },
+        {
+          "name": "edge_color",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketColor"
+        },
+        {
+          "name": "noise_scale",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "noise_detail",
+          "identifier": "Socket_6",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "noise_roughness",
+          "identifier": "Socket_7",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "light_noise_scale",
+          "identifier": "Socket_8",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "light_noise_roughness",
+          "identifier": "Socket_9",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "roughness",
+          "identifier": "Socket_10",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "noise_bump_scale",
+          "identifier": "Socket_11",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "noise_bump_strength",
+          "identifier": "Socket_12",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "detailed_noise_bump_strength",
+          "identifier": "Socket_13",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "edge_color_strength",
+          "identifier": "Socket_14",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "noise_scale_mixer",
+          "identifier": "Socket_15",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "noise_bump_roughness",
+          "identifier": "Socket_16",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "voronoi_bump_scale",
+          "identifier": "Socket_17",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "voronoi_bump_strength",
+          "identifier": "Socket_18",
+          "socket_type": "NodeSocketFloat"
+        }
+      ]
+    },
+    {
+      "blend": "material/moon_surface.blend",
+      "script": "material/natural/moon_surface/nodes.py",
+      "script_sha256": "1ec188516054d9ca92f036ae3c0e510b64d42b38e63c096eab1df09a21fb8c3a",
+      "group": "MoonSurfaceShader",
+      "groups": [
+        "LunarSurfaceShader",
+        "MoonRockShader.004",
+        "MoonSurfaceShader",
+        "Random x2 | Mat.003",
+        "Random x4 | Mat.005",
+        "Random x8 | Mat",
+        "RockyGroundShader.002",
+        "SandShader.002",
+        "SmoothRockShader"
+      ],
+      "tree_type": "ShaderNodeTree",
+      "inputs": []
+    },
+    {
+      "blend": "material/scratched_plastic.blend",
+      "script": "material/plastic/scratched_plastic/nodes.py",
+      "script_sha256": "1861745b0d93d6a76e4f8ea147f39c5534561fb97701899f55159459c1ab44b1",
+      "group": "ScratchedPlasticShader",
+      "groups": [
+        "ScratchedPlasticShader"
+      ],
+      "tree_type": "ShaderNodeTree",
+      "inputs": [
+        {
+          "name": "Scale",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Plastic Color",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketColor"
+        },
+        {
+          "name": "Subsurface",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Roughness",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Noise Roughness Scale",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Noise Roughness Detail",
+          "identifier": "Socket_6",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Scratches Color",
+          "identifier": "Socket_7",
+          "socket_type": "NodeSocketColor"
+        },
+        {
+          "name": "Scratches Detail",
+          "identifier": "Socket_8",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Scratches Distortion",
+          "identifier": "Socket_9",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Scratches Scale 1",
+          "identifier": "Socket_10",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Scratches Thickness 1",
+          "identifier": "Socket_11",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Scratches Scale 2",
+          "identifier": "Socket_12",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Scratches Thickness 2",
+          "identifier": "Socket_13",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Scratches Bump Strength",
+          "identifier": "Socket_14",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "Noise Bump Strength",
+          "identifier": "Socket_15",
+          "socket_type": "NodeSocketFloat"
+        }
+      ]
+    },
+    {
+      "blend": "material/solar_cell.blend",
+      "script": "material/tech/solar_cell/nodes.py",
+      "script_sha256": "7f90f8c3c2ac8abf2e1c897ba6728fdde356dc72154d6158644aa1c3f4f08fb0",
+      "group": "SolarCellShader",
+      "groups": [
+        "SolarCellShader"
+      ],
+      "tree_type": "ShaderNodeTree",
+      "inputs": [
+        {
+          "name": "scale",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "color1",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketColor"
+        },
+        {
+          "name": "color2",
+          "identifier": "Socket_3",
+          "socket_type": "NodeSocketColor"
+        },
+        {
+          "name": "grid_visibility",
+          "identifier": "Socket_4",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "roughness",
+          "identifier": "Socket_5",
+          "socket_type": "NodeSocketFloat"
+        },
+        {
+          "name": "bump_strength",
+          "identifier": "Socket_6",
+          "socket_type": "NodeSocketFloat"
+        }
+      ]
+    },
+    {
+      "blend": "material/solar_panel.blend",
+      "script": "material/tech/solar_panel/nodes.py",
+      "script_sha256": "d5c37ec8e01ac315d762fdfc78c84db5696a4d9a794714a6f3b590f2ae9610c2",
+      "group": "SolarPanelShader",
+      "groups": [
+        "Random x4 | Mat.006",
+        "SolarPanelShader"
+      ],
+      "tree_type": "ShaderNodeTree",
+      "inputs": [
+        {
+          "name": "color1",
+          "identifier": "Socket_1",
+          "socket_type": "NodeSocketColor"
+        },
+        {
+          "name": "color2",
+          "identifier": "Socket_2",
+          "socket_type": "NodeSocketColor"
+        }
+      ]
+    }
+  ]
+}

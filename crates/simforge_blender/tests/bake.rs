@@ -1,5 +1,5 @@
 use simforge_blender::bake;
-use simforge_blender::bake::{BAKE_EXTENSION, BakeMap};
+use simforge_blender::bake::{BAKE_EXTENSION, BakeMap, BakeMapSpec, BakeSpec, UnbakedLinks};
 use simforge_core::AssetRecipe;
 use simforge_core::CancellationToken;
 use simforge_core::GenerationLimits;
@@ -14,26 +14,158 @@ fn bake_extension_is_strict_and_validated() {
     let mut recipe = AssetRecipe::cube("bake", [1.0; 3]);
     recipe.extensions.insert(
         BAKE_EXTENSION.into(),
-        serde_json::json!({"schema_version":1,"resolution":16,"samples":1,"margin":0,"maps":["BaseColor","Normal"]}),
+        serde_json::json!({"schema_version":2,"maps":[
+            {"map":"base_color","resolution":16,"samples":1,"margin":0},
+            {"map":"normal","resolution":32,"samples":4},
+            {"map":"metallic","resolution":256,"samples":1},
+            {"map":"emission","resolution":16,"samples":1,"margin":7}
+        ],"unbaked_links":"use_default"}),
     );
     let spec = bake::parse_bake(&recipe)
         .expect("valid bake extension parses")
         .expect("bake extension is present");
-    assert_eq!(spec.maps, [BakeMap::BaseColor, BakeMap::Normal]);
+    let mut expected_normal = BakeMapSpec::new(BakeMap::Normal, 32, 4);
+    expected_normal.margin = None;
+    let mut expected_base = BakeMapSpec::new(BakeMap::BaseColor, 16, 1);
+    expected_base.margin = Some(0);
+    assert_eq!(spec.maps[0], expected_base);
+    assert_eq!(spec.maps[1], expected_normal);
+    assert_eq!(spec.unbaked_links, UnbakedLinks::UseDefault);
+    // The default margin matches legacy SimForge: max(1, resolution / 128).
+    assert_eq!(spec.maps[1].effective_margin(), 1);
+    assert_eq!(spec.maps[2].effective_margin(), 2);
+    assert_eq!(spec.maps[3].effective_margin(), 7);
+    // Rust-built specs serialize to the same accepted wire form.
+    let mut built = BakeSpec::new(vec![
+        BakeMapSpec::new(BakeMap::BaseColor, 256, 3),
+        BakeMapSpec::new(BakeMap::Roughness, 128, 2),
+    ]);
+    built.unbaked_links = UnbakedLinks::UseDefault;
+    recipe.extensions.insert(
+        BAKE_EXTENSION.into(),
+        serde_json::to_value(&built).expect("serialize bake spec"),
+    );
+    assert_eq!(
+        bake::parse_bake(&recipe)
+            .expect("serialized spec parses")
+            .expect("bake extension is present"),
+        built
+    );
+    recipe.extensions.insert(
+        BAKE_EXTENSION.into(),
+        serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16,"samples":1}]}),
+    );
+    assert_eq!(
+        bake::parse_bake(&recipe)
+            .expect("omitted policy parses")
+            .expect("bake extension is present")
+            .unbaked_links,
+        UnbakedLinks::Reject
+    );
+}
 
-    for invalid in [
-        serde_json::json!({"schema_version":2,"resolution":16,"samples":1,"margin":0,"maps":["BaseColor"]}),
-        serde_json::json!({"schema_version":1,"resolution":15,"samples":1,"margin":0,"maps":["BaseColor"]}),
-        serde_json::json!({"schema_version":1,"resolution":16,"samples":0,"margin":0,"maps":["BaseColor"]}),
-        serde_json::json!({"schema_version":1,"resolution":16,"samples":1,"margin":8,"maps":["BaseColor"]}),
-        serde_json::json!({"schema_version":1,"resolution":16,"samples":1,"margin":0,"maps":[]}),
-        serde_json::json!({"schema_version":1,"resolution":16,"samples":1,"margin":0,"maps":["BaseColor","BaseColor"]}),
-        serde_json::json!({"schema_version":1,"resolution":16,"samples":1,"margin":0,"maps":["Metallic"]}),
-        serde_json::json!({"schema_version":1,"resolution":16,"samples":1,"margin":0,"maps":["BaseColor"],"unknown":true}),
+#[test]
+fn bake_extension_rejects_old_versions_and_invalid_maps() {
+    let mut recipe = AssetRecipe::cube("bake", [1.0; 3]);
+    for (invalid, reason) in [
+        (
+            serde_json::json!({"schema_version":1,"resolution":16,"samples":1,"margin":0,"maps":["BaseColor"]}),
+            "schema 1 is rejected",
+        ),
+        (
+            serde_json::json!({"schema_version":1,"maps":[{"map":"base_color","resolution":16,"samples":1}]}),
+            "schema 1 with v2 body is rejected",
+        ),
+        (
+            serde_json::json!({"schema_version":3,"maps":[{"map":"base_color","resolution":16,"samples":1}]}),
+            "future schema",
+        ),
+        (
+            serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":15,"samples":1}]}),
+            "resolution below 16",
+        ),
+        (
+            serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16385,"samples":1}]}),
+            "resolution above 16384",
+        ),
+        (
+            serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16,"samples":0}]}),
+            "zero samples",
+        ),
+        (
+            serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16,"samples":1,"margin":8}]}),
+            "margin at half the resolution",
+        ),
+        (serde_json::json!({"schema_version":2,"maps":[]}), "no maps"),
+        (
+            serde_json::json!({"schema_version":2,"maps":[
+                {"map":"base_color","resolution":16,"samples":1},
+                {"map":"base_color","resolution":32,"samples":1}
+            ]}),
+            "duplicate map",
+        ),
+        (
+            serde_json::json!({"schema_version":2,"maps":[{"map":"BaseColor","resolution":16,"samples":1}]}),
+            "schema 1 map spelling",
+        ),
+        (
+            serde_json::json!({"schema_version":2,"maps":[{"map":"ambient_occlusion","resolution":16,"samples":1}]}),
+            "unknown map",
+        ),
+        (
+            serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16,"samples":1,"unknown":true}]}),
+            "unknown map field",
+        ),
+        (
+            serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16,"samples":1}],"unknown":true}),
+            "unknown top-level field",
+        ),
+        (
+            serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16,"samples":1}],"unbaked_links":"ignore"}),
+            "unknown unbaked-link policy",
+        ),
     ] {
         recipe.extensions.insert(BAKE_EXTENSION.into(), invalid);
-        assert!(bake::parse_bake(&recipe).is_err());
+        assert!(
+            bake::parse_bake(&recipe).is_err(),
+            "{reason} must be rejected"
+        );
     }
+}
+
+#[test]
+#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn live_bake_rejects_buffers_over_the_artifact_limit_before_baking() {
+    let generator = simforge_blender::BlenderGenerator::try_new().expect("initialize Blender");
+    let mut recipe = AssetRecipe::cube("bake-budget", [1.0; 3]);
+    recipe.generator = "blender".into();
+    // One retained 16384^2 float image plus its transient bake buffer needs 8 GiB, above the
+    // default 4 GiB artifact limit.
+    recipe.extensions.insert(
+        BAKE_EXTENSION.into(),
+        serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16384,"samples":1}]}),
+    );
+    let output = tempfile::tempdir().expect("temporary output");
+    let formats = [OutputFormat::Glb];
+    let limits = GenerationLimits::default();
+    let cancellation = CancellationToken::new();
+    let request = GenerationRequest::new(
+        &recipe,
+        output.path(),
+        &formats,
+        Seed(1),
+        &limits,
+        &cancellation,
+    );
+    let error = generator
+        .generate(&request)
+        .expect_err("oversized bake must be rejected")
+        .to_string();
+    assert!(
+        error.contains("8589934592 bytes") && error.contains("artifact byte limit"),
+        "unexpected bake budget error: {error}"
+    );
+    assert!(!output.path().join("textures").exists());
 }
 
 #[test]
@@ -60,7 +192,7 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
     recipe.objects[0].material = Some("red".into());
     recipe.extensions.insert(
         BAKE_EXTENSION.into(),
-        serde_json::json!({"schema_version":1,"resolution":16,"samples":1,"margin":0,"maps":["BaseColor","Roughness","Normal"]}),
+        serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16,"samples":1,"margin":0},{"map":"roughness","resolution":16,"samples":1,"margin":0},{"map":"normal","resolution":16,"samples":1,"margin":0}]}),
     );
     let output = tempfile::tempdir().expect("temporary output");
     let formats = [OutputFormat::Glb];
@@ -250,7 +382,7 @@ fn live_bake_error_restores_metallic_and_removes_temporary_nodes() {
             recipe.objects[0].name = "bake-error-fixture".into();
             recipe.extensions.insert(
                 BAKE_EXTENSION.into(),
-                serde_json::json!({"schema_version":1,"resolution":16,"samples":1,"margin":0,"maps":["BaseColor"]}),
+                serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16,"samples":1,"margin":0}]}),
             );
             let output = tempfile::tempdir().expect("temporary output");
             let formats = [OutputFormat::Glb];
@@ -287,6 +419,87 @@ fn live_bake_error_restores_metallic_and_removes_temporary_nodes() {
             Ok(())
         })
         .expect("inject bake failure and verify cleanup");
+}
+
+#[test]
+#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn live_bake_metallic_converts_a_linked_color_like_the_metallic_socket() {
+    use blr::BlendProject;
+    use blr::BlenderSession;
+    use blr::pyo3::Python;
+    use blr::pyo3::types::{PyAnyMethods, PyDict, PyDictMethods};
+
+    Python::initialize();
+    let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
+    let _project = BlendProject::empty(&session).expect("create empty project");
+    session
+        .with_python(|access| {
+            let py = access.raw_python();
+            let namespace = PyDict::new(py);
+            namespace.set_item("bpy", py.import("bpy")?)?;
+            // A color linked to the float Metallic socket is converted to its luminance.
+            py.run(
+                c"bpy.ops.mesh.primitive_cube_add()\nobject = bpy.context.object\nobject.name = 'metallic-color-fixture'\nmaterial = bpy.data.materials.new('MetallicColorMaterial')\nmaterial.use_nodes = True\ntree = material.node_tree\nrgb = tree.nodes.new('ShaderNodeRGB')\nrgb.outputs[0].default_value = (0.2, 0.4, 0.6, 1.0)\ntree.links.new(rgb.outputs[0], tree.nodes['Principled BSDF'].inputs['Metallic'])\nobject.data.materials.append(material)\n",
+                Some(&namespace),
+                Some(&namespace),
+            )?;
+
+            let mut recipe = AssetRecipe::cube("metallic-color-fixture", [1.0; 3]);
+            recipe.objects[0].name = "metallic-color-fixture".into();
+            recipe.extensions.insert(
+                BAKE_EXTENSION.into(),
+                serde_json::json!({"schema_version":2,"maps":[{"map":"metallic","resolution":16,"samples":1,"margin":0}]}),
+            );
+            let output = tempfile::tempdir().expect("temporary output");
+            let formats = [OutputFormat::Glb];
+            let limits = GenerationLimits::default();
+            let cancellation = CancellationToken::new();
+            let request = GenerationRequest::new(
+                &recipe,
+                output.path(),
+                &formats,
+                Seed(5),
+                &limits,
+                &cancellation,
+            );
+            let spec = bake::parse_bake(&recipe)
+                .expect("valid bake extension parses")
+                .expect("bake extension is present");
+            bake::apply(&session, &request, &spec).expect("bake linked metallic color");
+
+            namespace.set_item(
+                "path",
+                output
+                    .path()
+                    .join("textures/object_0000_metallic.png")
+                    .to_string_lossy()
+                    .as_ref(),
+            )?;
+            py.run(
+                c"image = bpy.data.images.load(path, check_existing=False)\nimage.colorspace_settings.name = 'Non-Color'\npixels = list(image.pixels)\n",
+                Some(&namespace),
+                Some(&namespace),
+            )?;
+            let pixels: Vec<f32> = namespace
+                .get_item("pixels")?
+                .expect("pixels were read")
+                .extract()?;
+            assert_eq!(pixels.len(), 16 * 16 * 4);
+            let pixels = pixels.as_chunks::<4>().0;
+            for pixel in pixels {
+                assert!(
+                    (pixel[0] - pixel[1]).abs() < 0.01 && (pixel[1] - pixel[2]).abs() < 0.01,
+                    "metallic map must be grayscale, observed {pixel:?}"
+                );
+            }
+            // Rec. 709 luminance of (0.2, 0.4, 0.6) is 0.372.
+            assert!(
+                pixels.iter().any(|pixel| (pixel[0] - 0.372).abs() < 0.03),
+                "expected baked luminance near 0.372"
+            );
+            Ok(())
+        })
+        .expect("bake and inspect linked metallic color");
 }
 
 #[test]
@@ -351,7 +564,7 @@ fn live_bake_replaces_surface_connected_principled_not_first_node() {
     recipe.objects[0].name = "unused-first".into();
     recipe.extensions.insert(
         BAKE_EXTENSION.into(),
-        serde_json::json!({"schema_version":1,"resolution":16,"samples":1,"margin":0,"maps":["BaseColor"]}),
+        serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16,"samples":1,"margin":0}]}),
     );
     let output_dir = tempfile::tempdir().expect("temporary output");
     let formats = [OutputFormat::Glb];
@@ -540,7 +753,7 @@ fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
     recipe.objects[0].name = "gn-material-override".into();
     recipe.extensions.insert(
         BAKE_EXTENSION.into(),
-        serde_json::json!({"schema_version":1,"resolution":16,"samples":1,"margin":0,"maps":["BaseColor"]}),
+        serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16,"samples":1,"margin":0}]}),
     );
     let output_dir = tempfile::tempdir().expect("temporary output");
     let formats = [OutputFormat::Glb];

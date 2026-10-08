@@ -78,20 +78,28 @@ pub(crate) fn input_files(session: &BlenderSession, recipe: &AssetRecipe) -> Res
                         .insert((operations.resources[resource].path.clone(), group.clone()));
                 }
             }
-            match &object.material {
-                Some(crate::resources::MaterialSource::Library { resource, material }) => {
+        }
+        // Named sources resolve to entries of `operations.materials`, which are visited here.
+        let material_sources = operations
+            .objects
+            .values()
+            .filter_map(|object| object.material.as_ref())
+            .chain(operations.materials.values());
+        for source in material_sources {
+            match source {
+                crate::resources::MaterialSource::Library { resource, material } => {
                     resource_materials.insert((
                         operations.resources[resource].path.clone(),
                         material.clone(),
                     ));
                 }
-                Some(crate::resources::MaterialSource::ShaderGroup {
+                crate::resources::MaterialSource::ShaderGroup {
                     resource, group, ..
-                }) => {
+                } => {
                     resource_groups
                         .insert((operations.resources[resource].path.clone(), group.clone()));
                 }
-                None => {}
+                crate::resources::MaterialSource::Named { .. } => {}
             }
         }
         files.extend(declared_resource_paths.iter().cloned());

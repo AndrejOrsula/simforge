@@ -19,6 +19,7 @@ simforge_engine.workspace = true
 simforge_agent.workspace = true
 serde_json.workspace = true
 serde.workspace = true
+blake3.workspace = true
 clap.workspace = true
 simforge_blender = { workspace = true, optional = true }
 

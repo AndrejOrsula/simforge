@@ -17,6 +17,7 @@ cd "${repo_root}"
 python="${PYTHON:-python3}"
 "${python}" -B scripts/check_dependency_exceptions.py
 "${python}" -B -m unittest scripts.tests.test_dependency_exceptions
+"${python}" -B -m unittest scripts.tests.test_build_foundry_catalog
 cargo fmt --all --check
 cargo test --workspace --exclude simforge_blender --locked
 cargo test --workspace --exclude simforge_blender --doc --locked

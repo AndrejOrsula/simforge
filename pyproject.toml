@@ -40,6 +40,7 @@ exclude = [
   { path = "/Cargo.lock", format = "sdist" },
   { path = "/Dockerfile", format = "sdist" },
   { path = "/README.md", format = "sdist" },
+  { path = "/catalogs/**", format = "sdist" },
   { path = "/deny.toml", format = "sdist" },
   { path = "/requirements-blender.txt", format = "sdist" },
   { path = "/rust-toolchain.toml", format = "sdist" },

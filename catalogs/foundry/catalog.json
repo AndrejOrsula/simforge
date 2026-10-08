@@ -1,0 +1,4252 @@
+{
+  "schema_version": 1,
+  "name": "simforge-foundry",
+  "version": "0.3.1",
+  "license": "CC0-1.0",
+  "description": "Procedural space assets converted from simforge_foundry 0.3.1 for the SimForge Blender backend",
+  "metadata": {
+    "source_distribution": "simforge_foundry",
+    "source_version": "0.3.1",
+    "author_blender": "4.5.8 LTS",
+    "resave_blender": "5.2.2 LTS"
+  },
+  "assets": {
+    "asteroid": {
+      "kind": "model",
+      "description": "Asteroid with a baked asteroid material",
+      "randomizable": true,
+      "tags": [
+        "object",
+        "rock"
+      ],
+      "parameters": {
+        "base_color_resolution": {
+          "type": "integer",
+          "default": 256,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked base color texture resolution in pixels"
+        },
+        "detail": {
+          "type": "integer",
+          "default": 4,
+          "minimum": 1,
+          "description": "Subdivision detail level"
+        },
+        "normal_resolution": {
+          "type": "integer",
+          "default": 1024,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked normal texture resolution in pixels"
+        },
+        "scale": {
+          "type": "vector3",
+          "default": [
+            0.1,
+            0.1,
+            0.1
+          ],
+          "exclusive_minimum": 0.0,
+          "description": "Mean asteroid dimensions in meters"
+        },
+        "scale_std": {
+          "type": "vector3",
+          "default": [
+            0.01,
+            0.01,
+            0.01
+          ],
+          "minimum": 0.0,
+          "description": "Dimension standard deviation"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "asteroid",
+        "kind": "model",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "asteroid",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_asteroid": {
+                "path": {
+                  "$path": "blends/geometry/asteroid.blend"
+                },
+                "blake3": "861e6fc12bb2f469fcb8df8b9e3fc5eccc2cf5c3e8163525713fe266c49cc818",
+                "dependencies": []
+              },
+              "material_asteroid": {
+                "path": {
+                  "$path": "blends/material/asteroid.blend"
+                },
+                "blake3": "1cb78faff0cabf487f74b03a627d80ae754b82dca8d43119b0f35a1dce59b33a",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "asteroid": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_asteroid",
+                    "group": "Asteroid",
+                    "inputs": {
+                      "seed": {
+                        "kind": "request_seed"
+                      },
+                      "detail": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "detail"
+                        }
+                      },
+                      "scale": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale"
+                        }
+                      },
+                      "scale_std": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale_std"
+                        }
+                      }
+                    }
+                  }
+                ],
+                "material": {
+                  "kind": "shader_group",
+                  "resource": "material_asteroid",
+                  "group": "AsteroidShader",
+                  "inputs": {
+                    "scale": {
+                      "kind": "float",
+                      "value": 1.0
+                    },
+                    "color1": {
+                      "kind": "color",
+                      "value": [
+                        0.1,
+                        0.1,
+                        0.1,
+                        1.0
+                      ]
+                    },
+                    "color2": {
+                      "kind": "color",
+                      "value": [
+                        0.02,
+                        0.02,
+                        0.02,
+                        1.0
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "blender:bake": {
+            "schema_version": 2,
+            "maps": [
+              {
+                "map": "base_color",
+                "resolution": {
+                  "$param": "base_color_resolution"
+                },
+                "samples": 3
+              },
+              {
+                "map": "normal",
+                "resolution": {
+                  "$param": "normal_resolution"
+                },
+                "samples": 4
+              }
+            ],
+            "unbaked_links": "use_default"
+          }
+        }
+      }
+    },
+    "asteroid_geo": {
+      "kind": "geometry",
+      "description": "Asteroid geometry",
+      "randomizable": true,
+      "tags": [
+        "object",
+        "rock"
+      ],
+      "parameters": {
+        "detail": {
+          "type": "integer",
+          "default": 4,
+          "minimum": 1,
+          "description": "Subdivision detail level"
+        },
+        "scale": {
+          "type": "vector3",
+          "default": [
+            0.1,
+            0.1,
+            0.1
+          ],
+          "exclusive_minimum": 0.0,
+          "description": "Mean asteroid dimensions in meters"
+        },
+        "scale_std": {
+          "type": "vector3",
+          "default": [
+            0.01,
+            0.01,
+            0.01
+          ],
+          "minimum": 0.0,
+          "description": "Dimension standard deviation"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "asteroid_geo",
+        "kind": "geometry",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "asteroid_geo",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_asteroid": {
+                "path": {
+                  "$path": "blends/geometry/asteroid.blend"
+                },
+                "blake3": "861e6fc12bb2f469fcb8df8b9e3fc5eccc2cf5c3e8163525713fe266c49cc818",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "asteroid_geo": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_asteroid",
+                    "group": "Asteroid",
+                    "inputs": {
+                      "seed": {
+                        "kind": "request_seed"
+                      },
+                      "detail": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "detail"
+                        }
+                      },
+                      "scale": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale"
+                        }
+                      },
+                      "scale_std": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale_std"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "bag_random": {
+      "kind": "model",
+      "description": "Random bag with randomly assigned rock materials",
+      "randomizable": true,
+      "tags": [
+        "object"
+      ],
+      "parameters": {
+        "base_color_resolution": {
+          "type": "integer",
+          "default": 1024,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked base color texture resolution in pixels"
+        },
+        "detail": {
+          "type": "integer",
+          "default": 3,
+          "minimum": 1,
+          "description": "Subdivision detail level"
+        },
+        "metallic_resolution": {
+          "type": "integer",
+          "default": 512,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked metallic texture resolution in pixels"
+        },
+        "normal_resolution": {
+          "type": "integer",
+          "default": 1024,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked normal texture resolution in pixels"
+        },
+        "roughness_resolution": {
+          "type": "integer",
+          "default": 512,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked roughness texture resolution in pixels"
+        },
+        "scale": {
+          "type": "vector3",
+          "default": [
+            0.35,
+            0.2,
+            0.075
+          ],
+          "description": "Bag dimensions in meters"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "bag_random",
+        "kind": "model",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "bag_random",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_bag": {
+                "path": {
+                  "$path": "blends/geometry/bag.blend"
+                },
+                "blake3": "1d8b110d3eb1555e3609a429899cd3ad1b3ea7fd95c68d577ca069ea9ca03a70",
+                "dependencies": []
+              },
+              "material_mars_rock": {
+                "path": {
+                  "$path": "blends/material/mars_rock.blend"
+                },
+                "blake3": "00b51b5ad2c586ee2106393d9b6e3aba4be00cd00c5412a63200b23a81b7642f",
+                "dependencies": []
+              },
+              "material_moon_rock": {
+                "path": {
+                  "$path": "blends/material/moon_rock.blend"
+                },
+                "blake3": "bb778205d4e173aac4fd13c5743a67d48f3abadb1be4bd6d8b188888138be2fd",
+                "dependencies": []
+              },
+              "material_random": {
+                "path": {
+                  "$path": "blends/material/random.blend"
+                },
+                "blake3": "304594fb2f3c3b9be6c90987ded59a134377927c926ac302b56890a6f36917e3",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "bag_random": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_bag",
+                    "group": "random_bag",
+                    "inputs": {
+                      "seed": {
+                        "kind": "request_seed"
+                      },
+                      "detail": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "detail"
+                        }
+                      },
+                      "scale": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "kind": "triangulate"
+                  },
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "material_random",
+                    "group": "random_material",
+                    "inputs": {
+                      "mat_count": {
+                        "kind": "integer",
+                        "value": 2
+                      },
+                      "mat0": {
+                        "kind": "named_material",
+                        "value": "moon_rock"
+                      },
+                      "mat1": {
+                        "kind": "named_material",
+                        "value": "mars_rock"
+                      },
+                      "seed": {
+                        "kind": "request_seed"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "materials": {
+              "moon_rock": {
+                "kind": "shader_group",
+                "resource": "material_moon_rock",
+                "group": "MoonRockShader",
+                "inputs": {
+                  "scale": {
+                    "kind": "float",
+                    "value": 16.0
+                  },
+                  "color1": {
+                    "kind": "color",
+                    "value": [
+                      0.25,
+                      0.25,
+                      0.25,
+                      1.0
+                    ]
+                  },
+                  "color2": {
+                    "kind": "color",
+                    "value": [
+                      0.01,
+                      0.01,
+                      0.01,
+                      1.0
+                    ]
+                  },
+                  "edge_color": {
+                    "kind": "color",
+                    "value": [
+                      0.4,
+                      0.4,
+                      0.4,
+                      1.0
+                    ]
+                  },
+                  "noise_scale": {
+                    "kind": "float",
+                    "value": 7.0
+                  },
+                  "noise_detail": {
+                    "kind": "float",
+                    "value": 15.0
+                  },
+                  "noise_roughness": {
+                    "kind": "float",
+                    "value": 0.25
+                  },
+                  "light_noise_scale": {
+                    "kind": "float",
+                    "value": 5.0
+                  },
+                  "light_noise_roughness": {
+                    "kind": "float",
+                    "value": 0.8
+                  },
+                  "roughness": {
+                    "kind": "float",
+                    "value": 1.0
+                  },
+                  "noise_bump_scale": {
+                    "kind": "float",
+                    "value": 15.0
+                  },
+                  "noise_bump_strength": {
+                    "kind": "float",
+                    "value": 0.05
+                  },
+                  "detailed_noise_bump_strength": {
+                    "kind": "float",
+                    "value": 0.25
+                  },
+                  "edge_color_strength": {
+                    "kind": "float",
+                    "value": 0.75
+                  },
+                  "noise_scale_mixer": {
+                    "kind": "float",
+                    "value": 0.01
+                  },
+                  "noise_bump_roughness": {
+                    "kind": "float",
+                    "value": 1.0
+                  },
+                  "voronoi_bump_scale": {
+                    "kind": "float",
+                    "value": 2.0
+                  },
+                  "voronoi_bump_strength": {
+                    "kind": "float",
+                    "value": 0.75
+                  }
+                }
+              },
+              "mars_rock": {
+                "kind": "shader_group",
+                "resource": "material_mars_rock",
+                "group": "MarsRockShader",
+                "inputs": {}
+              }
+            }
+          },
+          "blender:bake": {
+            "schema_version": 2,
+            "maps": [
+              {
+                "map": "base_color",
+                "resolution": {
+                  "$param": "base_color_resolution"
+                },
+                "samples": 3
+              },
+              {
+                "map": "metallic",
+                "resolution": {
+                  "$param": "metallic_resolution"
+                },
+                "samples": 1
+              },
+              {
+                "map": "normal",
+                "resolution": {
+                  "$param": "normal_resolution"
+                },
+                "samples": 4
+              },
+              {
+                "map": "roughness",
+                "resolution": {
+                  "$param": "roughness_resolution"
+                },
+                "samples": 2
+              }
+            ],
+            "unbaked_links": "use_default"
+          }
+        }
+      }
+    },
+    "bag_random_geo": {
+      "kind": "geometry",
+      "description": "Random bag geometry with randomly assigned rock materials",
+      "randomizable": true,
+      "tags": [
+        "object"
+      ],
+      "parameters": {
+        "detail": {
+          "type": "integer",
+          "default": 3,
+          "minimum": 1,
+          "description": "Subdivision detail level"
+        },
+        "scale": {
+          "type": "vector3",
+          "default": [
+            0.35,
+            0.2,
+            0.075
+          ],
+          "description": "Bag dimensions in meters"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "bag_random_geo",
+        "kind": "geometry",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "bag_random_geo",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_bag": {
+                "path": {
+                  "$path": "blends/geometry/bag.blend"
+                },
+                "blake3": "1d8b110d3eb1555e3609a429899cd3ad1b3ea7fd95c68d577ca069ea9ca03a70",
+                "dependencies": []
+              },
+              "material_mars_rock": {
+                "path": {
+                  "$path": "blends/material/mars_rock.blend"
+                },
+                "blake3": "00b51b5ad2c586ee2106393d9b6e3aba4be00cd00c5412a63200b23a81b7642f",
+                "dependencies": []
+              },
+              "material_moon_rock": {
+                "path": {
+                  "$path": "blends/material/moon_rock.blend"
+                },
+                "blake3": "bb778205d4e173aac4fd13c5743a67d48f3abadb1be4bd6d8b188888138be2fd",
+                "dependencies": []
+              },
+              "material_random": {
+                "path": {
+                  "$path": "blends/material/random.blend"
+                },
+                "blake3": "304594fb2f3c3b9be6c90987ded59a134377927c926ac302b56890a6f36917e3",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "bag_random_geo": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_bag",
+                    "group": "random_bag",
+                    "inputs": {
+                      "seed": {
+                        "kind": "request_seed"
+                      },
+                      "detail": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "detail"
+                        }
+                      },
+                      "scale": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "kind": "triangulate"
+                  },
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "material_random",
+                    "group": "random_material",
+                    "inputs": {
+                      "mat_count": {
+                        "kind": "integer",
+                        "value": 2
+                      },
+                      "mat0": {
+                        "kind": "named_material",
+                        "value": "moon_rock"
+                      },
+                      "mat1": {
+                        "kind": "named_material",
+                        "value": "mars_rock"
+                      },
+                      "seed": {
+                        "kind": "request_seed"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "materials": {
+              "moon_rock": {
+                "kind": "shader_group",
+                "resource": "material_moon_rock",
+                "group": "MoonRockShader",
+                "inputs": {
+                  "scale": {
+                    "kind": "float",
+                    "value": 16.0
+                  },
+                  "color1": {
+                    "kind": "color",
+                    "value": [
+                      0.25,
+                      0.25,
+                      0.25,
+                      1.0
+                    ]
+                  },
+                  "color2": {
+                    "kind": "color",
+                    "value": [
+                      0.01,
+                      0.01,
+                      0.01,
+                      1.0
+                    ]
+                  },
+                  "edge_color": {
+                    "kind": "color",
+                    "value": [
+                      0.4,
+                      0.4,
+                      0.4,
+                      1.0
+                    ]
+                  },
+                  "noise_scale": {
+                    "kind": "float",
+                    "value": 7.0
+                  },
+                  "noise_detail": {
+                    "kind": "float",
+                    "value": 15.0
+                  },
+                  "noise_roughness": {
+                    "kind": "float",
+                    "value": 0.25
+                  },
+                  "light_noise_scale": {
+                    "kind": "float",
+                    "value": 5.0
+                  },
+                  "light_noise_roughness": {
+                    "kind": "float",
+                    "value": 0.8
+                  },
+                  "roughness": {
+                    "kind": "float",
+                    "value": 1.0
+                  },
+                  "noise_bump_scale": {
+                    "kind": "float",
+                    "value": 15.0
+                  },
+                  "noise_bump_strength": {
+                    "kind": "float",
+                    "value": 0.05
+                  },
+                  "detailed_noise_bump_strength": {
+                    "kind": "float",
+                    "value": 0.25
+                  },
+                  "edge_color_strength": {
+                    "kind": "float",
+                    "value": 0.75
+                  },
+                  "noise_scale_mixer": {
+                    "kind": "float",
+                    "value": 0.01
+                  },
+                  "noise_bump_roughness": {
+                    "kind": "float",
+                    "value": 1.0
+                  },
+                  "voronoi_bump_scale": {
+                    "kind": "float",
+                    "value": 2.0
+                  },
+                  "voronoi_bump_strength": {
+                    "kind": "float",
+                    "value": 0.75
+                  }
+                }
+              },
+              "mars_rock": {
+                "kind": "shader_group",
+                "resource": "material_mars_rock",
+                "group": "MarsRockShader",
+                "inputs": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "cubesat": {
+      "kind": "model",
+      "description": "CubeSat with baked solar panel and frame materials",
+      "randomizable": true,
+      "tags": [
+        "object",
+        "spacecraft"
+      ],
+      "parameters": {
+        "base_color_resolution": {
+          "type": "integer",
+          "default": 512,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked base color texture resolution in pixels"
+        },
+        "border_size": {
+          "type": "number",
+          "default": 0.002,
+          "exclusive_minimum": 0.0,
+          "description": "Panel border size"
+        },
+        "metallic_resolution": {
+          "type": "integer",
+          "default": 256,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked metallic texture resolution in pixels"
+        },
+        "normal_resolution": {
+          "type": "integer",
+          "default": 1024,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked normal texture resolution in pixels"
+        },
+        "rail_end_length": {
+          "type": "number",
+          "default": 0.01,
+          "minimum": 0.0,
+          "description": "Rail end extension length"
+        },
+        "rail_size": {
+          "type": "number",
+          "default": 0.005,
+          "exclusive_minimum": 0.0,
+          "description": "Rail cross-section size"
+        },
+        "roughness_resolution": {
+          "type": "integer",
+          "default": 256,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked roughness texture resolution in pixels"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "cubesat",
+        "kind": "model",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "cubesat",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_cubesat": {
+                "path": {
+                  "$path": "blends/geometry/cubesat.blend"
+                },
+                "blake3": "c7cfa1d7ecbcaf79947cf190a5f1222e3bac26c877075aec3422cfd30edc9bf0",
+                "dependencies": []
+              },
+              "material_brushed_chrome": {
+                "path": {
+                  "$path": "blends/material/brushed_chrome.blend"
+                },
+                "blake3": "ce22c36a065a62dae915b6c6fb8b8693262ab4e31b331d0cf88db740f13b09f6",
+                "dependencies": []
+              },
+              "material_scratched_metal": {
+                "path": {
+                  "$path": "blends/material/scratched_metal.blend"
+                },
+                "blake3": "1489ed6142879a5a259e02611e989447aa9adb26ce2d2e3ecffdfbeb909ba618",
+                "dependencies": []
+              },
+              "material_scratched_plastic": {
+                "path": {
+                  "$path": "blends/material/scratched_plastic.blend"
+                },
+                "blake3": "0e629e5d1b9c701675ce9e4be4c65d59da68f659d5bc86181df4e7815f3041db",
+                "dependencies": []
+              },
+              "material_smooth_gold": {
+                "path": {
+                  "$path": "blends/material/smooth_gold.blend"
+                },
+                "blake3": "03cdd2d6e6c40eb782060b1efdbcf6401f7a9513f415a924dd60342a3f33657c",
+                "dependencies": []
+              },
+              "material_solar_cell": {
+                "path": {
+                  "$path": "blends/material/solar_cell.blend"
+                },
+                "blake3": "2c46ebf019b8cde7c2b9e6cc0ab48fd292dabf10206da5019b731c3988d26e8e",
+                "dependencies": []
+              },
+              "material_solar_panel": {
+                "path": {
+                  "$path": "blends/material/solar_panel.blend"
+                },
+                "blake3": "b2299945a3a9d4f6ed648f1f7973e2819a0a9d9811176edc91cd07aac1711d6a",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "cubesat": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_cubesat",
+                    "group": "Cubesat",
+                    "inputs": {
+                      "cells_mat1": {
+                        "kind": "named_material",
+                        "value": "solar_panel"
+                      },
+                      "cells_mat2": {
+                        "kind": "named_material",
+                        "value": "solar_panel_dark"
+                      },
+                      "cells_mat3": {
+                        "kind": "named_material",
+                        "value": "solar_cell"
+                      },
+                      "frame_mat1": {
+                        "kind": "named_material",
+                        "value": "smooth_gold"
+                      },
+                      "frame_mat2": {
+                        "kind": "named_material",
+                        "value": "scratched_metal"
+                      },
+                      "frame_mat3": {
+                        "kind": "named_material",
+                        "value": "scratched_plastic"
+                      },
+                      "frame_mat4": {
+                        "kind": "named_material",
+                        "value": "brushed_chrome"
+                      },
+                      "seed": {
+                        "kind": "request_seed"
+                      },
+                      "rail_size": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "rail_size"
+                        }
+                      },
+                      "rail_end_length": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "rail_end_length"
+                        }
+                      },
+                      "border_size": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "border_size"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "materials": {
+              "solar_panel": {
+                "kind": "shader_group",
+                "resource": "material_solar_panel",
+                "group": "SolarPanelShader",
+                "inputs": {
+                  "color1": {
+                    "kind": "color",
+                    "value": [
+                      0.0,
+                      0.015,
+                      0.175,
+                      1.0
+                    ]
+                  },
+                  "color2": {
+                    "kind": "color",
+                    "value": [
+                      0.0,
+                      0.005,
+                      0.125,
+                      1.0
+                    ]
+                  }
+                }
+              },
+              "solar_panel_dark": {
+                "kind": "shader_group",
+                "resource": "material_solar_panel",
+                "group": "SolarPanelShader",
+                "inputs": {
+                  "color1": {
+                    "kind": "color",
+                    "value": [
+                      0.15,
+                      0.15,
+                      0.15,
+                      1.0
+                    ]
+                  },
+                  "color2": {
+                    "kind": "color",
+                    "value": [
+                      0.05,
+                      0.05,
+                      0.05,
+                      1.0
+                    ]
+                  }
+                }
+              },
+              "solar_cell": {
+                "kind": "shader_group",
+                "resource": "material_solar_cell",
+                "group": "SolarCellShader",
+                "inputs": {
+                  "scale": {
+                    "kind": "float",
+                    "value": 1.0
+                  },
+                  "color1": {
+                    "kind": "color",
+                    "value": [
+                      1.0,
+                      0.35,
+                      0.065,
+                      1.0
+                    ]
+                  },
+                  "color2": {
+                    "kind": "color",
+                    "value": [
+                      0.02,
+                      0.02,
+                      0.02,
+                      1.0
+                    ]
+                  },
+                  "grid_visibility": {
+                    "kind": "float",
+                    "value": 0.3
+                  },
+                  "roughness": {
+                    "kind": "float",
+                    "value": 1.0
+                  },
+                  "bump_strength": {
+                    "kind": "float",
+                    "value": 0.2
+                  }
+                }
+              },
+              "smooth_gold": {
+                "kind": "shader_group",
+                "resource": "material_smooth_gold",
+                "group": "GoldSmoothShader",
+                "inputs": {}
+              },
+              "scratched_metal": {
+                "kind": "shader_group",
+                "resource": "material_scratched_metal",
+                "group": "ScratchedMetalShader",
+                "inputs": {}
+              },
+              "scratched_plastic": {
+                "kind": "shader_group",
+                "resource": "material_scratched_plastic",
+                "group": "ScratchedPlasticShader",
+                "inputs": {}
+              },
+              "brushed_chrome": {
+                "kind": "shader_group",
+                "resource": "material_brushed_chrome",
+                "group": "BrushedChrome",
+                "inputs": {}
+              }
+            }
+          },
+          "blender:bake": {
+            "schema_version": 2,
+            "maps": [
+              {
+                "map": "base_color",
+                "resolution": {
+                  "$param": "base_color_resolution"
+                },
+                "samples": 3
+              },
+              {
+                "map": "metallic",
+                "resolution": {
+                  "$param": "metallic_resolution"
+                },
+                "samples": 1
+              },
+              {
+                "map": "normal",
+                "resolution": {
+                  "$param": "normal_resolution"
+                },
+                "samples": 4
+              },
+              {
+                "map": "roughness",
+                "resolution": {
+                  "$param": "roughness_resolution"
+                },
+                "samples": 2
+              }
+            ],
+            "unbaked_links": "use_default"
+          }
+        }
+      }
+    },
+    "cubesat_geo": {
+      "kind": "geometry",
+      "description": "CubeSat geometry with procedural materials",
+      "randomizable": true,
+      "tags": [
+        "object",
+        "spacecraft"
+      ],
+      "parameters": {
+        "border_size": {
+          "type": "number",
+          "default": 0.002,
+          "exclusive_minimum": 0.0,
+          "description": "Panel border size"
+        },
+        "rail_end_length": {
+          "type": "number",
+          "default": 0.01,
+          "minimum": 0.0,
+          "description": "Rail end extension length"
+        },
+        "rail_size": {
+          "type": "number",
+          "default": 0.005,
+          "exclusive_minimum": 0.0,
+          "description": "Rail cross-section size"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "cubesat_geo",
+        "kind": "geometry",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "cubesat_geo",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_cubesat": {
+                "path": {
+                  "$path": "blends/geometry/cubesat.blend"
+                },
+                "blake3": "c7cfa1d7ecbcaf79947cf190a5f1222e3bac26c877075aec3422cfd30edc9bf0",
+                "dependencies": []
+              },
+              "material_brushed_chrome": {
+                "path": {
+                  "$path": "blends/material/brushed_chrome.blend"
+                },
+                "blake3": "ce22c36a065a62dae915b6c6fb8b8693262ab4e31b331d0cf88db740f13b09f6",
+                "dependencies": []
+              },
+              "material_scratched_metal": {
+                "path": {
+                  "$path": "blends/material/scratched_metal.blend"
+                },
+                "blake3": "1489ed6142879a5a259e02611e989447aa9adb26ce2d2e3ecffdfbeb909ba618",
+                "dependencies": []
+              },
+              "material_scratched_plastic": {
+                "path": {
+                  "$path": "blends/material/scratched_plastic.blend"
+                },
+                "blake3": "0e629e5d1b9c701675ce9e4be4c65d59da68f659d5bc86181df4e7815f3041db",
+                "dependencies": []
+              },
+              "material_smooth_gold": {
+                "path": {
+                  "$path": "blends/material/smooth_gold.blend"
+                },
+                "blake3": "03cdd2d6e6c40eb782060b1efdbcf6401f7a9513f415a924dd60342a3f33657c",
+                "dependencies": []
+              },
+              "material_solar_cell": {
+                "path": {
+                  "$path": "blends/material/solar_cell.blend"
+                },
+                "blake3": "2c46ebf019b8cde7c2b9e6cc0ab48fd292dabf10206da5019b731c3988d26e8e",
+                "dependencies": []
+              },
+              "material_solar_panel": {
+                "path": {
+                  "$path": "blends/material/solar_panel.blend"
+                },
+                "blake3": "b2299945a3a9d4f6ed648f1f7973e2819a0a9d9811176edc91cd07aac1711d6a",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "cubesat_geo": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_cubesat",
+                    "group": "Cubesat",
+                    "inputs": {
+                      "cells_mat1": {
+                        "kind": "named_material",
+                        "value": "solar_panel"
+                      },
+                      "cells_mat2": {
+                        "kind": "named_material",
+                        "value": "solar_panel_dark"
+                      },
+                      "cells_mat3": {
+                        "kind": "named_material",
+                        "value": "solar_cell"
+                      },
+                      "frame_mat1": {
+                        "kind": "named_material",
+                        "value": "smooth_gold"
+                      },
+                      "frame_mat2": {
+                        "kind": "named_material",
+                        "value": "scratched_metal"
+                      },
+                      "frame_mat3": {
+                        "kind": "named_material",
+                        "value": "scratched_plastic"
+                      },
+                      "frame_mat4": {
+                        "kind": "named_material",
+                        "value": "brushed_chrome"
+                      },
+                      "seed": {
+                        "kind": "request_seed"
+                      },
+                      "rail_size": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "rail_size"
+                        }
+                      },
+                      "rail_end_length": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "rail_end_length"
+                        }
+                      },
+                      "border_size": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "border_size"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "materials": {
+              "solar_panel": {
+                "kind": "shader_group",
+                "resource": "material_solar_panel",
+                "group": "SolarPanelShader",
+                "inputs": {
+                  "color1": {
+                    "kind": "color",
+                    "value": [
+                      0.0,
+                      0.015,
+                      0.175,
+                      1.0
+                    ]
+                  },
+                  "color2": {
+                    "kind": "color",
+                    "value": [
+                      0.0,
+                      0.005,
+                      0.125,
+                      1.0
+                    ]
+                  }
+                }
+              },
+              "solar_panel_dark": {
+                "kind": "shader_group",
+                "resource": "material_solar_panel",
+                "group": "SolarPanelShader",
+                "inputs": {
+                  "color1": {
+                    "kind": "color",
+                    "value": [
+                      0.15,
+                      0.15,
+                      0.15,
+                      1.0
+                    ]
+                  },
+                  "color2": {
+                    "kind": "color",
+                    "value": [
+                      0.05,
+                      0.05,
+                      0.05,
+                      1.0
+                    ]
+                  }
+                }
+              },
+              "solar_cell": {
+                "kind": "shader_group",
+                "resource": "material_solar_cell",
+                "group": "SolarCellShader",
+                "inputs": {
+                  "scale": {
+                    "kind": "float",
+                    "value": 1.0
+                  },
+                  "color1": {
+                    "kind": "color",
+                    "value": [
+                      1.0,
+                      0.35,
+                      0.065,
+                      1.0
+                    ]
+                  },
+                  "color2": {
+                    "kind": "color",
+                    "value": [
+                      0.02,
+                      0.02,
+                      0.02,
+                      1.0
+                    ]
+                  },
+                  "grid_visibility": {
+                    "kind": "float",
+                    "value": 0.3
+                  },
+                  "roughness": {
+                    "kind": "float",
+                    "value": 1.0
+                  },
+                  "bump_strength": {
+                    "kind": "float",
+                    "value": 0.2
+                  }
+                }
+              },
+              "smooth_gold": {
+                "kind": "shader_group",
+                "resource": "material_smooth_gold",
+                "group": "GoldSmoothShader",
+                "inputs": {}
+              },
+              "scratched_metal": {
+                "kind": "shader_group",
+                "resource": "material_scratched_metal",
+                "group": "ScratchedMetalShader",
+                "inputs": {}
+              },
+              "scratched_plastic": {
+                "kind": "shader_group",
+                "resource": "material_scratched_plastic",
+                "group": "ScratchedPlasticShader",
+                "inputs": {}
+              },
+              "brushed_chrome": {
+                "kind": "shader_group",
+                "resource": "material_brushed_chrome",
+                "group": "BrushedChrome",
+                "inputs": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "hole_geo": {
+      "kind": "geometry",
+      "description": "Module with a randomized peg hole",
+      "randomizable": true,
+      "tags": [
+        "object",
+        "peg_in_hole"
+      ],
+      "parameters": {
+        "hole_depth_factor_max": {
+          "type": "number",
+          "default": 0.75,
+          "exclusive_minimum": 0.0,
+          "description": "Maximum hole depth factor"
+        },
+        "hole_depth_factor_min": {
+          "type": "number",
+          "default": 0.25,
+          "exclusive_minimum": 0.0,
+          "description": "Minimum hole depth factor"
+        },
+        "hole_insertion_angle_max": {
+          "type": "number",
+          "default": 6.283185307179586,
+          "description": "Maximum insertion angle in radians"
+        },
+        "hole_insertion_angle_min": {
+          "type": "number",
+          "default": 0.0,
+          "description": "Minimum insertion angle in radians"
+        },
+        "hole_orientation_offset_max": {
+          "type": "vector3",
+          "default": [
+            0.3490658503988659,
+            0.3490658503988659,
+            3.141592653589793
+          ],
+          "description": "Maximum hole orientation offset in radians"
+        },
+        "hole_orientation_offset_min": {
+          "type": "vector3",
+          "default": [
+            -0.3490658503988659,
+            -0.3490658503988659,
+            -3.141592653589793
+          ],
+          "description": "Minimum hole orientation offset in radians"
+        },
+        "hole_position_offset_max": {
+          "type": "vector3",
+          "default": [
+            0.05,
+            0.05,
+            0.05
+          ],
+          "description": "Maximum hole position offset"
+        },
+        "hole_position_offset_min": {
+          "type": "vector3",
+          "default": [
+            -0.05,
+            -0.05,
+            -0.05
+          ],
+          "description": "Minimum hole position offset"
+        },
+        "hole_size_tolerance": {
+          "type": "number",
+          "default": 0.001,
+          "exclusive_minimum": 0.0,
+          "description": "Hole size tolerance"
+        },
+        "holes_diameter": {
+          "type": "number",
+          "default": 0.0043,
+          "exclusive_minimum": 0.0,
+          "description": "Mounting hole diameter"
+        },
+        "holes_enable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Add mounting holes"
+        },
+        "holes_offset_from_corner": {
+          "type": "number",
+          "default": 0.015,
+          "exclusive_minimum": 0.0,
+          "description": "Mounting hole corner offset"
+        },
+        "holes_vertices": {
+          "type": "integer",
+          "default": 16,
+          "minimum": 1,
+          "description": "Mounting hole vertex count"
+        },
+        "module_centering": {
+          "type": "boolean",
+          "default": true,
+          "description": "Center the module at the origin"
+        },
+        "module_count_x": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1,
+          "description": "Module count along X"
+        },
+        "module_count_y": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1,
+          "description": "Module count along Y"
+        },
+        "module_size": {
+          "type": "number",
+          "default": 0.15,
+          "exclusive_minimum": 0.0,
+          "description": "Module side length"
+        },
+        "module_size_tolerance": {
+          "type": "number",
+          "default": 0.0,
+          "minimum": 0.0,
+          "description": "Module size tolerance"
+        },
+        "module_thickness": {
+          "type": "number",
+          "default": 0.2,
+          "exclusive_minimum": 0.0,
+          "description": "Module thickness"
+        },
+        "wall_enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Add a wall around the hole"
+        },
+        "wall_include_bottom": {
+          "type": "boolean",
+          "default": true,
+          "description": "Close the hole bottom"
+        },
+        "wall_remove_inner_holes": {
+          "type": "boolean",
+          "default": false,
+          "description": "Remove inner holes from the wall"
+        },
+        "wall_thickness": {
+          "type": "number",
+          "default": 0.005,
+          "exclusive_minimum": 0.0,
+          "description": "Wall thickness"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "hole_geo",
+        "kind": "geometry",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "hole_geo",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_hole": {
+                "path": {
+                  "$path": "blends/geometry/hole.blend"
+                },
+                "blake3": "de810249f11d33049901ab811796297c1dcc4a393f6cc4b321d2a2629e213e33",
+                "dependencies": []
+              },
+              "geometry_module": {
+                "path": {
+                  "$path": "blends/geometry/module.blend"
+                },
+                "blake3": "bce459563d49dbfee992e207b932a8036a10f6d2a9239e7d778b137d37ef5ce5",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "hole_geo": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_module",
+                    "group": "Module",
+                    "inputs": {
+                      "module_centering": {
+                        "kind": "boolean",
+                        "value": {
+                          "$param": "module_centering"
+                        }
+                      },
+                      "module_size": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "module_size"
+                        }
+                      },
+                      "module_thickness": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "module_thickness"
+                        }
+                      },
+                      "module_size_tolerance": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "module_size_tolerance"
+                        }
+                      },
+                      "module_count_x": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "module_count_x"
+                        }
+                      },
+                      "module_count_y": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "module_count_y"
+                        }
+                      },
+                      "holes_enable": {
+                        "kind": "boolean",
+                        "value": {
+                          "$param": "holes_enable"
+                        }
+                      },
+                      "holes_vertices": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "holes_vertices"
+                        }
+                      },
+                      "holes_offset_from_corner": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "holes_offset_from_corner"
+                        }
+                      },
+                      "holes_diameter": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "holes_diameter"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_hole",
+                    "group": "Hole",
+                    "inputs": {
+                      "random_seed": {
+                        "kind": "request_seed"
+                      },
+                      "hole_position_offset_min": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "hole_position_offset_min"
+                        }
+                      },
+                      "hole_position_offset_max": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "hole_position_offset_max"
+                        }
+                      },
+                      "hole_orientation_offset_min": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "hole_orientation_offset_min"
+                        }
+                      },
+                      "hole_orientation_offset_max": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "hole_orientation_offset_max"
+                        }
+                      },
+                      "hole_insertion_angle_min": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "hole_insertion_angle_min"
+                        }
+                      },
+                      "hole_insertion_angle_max": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "hole_insertion_angle_max"
+                        }
+                      },
+                      "hole_depth_factor_min": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "hole_depth_factor_min"
+                        }
+                      },
+                      "hole_depth_factor_max": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "hole_depth_factor_max"
+                        }
+                      },
+                      "hole_size_tolerance": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "hole_size_tolerance"
+                        }
+                      },
+                      "wall_enable": {
+                        "kind": "boolean",
+                        "value": {
+                          "$param": "wall_enable"
+                        }
+                      },
+                      "wall_remove_inner_holes": {
+                        "kind": "boolean",
+                        "value": {
+                          "$param": "wall_remove_inner_holes"
+                        }
+                      },
+                      "wall_thickness": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "wall_thickness"
+                        }
+                      },
+                      "wall_include_bottom": {
+                        "kind": "boolean",
+                        "value": {
+                          "$param": "wall_include_bottom"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "kind": "triangulate"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "mars_rock": {
+      "kind": "model",
+      "description": "Rock with a baked Mars rock material",
+      "randomizable": true,
+      "tags": [
+        "object",
+        "rock",
+        "mars"
+      ],
+      "parameters": {
+        "base_color_resolution": {
+          "type": "integer",
+          "default": 256,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked base color texture resolution in pixels"
+        },
+        "detail": {
+          "type": "integer",
+          "default": 4,
+          "minimum": 1,
+          "description": "Subdivision detail level"
+        },
+        "horizontal_cut_enable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Cut the rock with a horizontal plane"
+        },
+        "horizontal_cut_offset": {
+          "type": "number",
+          "default": 0.0,
+          "description": "Vertical offset of the horizontal cut"
+        },
+        "normal_resolution": {
+          "type": "integer",
+          "default": 512,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked normal texture resolution in pixels"
+        },
+        "roughness_resolution": {
+          "type": "integer",
+          "default": 128,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked roughness texture resolution in pixels"
+        },
+        "scale": {
+          "type": "vector3",
+          "default": [
+            0.08,
+            0.08,
+            0.04
+          ],
+          "exclusive_minimum": 0.0,
+          "description": "Mean rock dimensions in meters"
+        },
+        "scale_std": {
+          "type": "vector3",
+          "default": [
+            0.008,
+            0.008,
+            0.004
+          ],
+          "minimum": 0.0,
+          "description": "Dimension standard deviation"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "mars_rock",
+        "kind": "model",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "mars_rock",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_rock": {
+                "path": {
+                  "$path": "blends/geometry/rock.blend"
+                },
+                "blake3": "53aeb2614138f77f251e09ff5bb0fff7fa64d80be6022ad256dc78ae29003fc6",
+                "dependencies": []
+              },
+              "material_mars_rock": {
+                "path": {
+                  "$path": "blends/material/mars_rock.blend"
+                },
+                "blake3": "00b51b5ad2c586ee2106393d9b6e3aba4be00cd00c5412a63200b23a81b7642f",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "mars_rock": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_rock",
+                    "group": "Rock",
+                    "inputs": {
+                      "seed": {
+                        "kind": "request_seed"
+                      },
+                      "detail": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "detail"
+                        }
+                      },
+                      "scale": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale"
+                        }
+                      },
+                      "scale_std": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale_std"
+                        }
+                      },
+                      "horizontal_cut_enable": {
+                        "kind": "boolean",
+                        "value": {
+                          "$param": "horizontal_cut_enable"
+                        }
+                      },
+                      "horizontal_cut_offset": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "horizontal_cut_offset"
+                        }
+                      }
+                    }
+                  }
+                ],
+                "material": {
+                  "kind": "shader_group",
+                  "resource": "material_mars_rock",
+                  "group": "MarsRockShader",
+                  "inputs": {}
+                }
+              }
+            }
+          },
+          "blender:bake": {
+            "schema_version": 2,
+            "maps": [
+              {
+                "map": "base_color",
+                "resolution": {
+                  "$param": "base_color_resolution"
+                },
+                "samples": 3
+              },
+              {
+                "map": "normal",
+                "resolution": {
+                  "$param": "normal_resolution"
+                },
+                "samples": 4
+              },
+              {
+                "map": "roughness",
+                "resolution": {
+                  "$param": "roughness_resolution"
+                },
+                "samples": 2
+              }
+            ],
+            "unbaked_links": "use_default"
+          }
+        }
+      }
+    },
+    "mars_surface": {
+      "kind": "model",
+      "description": "Mars terrain with a baked surface material",
+      "randomizable": true,
+      "tags": [
+        "terrain",
+        "mars"
+      ],
+      "parameters": {
+        "base_color_resolution": {
+          "type": "integer",
+          "default": 1024,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked base color texture resolution in pixels"
+        },
+        "density": {
+          "type": "number",
+          "default": 0.1,
+          "exclusive_minimum": 0.0,
+          "description": "Rock and crater density"
+        },
+        "flat_area_size": {
+          "type": "number",
+          "default": 0.0,
+          "minimum": 0.0,
+          "description": "Side length of the central flat area"
+        },
+        "normal_resolution": {
+          "type": "integer",
+          "default": 2048,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked normal texture resolution in pixels"
+        },
+        "rock_mesh_boolean_enable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Union scattered rocks into the mesh"
+        },
+        "roughness_resolution": {
+          "type": "integer",
+          "default": 512,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked roughness texture resolution in pixels"
+        },
+        "scale": {
+          "type": "vector3",
+          "default": [
+            5.0,
+            5.0,
+            0.5
+          ],
+          "exclusive_minimum": 0.0,
+          "description": "Terrain extent and height in meters"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "mars_surface",
+        "kind": "model",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "mars_surface",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_mars_surface": {
+                "path": {
+                  "$path": "blends/geometry/mars_surface.blend"
+                },
+                "blake3": "215d895dcdb5801a58af866066cabd8a76422cede3862765c90f28b62da285e6",
+                "dependencies": []
+              },
+              "material_mars_surface": {
+                "path": {
+                  "$path": "blends/material/mars_surface.blend"
+                },
+                "blake3": "b8f9d467b66b200cc9cc326a567b5527f600b3576cdbf029b17ef735c358d548",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "mars_surface": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_mars_surface",
+                    "group": "MarsSurface",
+                    "inputs": {
+                      "seed": {
+                        "kind": "request_seed"
+                      },
+                      "scale": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale"
+                        }
+                      },
+                      "density": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "density"
+                        }
+                      },
+                      "flat_area_size": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "flat_area_size"
+                        }
+                      },
+                      "rock_mesh_boolean_enable": {
+                        "kind": "boolean",
+                        "value": {
+                          "$param": "rock_mesh_boolean_enable"
+                        }
+                      }
+                    }
+                  }
+                ],
+                "material": {
+                  "kind": "shader_group",
+                  "resource": "material_mars_surface",
+                  "group": "MarsSurfaceShader",
+                  "inputs": {}
+                }
+              }
+            }
+          },
+          "blender:bake": {
+            "schema_version": 2,
+            "maps": [
+              {
+                "map": "base_color",
+                "resolution": {
+                  "$param": "base_color_resolution"
+                },
+                "samples": 3
+              },
+              {
+                "map": "normal",
+                "resolution": {
+                  "$param": "normal_resolution"
+                },
+                "samples": 4
+              },
+              {
+                "map": "roughness",
+                "resolution": {
+                  "$param": "roughness_resolution"
+                },
+                "samples": 2
+              }
+            ],
+            "unbaked_links": "use_default"
+          }
+        }
+      }
+    },
+    "mars_surface_geo": {
+      "kind": "geometry",
+      "description": "Mars terrain geometry",
+      "randomizable": true,
+      "tags": [
+        "terrain",
+        "mars"
+      ],
+      "parameters": {
+        "density": {
+          "type": "number",
+          "default": 0.1,
+          "exclusive_minimum": 0.0,
+          "description": "Rock and crater density"
+        },
+        "flat_area_size": {
+          "type": "number",
+          "default": 0.0,
+          "minimum": 0.0,
+          "description": "Side length of the central flat area"
+        },
+        "rock_mesh_boolean_enable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Union scattered rocks into the mesh"
+        },
+        "scale": {
+          "type": "vector3",
+          "default": [
+            5.0,
+            5.0,
+            0.5
+          ],
+          "exclusive_minimum": 0.0,
+          "description": "Terrain extent and height in meters"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "mars_surface_geo",
+        "kind": "geometry",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "mars_surface_geo",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_mars_surface": {
+                "path": {
+                  "$path": "blends/geometry/mars_surface.blend"
+                },
+                "blake3": "215d895dcdb5801a58af866066cabd8a76422cede3862765c90f28b62da285e6",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "mars_surface_geo": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_mars_surface",
+                    "group": "MarsSurface",
+                    "inputs": {
+                      "seed": {
+                        "kind": "request_seed"
+                      },
+                      "scale": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale"
+                        }
+                      },
+                      "density": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "density"
+                        }
+                      },
+                      "flat_area_size": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "flat_area_size"
+                        }
+                      },
+                      "rock_mesh_boolean_enable": {
+                        "kind": "boolean",
+                        "value": {
+                          "$param": "rock_mesh_boolean_enable"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "module_geo": {
+      "kind": "geometry",
+      "description": "Peg-in-hole module geometry",
+      "randomizable": false,
+      "tags": [
+        "object",
+        "peg_in_hole"
+      ],
+      "parameters": {
+        "holes_diameter": {
+          "type": "number",
+          "default": 0.0043,
+          "exclusive_minimum": 0.0,
+          "description": "Mounting hole diameter"
+        },
+        "holes_enable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Add mounting holes"
+        },
+        "holes_offset_from_corner": {
+          "type": "number",
+          "default": 0.015,
+          "exclusive_minimum": 0.0,
+          "description": "Mounting hole corner offset"
+        },
+        "holes_vertices": {
+          "type": "integer",
+          "default": 16,
+          "minimum": 1,
+          "description": "Mounting hole vertex count"
+        },
+        "module_centering": {
+          "type": "boolean",
+          "default": true,
+          "description": "Center the module at the origin"
+        },
+        "module_count_x": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1,
+          "description": "Module count along X"
+        },
+        "module_count_y": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1,
+          "description": "Module count along Y"
+        },
+        "module_size": {
+          "type": "number",
+          "default": 0.15,
+          "exclusive_minimum": 0.0,
+          "description": "Module side length"
+        },
+        "module_size_tolerance": {
+          "type": "number",
+          "default": 0.0,
+          "minimum": 0.0,
+          "description": "Module size tolerance"
+        },
+        "module_thickness": {
+          "type": "number",
+          "default": 0.2,
+          "exclusive_minimum": 0.0,
+          "description": "Module thickness"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "module_geo",
+        "kind": "geometry",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "module_geo",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_module": {
+                "path": {
+                  "$path": "blends/geometry/module.blend"
+                },
+                "blake3": "bce459563d49dbfee992e207b932a8036a10f6d2a9239e7d778b137d37ef5ce5",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "module_geo": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_module",
+                    "group": "Module",
+                    "inputs": {
+                      "module_centering": {
+                        "kind": "boolean",
+                        "value": {
+                          "$param": "module_centering"
+                        }
+                      },
+                      "module_size": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "module_size"
+                        }
+                      },
+                      "module_thickness": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "module_thickness"
+                        }
+                      },
+                      "module_size_tolerance": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "module_size_tolerance"
+                        }
+                      },
+                      "module_count_x": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "module_count_x"
+                        }
+                      },
+                      "module_count_y": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "module_count_y"
+                        }
+                      },
+                      "holes_enable": {
+                        "kind": "boolean",
+                        "value": {
+                          "$param": "holes_enable"
+                        }
+                      },
+                      "holes_vertices": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "holes_vertices"
+                        }
+                      },
+                      "holes_offset_from_corner": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "holes_offset_from_corner"
+                        }
+                      },
+                      "holes_diameter": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "holes_diameter"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "moon_rock": {
+      "kind": "model",
+      "description": "Rock with a baked Moon rock material",
+      "randomizable": true,
+      "tags": [
+        "object",
+        "rock",
+        "moon"
+      ],
+      "parameters": {
+        "base_color_resolution": {
+          "type": "integer",
+          "default": 256,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked base color texture resolution in pixels"
+        },
+        "detail": {
+          "type": "integer",
+          "default": 4,
+          "minimum": 1,
+          "description": "Subdivision detail level"
+        },
+        "horizontal_cut_enable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Cut the rock with a horizontal plane"
+        },
+        "horizontal_cut_offset": {
+          "type": "number",
+          "default": 0.0,
+          "description": "Vertical offset of the horizontal cut"
+        },
+        "normal_resolution": {
+          "type": "integer",
+          "default": 512,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked normal texture resolution in pixels"
+        },
+        "roughness_resolution": {
+          "type": "integer",
+          "default": 128,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked roughness texture resolution in pixels"
+        },
+        "scale": {
+          "type": "vector3",
+          "default": [
+            0.08,
+            0.08,
+            0.04
+          ],
+          "exclusive_minimum": 0.0,
+          "description": "Mean rock dimensions in meters"
+        },
+        "scale_std": {
+          "type": "vector3",
+          "default": [
+            0.008,
+            0.008,
+            0.004
+          ],
+          "minimum": 0.0,
+          "description": "Dimension standard deviation"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "moon_rock",
+        "kind": "model",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "moon_rock",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_rock": {
+                "path": {
+                  "$path": "blends/geometry/rock.blend"
+                },
+                "blake3": "53aeb2614138f77f251e09ff5bb0fff7fa64d80be6022ad256dc78ae29003fc6",
+                "dependencies": []
+              },
+              "material_moon_rock": {
+                "path": {
+                  "$path": "blends/material/moon_rock.blend"
+                },
+                "blake3": "bb778205d4e173aac4fd13c5743a67d48f3abadb1be4bd6d8b188888138be2fd",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "moon_rock": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_rock",
+                    "group": "Rock",
+                    "inputs": {
+                      "seed": {
+                        "kind": "request_seed"
+                      },
+                      "detail": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "detail"
+                        }
+                      },
+                      "scale": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale"
+                        }
+                      },
+                      "scale_std": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale_std"
+                        }
+                      },
+                      "horizontal_cut_enable": {
+                        "kind": "boolean",
+                        "value": {
+                          "$param": "horizontal_cut_enable"
+                        }
+                      },
+                      "horizontal_cut_offset": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "horizontal_cut_offset"
+                        }
+                      }
+                    }
+                  }
+                ],
+                "material": {
+                  "kind": "shader_group",
+                  "resource": "material_moon_rock",
+                  "group": "MoonRockShader",
+                  "inputs": {
+                    "scale": {
+                      "kind": "float",
+                      "value": 16.0
+                    },
+                    "color1": {
+                      "kind": "color",
+                      "value": [
+                        0.25,
+                        0.25,
+                        0.25,
+                        1.0
+                      ]
+                    },
+                    "color2": {
+                      "kind": "color",
+                      "value": [
+                        0.01,
+                        0.01,
+                        0.01,
+                        1.0
+                      ]
+                    },
+                    "edge_color": {
+                      "kind": "color",
+                      "value": [
+                        0.4,
+                        0.4,
+                        0.4,
+                        1.0
+                      ]
+                    },
+                    "noise_scale": {
+                      "kind": "float",
+                      "value": 7.0
+                    },
+                    "noise_detail": {
+                      "kind": "float",
+                      "value": 15.0
+                    },
+                    "noise_roughness": {
+                      "kind": "float",
+                      "value": 0.25
+                    },
+                    "light_noise_scale": {
+                      "kind": "float",
+                      "value": 5.0
+                    },
+                    "light_noise_roughness": {
+                      "kind": "float",
+                      "value": 0.8
+                    },
+                    "roughness": {
+                      "kind": "float",
+                      "value": 1.0
+                    },
+                    "noise_bump_scale": {
+                      "kind": "float",
+                      "value": 15.0
+                    },
+                    "noise_bump_strength": {
+                      "kind": "float",
+                      "value": 0.05
+                    },
+                    "detailed_noise_bump_strength": {
+                      "kind": "float",
+                      "value": 0.25
+                    },
+                    "edge_color_strength": {
+                      "kind": "float",
+                      "value": 0.75
+                    },
+                    "noise_scale_mixer": {
+                      "kind": "float",
+                      "value": 0.01
+                    },
+                    "noise_bump_roughness": {
+                      "kind": "float",
+                      "value": 1.0
+                    },
+                    "voronoi_bump_scale": {
+                      "kind": "float",
+                      "value": 2.0
+                    },
+                    "voronoi_bump_strength": {
+                      "kind": "float",
+                      "value": 0.75
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "blender:bake": {
+            "schema_version": 2,
+            "maps": [
+              {
+                "map": "base_color",
+                "resolution": {
+                  "$param": "base_color_resolution"
+                },
+                "samples": 3
+              },
+              {
+                "map": "normal",
+                "resolution": {
+                  "$param": "normal_resolution"
+                },
+                "samples": 4
+              },
+              {
+                "map": "roughness",
+                "resolution": {
+                  "$param": "roughness_resolution"
+                },
+                "samples": 2
+              }
+            ],
+            "unbaked_links": "use_default"
+          }
+        }
+      }
+    },
+    "moon_surface": {
+      "kind": "model",
+      "description": "Moon terrain with a baked surface material",
+      "randomizable": true,
+      "tags": [
+        "terrain",
+        "moon"
+      ],
+      "parameters": {
+        "base_color_resolution": {
+          "type": "integer",
+          "default": 1024,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked base color texture resolution in pixels"
+        },
+        "density": {
+          "type": "number",
+          "default": 0.1,
+          "exclusive_minimum": 0.0,
+          "description": "Rock and crater density"
+        },
+        "flat_area_size": {
+          "type": "number",
+          "default": 0.0,
+          "minimum": 0.0,
+          "description": "Side length of the central flat area"
+        },
+        "normal_resolution": {
+          "type": "integer",
+          "default": 2048,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked normal texture resolution in pixels"
+        },
+        "rock_mesh_boolean_enable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Union scattered rocks into the mesh"
+        },
+        "roughness_resolution": {
+          "type": "integer",
+          "default": 512,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked roughness texture resolution in pixels"
+        },
+        "scale": {
+          "type": "vector3",
+          "default": [
+            5.0,
+            5.0,
+            0.5
+          ],
+          "exclusive_minimum": 0.0,
+          "description": "Terrain extent and height in meters"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "moon_surface",
+        "kind": "model",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "moon_surface",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_moon_surface": {
+                "path": {
+                  "$path": "blends/geometry/moon_surface.blend"
+                },
+                "blake3": "3fe388fd39f64cddf0973320729d01395496a8b3b384888a1386f1e1ac4bee93",
+                "dependencies": []
+              },
+              "material_moon_surface": {
+                "path": {
+                  "$path": "blends/material/moon_surface.blend"
+                },
+                "blake3": "6f73dbe9bea517deb17ff157da94d4c358dde20d19ec94a5f39f35d1a6be0b3f",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "moon_surface": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_moon_surface",
+                    "group": "MoonSurface",
+                    "inputs": {
+                      "seed": {
+                        "kind": "request_seed"
+                      },
+                      "scale": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale"
+                        }
+                      },
+                      "density": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "density"
+                        }
+                      },
+                      "flat_area_size": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "flat_area_size"
+                        }
+                      },
+                      "rock_mesh_boolean_enable": {
+                        "kind": "boolean",
+                        "value": {
+                          "$param": "rock_mesh_boolean_enable"
+                        }
+                      }
+                    }
+                  }
+                ],
+                "material": {
+                  "kind": "shader_group",
+                  "resource": "material_moon_surface",
+                  "group": "MoonSurfaceShader",
+                  "inputs": {}
+                }
+              }
+            }
+          },
+          "blender:bake": {
+            "schema_version": 2,
+            "maps": [
+              {
+                "map": "base_color",
+                "resolution": {
+                  "$param": "base_color_resolution"
+                },
+                "samples": 3
+              },
+              {
+                "map": "normal",
+                "resolution": {
+                  "$param": "normal_resolution"
+                },
+                "samples": 4
+              },
+              {
+                "map": "roughness",
+                "resolution": {
+                  "$param": "roughness_resolution"
+                },
+                "samples": 2
+              }
+            ],
+            "unbaked_links": "use_default"
+          }
+        }
+      }
+    },
+    "moon_surface_geo": {
+      "kind": "geometry",
+      "description": "Moon terrain geometry",
+      "randomizable": true,
+      "tags": [
+        "terrain",
+        "moon"
+      ],
+      "parameters": {
+        "density": {
+          "type": "number",
+          "default": 0.1,
+          "exclusive_minimum": 0.0,
+          "description": "Rock and crater density"
+        },
+        "flat_area_size": {
+          "type": "number",
+          "default": 0.0,
+          "minimum": 0.0,
+          "description": "Side length of the central flat area"
+        },
+        "rock_mesh_boolean_enable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Union scattered rocks into the mesh"
+        },
+        "scale": {
+          "type": "vector3",
+          "default": [
+            5.0,
+            5.0,
+            0.5
+          ],
+          "exclusive_minimum": 0.0,
+          "description": "Terrain extent and height in meters"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "moon_surface_geo",
+        "kind": "geometry",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "moon_surface_geo",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_moon_surface": {
+                "path": {
+                  "$path": "blends/geometry/moon_surface.blend"
+                },
+                "blake3": "3fe388fd39f64cddf0973320729d01395496a8b3b384888a1386f1e1ac4bee93",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "moon_surface_geo": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_moon_surface",
+                    "group": "MoonSurface",
+                    "inputs": {
+                      "seed": {
+                        "kind": "request_seed"
+                      },
+                      "scale": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale"
+                        }
+                      },
+                      "density": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "density"
+                        }
+                      },
+                      "flat_area_size": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "flat_area_size"
+                        }
+                      },
+                      "rock_mesh_boolean_enable": {
+                        "kind": "boolean",
+                        "value": {
+                          "$param": "rock_mesh_boolean_enable"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "peg_geo": {
+      "kind": "geometry",
+      "description": "Randomized peg geometry",
+      "randomizable": true,
+      "tags": [
+        "object",
+        "peg_in_hole"
+      ],
+      "parameters": {
+        "aspect_ratio_max": {
+          "type": "number",
+          "default": 1.0,
+          "exclusive_minimum": 0.0,
+          "description": "Maximum aspect ratio"
+        },
+        "aspect_ratio_min": {
+          "type": "number",
+          "default": 0.25,
+          "exclusive_minimum": 0.0,
+          "description": "Minimum aspect ratio"
+        },
+        "height_max": {
+          "type": "number",
+          "default": 0.08,
+          "exclusive_minimum": 0.0,
+          "description": "Maximum height"
+        },
+        "height_min": {
+          "type": "number",
+          "default": 0.04,
+          "exclusive_minimum": 0.0,
+          "description": "Minimum height"
+        },
+        "profile_n_vertices_circle": {
+          "type": "integer",
+          "default": 48,
+          "minimum": 1,
+          "description": "Circular profile vertex count"
+        },
+        "profile_n_vertices_ngon_max": {
+          "type": "integer",
+          "default": 12,
+          "minimum": 1,
+          "description": "Maximum polygon profile vertex count"
+        },
+        "profile_n_vertices_ngon_min": {
+          "type": "integer",
+          "default": 3,
+          "minimum": 1,
+          "description": "Minimum polygon profile vertex count"
+        },
+        "profile_p_circle": {
+          "type": "number",
+          "default": 0.333,
+          "exclusive_minimum": 0.0,
+          "description": "Probability of a circular profile"
+        },
+        "radius_max": {
+          "type": "number",
+          "default": 0.025,
+          "exclusive_minimum": 0.0,
+          "description": "Maximum radius"
+        },
+        "radius_min": {
+          "type": "number",
+          "default": 0.01,
+          "exclusive_minimum": 0.0,
+          "description": "Minimum radius"
+        },
+        "taper_factor_max": {
+          "type": "number",
+          "default": 0.0,
+          "minimum": 0.0,
+          "description": "Maximum taper factor"
+        },
+        "taper_factor_min": {
+          "type": "number",
+          "default": 0.0,
+          "minimum": 0.0,
+          "description": "Minimum taper factor"
+        },
+        "use_uniform_geometry": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use uniform geometry"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "peg_geo",
+        "kind": "geometry",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "peg_geo",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_peg": {
+                "path": {
+                  "$path": "blends/geometry/peg.blend"
+                },
+                "blake3": "dbb61b35387a04a39ff478c1c89fd39ab745f4ff88a0a3ed8c1ccdd36fd1f0df",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "peg_geo": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_peg",
+                    "group": "Peg",
+                    "inputs": {
+                      "random_seed": {
+                        "kind": "request_seed"
+                      },
+                      "profile_p_circle": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "profile_p_circle"
+                        }
+                      },
+                      "profile_n_vertices_circle": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "profile_n_vertices_circle"
+                        }
+                      },
+                      "profile_n_vertices_ngon_min": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "profile_n_vertices_ngon_min"
+                        }
+                      },
+                      "profile_n_vertices_ngon_max": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "profile_n_vertices_ngon_max"
+                        }
+                      },
+                      "radius_min": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "radius_min"
+                        }
+                      },
+                      "radius_max": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "radius_max"
+                        }
+                      },
+                      "height_min": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "height_min"
+                        }
+                      },
+                      "height_max": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "height_max"
+                        }
+                      },
+                      "aspect_ratio_min": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "aspect_ratio_min"
+                        }
+                      },
+                      "aspect_ratio_max": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "aspect_ratio_max"
+                        }
+                      },
+                      "taper_factor_min": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "taper_factor_min"
+                        }
+                      },
+                      "taper_factor_max": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "taper_factor_max"
+                        }
+                      },
+                      "use_uniform_geometry": {
+                        "kind": "boolean",
+                        "value": {
+                          "$param": "use_uniform_geometry"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "rock_geo": {
+      "kind": "geometry",
+      "description": "Rock geometry",
+      "randomizable": true,
+      "tags": [
+        "object",
+        "rock"
+      ],
+      "parameters": {
+        "detail": {
+          "type": "integer",
+          "default": 4,
+          "minimum": 1,
+          "description": "Subdivision detail level"
+        },
+        "horizontal_cut_enable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Cut the rock with a horizontal plane"
+        },
+        "horizontal_cut_offset": {
+          "type": "number",
+          "default": 0.0,
+          "description": "Vertical offset of the horizontal cut"
+        },
+        "scale": {
+          "type": "vector3",
+          "default": [
+            0.08,
+            0.08,
+            0.04
+          ],
+          "exclusive_minimum": 0.0,
+          "description": "Mean rock dimensions in meters"
+        },
+        "scale_std": {
+          "type": "vector3",
+          "default": [
+            0.008,
+            0.008,
+            0.004
+          ],
+          "minimum": 0.0,
+          "description": "Dimension standard deviation"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "rock_geo",
+        "kind": "geometry",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "rock_geo",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_rock": {
+                "path": {
+                  "$path": "blends/geometry/rock.blend"
+                },
+                "blake3": "53aeb2614138f77f251e09ff5bb0fff7fa64d80be6022ad256dc78ae29003fc6",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "rock_geo": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_rock",
+                    "group": "Rock",
+                    "inputs": {
+                      "seed": {
+                        "kind": "request_seed"
+                      },
+                      "detail": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "detail"
+                        }
+                      },
+                      "scale": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale"
+                        }
+                      },
+                      "scale_std": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale_std"
+                        }
+                      },
+                      "horizontal_cut_enable": {
+                        "kind": "boolean",
+                        "value": {
+                          "$param": "horizontal_cut_enable"
+                        }
+                      },
+                      "horizontal_cut_offset": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "horizontal_cut_offset"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "scoop_random": {
+      "kind": "model",
+      "description": "Random scoop with randomly assigned materials",
+      "randomizable": true,
+      "tags": [
+        "object",
+        "tool"
+      ],
+      "parameters": {
+        "base_color_resolution": {
+          "type": "integer",
+          "default": 1024,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked base color texture resolution in pixels"
+        },
+        "metallic_resolution": {
+          "type": "integer",
+          "default": 512,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked metallic texture resolution in pixels"
+        },
+        "mount_radius": {
+          "type": "number",
+          "default": 0.025,
+          "exclusive_minimum": 0.0,
+          "description": "Mount radius in meters"
+        },
+        "mount_vertices_ratio": {
+          "type": "number",
+          "default": 0.75,
+          "exclusive_minimum": 0.0,
+          "description": "Mount vertex ratio"
+        },
+        "normal_resolution": {
+          "type": "integer",
+          "default": 1024,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked normal texture resolution in pixels"
+        },
+        "roughness_resolution": {
+          "type": "integer",
+          "default": 512,
+          "minimum": 16,
+          "maximum": 16384,
+          "description": "Baked roughness texture resolution in pixels"
+        },
+        "subdivisions": {
+          "type": "integer",
+          "default": 3,
+          "minimum": 1,
+          "description": "Scoop subdivision level"
+        },
+        "tooth_subdivisions_offset": {
+          "type": "integer",
+          "default": -1,
+          "description": "Tooth subdivision offset"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "scoop_random",
+        "kind": "model",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "scoop_random",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_scoop": {
+                "path": {
+                  "$path": "blends/geometry/scoop.blend"
+                },
+                "blake3": "d7da9bf245ae8b4792edf16147cb1f9b442aa198c7f289c417e81028a066b905",
+                "dependencies": []
+              },
+              "material_asteroid": {
+                "path": {
+                  "$path": "blends/material/asteroid.blend"
+                },
+                "blake3": "1cb78faff0cabf487f74b03a627d80ae754b82dca8d43119b0f35a1dce59b33a",
+                "dependencies": []
+              },
+              "material_brushed_chrome": {
+                "path": {
+                  "$path": "blends/material/brushed_chrome.blend"
+                },
+                "blake3": "ce22c36a065a62dae915b6c6fb8b8693262ab4e31b331d0cf88db740f13b09f6",
+                "dependencies": []
+              },
+              "material_mars_rock": {
+                "path": {
+                  "$path": "blends/material/mars_rock.blend"
+                },
+                "blake3": "00b51b5ad2c586ee2106393d9b6e3aba4be00cd00c5412a63200b23a81b7642f",
+                "dependencies": []
+              },
+              "material_moon_rock": {
+                "path": {
+                  "$path": "blends/material/moon_rock.blend"
+                },
+                "blake3": "bb778205d4e173aac4fd13c5743a67d48f3abadb1be4bd6d8b188888138be2fd",
+                "dependencies": []
+              },
+              "material_random": {
+                "path": {
+                  "$path": "blends/material/random.blend"
+                },
+                "blake3": "304594fb2f3c3b9be6c90987ded59a134377927c926ac302b56890a6f36917e3",
+                "dependencies": []
+              },
+              "material_scratched_metal": {
+                "path": {
+                  "$path": "blends/material/scratched_metal.blend"
+                },
+                "blake3": "1489ed6142879a5a259e02611e989447aa9adb26ce2d2e3ecffdfbeb909ba618",
+                "dependencies": []
+              },
+              "material_scratched_plastic": {
+                "path": {
+                  "$path": "blends/material/scratched_plastic.blend"
+                },
+                "blake3": "0e629e5d1b9c701675ce9e4be4c65d59da68f659d5bc86181df4e7815f3041db",
+                "dependencies": []
+              },
+              "material_smooth_gold": {
+                "path": {
+                  "$path": "blends/material/smooth_gold.blend"
+                },
+                "blake3": "03cdd2d6e6c40eb782060b1efdbcf6401f7a9513f415a924dd60342a3f33657c",
+                "dependencies": []
+              },
+              "material_smooth_metal": {
+                "path": {
+                  "$path": "blends/material/smooth_metal.blend"
+                },
+                "blake3": "ee01d75fb7183ff31355906e9504867838b99dafb5f546d1f7fbe219c53ccc2a",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "scoop_random": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_scoop",
+                    "group": "random_scoop",
+                    "inputs": {
+                      "seed": {
+                        "kind": "request_seed"
+                      },
+                      "subdivisions": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "subdivisions"
+                        }
+                      },
+                      "tooth_subdivisions_offset": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "tooth_subdivisions_offset"
+                        }
+                      },
+                      "mount_radius": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "mount_radius"
+                        }
+                      },
+                      "mount_vertices_ratio": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "mount_vertices_ratio"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "material_random",
+                    "group": "random_material",
+                    "inputs": {
+                      "mat_count": {
+                        "kind": "integer",
+                        "value": 8
+                      },
+                      "mat0": {
+                        "kind": "named_material",
+                        "value": "smooth_metal"
+                      },
+                      "mat1": {
+                        "kind": "named_material",
+                        "value": "scratched_metal"
+                      },
+                      "mat2": {
+                        "kind": "named_material",
+                        "value": "brushed_chrome"
+                      },
+                      "mat3": {
+                        "kind": "named_material",
+                        "value": "smooth_gold"
+                      },
+                      "mat4": {
+                        "kind": "named_material",
+                        "value": "scratched_plastic"
+                      },
+                      "mat5": {
+                        "kind": "named_material",
+                        "value": "moon_rock"
+                      },
+                      "mat6": {
+                        "kind": "named_material",
+                        "value": "mars_rock"
+                      },
+                      "mat7": {
+                        "kind": "named_material",
+                        "value": "asteroid"
+                      },
+                      "seed": {
+                        "kind": "request_seed"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "materials": {
+              "smooth_metal": {
+                "kind": "shader_group",
+                "resource": "material_smooth_metal",
+                "group": "Smooth Metal",
+                "inputs": {}
+              },
+              "scratched_metal": {
+                "kind": "shader_group",
+                "resource": "material_scratched_metal",
+                "group": "ScratchedMetalShader",
+                "inputs": {}
+              },
+              "brushed_chrome": {
+                "kind": "shader_group",
+                "resource": "material_brushed_chrome",
+                "group": "BrushedChrome",
+                "inputs": {}
+              },
+              "smooth_gold": {
+                "kind": "shader_group",
+                "resource": "material_smooth_gold",
+                "group": "GoldSmoothShader",
+                "inputs": {}
+              },
+              "scratched_plastic": {
+                "kind": "shader_group",
+                "resource": "material_scratched_plastic",
+                "group": "ScratchedPlasticShader",
+                "inputs": {}
+              },
+              "moon_rock": {
+                "kind": "shader_group",
+                "resource": "material_moon_rock",
+                "group": "MoonRockShader",
+                "inputs": {
+                  "scale": {
+                    "kind": "float",
+                    "value": 16.0
+                  },
+                  "color1": {
+                    "kind": "color",
+                    "value": [
+                      0.25,
+                      0.25,
+                      0.25,
+                      1.0
+                    ]
+                  },
+                  "color2": {
+                    "kind": "color",
+                    "value": [
+                      0.01,
+                      0.01,
+                      0.01,
+                      1.0
+                    ]
+                  },
+                  "edge_color": {
+                    "kind": "color",
+                    "value": [
+                      0.4,
+                      0.4,
+                      0.4,
+                      1.0
+                    ]
+                  },
+                  "noise_scale": {
+                    "kind": "float",
+                    "value": 7.0
+                  },
+                  "noise_detail": {
+                    "kind": "float",
+                    "value": 15.0
+                  },
+                  "noise_roughness": {
+                    "kind": "float",
+                    "value": 0.25
+                  },
+                  "light_noise_scale": {
+                    "kind": "float",
+                    "value": 5.0
+                  },
+                  "light_noise_roughness": {
+                    "kind": "float",
+                    "value": 0.8
+                  },
+                  "roughness": {
+                    "kind": "float",
+                    "value": 1.0
+                  },
+                  "noise_bump_scale": {
+                    "kind": "float",
+                    "value": 15.0
+                  },
+                  "noise_bump_strength": {
+                    "kind": "float",
+                    "value": 0.05
+                  },
+                  "detailed_noise_bump_strength": {
+                    "kind": "float",
+                    "value": 0.25
+                  },
+                  "edge_color_strength": {
+                    "kind": "float",
+                    "value": 0.75
+                  },
+                  "noise_scale_mixer": {
+                    "kind": "float",
+                    "value": 0.01
+                  },
+                  "noise_bump_roughness": {
+                    "kind": "float",
+                    "value": 1.0
+                  },
+                  "voronoi_bump_scale": {
+                    "kind": "float",
+                    "value": 2.0
+                  },
+                  "voronoi_bump_strength": {
+                    "kind": "float",
+                    "value": 0.75
+                  }
+                }
+              },
+              "mars_rock": {
+                "kind": "shader_group",
+                "resource": "material_mars_rock",
+                "group": "MarsRockShader",
+                "inputs": {}
+              },
+              "asteroid": {
+                "kind": "shader_group",
+                "resource": "material_asteroid",
+                "group": "AsteroidShader",
+                "inputs": {
+                  "scale": {
+                    "kind": "float",
+                    "value": 1.0
+                  },
+                  "color1": {
+                    "kind": "color",
+                    "value": [
+                      0.1,
+                      0.1,
+                      0.1,
+                      1.0
+                    ]
+                  },
+                  "color2": {
+                    "kind": "color",
+                    "value": [
+                      0.02,
+                      0.02,
+                      0.02,
+                      1.0
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "blender:bake": {
+            "schema_version": 2,
+            "maps": [
+              {
+                "map": "base_color",
+                "resolution": {
+                  "$param": "base_color_resolution"
+                },
+                "samples": 3
+              },
+              {
+                "map": "metallic",
+                "resolution": {
+                  "$param": "metallic_resolution"
+                },
+                "samples": 1
+              },
+              {
+                "map": "normal",
+                "resolution": {
+                  "$param": "normal_resolution"
+                },
+                "samples": 4
+              },
+              {
+                "map": "roughness",
+                "resolution": {
+                  "$param": "roughness_resolution"
+                },
+                "samples": 2
+              }
+            ],
+            "unbaked_links": "use_default"
+          }
+        }
+      }
+    },
+    "scoop_random_geo": {
+      "kind": "geometry",
+      "description": "Random scoop geometry with randomly assigned materials",
+      "randomizable": true,
+      "tags": [
+        "object",
+        "tool"
+      ],
+      "parameters": {
+        "mount_radius": {
+          "type": "number",
+          "default": 0.025,
+          "exclusive_minimum": 0.0,
+          "description": "Mount radius in meters"
+        },
+        "mount_vertices_ratio": {
+          "type": "number",
+          "default": 0.75,
+          "exclusive_minimum": 0.0,
+          "description": "Mount vertex ratio"
+        },
+        "subdivisions": {
+          "type": "integer",
+          "default": 3,
+          "minimum": 1,
+          "description": "Scoop subdivision level"
+        },
+        "tooth_subdivisions_offset": {
+          "type": "integer",
+          "default": -1,
+          "description": "Tooth subdivision offset"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "scoop_random_geo",
+        "kind": "geometry",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "scoop_random_geo",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_scoop": {
+                "path": {
+                  "$path": "blends/geometry/scoop.blend"
+                },
+                "blake3": "d7da9bf245ae8b4792edf16147cb1f9b442aa198c7f289c417e81028a066b905",
+                "dependencies": []
+              },
+              "material_asteroid": {
+                "path": {
+                  "$path": "blends/material/asteroid.blend"
+                },
+                "blake3": "1cb78faff0cabf487f74b03a627d80ae754b82dca8d43119b0f35a1dce59b33a",
+                "dependencies": []
+              },
+              "material_brushed_chrome": {
+                "path": {
+                  "$path": "blends/material/brushed_chrome.blend"
+                },
+                "blake3": "ce22c36a065a62dae915b6c6fb8b8693262ab4e31b331d0cf88db740f13b09f6",
+                "dependencies": []
+              },
+              "material_mars_rock": {
+                "path": {
+                  "$path": "blends/material/mars_rock.blend"
+                },
+                "blake3": "00b51b5ad2c586ee2106393d9b6e3aba4be00cd00c5412a63200b23a81b7642f",
+                "dependencies": []
+              },
+              "material_moon_rock": {
+                "path": {
+                  "$path": "blends/material/moon_rock.blend"
+                },
+                "blake3": "bb778205d4e173aac4fd13c5743a67d48f3abadb1be4bd6d8b188888138be2fd",
+                "dependencies": []
+              },
+              "material_random": {
+                "path": {
+                  "$path": "blends/material/random.blend"
+                },
+                "blake3": "304594fb2f3c3b9be6c90987ded59a134377927c926ac302b56890a6f36917e3",
+                "dependencies": []
+              },
+              "material_scratched_metal": {
+                "path": {
+                  "$path": "blends/material/scratched_metal.blend"
+                },
+                "blake3": "1489ed6142879a5a259e02611e989447aa9adb26ce2d2e3ecffdfbeb909ba618",
+                "dependencies": []
+              },
+              "material_scratched_plastic": {
+                "path": {
+                  "$path": "blends/material/scratched_plastic.blend"
+                },
+                "blake3": "0e629e5d1b9c701675ce9e4be4c65d59da68f659d5bc86181df4e7815f3041db",
+                "dependencies": []
+              },
+              "material_smooth_gold": {
+                "path": {
+                  "$path": "blends/material/smooth_gold.blend"
+                },
+                "blake3": "03cdd2d6e6c40eb782060b1efdbcf6401f7a9513f415a924dd60342a3f33657c",
+                "dependencies": []
+              },
+              "material_smooth_metal": {
+                "path": {
+                  "$path": "blends/material/smooth_metal.blend"
+                },
+                "blake3": "ee01d75fb7183ff31355906e9504867838b99dafb5f546d1f7fbe219c53ccc2a",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "scoop_random_geo": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_scoop",
+                    "group": "random_scoop",
+                    "inputs": {
+                      "seed": {
+                        "kind": "request_seed"
+                      },
+                      "subdivisions": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "subdivisions"
+                        }
+                      },
+                      "tooth_subdivisions_offset": {
+                        "kind": "integer",
+                        "value": {
+                          "$param": "tooth_subdivisions_offset"
+                        }
+                      },
+                      "mount_radius": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "mount_radius"
+                        }
+                      },
+                      "mount_vertices_ratio": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "mount_vertices_ratio"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "material_random",
+                    "group": "random_material",
+                    "inputs": {
+                      "mat_count": {
+                        "kind": "integer",
+                        "value": 8
+                      },
+                      "mat0": {
+                        "kind": "named_material",
+                        "value": "smooth_metal"
+                      },
+                      "mat1": {
+                        "kind": "named_material",
+                        "value": "scratched_metal"
+                      },
+                      "mat2": {
+                        "kind": "named_material",
+                        "value": "brushed_chrome"
+                      },
+                      "mat3": {
+                        "kind": "named_material",
+                        "value": "smooth_gold"
+                      },
+                      "mat4": {
+                        "kind": "named_material",
+                        "value": "scratched_plastic"
+                      },
+                      "mat5": {
+                        "kind": "named_material",
+                        "value": "moon_rock"
+                      },
+                      "mat6": {
+                        "kind": "named_material",
+                        "value": "mars_rock"
+                      },
+                      "mat7": {
+                        "kind": "named_material",
+                        "value": "asteroid"
+                      },
+                      "seed": {
+                        "kind": "request_seed"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "materials": {
+              "smooth_metal": {
+                "kind": "shader_group",
+                "resource": "material_smooth_metal",
+                "group": "Smooth Metal",
+                "inputs": {}
+              },
+              "scratched_metal": {
+                "kind": "shader_group",
+                "resource": "material_scratched_metal",
+                "group": "ScratchedMetalShader",
+                "inputs": {}
+              },
+              "brushed_chrome": {
+                "kind": "shader_group",
+                "resource": "material_brushed_chrome",
+                "group": "BrushedChrome",
+                "inputs": {}
+              },
+              "smooth_gold": {
+                "kind": "shader_group",
+                "resource": "material_smooth_gold",
+                "group": "GoldSmoothShader",
+                "inputs": {}
+              },
+              "scratched_plastic": {
+                "kind": "shader_group",
+                "resource": "material_scratched_plastic",
+                "group": "ScratchedPlasticShader",
+                "inputs": {}
+              },
+              "moon_rock": {
+                "kind": "shader_group",
+                "resource": "material_moon_rock",
+                "group": "MoonRockShader",
+                "inputs": {
+                  "scale": {
+                    "kind": "float",
+                    "value": 16.0
+                  },
+                  "color1": {
+                    "kind": "color",
+                    "value": [
+                      0.25,
+                      0.25,
+                      0.25,
+                      1.0
+                    ]
+                  },
+                  "color2": {
+                    "kind": "color",
+                    "value": [
+                      0.01,
+                      0.01,
+                      0.01,
+                      1.0
+                    ]
+                  },
+                  "edge_color": {
+                    "kind": "color",
+                    "value": [
+                      0.4,
+                      0.4,
+                      0.4,
+                      1.0
+                    ]
+                  },
+                  "noise_scale": {
+                    "kind": "float",
+                    "value": 7.0
+                  },
+                  "noise_detail": {
+                    "kind": "float",
+                    "value": 15.0
+                  },
+                  "noise_roughness": {
+                    "kind": "float",
+                    "value": 0.25
+                  },
+                  "light_noise_scale": {
+                    "kind": "float",
+                    "value": 5.0
+                  },
+                  "light_noise_roughness": {
+                    "kind": "float",
+                    "value": 0.8
+                  },
+                  "roughness": {
+                    "kind": "float",
+                    "value": 1.0
+                  },
+                  "noise_bump_scale": {
+                    "kind": "float",
+                    "value": 15.0
+                  },
+                  "noise_bump_strength": {
+                    "kind": "float",
+                    "value": 0.05
+                  },
+                  "detailed_noise_bump_strength": {
+                    "kind": "float",
+                    "value": 0.25
+                  },
+                  "edge_color_strength": {
+                    "kind": "float",
+                    "value": 0.75
+                  },
+                  "noise_scale_mixer": {
+                    "kind": "float",
+                    "value": 0.01
+                  },
+                  "noise_bump_roughness": {
+                    "kind": "float",
+                    "value": 1.0
+                  },
+                  "voronoi_bump_scale": {
+                    "kind": "float",
+                    "value": 2.0
+                  },
+                  "voronoi_bump_strength": {
+                    "kind": "float",
+                    "value": 0.75
+                  }
+                }
+              },
+              "mars_rock": {
+                "kind": "shader_group",
+                "resource": "material_mars_rock",
+                "group": "MarsRockShader",
+                "inputs": {}
+              },
+              "asteroid": {
+                "kind": "shader_group",
+                "resource": "material_asteroid",
+                "group": "AsteroidShader",
+                "inputs": {
+                  "scale": {
+                    "kind": "float",
+                    "value": 1.0
+                  },
+                  "color1": {
+                    "kind": "color",
+                    "value": [
+                      0.1,
+                      0.1,
+                      0.1,
+                      1.0
+                    ]
+                  },
+                  "color2": {
+                    "kind": "color",
+                    "value": [
+                      0.02,
+                      0.02,
+                      0.02,
+                      1.0
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "solar_panel_geo": {
+      "kind": "geometry",
+      "description": "Solar panel geometry",
+      "randomizable": true,
+      "tags": [
+        "object",
+        "spacecraft"
+      ],
+      "parameters": {
+        "border_size": {
+          "type": "number",
+          "default": 0.0,
+          "minimum": 0.0,
+          "description": "Frame border size"
+        },
+        "panel_depth": {
+          "type": "number",
+          "default": 0.0,
+          "minimum": 0.0,
+          "description": "Cell panel depth"
+        },
+        "scale": {
+          "type": "vector3",
+          "default": [
+            1.0,
+            1.0,
+            0.05
+          ],
+          "exclusive_minimum": 0.0,
+          "description": "Panel dimensions in meters"
+        }
+      },
+      "recipe": {
+        "schema_version": 1,
+        "name": "solar_panel_geo",
+        "kind": "geometry",
+        "generator": "blender",
+        "objects": [
+          {
+            "name": "solar_panel_geo",
+            "geometry": {
+              "kind": "mesh",
+              "mesh": {
+                "positions": [],
+                "triangles": []
+              }
+            }
+          }
+        ],
+        "extensions": {
+          "blender:operations": {
+            "schema_version": 2,
+            "resources": {
+              "geometry_solar_panel": {
+                "path": {
+                  "$path": "blends/geometry/solar_panel.blend"
+                },
+                "blake3": "ad62c9f15d6a18561c10a798326f73f90a8c6b03931e6ba6c580af30b832ff39",
+                "dependencies": []
+              }
+            },
+            "objects": {
+              "solar_panel_geo": {
+                "modifiers": [
+                  {
+                    "kind": "geometry_nodes",
+                    "resource": "geometry_solar_panel",
+                    "group": "SolarPanel",
+                    "inputs": {
+                      "seed": {
+                        "kind": "request_seed"
+                      },
+                      "scale": {
+                        "kind": "vector",
+                        "value": {
+                          "$param": "scale"
+                        }
+                      },
+                      "border_size": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "border_size"
+                        }
+                      },
+                      "panel_depth": {
+                        "kind": "float",
+                        "value": {
+                          "$param": "panel_depth"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

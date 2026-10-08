@@ -8,30 +8,38 @@ use blr::BlenderSession;
 use blr::pyo3;
 use blr::pyo3::prelude::*;
 use blr::pyo3::types::{PyDict, PyList};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use simforge_core::{AssetRecipe, Error, GenerationRequest, ProducedArtifact, Result};
 
-/// Recipe extension key for the schema-1 Cycles CPU texture-bake request.
-///
-/// Its value is an object with `schema_version`, `resolution`, `samples`,
-/// `margin`, and `maps` fields, as described by [`BakeSpec`].
+/// Recipe extension key for the Cycles CPU texture-bake request described by [`BakeSpec`].
 pub const BAKE_EXTENSION: &str = "blender:bake";
-const MAX_RESOLUTION: u32 = 4096;
+/// The only `blender:bake` schema version this reader accepts.
+pub const BAKE_SCHEMA_VERSION: u32 = 2;
+const MAX_RESOLUTION: u32 = 16_384;
 const MAX_SAMPLES: u32 = 4096;
+/// Principled inputs zeroed while baking base color, so the diffuse color pass is not darkened
+/// by metallic, coat, or sheen layers.
+const BASE_COLOR_ZEROED_INPUTS: [&str; 3] = ["Metallic", "Coat Weight", "Sheen Weight"];
 
 /// A material channel that can be baked to a PNG texture.
 ///
-/// The serialized values are `BaseColor`, `Roughness`, and `Normal`.
+/// The serialized values are `base_color`, `roughness`, `normal`, `metallic`, and `emission`.
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum BakeMap {
-    /// Base color, baked from the diffuse color pass and saved as sRGB.
+    /// Base color, baked from the diffuse color pass with metallic, coat, and sheen weights
+    /// temporarily zeroed, and saved as sRGB.
     BaseColor,
     /// Roughness, saved as Non-Color data.
     Roughness,
     /// Tangent-space normal, saved as Non-Color data.
     Normal,
+    /// Metallic, baked by temporarily routing each Principled BSDF's metallic value through an
+    /// emission shader, and saved as Non-Color data.
+    Metallic,
+    /// Emission color times strength from the emission pass, saved as sRGB.
+    Emission,
 }
 
 impl BakeMap {
@@ -40,48 +48,130 @@ impl BakeMap {
             Self::BaseColor => "base_color",
             Self::Roughness => "roughness",
             Self::Normal => "normal",
+            Self::Metallic => "metallic",
+            Self::Emission => "emission",
+        }
+    }
+
+    /// Principled BSDF inputs whose linked sources this map replaces.
+    fn replaces(self) -> &'static [&'static str] {
+        match self {
+            Self::BaseColor => &["Base Color"],
+            Self::Roughness => &["Roughness"],
+            Self::Normal => &["Normal"],
+            Self::Metallic => &["Metallic"],
+            Self::Emission => &["Emission Color", "Emission Strength"],
+        }
+    }
+
+    fn is_color(self) -> bool {
+        matches!(self, Self::BaseColor | Self::Emission)
+    }
+}
+
+/// How a bake treats linked Principled inputs that no requested map replaces.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnbakedLinks {
+    /// Fail before baking. This is the default.
+    #[default]
+    Reject,
+    /// Deliver the input's unlinked default value instead, losing the linked variation. The
+    /// legacy Python package baked this way.
+    UseDefault,
+}
+
+impl UnbakedLinks {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Reject => "reject",
+            Self::UseDefault => "use_default",
         }
     }
 }
 
-/// Schema-1 request for the `blender:bake` recipe extension.
+/// One requested bake map with its own texture size, samples, and margin.
 ///
-/// The extension value must be an object containing exactly these fields.
-/// Resolution is square and ranges from 16 through 4096 pixels per side;
-/// samples range from 1 through 4096. `margin` is the bake margin in pixels
-/// and must be less than half the resolution. `maps` must be nonempty and
-/// contain no duplicate channels. Each requested channel is baked for every
-/// recipe object, preserving the listed order. Unknown fields and schema
-/// versions other than 1 are rejected.
+/// Resolution is square and ranges from 16 through 16384 pixels per side; samples range from 1
+/// through 4096. `margin` is the bake margin in pixels, defaults to `max(1, resolution / 128)`,
+/// and must be less than half the resolution.
 #[non_exhaustive]
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct BakeSpec {
-    /// Extension schema version; currently must be `1`.
-    pub schema_version: u32,
-    /// Width and height of each square output texture, in pixels (16–4096).
+pub struct BakeMapSpec {
+    /// Material channel to bake.
+    pub map: BakeMap,
+    /// Width and height of the square output texture, in pixels (16–16384).
     pub resolution: u32,
     /// Cycles CPU bake samples (1–4096).
     pub samples: u32,
-    /// Bake margin in pixels; must be strictly less than half `resolution`.
-    pub margin: u32,
+    /// Optional bake margin in pixels; defaults to `max(1, resolution / 128)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margin: Option<u32>,
+}
+
+impl BakeMapSpec {
+    /// Create a map request with the default margin, without validating its values.
+    #[must_use]
+    pub fn new(map: BakeMap, resolution: u32, samples: u32) -> Self {
+        Self {
+            map,
+            resolution,
+            samples,
+            margin: None,
+        }
+    }
+
+    /// The effective bake margin in pixels.
+    #[must_use]
+    pub fn effective_margin(&self) -> u32 {
+        self.margin
+            .unwrap_or_else(|| (self.resolution / 128).max(1))
+    }
+}
+
+/// Schema-2 request for the `blender:bake` recipe extension.
+///
+/// The extension value must be an object containing exactly these fields. `maps` is nonempty,
+/// contains each channel at most once, and is baked in the listed order for every recipe object.
+/// Unknown fields and schema versions other than 2, including 1, are rejected. Version 2 added
+/// per-map resolution, samples and margin, the `metallic` and `emission` maps, materials whose
+/// surface mixes several Principled BSDFs through Mix Shader or Add Shader nodes, and
+/// `unbaked_links`.
+#[non_exhaustive]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BakeSpec {
+    /// Extension schema version; currently must be `2`.
+    pub schema_version: u32,
     /// Nonempty, duplicate-free ordered list of channels to bake for each object.
-    pub maps: Vec<BakeMap>,
+    pub maps: Vec<BakeMapSpec>,
+    /// Treatment of linked Principled inputs that no requested map replaces; defaults to
+    /// [`UnbakedLinks::Reject`].
+    #[serde(default)]
+    pub unbaked_links: UnbakedLinks,
 }
 
 impl BakeSpec {
-    /// Create a schema-1 bake request without validating its values.
+    /// Create a schema-2 bake request that rejects unbaked links, without validating it.
     ///
     /// Use [`parse_bake`] to validate a request stored in a recipe extension.
     #[must_use]
-    pub fn new(resolution: u32, samples: u32, margin: u32, maps: Vec<BakeMap>) -> Self {
+    pub fn new(maps: Vec<BakeMapSpec>) -> Self {
         Self {
-            schema_version: 1,
-            resolution,
-            samples,
-            margin,
+            schema_version: BAKE_SCHEMA_VERSION,
             maps,
+            unbaked_links: UnbakedLinks::Reject,
         }
+    }
+
+    /// Largest margin-to-resolution ratio, so UV islands stay apart in every requested map.
+    fn island_margin(&self) -> f64 {
+        self.maps
+            .iter()
+            .map(|entry| f64::from(entry.effective_margin()) / f64::from(entry.resolution))
+            .fold(0.0, f64::max)
     }
 }
 
@@ -90,28 +180,85 @@ impl BakeSpec {
 /// Textures are written beneath `textures/` as
 /// `object_<zero-padded object index>_<map slug>.png`, in recipe-object and
 /// requested-map order. Metadata records `blender_bake_engine=cycles_cpu`,
-/// schema version `1`, the decimal resolution, samples and pixel margin, and
-/// the comma-separated map slugs under the `blender_bake_*` keys.
+/// `blender_bake_schema_version=2`, `blender_bake_unbaked_links` (`reject` or
+/// `use_default`), and `blender_bake_maps` as comma-separated
+/// `<slug>:<resolution>:<samples>:<margin>` entries in requested order.
 #[non_exhaustive]
 #[derive(Clone, Debug, Default)]
 pub struct BakeOutput {
     /// Produced texture artifacts; each output object/channel pair contributes
     /// one PNG artifact.
     pub artifacts: Vec<ProducedArtifact>,
-    /// String-valued `blender_bake_engine`, `blender_bake_schema_version`,
-    /// `blender_bake_resolution`, `blender_bake_samples`,
-    /// `blender_bake_margin`, and `blender_bake_maps` entries. Map slugs are
-    /// `base_color`, `roughness`, or `normal`.
+    /// String-valued `blender_bake_*` metadata entries described above.
     pub metadata: BTreeMap<String, String>,
 }
 
+/// A Principled BSDF reached from a material's active surface, with the node tree that owns it.
+struct PrincipledRef {
+    pointer: usize,
+    node: Py<PyAny>,
+    tree: Py<PyAny>,
+}
+
 struct MaterialPlan {
-    principled: Py<PyAny>,
+    principled: Vec<PrincipledRef>,
 }
 
 struct PreparedObject {
     materials: Vec<Py<PyAny>>,
     plans: Vec<MaterialPlan>,
+}
+
+/// A temporary Blender change, undone after each map and on every error exit.
+enum Mutation {
+    /// Restore a socket's scalar default value.
+    Default { socket: Py<PyAny>, value: f64 },
+    /// Re-create a removed link.
+    Link {
+        links: Py<PyAny>,
+        from: Py<PyAny>,
+        to: Py<PyAny>,
+    },
+    /// Remove an added node.
+    Node { nodes: Py<PyAny>, node: Py<PyAny> },
+}
+
+/// Undo journaled mutations: added nodes first, then removed links, then defaults, each in
+/// reverse order. Every entry is attempted; the first error is returned.
+fn restore(py: Python<'_>, journal: &mut Vec<Mutation>) -> PyResult<()> {
+    let mut first_error = None;
+    let mut record = |result: PyResult<()>| {
+        if let Err(error) = result {
+            first_error.get_or_insert(error);
+        }
+    };
+    for mutation in journal.iter().rev() {
+        if let Mutation::Node { nodes, node } = mutation {
+            record(
+                nodes
+                    .bind(py)
+                    .call_method1("remove", (node.bind(py),))
+                    .map(drop),
+            );
+        }
+    }
+    for mutation in journal.iter().rev() {
+        if let Mutation::Link { links, from, to } = mutation {
+            record(
+                links
+                    .bind(py)
+                    .call_method1("new", (from.bind(py), to.bind(py)))
+                    .map(drop),
+            );
+        }
+    }
+    for mutation in journal.iter().rev() {
+        if let Mutation::Default { socket, value } = mutation {
+            record(socket.bind(py).setattr("default_value", *value));
+        }
+    }
+    journal.clear();
+    first_error.map_or(Ok(()), Err)
 }
 
 /// Parse and validate the optional Blender bake extension.
@@ -127,31 +274,33 @@ pub fn parse_bake(recipe: &AssetRecipe) -> Result<Option<BakeSpec>> {
     let spec: BakeSpec = serde_json::from_value(value.clone()).map_err(|error| {
         Error::InvalidRecipe(format!("invalid {BAKE_EXTENSION} extension: {error}"))
     })?;
-    if spec.schema_version != 1 {
+    if spec.schema_version != BAKE_SCHEMA_VERSION {
         return Err(invalid(format!(
-            "unsupported {BAKE_EXTENSION} schema version {}",
+            "unsupported {BAKE_EXTENSION} schema version {} (expected {BAKE_SCHEMA_VERSION})",
             spec.schema_version
         )));
-    }
-    if !(16..=MAX_RESOLUTION).contains(&spec.resolution) {
-        return Err(invalid(format!(
-            "bake resolution must be in 16..={MAX_RESOLUTION}"
-        )));
-    }
-    if !(1..=MAX_SAMPLES).contains(&spec.samples) {
-        return Err(invalid(format!(
-            "bake samples must be in 1..={MAX_SAMPLES}"
-        )));
-    }
-    if u64::from(spec.margin) * 2 >= u64::from(spec.resolution) {
-        return Err(invalid("bake margin must be less than half the resolution"));
     }
     if spec.maps.is_empty() {
         return Err(invalid("bake maps must not be empty"));
     }
     let mut unique = BTreeSet::new();
-    if spec.maps.iter().any(|map| !unique.insert(*map)) {
-        return Err(invalid("bake maps must be unique"));
+    for entry in &spec.maps {
+        if !unique.insert(entry.map) {
+            return Err(invalid("bake maps must be unique"));
+        }
+        if !(16..=MAX_RESOLUTION).contains(&entry.resolution) {
+            return Err(invalid(format!(
+                "bake resolution must be in 16..={MAX_RESOLUTION}"
+            )));
+        }
+        if !(1..=MAX_SAMPLES).contains(&entry.samples) {
+            return Err(invalid(format!(
+                "bake samples must be in 1..={MAX_SAMPLES}"
+            )));
+        }
+        if u64::from(entry.effective_margin()) * 2 >= u64::from(entry.resolution) {
+            return Err(invalid("bake margin must be less than half the resolution"));
+        }
     }
     Ok(Some(spec))
 }
@@ -180,28 +329,12 @@ fn source_materials_for_request(
     Ok(all)
 }
 
-fn resolve_active_principled<'py>(
-    material: &Bound<'py, PyAny>,
-    depth: usize,
-) -> PyResult<Bound<'py, PyAny>> {
+/// Collect every Principled BSDF that feeds the material's active surface output, following
+/// shader groups, Mix Shader and Add Shader inputs, and reroutes. Each node appears once.
+fn surface_principled(material: &Bound<'_, PyAny>) -> PyResult<Vec<PrincipledRef>> {
     let tree = material.getattr("node_tree")?;
-    let nodes = tree.getattr("nodes")?;
-    let mut outputs = Vec::new();
-    for node in nodes.try_iter()? {
-        let node = node?;
-        if node.getattr("type")?.extract::<String>()? == "OUTPUT_MATERIAL"
-            && node.getattr("is_active_output")?.extract::<bool>()?
-        {
-            outputs.push(node);
-        }
-    }
-    if outputs.len() != 1 {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "bake requires exactly one active Material Output, found {}",
-            outputs.len()
-        )));
-    }
-    let surface = outputs[0].getattr("inputs")?.get_item("Surface")?;
+    let output = active_material_output(&tree.getattr("nodes")?)?;
+    let surface = output.getattr("inputs")?.get_item("Surface")?;
     let links = surface.getattr("links")?;
     if links.len()? != 1 {
         return Err(pyo3::exceptions::PyValueError::new_err(
@@ -209,29 +342,75 @@ fn resolve_active_principled<'py>(
         ));
     }
     let link = links.get_item(0)?;
-    resolve_principled_node(
+    let mut found = Vec::new();
+    visit_shader(
         &link.getattr("from_node")?,
         &link.getattr("from_socket")?,
-        depth,
-    )
-}
-
-fn resolve_principled_node<'py>(
-    node: &Bound<'py, PyAny>,
-    output_socket: &Bound<'py, PyAny>,
-    depth: usize,
-) -> PyResult<Bound<'py, PyAny>> {
-    if depth > 32 {
+        &tree,
+        0,
+        &mut found,
+    )?;
+    if found.is_empty() {
         return Err(pyo3::exceptions::PyValueError::new_err(
-            "bake shader-group nesting exceeds 32 levels",
+            "bake surface reaches no Principled BSDF",
         ));
     }
+    Ok(found)
+}
+
+fn visit_shader(
+    node: &Bound<'_, PyAny>,
+    output_socket: &Bound<'_, PyAny>,
+    tree: &Bound<'_, PyAny>,
+    depth: usize,
+    found: &mut Vec<PrincipledRef>,
+) -> PyResult<()> {
+    if depth > 64 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "bake shader graph nesting exceeds 64 levels",
+        ));
+    }
+    let follow = |socket: Bound<'_, PyAny>, found: &mut Vec<PrincipledRef>| -> PyResult<()> {
+        let links = socket.getattr("links")?;
+        if links.len()? == 0 {
+            return Ok(());
+        }
+        let link = links.get_item(0)?;
+        visit_shader(
+            &link.getattr("from_node")?,
+            &link.getattr("from_socket")?,
+            tree,
+            depth + 1,
+            found,
+        )
+    };
     match node.getattr("type")?.extract::<String>()?.as_str() {
-        "BSDF_PRINCIPLED" => Ok(node.clone()),
+        "BSDF_PRINCIPLED" => {
+            let pointer: usize = node.call_method0("as_pointer")?.extract()?;
+            if !found.iter().any(|entry| entry.pointer == pointer) {
+                found.push(PrincipledRef {
+                    pointer,
+                    node: node.clone().unbind(),
+                    tree: tree.clone().unbind(),
+                });
+            }
+            Ok(())
+        }
+        "MIX_SHADER" => {
+            let inputs = node.getattr("inputs")?;
+            follow(inputs.get_item(1)?, found)?;
+            follow(inputs.get_item(2)?, found)
+        }
+        "ADD_SHADER" => {
+            let inputs = node.getattr("inputs")?;
+            follow(inputs.get_item(0)?, found)?;
+            follow(inputs.get_item(1)?, found)
+        }
+        "REROUTE" => follow(node.getattr("inputs")?.get_item(0)?, found),
         "GROUP" => {
-            let tree = node.getattr("node_tree")?;
+            let group_tree = node.getattr("node_tree")?;
             let mut outputs = Vec::new();
-            for candidate in tree.getattr("nodes")?.try_iter()? {
+            for candidate in group_tree.getattr("nodes")?.try_iter()? {
                 let candidate = candidate?;
                 if candidate.getattr("type")?.extract::<String>()? == "GROUP_OUTPUT"
                     && candidate.getattr("is_active_output")?.extract::<bool>()?
@@ -268,36 +447,93 @@ fn resolve_principled_node<'py>(
                 ));
             }
             let link = links.get_item(0)?;
-            resolve_principled_node(
+            visit_shader(
                 &link.getattr("from_node")?,
                 &link.getattr("from_socket")?,
+                &group_tree,
                 depth + 1,
+                found,
             )
         }
         kind => Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "unsupported active bake surface node {kind:?}; only a Principled BSDF or nested shader groups ending in one Principled BSDF are supported",
+            "unsupported active bake surface node {kind:?}; only Principled BSDF, Mix Shader, Add Shader, reroute and shader-group nodes are supported",
         ))),
     }
 }
 
-fn validate_principled_links(principled: &Bound<'_, PyAny>, maps: &[BakeMap]) -> PyResult<()> {
-    let has = |map| maps.contains(&map);
+fn validate_principled_links(principled: &Bound<'_, PyAny>, spec: &BakeSpec) -> PyResult<()> {
+    if spec.unbaked_links == UnbakedLinks::UseDefault {
+        return Ok(());
+    }
     for socket in principled.getattr("inputs")?.try_iter()? {
         let socket = socket?;
         if !socket.getattr("is_linked")?.extract::<bool>()? {
             continue;
         }
         let name: String = socket.getattr("name")?.extract()?;
-        let baked = match name.as_str() {
-            "Base Color" => has(BakeMap::BaseColor),
-            "Roughness" => has(BakeMap::Roughness),
-            "Normal" => has(BakeMap::Normal),
-            _ => false,
-        };
+        let baked = spec
+            .maps
+            .iter()
+            .any(|entry| entry.map.replaces().contains(&name.as_str()));
         if !baked {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "linked Principled input {name:?} is not replaced by a requested bake map",
+                "linked Principled input {name:?} is not replaced by a requested bake map; request that map or set unbaked_links to use_default",
             )));
+        }
+    }
+    Ok(())
+}
+
+/// Scalar or vector default value of an unlinked socket, for agreement checks.
+fn socket_default(socket: &Bound<'_, PyAny>) -> Option<Vec<f64>> {
+    let value = socket.getattr("default_value").ok()?;
+    if let Ok(scalar) = value.extract::<f64>() {
+        return Some(vec![scalar]);
+    }
+    value.extract::<Vec<f64>>().ok()
+}
+
+/// Copy each delivery input's unlinked default when every source Principled BSDF agrees on it.
+fn copy_agreed_defaults(
+    py: Python<'_>,
+    delivery_inputs: &Bound<'_, PyAny>,
+    sources: &[PrincipledRef],
+) -> PyResult<()> {
+    for input in delivery_inputs.try_iter()? {
+        let input = input?;
+        let name: String = input.getattr("name")?.extract()?;
+        let mut agreed: Option<Bound<'_, PyAny>> = None;
+        let mut agreed_value: Option<Vec<f64>> = None;
+        let mut consistent = true;
+        for source in sources {
+            let Ok(socket) = source
+                .node
+                .bind(py)
+                .getattr("inputs")?
+                .get_item(name.as_str())
+            else {
+                consistent = false;
+                break;
+            };
+            let value = socket_default(&socket);
+            if value.is_none() {
+                consistent = false;
+                break;
+            }
+            match &agreed_value {
+                None => {
+                    agreed_value.clone_from(&value);
+                    agreed = Some(socket.getattr("default_value")?);
+                }
+                Some(previous) if Some(previous) == value.as_ref() => {}
+                Some(_) => {
+                    consistent = false;
+                    break;
+                }
+            }
+        }
+        if consistent && let Some(value) = agreed {
+            input.setattr("default_value", value)?;
         }
     }
     Ok(())
@@ -306,10 +542,8 @@ fn validate_principled_links(principled: &Bound<'_, PyAny>, maps: &[BakeMap]) ->
 fn wire_delivery_material(
     py: Python<'_>,
     material: &Bound<'_, PyAny>,
-    source_principled: &Bound<'_, PyAny>,
-    base: Option<&Py<PyAny>>,
-    roughness: Option<&Py<PyAny>>,
-    normal: Option<&Py<PyAny>>,
+    sources: &[PrincipledRef],
+    baked: &BTreeMap<BakeMap, Py<PyAny>>,
 ) -> PyResult<()> {
     let tree = material.getattr("node_tree")?;
     let nodes = tree.getattr("nodes")?;
@@ -317,51 +551,45 @@ fn wire_delivery_material(
     let output = active_material_output(&nodes)?;
     let surface = output.getattr("inputs")?.get_item("Surface")?;
     let delivery_shader = nodes.call_method1("new", ("ShaderNodeBsdfPrincipled",))?;
+    let mut delivered = vec![output.clone(), delivery_shader.clone()];
     let delivery_inputs = delivery_shader.getattr("inputs")?;
-    for input in source_principled.getattr("inputs")?.try_iter()? {
-        let input = input?;
-        let name: String = input.getattr("name")?.extract()?;
-        if let Ok(destination) = delivery_inputs.get_item(name.as_str()) {
-            destination.setattr("default_value", input.getattr("default_value")?)?;
+    copy_agreed_defaults(py, &delivery_inputs, sources)?;
+    for (map, image) in baked {
+        let colorspace = if map.is_color() { "sRGB" } else { "Non-Color" };
+        let texture = delivery_texture(py, &nodes, image, colorspace)?;
+        let color = texture.getattr("outputs")?.get_item("Color")?;
+        delivered.push(texture.clone());
+        match map {
+            BakeMap::Normal => {
+                let normal_map = nodes.call_method1("new", ("ShaderNodeNormalMap",))?;
+                delivered.push(normal_map.clone());
+                links.call_method1(
+                    "new",
+                    (&color, normal_map.getattr("inputs")?.get_item("Color")?),
+                )?;
+                links.call_method1(
+                    "new",
+                    (
+                        normal_map.getattr("outputs")?.get_item("Normal")?,
+                        delivery_inputs.get_item("Normal")?,
+                    ),
+                )?;
+            }
+            BakeMap::Emission => {
+                links.call_method1("new", (&color, delivery_inputs.get_item("Emission Color")?))?;
+                delivery_inputs
+                    .get_item("Emission Strength")?
+                    .setattr("default_value", 1.0)?;
+            }
+            BakeMap::BaseColor | BakeMap::Roughness | BakeMap::Metallic => {
+                let input = match map {
+                    BakeMap::BaseColor => "Base Color",
+                    BakeMap::Roughness => "Roughness",
+                    _ => "Metallic",
+                };
+                links.call_method1("new", (&color, delivery_inputs.get_item(input)?))?;
+            }
         }
-    }
-    if let Some(image) = base {
-        let texture = delivery_texture(py, &nodes, image, "sRGB")?;
-        links.call_method1(
-            "new",
-            (
-                texture.getattr("outputs")?.get_item("Color")?,
-                delivery_inputs.get_item("Base Color")?,
-            ),
-        )?;
-    }
-    if let Some(image) = roughness {
-        let texture = delivery_texture(py, &nodes, image, "Non-Color")?;
-        links.call_method1(
-            "new",
-            (
-                texture.getattr("outputs")?.get_item("Color")?,
-                delivery_inputs.get_item("Roughness")?,
-            ),
-        )?;
-    }
-    if let Some(image) = normal {
-        let texture = delivery_texture(py, &nodes, image, "Non-Color")?;
-        let normal_map = nodes.call_method1("new", ("ShaderNodeNormalMap",))?;
-        links.call_method1(
-            "new",
-            (
-                texture.getattr("outputs")?.get_item("Color")?,
-                normal_map.getattr("inputs")?.get_item("Color")?,
-            ),
-        )?;
-        links.call_method1(
-            "new",
-            (
-                normal_map.getattr("outputs")?.get_item("Normal")?,
-                delivery_inputs.get_item("Normal")?,
-            ),
-        )?;
     }
     let existing_links = surface
         .getattr("links")?
@@ -377,6 +605,21 @@ fn wire_delivery_material(
             surface,
         ),
     )?;
+    // The delivery copy carries only the baked graph. Dropping the source nodes keeps
+    // exporters that pick the first Principled BSDF (USD preview surface) on the baked one and
+    // stops the copy from referencing source node groups.
+    let delivered = delivered
+        .iter()
+        .map(|node| node.call_method0("as_pointer")?.extract::<usize>())
+        .collect::<PyResult<BTreeSet<_>>>()?;
+    let existing = nodes.try_iter()?.collect::<PyResult<Vec<_>>>()?;
+    for node in existing {
+        if !delivered.contains(&node.call_method0("as_pointer")?.extract::<usize>()?) {
+            nodes.call_method1("remove", (node,))?;
+        }
+    }
+    // With the source shader gone, the delivery shader takes Blender's default node name.
+    delivery_shader.setattr("name", "Principled BSDF")?;
     Ok(())
 }
 
@@ -395,6 +638,44 @@ fn delivery_texture<'py>(
     Ok(texture)
 }
 
+/// Material slot indices referenced by any face, clamped to the last slot as Blender renders them.
+fn used_material_indices(
+    py: Python<'_>,
+    mesh: &Bound<'_, PyAny>,
+    slot_count: usize,
+) -> PyResult<BTreeSet<usize>> {
+    let polygons = mesh.getattr("polygons")?;
+    let buffer = py
+        .import("array")?
+        .getattr("array")?
+        .call1(("i", vec![0_i32]))?
+        .call_method1("__mul__", (polygons.len()?,))?;
+    polygons.call_method1("foreach_get", ("material_index", &buffer))?;
+    let last = slot_count.saturating_sub(1);
+    py.import("builtins")?
+        .getattr("set")?
+        .call1((&buffer,))?
+        .try_iter()?
+        .map(|index| {
+            Ok(usize::try_from(index?.extract::<i64>()?)
+                .unwrap_or(0)
+                .min(last))
+        })
+        .collect()
+}
+
+/// Create the material used for empty evaluated slots: Blender's default Principled surface.
+fn new_default_surface<'py>(bpy: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let material = bpy
+        .getattr("data")?
+        .getattr("materials")?
+        .call_method1("new", ("SimForgeDefaultSurface",))?;
+    if !material.getattr("use_nodes")?.extract::<bool>()? {
+        material.setattr("use_nodes", true)?;
+    }
+    Ok(material)
+}
+
 fn active_material_output<'py>(nodes: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let mut outputs = Vec::new();
     for node in nodes.try_iter()? {
@@ -407,11 +688,132 @@ fn active_material_output<'py>(nodes: &Bound<'py, PyAny>) -> PyResult<Bound<'py,
     }
     if outputs.len() != 1 {
         return Err(pyo3::exceptions::PyValueError::new_err(format!(
-            "baked material requires one active Material Output, found {}",
+            "bake requires exactly one active Material Output, found {}",
             outputs.len()
         )));
     }
     Ok(outputs.remove(0))
+}
+
+/// Unique Principled nodes across all of an object's slot materials.
+fn unique_principled(plans: &[MaterialPlan]) -> Vec<&PrincipledRef> {
+    let mut seen = BTreeSet::new();
+    plans
+        .iter()
+        .flat_map(|plan| &plan.principled)
+        .filter(|entry| seen.insert(entry.pointer))
+        .collect()
+}
+
+/// Zero metallic, coat and sheen weights (unlinking linked sources) for the base-color pass.
+fn prepare_base_color(
+    py: Python<'_>,
+    principled: &[&PrincipledRef],
+    journal: &mut Vec<Mutation>,
+) -> PyResult<()> {
+    for entry in principled {
+        let inputs = entry.node.bind(py).getattr("inputs")?;
+        let tree_links = entry.tree.bind(py).getattr("links")?;
+        for name in BASE_COLOR_ZEROED_INPUTS {
+            let Ok(socket) = inputs.get_item(name) else {
+                continue;
+            };
+            let existing = socket
+                .getattr("links")?
+                .try_iter()?
+                .collect::<PyResult<Vec<_>>>()?;
+            for link in existing {
+                journal.push(Mutation::Link {
+                    links: tree_links.clone().unbind(),
+                    from: link.getattr("from_socket")?.unbind(),
+                    to: socket.clone().unbind(),
+                });
+                tree_links.call_method1("remove", (link,))?;
+            }
+            let value = socket.getattr("default_value")?.extract::<f64>()?;
+            journal.push(Mutation::Default {
+                socket: socket.clone().unbind(),
+                value,
+            });
+            socket.setattr("default_value", 0.0)?;
+        }
+    }
+    Ok(())
+}
+
+/// Route each Principled BSDF's metallic value through an emission shader in its place.
+///
+/// The metallic source drives the float Strength socket under a white Color, so Blender converts a
+/// linked color or vector exactly as the Metallic socket does and the baked map stays grayscale.
+fn prepare_metallic(
+    py: Python<'_>,
+    principled: &[&PrincipledRef],
+    journal: &mut Vec<Mutation>,
+) -> PyResult<()> {
+    for entry in principled {
+        let node = entry.node.bind(py);
+        let tree = entry.tree.bind(py);
+        let nodes = tree.getattr("nodes")?;
+        let tree_links = tree.getattr("links")?;
+        let emission = nodes.call_method1("new", ("ShaderNodeEmission",))?;
+        journal.push(Mutation::Node {
+            nodes: nodes.clone().unbind(),
+            node: emission.clone().unbind(),
+        });
+        let emission_inputs = emission.getattr("inputs")?;
+        emission_inputs
+            .get_item("Color")?
+            .setattr("default_value", (1.0, 1.0, 1.0, 1.0))?;
+        let strength = emission_inputs.get_item("Strength")?;
+        let metallic = node.getattr("inputs")?.get_item("Metallic")?;
+        let metallic_links = metallic.getattr("links")?;
+        if metallic_links.len()? > 0 {
+            tree_links.call_method1(
+                "new",
+                (
+                    metallic_links.get_item(0)?.getattr("from_socket")?,
+                    &strength,
+                ),
+            )?;
+        } else {
+            let value = metallic.getattr("default_value")?.extract::<f64>()?;
+            strength.setattr("default_value", value)?;
+        }
+        let bsdf = node.getattr("outputs")?.get_item("BSDF")?;
+        let emission_out = emission.getattr("outputs")?.get_item("Emission")?;
+        let outgoing = bsdf
+            .getattr("links")?
+            .try_iter()?
+            .collect::<PyResult<Vec<_>>>()?;
+        for link in outgoing {
+            let to = link.getattr("to_socket")?;
+            journal.push(Mutation::Link {
+                links: tree_links.clone().unbind(),
+                from: bsdf.clone().unbind(),
+                to: to.clone().unbind(),
+            });
+            tree_links.call_method1("remove", (link,))?;
+            tree_links.call_method1("new", (&emission_out, to))?;
+        }
+    }
+    Ok(())
+}
+
+fn bake_pass(py: Python<'_>, bpy: &Bound<'_, PyAny>, pass: &str, color_only: bool) -> PyResult<()> {
+    let arguments = PyDict::new(py);
+    arguments.set_item("type", pass)?;
+    if color_only {
+        arguments.set_item(
+            "pass_filter",
+            py.import("builtins")?
+                .getattr("set")?
+                .call1((PyList::new(py, ["COLOR"])?,))?,
+        )?;
+    }
+    bpy.getattr("ops")?
+        .getattr("object")?
+        .call_method("bake", (), Some(&arguments))?;
+    Ok(())
 }
 
 // Keep Blender selection, realization, UV creation, and material checks in one
@@ -427,6 +829,7 @@ fn realize_and_preflight(
     let context = bpy.getattr("context")?;
     let objects = bpy.getattr("data")?.getattr("objects")?;
     let mut prepared = Vec::with_capacity(request.recipe.objects.len());
+    let mut default_surface: Option<Bound<'_, PyAny>> = None;
     for (object_index, object_spec) in request.recipe.objects.iter().enumerate() {
         let object = objects.get_item(object_spec.name.as_str())?;
         if object.getattr("type")?.extract::<String>()? != "MESH" {
@@ -485,6 +888,40 @@ fn realize_and_preflight(
                 object_slots
                     .get_item(index)?
                     .setattr("material", material.bind(py))?;
+            }
+        }
+        // Geometry Nodes can leave a slot empty, for example when generated geometry carries
+        // materials but the object had none. Drop empty slots that no face uses, as the legacy
+        // baker did; Blender shifts higher face indices down with each removed slot.
+        let used = used_material_indices(py, &mesh, slots.len()?)?;
+        for index in (0..slots.len()?).rev() {
+            if slots.get_item(index)?.is_none() && !used.contains(&index) {
+                slots.call_method(
+                    "pop",
+                    (),
+                    Some(&kwargs(
+                        py,
+                        &[(
+                            "index",
+                            index
+                                .into_pyobject(py)
+                                .expect("integer conversion to Python is infallible")
+                                .into_any()
+                                .unbind(),
+                        )],
+                    )?),
+                )?;
+            }
+        }
+        // Blender renders faces in a remaining empty slot with its default surface, so bake them
+        // from an explicit default Principled material.
+        for index in 0..slots.len()? {
+            if slots.get_item(index)?.is_none() {
+                let default = match &default_surface {
+                    Some(material) => material,
+                    None => default_surface.insert(new_default_surface(bpy)?),
+                };
+                object_slots.get_item(index)?.setattr("material", default)?;
             }
         }
         if slots.len()? == 0 {
@@ -555,7 +992,7 @@ fn realize_and_preflight(
                 ),
                 (
                     "island_margin",
-                    (f64::from(spec.margin.max(1)) / f64::from(spec.resolution))
+                    spec.island_margin()
                         .into_pyobject(py)
                         .expect("f64 conversion to Python is infallible")
                         .into_any()
@@ -623,15 +1060,38 @@ fn realize_and_preflight(
                     object_spec.name
                 )));
             }
-            let principled = resolve_active_principled(material, 0)?;
-            validate_principled_links(&principled, &spec.maps)?;
-            plans.push(MaterialPlan {
-                principled: principled.unbind(),
-            });
+            let principled = surface_principled(material)?;
+            for entry in &principled {
+                validate_principled_links(entry.node.bind(py), spec)?;
+            }
+            plans.push(MaterialPlan { principled });
         }
         prepared.push(PreparedObject { materials, plans });
     }
     Ok(prepared)
+}
+
+/// Estimated float-buffer bytes for baking `spec` on `mesh_count` objects.
+fn bake_buffer_estimate(spec: &BakeSpec, mesh_count: usize) -> Result<u64> {
+    // Every baked image keeps a float buffer of four f32 channels per texel until delivery, and
+    // one Cycles result buffer of the same layout exists for the largest map while it bakes.
+    let texels =
+        |entry: &BakeMapSpec| u64::from(entry.resolution).checked_mul(u64::from(entry.resolution));
+    let largest = spec
+        .maps
+        .iter()
+        .map(texels)
+        .try_fold(0_u64, |largest, n| n.map(|n| largest.max(n)));
+    spec.maps
+        .iter()
+        .try_fold(0_u64, |total, entry| {
+            texels(entry)
+                .and_then(|n| n.checked_mul(mesh_count as u64))
+                .and_then(|n| total.checked_add(n))
+        })
+        .and_then(|retained| largest.and_then(|largest| retained.checked_add(largest)))
+        .and_then(|n| n.checked_mul(16))
+        .ok_or_else(|| invalid("bake image memory estimate overflow"))
 }
 
 /// Bake requested material maps and return their delivered image artifacts.
@@ -646,9 +1106,6 @@ fn realize_and_preflight(
 ///
 /// Panics only if a fixed primitive conversion unexpectedly fails despite `PyO3`'s
 /// `Infallible` conversion contract.
-// This is one ordered Blender operator transaction; splitting it risks changing
-// scene state, bake order, or material restoration behavior.
-#[allow(clippy::too_many_lines)]
 pub fn apply(
     session: &BlenderSession,
     request: &GenerationRequest<'_>,
@@ -664,17 +1121,10 @@ pub fn apply(
             "texture baking requires at least one requested export format",
         ));
     }
-    // Blender's float image buffer uses four f32 channels. Account for twice that
-    // amount per texel to include the active bake buffer and a conservative copy.
-    let estimated_bytes = u64::from(spec.resolution)
-        .checked_mul(u64::from(spec.resolution))
-        .and_then(|n| n.checked_mul(mesh_count as u64))
-        .and_then(|n| n.checked_mul(spec.maps.len() as u64))
-        .and_then(|n| n.checked_mul(32))
-        .ok_or_else(|| invalid("bake image memory estimate overflow"))?;
+    let estimated_bytes = bake_buffer_estimate(spec, mesh_count)?;
     if estimated_bytes > request.limits.max_artifact_bytes {
         return Err(invalid(format!(
-            "bake images require a conservative {estimated_bytes} byte buffer, exceeding artifact byte limit {}",
+            "bake images need an estimated {estimated_bytes} bytes of float buffers, exceeding artifact byte limit {}",
             request.limits.max_artifact_bytes
         )));
     }
@@ -710,260 +1160,14 @@ pub fn apply(
     let result = session.with_python(|access| {
         let py = access.raw_python();
         let bpy = py.import("bpy")?;
-        let mut temporary_nodes = Vec::<(Py<PyAny>, Py<PyAny>)>::new();
-        let mut metallic_defaults = Vec::<(Py<PyAny>, f64)>::new();
-        let result = (|| -> blr::BlResult<Result<Vec<String>>> {
-            let scene = bpy.getattr("context")?.getattr("scene")?;
-            let render = scene.getattr("render")?;
-            let cycles = scene.getattr("cycles")?;
-            render.setattr("engine", "CYCLES")?;
-            cycles.setattr("device", "CPU")?;
-            cycles.setattr("samples", spec.samples)?;
-            let bake_settings = render.getattr("bake")?;
-            bake_settings.setattr("margin", spec.margin)?;
-            bake_settings.setattr("target", "IMAGE_TEXTURES")?;
-            bake_settings.setattr("use_pass_color", true)?;
-            bake_settings.setattr("use_pass_direct", false)?;
-            bake_settings.setattr("use_pass_indirect", false)?;
-            let objects = bpy.getattr("data")?.getattr("objects")?;
-            let mut artifact_paths = Vec::<String>::new();
-            for (object_index, object_spec) in request.recipe.objects.iter().enumerate() {
-                if let Err(error) = request.cancellation.check() {
-                    return Ok(Err(error));
-                }
-                let object = objects.get_item(object_spec.name.as_str())?;
-                let context = bpy.getattr("context")?;
-                context
-                    .getattr("view_layer")?
-                    .getattr("objects")?
-                    .setattr("active", &object)?;
-                for other in objects.try_iter()? {
-                    other?.call_method1("select_set", (false,))?;
-                }
-                object.call_method1("select_set", (true,))?;
-                let PreparedObject { materials, plans } = &prepared[object_index];
-                let mut base = None;
-                let mut roughness = None;
-                let mut normal = None;
-                for map in &spec.maps {
-                    if let Err(error) = request.cancellation.check() {
-                        return Ok(Err(error));
-                    }
-                    let rel = format!("textures/object_{object_index:04}_{}.png", map.slug());
-                    let abs = request.output_dir.join(&rel);
-                    if abs.exists() {
-                        return Err(pyo3::exceptions::PyFileExistsError::new_err(format!(
-                            "bake output already exists: {}",
-                            abs.display()
-                        ))
-                        .into());
-                    }
-                    let is_data = !matches!(map, BakeMap::BaseColor);
-                    let image_kwargs = kwargs(
-                        py,
-                        &[
-                            (
-                                "alpha",
-                                false
-                                    .into_pyobject(py)
-                                    .expect("bool conversion to Python is infallible")
-                                    .to_owned()
-                                    .into_any()
-                                    .unbind(),
-                            ),
-                            (
-                                "float_buffer",
-                                true.into_pyobject(py)
-                                    .expect("bool conversion to Python is infallible")
-                                    .to_owned()
-                                    .into_any()
-                                    .unbind(),
-                            ),
-                            (
-                                "is_data",
-                                is_data
-                                    .into_pyobject(py)
-                                    .expect("bool conversion to Python is infallible")
-                                    .to_owned()
-                                    .into_any()
-                                    .unbind(),
-                            ),
-                        ],
-                    )?;
-                    let image = bpy.getattr("data")?.getattr("images")?.call_method(
-                        "new",
-                        (
-                            format!("SimForgeBake_{object_index:04}_{}", map.slug()),
-                            i64::from(spec.resolution),
-                            i64::from(spec.resolution),
-                        ),
-                        Some(&image_kwargs),
-                    )?;
-                    image
-                        .getattr("colorspace_settings")?
-                        .setattr("name", if is_data { "Non-Color" } else { "sRGB" })?;
-                    let first_map_node = temporary_nodes.len();
-                    for material in materials {
-                        let material = material.bind(py);
-                        if !material.getattr("use_nodes")?.extract::<bool>()? {
-                            material.setattr("use_nodes", true)?;
-                        }
-                        let tree = material.getattr("node_tree")?;
-                        let node = tree
-                            .getattr("nodes")?
-                            .call_method1("new", ("ShaderNodeTexImage",))?;
-                        temporary_nodes
-                            .push((tree.getattr("nodes")?.unbind(), node.clone().unbind()));
-                        node.setattr("image", &image)?;
-                        node.setattr("select", true)?;
-                        tree.getattr("nodes")?.setattr("active", &node)?;
-                    }
-                    match map {
-                        BakeMap::BaseColor => {
-                            bake_settings.setattr("use_pass_color", true)?;
-                            bake_settings.setattr("use_pass_direct", false)?;
-                            bake_settings.setattr("use_pass_indirect", false)?;
-                            for plan in plans {
-                                let socket = plan
-                                    .principled
-                                    .bind(py)
-                                    .getattr("inputs")?
-                                    .get_item("Metallic")?;
-                                let value = socket.getattr("default_value")?.extract::<f64>()?;
-                                metallic_defaults.push((socket.clone().unbind(), value));
-                                socket.setattr("default_value", 0.0)?;
-                            }
-                            let bake_result = bpy.getattr("ops")?.getattr("object")?.call_method(
-                                "bake",
-                                (),
-                                Some(&kwargs(
-                                    py,
-                                    &[
-                                        (
-                                            "type",
-                                            "DIFFUSE"
-                                                .into_pyobject(py)
-                                                .expect("string conversion to Python is infallible")
-                                                .into_any()
-                                                .unbind(),
-                                        ),
-                                        (
-                                            "pass_filter",
-                                            py.import("builtins")?
-                                                .getattr("set")?
-                                                .call1((PyList::new(py, ["COLOR"])?,))?
-                                                .unbind(),
-                                        ),
-                                    ],
-                                )?),
-                            );
-                            for (socket, value) in metallic_defaults.iter().rev() {
-                                socket.bind(py).setattr("default_value", value)?;
-                            }
-                            metallic_defaults.clear();
-                            bake_result?;
-                            base = Some(image.clone().unbind());
-                        }
-                        BakeMap::Roughness => {
-                            bpy.getattr("ops")?.getattr("object")?.call_method(
-                                "bake",
-                                (),
-                                Some(&kwargs(
-                                    py,
-                                    &[(
-                                        "type",
-                                        "ROUGHNESS"
-                                            .into_pyobject(py)
-                                            .expect("string conversion to Python is infallible")
-                                            .into_any()
-                                            .unbind(),
-                                    )],
-                                )?),
-                            )?;
-                            roughness = Some(image.clone().unbind());
-                        }
-                        BakeMap::Normal => {
-                            bake_settings.setattr("normal_space", "TANGENT")?;
-                            bpy.getattr("ops")?.getattr("object")?.call_method(
-                                "bake",
-                                (),
-                                Some(&kwargs(
-                                    py,
-                                    &[(
-                                        "type",
-                                        "NORMAL"
-                                            .into_pyobject(py)
-                                            .expect("string conversion to Python is infallible")
-                                            .into_any()
-                                            .unbind(),
-                                    )],
-                                )?),
-                            )?;
-                            normal = Some(image.clone().unbind());
-                        }
-                    }
-                    for (nodes, node) in temporary_nodes[first_map_node..].iter().rev() {
-                        nodes.bind(py).call_method1("remove", (node.bind(py),))?;
-                    }
-                    temporary_nodes.truncate(first_map_node);
-                    image.setattr("file_format", "PNG")?;
-                    image.setattr("filepath_raw", abs.to_string_lossy().as_ref())?;
-                    image.call_method0("save")?;
-                    image.setattr("filepath", abs.to_string_lossy().as_ref())?;
-                    image.call_method0("pack")?;
-                    image.setattr("filepath", format!("//{rel}"))?;
-                    if !abs.is_file() {
-                        return Err(pyo3::exceptions::PyIOError::new_err(format!(
-                            "bake did not write {}",
-                            abs.display()
-                        ))
-                        .into());
-                    }
-                    artifact_paths.push(rel);
-                }
-                if materials.len() != plans.len() {
-                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                        "evaluated material plan count changed for {:?}: {} materials, {} plans",
-                        object_spec.name,
-                        materials.len(),
-                        plans.len()
-                    ))
-                    .into());
-                }
-                for (slot_index, (material, plan)) in materials.iter().zip(plans).enumerate() {
-                    let delivery = material.bind(py).call_method0("copy")?;
-                    object
-                        .getattr("material_slots")?
-                        .get_item(slot_index)?
-                        .setattr("material", &delivery)?;
-                    wire_delivery_material(
-                        py,
-                        &delivery,
-                        plan.principled.bind(py),
-                        base.as_ref(),
-                        roughness.as_ref(),
-                        normal.as_ref(),
-                    )?;
-                }
-            }
-            Ok(Ok(artifact_paths))
-        })();
-        let mut cleanup_error = None;
-        for (socket, value) in metallic_defaults.iter().rev() {
-            if let Err(error) = socket.bind(py).setattr("default_value", value) {
-                cleanup_error.get_or_insert(error.into());
-            }
-        }
-        for (nodes, node) in temporary_nodes.iter().rev() {
-            if let Err(error) = nodes.bind(py).call_method1("remove", (node.bind(py),)) {
-                cleanup_error.get_or_insert(error.into());
-            }
-        }
-        match result {
-            Err(error) => Err(error),
-            Ok(Err(error)) => Ok(Err(error)),
-            Ok(Ok(_)) if cleanup_error.is_some() => Err(cleanup_error.expect("checked above")),
-            Ok(Ok(paths)) => Ok(Ok(paths)),
+        let mut journal = Vec::<Mutation>::new();
+        let result = bake_objects(py, &bpy, request, spec, &prepared, &mut journal);
+        let cleanup = restore(py, &mut journal);
+        match (result, cleanup) {
+            (Err(error), _) => Err(error),
+            (Ok(Err(error)), _) => Ok(Err(error)),
+            (Ok(Ok(_)), Err(error)) => Err(error.into()),
+            (Ok(Ok(paths)), Ok(())) => Ok(Ok(paths)),
         }
     });
     let paths = result.map_err(backend)??;
@@ -990,27 +1194,193 @@ pub fn apply(
             request.formats[0],
         ));
     }
-    let mut metadata = BTreeMap::new();
-    metadata.insert("blender_bake_engine".into(), "cycles_cpu".into());
-    metadata.insert("blender_bake_schema_version".into(), "1".into());
-    metadata.insert(
-        "blender_bake_resolution".into(),
-        spec.resolution.to_string(),
-    );
-    metadata.insert("blender_bake_samples".into(), spec.samples.to_string());
-    metadata.insert("blender_bake_margin".into(), spec.margin.to_string());
-    metadata.insert(
-        "blender_bake_maps".into(),
-        spec.maps
-            .iter()
-            .map(|m| m.slug())
-            .collect::<Vec<_>>()
-            .join(","),
-    );
+    let metadata = bake_metadata(spec);
     Ok(BakeOutput {
         artifacts,
         metadata,
     })
+}
+
+fn bake_metadata(spec: &BakeSpec) -> BTreeMap<String, String> {
+    let mut metadata = BTreeMap::new();
+    metadata.insert("blender_bake_engine".into(), "cycles_cpu".into());
+    metadata.insert(
+        "blender_bake_schema_version".into(),
+        BAKE_SCHEMA_VERSION.to_string(),
+    );
+    metadata.insert(
+        "blender_bake_unbaked_links".into(),
+        spec.unbaked_links.slug().into(),
+    );
+    metadata.insert(
+        "blender_bake_maps".into(),
+        spec.maps
+            .iter()
+            .map(|entry| {
+                format!(
+                    "{}:{}:{}:{}",
+                    entry.map.slug(),
+                    entry.resolution,
+                    entry.samples,
+                    entry.effective_margin()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+    );
+    metadata
+}
+
+fn new_bake_image<'py>(
+    py: Python<'py>,
+    bpy: &Bound<'py, PyAny>,
+    object_index: usize,
+    entry: &BakeMapSpec,
+) -> PyResult<Bound<'py, PyAny>> {
+    let map = entry.map;
+    let image_kwargs = PyDict::new(py);
+    image_kwargs.set_item("alpha", false)?;
+    image_kwargs.set_item("float_buffer", true)?;
+    image_kwargs.set_item("is_data", !map.is_color())?;
+    let image = bpy.getattr("data")?.getattr("images")?.call_method(
+        "new",
+        (
+            format!("SimForgeBake_{object_index:04}_{}", map.slug()),
+            i64::from(entry.resolution),
+            i64::from(entry.resolution),
+        ),
+        Some(&image_kwargs),
+    )?;
+    image
+        .getattr("colorspace_settings")?
+        .setattr("name", if map.is_color() { "sRGB" } else { "Non-Color" })?;
+    Ok(image)
+}
+
+fn save_bake_image(image: &Bound<'_, PyAny>, abs: &std::path::Path, rel: &str) -> PyResult<()> {
+    image.setattr("file_format", "PNG")?;
+    image.setattr("filepath_raw", abs.to_string_lossy().as_ref())?;
+    image.call_method0("save")?;
+    image.setattr("filepath", abs.to_string_lossy().as_ref())?;
+    image.call_method0("pack")?;
+    image.setattr("filepath", format!("//{rel}"))?;
+    if !abs.is_file() {
+        return Err(pyo3::exceptions::PyIOError::new_err(format!(
+            "bake did not write {}",
+            abs.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Bake every requested map for every object and rewire delivery materials. Temporary changes
+/// go to `journal`; the caller restores it on every exit.
+fn bake_objects(
+    py: Python<'_>,
+    bpy: &Bound<'_, PyAny>,
+    request: &GenerationRequest<'_>,
+    spec: &BakeSpec,
+    prepared: &[PreparedObject],
+    journal: &mut Vec<Mutation>,
+) -> blr::BlResult<Result<Vec<String>>> {
+    let scene = bpy.getattr("context")?.getattr("scene")?;
+    let render = scene.getattr("render")?;
+    let cycles = scene.getattr("cycles")?;
+    render.setattr("engine", "CYCLES")?;
+    cycles.setattr("device", "CPU")?;
+    let bake_settings = render.getattr("bake")?;
+    bake_settings.setattr("target", "IMAGE_TEXTURES")?;
+    bake_settings.setattr("use_pass_color", true)?;
+    bake_settings.setattr("use_pass_direct", false)?;
+    bake_settings.setattr("use_pass_indirect", false)?;
+    bake_settings.setattr("normal_space", "TANGENT")?;
+    let objects = bpy.getattr("data")?.getattr("objects")?;
+    let mut artifact_paths = Vec::<String>::new();
+    for (object_index, object_spec) in request.recipe.objects.iter().enumerate() {
+        if let Err(error) = request.cancellation.check() {
+            return Ok(Err(error));
+        }
+        let object = objects.get_item(object_spec.name.as_str())?;
+        bpy.getattr("context")?
+            .getattr("view_layer")?
+            .getattr("objects")?
+            .setattr("active", &object)?;
+        for other in objects.try_iter()? {
+            other?.call_method1("select_set", (false,))?;
+        }
+        object.call_method1("select_set", (true,))?;
+        let PreparedObject { materials, plans } = &prepared[object_index];
+        let principled = unique_principled(plans);
+        let mut baked = BTreeMap::new();
+        for entry in &spec.maps {
+            if let Err(error) = request.cancellation.check() {
+                return Ok(Err(error));
+            }
+            let map = entry.map;
+            let rel = format!("textures/object_{object_index:04}_{}.png", map.slug());
+            let abs = request.output_dir.join(&rel);
+            if abs.exists() {
+                return Err(pyo3::exceptions::PyFileExistsError::new_err(format!(
+                    "bake output already exists: {}",
+                    abs.display()
+                ))
+                .into());
+            }
+            cycles.setattr("samples", entry.samples)?;
+            bake_settings.setattr("margin", entry.effective_margin())?;
+            let image = new_bake_image(py, bpy, object_index, entry)?;
+            for material in materials {
+                let material = material.bind(py);
+                if !material.getattr("use_nodes")?.extract::<bool>()? {
+                    material.setattr("use_nodes", true)?;
+                }
+                let nodes = material.getattr("node_tree")?.getattr("nodes")?;
+                let node = nodes.call_method1("new", ("ShaderNodeTexImage",))?;
+                journal.push(Mutation::Node {
+                    nodes: nodes.clone().unbind(),
+                    node: node.clone().unbind(),
+                });
+                node.setattr("image", &image)?;
+                node.setattr("select", true)?;
+                nodes.setattr("active", &node)?;
+            }
+            match map {
+                BakeMap::BaseColor => {
+                    prepare_base_color(py, &principled, journal)?;
+                    bake_pass(py, bpy, "DIFFUSE", true)?;
+                }
+                BakeMap::Roughness => bake_pass(py, bpy, "ROUGHNESS", false)?,
+                BakeMap::Normal => bake_pass(py, bpy, "NORMAL", false)?,
+                BakeMap::Metallic => {
+                    prepare_metallic(py, &principled, journal)?;
+                    bake_pass(py, bpy, "EMIT", false)?;
+                }
+                BakeMap::Emission => bake_pass(py, bpy, "EMIT", false)?,
+            }
+            restore(py, journal)?;
+            save_bake_image(&image, &abs, &rel)?;
+            artifact_paths.push(rel);
+            baked.insert(map, image.unbind());
+        }
+        if materials.len() != plans.len() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "evaluated material plan count changed for {:?}: {} materials, {} plans",
+                object_spec.name,
+                materials.len(),
+                plans.len()
+            ))
+            .into());
+        }
+        for (slot_index, (material, plan)) in materials.iter().zip(plans).enumerate() {
+            let delivery = material.bind(py).call_method0("copy")?;
+            object
+                .getattr("material_slots")?
+                .get_item(slot_index)?
+                .setattr("material", &delivery)?;
+            wire_delivery_material(py, &delivery, &plan.principled, &baked)?;
+        }
+    }
+    Ok(Ok(artifact_paths))
 }
 
 fn kwargs<'py>(py: Python<'py>, values: &[(&str, Py<PyAny>)]) -> PyResult<Bound<'py, PyDict>> {

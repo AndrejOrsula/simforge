@@ -2,6 +2,7 @@
 
 import os
 from typing import Any
+from collections.abc import Mapping
 
 from ._simforge import (
     BackendError,
@@ -16,9 +17,12 @@ from ._simforge import (
     _generate_batch,
     _mesh_quality,
     _verify_artifacts,
+    catalog_assets,
+    catalog_recipe as _catalog_recipe,
     capabilities,
     evaluate_graph,
     generate,
+    load_catalog,
     validate_recipe,
 )
 
@@ -32,10 +36,13 @@ __all__ = [
     "UnsupportedError",
     "analyze_recipe",
     "analyze_recipe_quality",
+    "catalog_assets",
+    "catalog_recipe",
     "capabilities",
     "evaluate_graph",
     "generate",
     "generate_batch",
+    "load_catalog",
     "mesh_quality",
     "validate_recipe",
     "verify_artifacts",
@@ -101,3 +108,14 @@ def generate_batch(
     return _generate_batch(
         batch, output_dir, formats, use_cache, cancellation=cancellation
     )
+
+
+def catalog_recipe(
+    path: str | os.PathLike[str],
+    asset: str,
+    params: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Instantiate a validated catalog asset relative to its catalog file."""
+    if params is not None and not isinstance(params, Mapping):
+        raise InvalidRecipeError("params must be a mapping")
+    return _catalog_recipe(path, asset, params)

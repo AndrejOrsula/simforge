@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fs::{self, File};
 use std::io;
@@ -13,10 +13,14 @@ use simforge::{
     GenerationLimits, Generator, MAX_MANIFEST_BYTES, Mesh, NativeGenerator, OutputFormat, Seed,
     VerifyOptions,
 };
-use simforge_core::{MAX_BATCH_JSON_BYTES, MAX_RECIPE_JSON_BYTES};
+use simforge_core::{
+    AssetCatalog, MAX_BATCH_JSON_BYTES, MAX_CATALOG_JSON_BYTES, MAX_RECIPE_JSON_BYTES,
+};
 
 const MAX_RECIPE_BYTES: u64 = MAX_RECIPE_JSON_BYTES as u64;
 const MAX_BATCH_BYTES: u64 = MAX_BATCH_JSON_BYTES as u64;
+/// `GenerationLimits::default().max_artifact_bytes`, the default of every artifact byte bound.
+const DEFAULT_MAX_ARTIFACT_BYTES: u64 = 4_294_967_296;
 
 #[derive(Debug, Parser)]
 #[command(name = "simforge", version, about = "Procedural asset generation")]
@@ -42,6 +46,23 @@ enum Command {
         format: Vec<OutputFormat>,
         #[arg(long)]
         no_cache: bool,
+        /// Maximum aggregate artifact bytes; also bounds the Blender bake buffer estimate.
+        #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
+        max_artifact_bytes: u64,
+    },
+    /// Work with a bounded catalog of parameterized recipe templates.
+    Catalog {
+        #[command(subcommand)]
+        command: CatalogCommand,
+    },
+    /// Hash regular files with BLAKE3.
+    Hash { files: Vec<PathBuf> },
+    /// List, or with `--yes` remove, the engine-owned entries of an output root.
+    Clean {
+        out: PathBuf,
+        /// Remove the listed entries instead of only listing them.
+        #[arg(short, long)]
+        yes: bool,
     },
     /// Parse and validate a recipe without generating files.
     Validate { recipe: PathBuf },
@@ -54,7 +75,7 @@ enum Command {
         #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
         format: Vec<OutputFormat>,
         /// Maximum aggregate artifact bytes.
-        #[arg(long, default_value_t = 4_294_967_296)]
+        #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
         max_bytes: u64,
     },
     /// Analyze native recipe geometry without writing artifacts.
@@ -81,6 +102,9 @@ enum Command {
         format: Vec<OutputFormat>,
         #[arg(long)]
         no_cache: bool,
+        /// Maximum aggregate artifact bytes; also bounds the Blender bake buffer estimate.
+        #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
+        max_artifact_bytes: u64,
     },
     /// List generators and their advertised formats.
     Generators,
@@ -93,6 +117,46 @@ enum Command {
         request: PathBuf,
         #[arg(long)]
         response: PathBuf,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum CatalogCommand {
+    /// List catalog assets in name order.
+    List { catalog: PathBuf },
+    /// Show one asset declaration.
+    Show { catalog: PathBuf, asset: String },
+    /// Instantiate a recipe from a catalog asset.
+    Recipe {
+        catalog: PathBuf,
+        asset: String,
+        #[arg(long = "set", value_name = "NAME=JSON", action = clap::ArgAction::Append)]
+        set: Vec<String>,
+        #[arg(long, value_name = "FILE")]
+        params: Option<PathBuf>,
+    },
+    /// Instantiate and generate a catalog asset.
+    Generate {
+        catalog: PathBuf,
+        asset: String,
+        #[arg(long = "set", value_name = "NAME=JSON", action = clap::ArgAction::Append)]
+        set: Vec<String>,
+        #[arg(long, value_name = "FILE")]
+        params: Option<PathBuf>,
+        #[arg(long, default_value = "simforge-output")]
+        out: PathBuf,
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+        #[arg(long, default_value_t = 1)]
+        count: u32,
+        /// Output format. Repeat to request multiple formats.
+        #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
+        format: Vec<OutputFormat>,
+        #[arg(long)]
+        no_cache: bool,
+        /// Maximum aggregate artifact bytes; also bounds the Blender bake buffer estimate.
+        #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
+        max_artifact_bytes: u64,
     },
 }
 
@@ -125,38 +189,81 @@ fn run() -> Result<(), Box<dyn Error>> {
             count,
             format,
             no_cache,
+            max_artifact_bytes,
         } => {
             let recipe = read_recipe(&recipe)?;
-            let limits = GenerationLimits::default();
-            if count > limits.max_variants {
-                return Err(format!("count exceeds CLI limit of {}", limits.max_variants).into());
-            }
-            let formats = output_formats_or_glb(format);
-            let mut engine = Engine::new();
-            register_generator(&mut engine, &recipe.generator)?;
-            let records = engine.generate(
-                &recipe,
-                &GenerateOptions {
-                    output_dir: out,
-                    formats,
-                    seed: Seed(seed),
-                    count,
-                    use_cache: !no_cache,
-                    limits,
-                },
-            )?;
-            let output: Vec<_> = records
-                .into_iter()
-                .map(|record| {
-                    serde_json::json!({
-                        "directory": record.directory,
-                        "manifest": record.manifest,
-                        "cache_hit": record.cache_hit,
-                    })
-                })
-                .collect();
-            write_json(&serde_json::Value::Array(output))?;
+            let limits = artifact_limits(max_artifact_bytes);
+            generate_recipe(&recipe, out, seed, count, format, no_cache, limits)?;
         }
+        Command::Catalog { command } => match command {
+            CatalogCommand::List { catalog } => {
+                let (catalog, _) = read_catalog(&catalog)?;
+                let assets = catalog
+                    .assets
+                    .iter()
+                    .map(|(name, asset)| {
+                        serde_json::json!({
+                            "name": name,
+                            "kind": asset.kind,
+                            "description": asset.description,
+                            "randomizable": asset.randomizable,
+                            "tags": asset.tags,
+                            "parameters": asset.parameters,
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                write_json(&serde_json::Value::Array(assets))?;
+            }
+            CatalogCommand::Show { catalog, asset } => {
+                let (catalog, _) = read_catalog(&catalog)?;
+                let declaration = catalog
+                    .assets
+                    .get(&asset)
+                    .ok_or_else(|| format!("catalog asset not found: {asset}"))?;
+                let mut value = serde_json::to_value(declaration)?;
+                value
+                    .as_object_mut()
+                    .expect("catalog asset is an object")
+                    .insert("name".into(), serde_json::Value::String(asset));
+                write_json(&value)?;
+            }
+            CatalogCommand::Recipe {
+                catalog,
+                asset,
+                set,
+                params,
+            } => {
+                let recipe = instantiate_catalog_recipe(&catalog, &asset, params.as_deref(), &set)?;
+                write_json(&serde_json::to_value(recipe)?)?;
+            }
+            CatalogCommand::Generate {
+                catalog,
+                asset,
+                set,
+                params,
+                out,
+                seed,
+                count,
+                format,
+                no_cache,
+                max_artifact_bytes,
+            } => {
+                let recipe = instantiate_catalog_recipe(&catalog, &asset, params.as_deref(), &set)?;
+                let limits = artifact_limits(max_artifact_bytes);
+                generate_recipe(&recipe, out, seed, count, format, no_cache, limits)?;
+            }
+        },
+        Command::Hash { files } => {
+            if files.is_empty() {
+                return Err("hash requires at least one file".into());
+            }
+            let mut results = Vec::with_capacity(files.len());
+            for path in files {
+                results.push(hash_file(&path)?);
+            }
+            write_json(&serde_json::Value::Array(results))?;
+        }
+        Command::Clean { out, yes } => write_json(&clean_output_root(&out, yes)?)?,
         Command::Validate { recipe } => {
             let recipe = read_recipe(&recipe)?;
             recipe.validate(&GenerationLimits::default())?;
@@ -203,10 +310,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             } else {
                 ensure_regular_input(&path)?;
             }
-            let limits = GenerationLimits {
-                max_artifact_bytes: max_bytes,
-                ..GenerationLimits::default()
-            };
+            let limits = artifact_limits(max_bytes);
             let options = VerifyOptions {
                 limits,
                 expected_formats: (!format.is_empty()).then_some(format),
@@ -240,10 +344,11 @@ fn run() -> Result<(), Box<dyn Error>> {
             out,
             format,
             no_cache,
+            max_artifact_bytes,
         } => {
             let bytes = read_bounded(&batch, MAX_BATCH_BYTES)?;
             let batch: GenerationBatch = serde_json::from_slice(&bytes)?;
-            let limits = GenerationLimits::default();
+            let limits = artifact_limits(max_artifact_bytes);
             batch.validate(&limits)?;
             let formats = output_formats_or_glb(format);
             let mut engine = Engine::new();
@@ -297,6 +402,54 @@ fn run() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Default generation limits with a caller-selected aggregate artifact byte bound.
+fn artifact_limits(max_artifact_bytes: u64) -> GenerationLimits {
+    GenerationLimits {
+        max_artifact_bytes,
+        ..GenerationLimits::default()
+    }
+}
+
+fn generate_recipe(
+    recipe: &AssetRecipe,
+    out: PathBuf,
+    seed: u64,
+    count: u32,
+    format: Vec<OutputFormat>,
+    no_cache: bool,
+    limits: GenerationLimits,
+) -> Result<(), Box<dyn Error>> {
+    if count > limits.max_variants {
+        return Err(format!("count exceeds CLI limit of {}", limits.max_variants).into());
+    }
+    let formats = output_formats_or_glb(format);
+    let mut engine = Engine::new();
+    register_generator(&mut engine, &recipe.generator)?;
+    let records = engine.generate(
+        recipe,
+        &GenerateOptions {
+            output_dir: out,
+            formats,
+            seed: Seed(seed),
+            count,
+            use_cache: !no_cache,
+            limits,
+        },
+    )?;
+    let output: Vec<_> = records
+        .into_iter()
+        .map(|record| {
+            serde_json::json!({
+                "directory": record.directory,
+                "manifest": record.manifest,
+                "cache_hit": record.cache_hit,
+            })
+        })
+        .collect();
+    write_json(&serde_json::Value::Array(output))?;
+    Ok(())
+}
+
 fn register_generator(engine: &mut Engine, generator_id: &str) -> Result<(), Box<dyn Error>> {
     match generator_id {
         "native" => engine.register(Box::new(NativeGenerator::new()))?,
@@ -324,6 +477,165 @@ fn read_recipe(path: &Path) -> Result<AssetRecipe, Box<dyn Error>> {
         path,
         MAX_RECIPE_BYTES,
     )?)?)
+}
+
+fn read_catalog(path: &Path) -> Result<(AssetCatalog, PathBuf), Box<dyn Error>> {
+    let bytes = read_bounded(path, MAX_CATALOG_JSON_BYTES as u64)?;
+    let catalog = AssetCatalog::from_json_slice(&bytes)?;
+    let canonical = path.canonicalize()?;
+    let parent = canonical
+        .parent()
+        .ok_or_else(|| format!("catalog path has no parent directory: {}", path.display()))?;
+    Ok((catalog, parent.to_path_buf()))
+}
+
+fn instantiate_catalog_recipe(
+    catalog_path: &Path,
+    asset_name: &str,
+    params_path: Option<&Path>,
+    sets: &[String],
+) -> Result<AssetRecipe, Box<dyn Error>> {
+    let (catalog, base_dir) = read_catalog(catalog_path)?;
+    let mut params = if let Some(path) = params_path {
+        let bytes = read_bounded(path, MAX_RECIPE_BYTES)?;
+        let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+        serde_json::from_value::<BTreeMap<String, serde_json::Value>>(value)?
+    } else {
+        BTreeMap::new()
+    };
+    let mut seen = BTreeSet::new();
+    for entry in sets {
+        let (name, raw_value) = entry
+            .split_once('=')
+            .ok_or_else(|| format!("invalid --set value {entry:?}; expected NAME=JSON"))?;
+        if name.is_empty() {
+            return Err("--set parameter name cannot be empty".into());
+        }
+        if !seen.insert(name) {
+            return Err(format!("parameter set more than once: {name}").into());
+        }
+        let value: serde_json::Value = serde_json::from_str(raw_value)
+            .map_err(|error| format!("invalid JSON for parameter {name}: {error}"))?;
+        params.insert(name.to_owned(), value);
+    }
+    Ok(catalog.instantiate(asset_name, &params, &base_dir)?)
+}
+
+fn hash_file(path: &Path) -> Result<serde_json::Value, Box<dyn Error>> {
+    use std::io::Read;
+
+    ensure_regular_path(path)?;
+    let mut file = File::open(path).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("failed to open input {}: {error}", path.display()),
+        )
+    })?;
+    ensure_regular_handle(&file, path)?;
+    let mut hasher = blake3::Hasher::new();
+    let mut bytes = 0_u64;
+    let mut buffer = vec![0_u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        bytes = bytes
+            .checked_add(read as u64)
+            .ok_or("file byte count exceeds u64")?;
+        hasher.update(&buffer[..read]);
+    }
+    Ok(serde_json::json!({
+        "path": path.display().to_string(),
+        "bytes": bytes,
+        "blake3": hasher.finalize().to_hex().to_string(),
+    }))
+}
+
+/// Lists, and with `remove` deletes, the engine-owned entries of an output root: `<key>` and
+/// `<key>-.simforge-stage-*` publications holding a regular `manifest.json`, and leftover
+/// `.simforge-stage-*` staging directories. Symlinks and every other entry are left alone.
+///
+/// The root is resolved once and made the working directory; every later lookup and removal
+/// uses a single-component name relative to it, so replacing the root path afterwards (for
+/// example with a symlink) cannot redirect a removal. This changes the process working
+/// directory, which the CLI no longer needs once cleaning starts.
+fn clean_output_root(root: &Path, remove: bool) -> Result<serde_json::Value, Box<dyn Error>> {
+    let mut owned = Vec::new();
+    match fs::metadata(root) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+        Ok(metadata) if !metadata.is_dir() => {
+            return Err(format!("output root is not a directory: {}", root.display()).into());
+        }
+        Ok(_) => {
+            std::env::set_current_dir(root)?;
+            for entry in fs::read_dir(".")? {
+                let entry = entry?;
+                let name = PathBuf::from(entry.file_name());
+                if entry.file_type()?.is_dir() && is_engine_owned(&name) {
+                    owned.push(name);
+                }
+            }
+        }
+    }
+    owned.sort();
+    let mut entries = Vec::with_capacity(owned.len());
+    let mut total = 0_u64;
+    for name in owned {
+        let path = root.join(&name);
+        let bytes = tree_bytes(&name)?;
+        total = total.saturating_add(bytes);
+        if remove {
+            fs::remove_dir_all(&name).map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("failed to remove {}: {error}", path.display()),
+                )
+            })?;
+        }
+        entries.push(serde_json::json!({"path": path.display().to_string(), "bytes": bytes}));
+    }
+    Ok(serde_json::json!({
+        "root": root.display().to_string(),
+        "removed": remove,
+        "entries": entries,
+        "bytes": total,
+    }))
+}
+
+fn is_engine_owned(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    if name.starts_with(".simforge-stage-") {
+        return true;
+    }
+    let Some((key, suffix)) = name.split_at_checked(64) else {
+        return false;
+    };
+    key.bytes()
+        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        && (suffix.is_empty() || suffix.starts_with("-.simforge-stage-"))
+        && fs::symlink_metadata(path.join("manifest.json")).is_ok_and(|metadata| metadata.is_file())
+}
+
+/// Bytes of the regular files below `root`, without following symlinks.
+fn tree_bytes(root: &Path) -> io::Result<u64> {
+    let mut total = 0_u64;
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(&directory)? {
+            let entry = entry?;
+            let file_type = entry.file_type()?;
+            if file_type.is_dir() {
+                pending.push(entry.path());
+            } else if file_type.is_file() {
+                total = total.saturating_add(entry.metadata()?.len());
+            }
+        }
+    }
+    Ok(total)
 }
 
 fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, Box<dyn Error>> {

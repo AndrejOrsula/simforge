@@ -11,7 +11,7 @@ use simforge_core::{AssetKind, AssetRecipe, GeometrySource, Material, Mesh, Obje
 fn resource_extension_rejects_unknown_resource_references() {
     let mut recipe = AssetRecipe::cube("object", [1.0; 3]);
     recipe.extensions.insert(OPERATIONS_EXTENSION.into(), serde_json::json!({
-        "schema_version": 1,
+        "schema_version": 2,
         "resources": {"library": {"path":"missing.blend", "blake3":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "dependencies":[]}},
         "objects": {"object":{"modifiers":[{"kind":"geometry_nodes","resource":"absent","group":"g"}]}}
     }));
@@ -28,7 +28,7 @@ fn resource_digest_is_checked_before_blender_mutation() {
     fs::write(&path, b"self-contained fixture").expect("write fixture");
     let mut recipe = AssetRecipe::cube("object", [1.0; 3]);
     recipe.extensions.insert(OPERATIONS_EXTENSION.into(), serde_json::json!({
-        "schema_version": 1,
+        "schema_version": 2,
         "resources": {"library": {"path":path, "blake3":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "dependencies":[]}},
         "objects": {}
     }));
@@ -39,6 +39,136 @@ fn resource_digest_is_checked_before_blender_mutation() {
         error.contains("digest mismatch"),
         "unexpected validation error: {error}"
     );
+}
+
+fn schema_two_operations() -> serde_json::Value {
+    serde_json::json!({
+        "schema_version": 2,
+        "resources": {"lib": {
+            "path": "lib.blend",
+            "blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "dependencies": []
+        }},
+        "materials": {
+            "panel": {"kind": "shader_group", "resource": "lib", "group": "PanelShader",
+                      "inputs": {"Color": {"kind": "color", "value": [0.1, 0.1, 0.1, 1.0]}}},
+            "gold": {"kind": "library", "resource": "lib", "material": "Gold"}
+        },
+        "objects": {"object": {
+            "modifiers": [{"kind": "geometry_nodes", "resource": "lib", "group": "Generator", "inputs": {
+                "Seed": {"kind": "request_seed"},
+                "Panel": {"kind": "named_material", "value": "panel"}
+            }}],
+            "material": {"kind": "named", "material": "gold"}
+        }}
+    })
+}
+
+#[test]
+fn operations_schema_two_parses_named_materials_and_request_seed() {
+    let mut recipe = AssetRecipe::cube("object", [1.0; 3]);
+    recipe
+        .extensions
+        .insert(OPERATIONS_EXTENSION.into(), schema_two_operations());
+    let operations = resources::parse_operations(&recipe)
+        .expect("schema 2 operations parse")
+        .expect("operations extension is present");
+    assert_eq!(
+        operations.schema_version,
+        resources::OPERATIONS_SCHEMA_VERSION
+    );
+    assert_eq!(operations.materials.len(), 2);
+    let round_trip = serde_json::to_value(&operations).expect("serialize operations");
+    recipe
+        .extensions
+        .insert(OPERATIONS_EXTENSION.into(), round_trip);
+    resources::parse_operations(&recipe).expect("serialized operations parse");
+}
+
+#[test]
+fn operations_schema_two_rejects_old_versions_and_invalid_named_materials() {
+    type Edit = fn(&mut serde_json::Value);
+    let cases: [(Edit, &str); 10] = [
+        (
+            |v| {
+                v["schema_version"] = serde_json::json!(1);
+            },
+            "schema version 1",
+        ),
+        (
+            |v| {
+                v["schema_version"] = serde_json::json!(3);
+            },
+            "schema version 3",
+        ),
+        (
+            |v| {
+                v["objects"]["object"]["modifiers"][0]["inputs"]["Panel"]["value"] =
+                    serde_json::json!("absent");
+            },
+            "missing named material",
+        ),
+        (
+            |v| {
+                v["objects"]["object"]["material"]["material"] = serde_json::json!("absent");
+            },
+            "missing named material",
+        ),
+        (
+            |v| {
+                v["materials"]["unused"] =
+                    serde_json::json!({"kind": "library", "resource": "lib", "material": "Unused"});
+            },
+            "is not referenced",
+        ),
+        (
+            |v| {
+                v["materials"]["gold"] = serde_json::json!({"kind": "named", "material": "panel"});
+            },
+            "must be a library or shader_group source",
+        ),
+        (
+            |v| {
+                v["materials"]["gold"]["resource"] = serde_json::json!("absent");
+            },
+            "missing Blender resource",
+        ),
+        (
+            |v| {
+                v["materials"][""] =
+                    serde_json::json!({"kind": "library", "resource": "lib", "material": "X"});
+            },
+            "must not be empty",
+        ),
+        (
+            |v| {
+                v["objects"]["object"]["modifiers"][0]["inputs"]["Seed"] =
+                    serde_json::json!({"kind": "request_seed", "offset": 1});
+            },
+            "invalid blender:operations extension",
+        ),
+        (
+            |v| {
+                v["unknown"] = serde_json::json!(true);
+            },
+            "invalid blender:operations extension",
+        ),
+    ];
+    let mut recipe = AssetRecipe::cube("object", [1.0; 3]);
+    for (edit, expected) in cases {
+        let mut operations = schema_two_operations();
+        edit(&mut operations);
+        recipe
+            .extensions
+            .insert(OPERATIONS_EXTENSION.into(), operations);
+        let error = resources::parse_operations(&recipe)
+            .expect_err("invalid schema 2 operations must be rejected")
+            .to_string();
+        assert!(
+            error.contains(expected),
+            "expected {expected:?}, got {error}"
+        );
+    }
 }
 
 /// Runs only in the pinned Blender 5.2.2 runtime. The fixture and its consumer share one process;
@@ -154,7 +284,7 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
             .materials
             .insert("core".into(), Material::default());
         let mut operations = serde_json::json!({
-            "schema_version":1,
+            "schema_version":2,
             "resources":{"lib":{"path":blend_path,"blake3":digest,"dependencies":[dependency_path]}},
             "objects":{"z-asset":{
                 "modifiers":[{"kind":"triangulate"},{"kind":"geometry_nodes","resource":"lib","group":"ScaleGeometry","inputs":{}}],
@@ -175,10 +305,17 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
             let py = access.raw_python();
             let object = py.import("bpy")?.getattr("data")?.getattr("objects")?.get_item("z-asset")?;
             let modifiers = object.getattr("modifiers")?;
-            assert_eq!(modifiers.len()?, 3);
+            assert_eq!(modifiers.len()?, 4);
             assert_eq!(modifiers.get_item(0)?.getattr("type")?.extract::<String>()?, "TRIANGULATE");
             assert_eq!(modifiers.get_item(1)?.getattr("type")?.extract::<String>()?, "NODES");
-            assert_eq!(modifiers.get_item(2)?.getattr("type")?.extract::<String>()?, "NODES");
+            // Each Geometry Nodes modifier is followed by instance realization; the material
+            // override comes last.
+            for (index, prefix) in [(2, "SimForgeRealize_"), (3, "SimForgeSurface_")] {
+                let modifier = modifiers.get_item(index)?;
+                assert_eq!(modifier.getattr("type")?.extract::<String>()?, "NODES");
+                let group: String = modifier.getattr("node_group")?.getattr("name")?.extract()?;
+                assert!(group.starts_with(prefix), "modifier {index} uses {group}");
+            }
             let core_material = py.import("bpy")?.getattr("data")?.getattr("materials")?.get_item("CoreRecipeMaterial")?;
             let core_input = modifiers.get_item(1)?.getattr("properties")?.getattr("inputs")?.getattr(geometry_material_id.as_str())?.getattr("value")?;
             assert_eq!(core_input.getattr("as_pointer")?.call0()?.extract::<usize>()?, core_material.getattr("as_pointer")?.call0()?.extract::<usize>()?, "later GN input must retain the core material identity after earlier library replacement");
@@ -225,7 +362,7 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
             let mesh = evaluated.call_method0("to_mesh")?;
             let evaluated_materials = mesh.getattr("materials")?;
             let assigned_material = object.getattr("active_material")?;
-            let override_group = modifiers.get_item(2)?.getattr("node_group")?;
+            let override_group = modifiers.get_item(3)?.getattr("node_group")?;
             let material_node = override_group
                 .getattr("nodes")?
                 .try_iter()?
@@ -288,6 +425,7 @@ fn live_rejects_ambiguous_inputs_and_invalid_shader_output_counts() {
                 add_socket(py, &interface, "Geometry", "INPUT", "NodeSocketGeometry")?;
                 add_socket(py, &interface, "Choice", "INPUT", "NodeSocketFloat")?;
                 add_socket(py, &interface, "Choice", "INPUT", "NodeSocketFloat")?;
+                add_socket(py, &interface, "Geometry", "OUTPUT", "NodeSocketGeometry")?;
                 let mut choice_count = 0;
                 for item in interface.getattr("items_tree")?.try_iter()? {
                     let item = item?;
@@ -366,7 +504,7 @@ fn live_rejects_ambiguous_inputs_and_invalid_shader_output_counts() {
             recipe.extensions.insert(
                 OPERATIONS_EXTENSION.into(),
                 serde_json::json!({
-                    "schema_version": 1,
+                    "schema_version": 2,
                     "resources": {"lib": {"path": blend_path, "blake3": digest, "dependencies": []}},
                     "objects": {"resource-target": object_operations}
                 }),
@@ -404,6 +542,202 @@ fn live_rejects_ambiguous_inputs_and_invalid_shader_output_counts() {
         Ok(())
     })
     .expect("initialize pinned Blender runtime");
+}
+
+/// Runs only in the pinned Blender 5.2.2 runtime. A generator group has no Geometry input and
+/// replaces the object's geometry; its integer seed receives the request seed unchanged, and a
+/// named material is built once and shared by node inputs.
+#[test]
+#[ignore = "requires pinned Blender 5.2.2 and CPython 3.13 runtime"]
+// Keep fixture construction, application, and postconditions together as one Blender lifecycle.
+#[allow(clippy::too_many_lines)]
+fn live_generator_group_takes_request_seed_and_named_materials() {
+    Python::initialize();
+    Python::attach(|py| -> PyResult<()> {
+        let session = BlenderSession::from_attached(py)
+            .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))?;
+        let fixture = tempfile::tempdir().expect("resource tempdir");
+        let blend_path = fixture.path().join("generator.blend");
+        let _initial_project = BlendProject::empty(&session).expect("empty project");
+        session
+            .with_python(|access| {
+                let py = access.raw_python();
+                let bpy = py.import("bpy")?;
+                let groups = bpy.getattr("data")?.getattr("node_groups")?;
+                let group = groups.call_method1("new", ("SeededGenerator", "GeometryNodeTree"))?;
+                group.setattr("use_fake_user", true)?;
+                let interface = group.getattr("interface")?;
+                add_socket(py, &interface, "seed", "INPUT", "NodeSocketInt")?;
+                add_socket(py, &interface, "panel", "INPUT", "NodeSocketMaterial")?;
+                add_socket(py, &interface, "Geometry", "OUTPUT", "NodeSocketGeometry")?;
+                let nodes = group.getattr("nodes")?;
+                let links = group.getattr("links")?;
+                let input = nodes.call_method1("new", ("NodeGroupInput",))?;
+                let cube = nodes.call_method1("new", ("GeometryNodeMeshCube",))?;
+                let set_material = nodes.call_method1("new", ("GeometryNodeSetMaterial",))?;
+                let output = nodes.call_method1("new", ("NodeGroupOutput",))?;
+                // The seed drives the X vertex count so the evaluated mesh proves the value.
+                links.call_method1("new", (input.getattr("outputs")?.get_item("seed")?, cube.getattr("inputs")?.get_item("Vertices X")?))?;
+                links.call_method1("new", (cube.getattr("outputs")?.get_item("Mesh")?, set_material.getattr("inputs")?.get_item("Geometry")?))?;
+                links.call_method1("new", (input.getattr("outputs")?.get_item("panel")?, set_material.getattr("inputs")?.get_item("Material")?))?;
+                links.call_method1("new", (set_material.getattr("outputs")?.get_item("Geometry")?, output.getattr("inputs")?.get_item("Geometry")?))?;
+
+                // Instances on three points; only realized instances reach the evaluated mesh.
+                let instancer = groups.call_method1("new", ("Instancer", "GeometryNodeTree"))?;
+                instancer.setattr("use_fake_user", true)?;
+                add_socket(py, &instancer.getattr("interface")?, "Geometry", "OUTPUT", "NodeSocketGeometry")?;
+                let instancer_nodes = instancer.getattr("nodes")?;
+                let instancer_links = instancer.getattr("links")?;
+                let points = instancer_nodes.call_method1("new", ("GeometryNodePoints",))?;
+                points.getattr("inputs")?.get_item("Count")?.setattr("default_value", 3)?;
+                let instance_cube = instancer_nodes.call_method1("new", ("GeometryNodeMeshCube",))?;
+                let instance_on_points = instancer_nodes.call_method1("new", ("GeometryNodeInstanceOnPoints",))?;
+                let instancer_output = instancer_nodes.call_method1("new", ("NodeGroupOutput",))?;
+                instancer_links.call_method1("new", (points.getattr("outputs")?.get_item("Points")?, instance_on_points.getattr("inputs")?.get_item("Points")?))?;
+                instancer_links.call_method1("new", (instance_cube.getattr("outputs")?.get_item("Mesh")?, instance_on_points.getattr("inputs")?.get_item("Instance")?))?;
+                instancer_links.call_method1("new", (instance_on_points.getattr("outputs")?.get_item("Instances")?, instancer_output.getattr("inputs")?.get_item("Geometry")?))?;
+
+                let shader = groups.call_method1("new", ("PanelShader", "ShaderNodeTree"))?;
+                shader.setattr("use_fake_user", true)?;
+                let shader_interface = shader.getattr("interface")?;
+                add_socket(py, &shader_interface, "color1", "INPUT", "NodeSocketColor")?;
+                add_socket(py, &shader_interface, "Shader", "OUTPUT", "NodeSocketShader")?;
+                let shader_nodes = shader.getattr("nodes")?;
+                let shader_links = shader.getattr("links")?;
+                let shader_input = shader_nodes.call_method1("new", ("NodeGroupInput",))?;
+                let principled = shader_nodes.call_method1("new", ("ShaderNodeBsdfPrincipled",))?;
+                let shader_output = shader_nodes.call_method1("new", ("NodeGroupOutput",))?;
+                shader_links.call_method1("new", (shader_input.getattr("outputs")?.get_item("color1")?, principled.getattr("inputs")?.get_item("Base Color")?))?;
+                shader_links.call_method1("new", (principled.getattr("outputs")?.get_item("BSDF")?, shader_output.getattr("inputs")?.get_item("Shader")?))?;
+
+                let gold = bpy.getattr("data")?.getattr("materials")?.call_method1("new", ("LibraryGold",))?;
+                gold.setattr("use_fake_user", true)?;
+                let kwargs = PyDict::new(py);
+                kwargs.set_item("filepath", blend_path.to_string_lossy().as_ref())?;
+                bpy.getattr("ops")?.getattr("wm")?.call_method("save_as_mainfile", (), Some(&kwargs))?;
+                Ok(())
+            })
+            .expect("save generator fixture");
+
+        let digest = blake3::hash(&fs::read(&blend_path).expect("read resource fixture"))
+            .to_hex()
+            .to_string();
+        let mut objects = Vec::new();
+        for name in ["generated", "plain", "instanced"] {
+            objects.push(ObjectSpec::new(
+                name,
+                GeometrySource::Mesh {
+                    mesh: Mesh::new(Vec::new(), Vec::new()),
+                },
+            ));
+        }
+        let mut recipe = AssetRecipe::new("generator-test", AssetKind::Model, "blender", objects);
+        recipe.extensions.insert(
+            OPERATIONS_EXTENSION.into(),
+            serde_json::json!({
+                "schema_version": 2,
+                "resources": {"lib": {"path": blend_path, "blake3": digest, "dependencies": []}},
+                "materials": {
+                    "panel": {"kind": "shader_group", "resource": "lib", "group": "PanelShader",
+                              "inputs": {"color1": {"kind": "color", "value": [0.1, 0.2, 0.3, 1.0]}}},
+                    "gold": {"kind": "library", "resource": "lib", "material": "LibraryGold"}
+                },
+                "objects": {
+                    "generated": {"modifiers": [{"kind": "geometry_nodes", "resource": "lib", "group": "SeededGenerator", "inputs": {
+                        "seed": {"kind": "request_seed"},
+                        "panel": {"kind": "named_material", "value": "panel"}
+                    }}]},
+                    "plain": {"material": {"kind": "named", "material": "gold"}},
+                    "instanced": {"modifiers": [
+                        {"kind": "geometry_nodes", "resource": "lib", "group": "Instancer", "inputs": {}},
+                        {"kind": "triangulate"}
+                    ]}
+                }
+            }),
+        );
+        resources::validate(&recipe).expect("valid generator recipe");
+
+        let reset_scene = || {
+            let project = BlendProject::empty(&session).expect("reset scene");
+            session
+                .with_python(|access| {
+                    let py = access.raw_python();
+                    let bpy = py.import("bpy")?;
+                    for name in ["generated", "plain", "instanced"] {
+                        let mesh = bpy.getattr("data")?.getattr("meshes")?.call_method1("new", (name,))?;
+                        let object = bpy.getattr("data")?.getattr("objects")?.call_method1("new", (name, &mesh))?;
+                        bpy.getattr("context")?.getattr("collection")?.getattr("objects")?.call_method1("link", (&object,))?;
+                    }
+                    Ok(())
+                })
+                .expect("create empty recipe objects");
+            project
+        };
+
+        let project = reset_scene();
+        let error = resources::apply(&session, &project, &recipe, Seed(1 << 31))
+            .expect_err("request seed above i32::MAX must fail")
+            .to_string();
+        assert!(error.contains("2147483647") || error.contains("2^31"), "unexpected seed range error: {error}");
+
+        let project = reset_scene();
+        resources::apply(&session, &project, &recipe, Seed(5)).expect("apply generator operations");
+        session.with_python(|access| {
+            let py = access.raw_python();
+            let bpy = py.import("bpy")?;
+            let object = bpy.getattr("data")?.getattr("objects")?.get_item("generated")?;
+            let depsgraph = bpy.getattr("context")?.call_method0("evaluated_depsgraph_get")?;
+            let evaluated = object.call_method1("evaluated_get", (&depsgraph,))?;
+            let mesh = evaluated.call_method0("to_mesh")?;
+            // A 5x2x2 cube grid has 5*2*2 - 3*0*0 = 20 surface vertices.
+            assert_eq!(mesh.getattr("vertices")?.len()?, 20, "request seed 5 must reach the integer socket unchanged");
+            // Blender can leave an empty, unused slot beside the one Set Material adds, so check
+            // the materials that faces actually reference.
+            let materials = mesh.getattr("materials")?;
+            let mut names = Vec::new();
+            for polygon in mesh.getattr("polygons")?.try_iter()? {
+                let material = materials.get_item(polygon?.getattr("material_index")?)?;
+                let name = if material.is_none() { "<none>".to_owned() } else { material.getattr("name")?.extract::<String>()? };
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            assert_eq!(names, ["panel"], "named material keeps its key as the material name");
+            let panel = bpy.getattr("data")?.getattr("materials")?.get_item("panel")?;
+            let group_node = panel.getattr("node_tree")?.getattr("nodes")?.try_iter()?.find_map(|node| {
+                let node = node.ok()?;
+                (node.getattr("type").ok()?.extract::<String>().ok()? == "GROUP").then_some(node)
+            }).expect("named shader material instantiates its group");
+            let color = group_node.getattr("inputs")?.get_item("color1")?.getattr("default_value")?.extract::<Vec<f64>>()?;
+            assert!((color[2] - 0.3).abs() < 1e-6, "named shader input must be set: {color:?}");
+            evaluated.call_method0("to_mesh_clear")?;
+            // Three realized 8-vertex cubes, triangulated by the modifier after the realization.
+            let instanced = bpy.getattr("data")?.getattr("objects")?.get_item("instanced")?;
+            let instanced = instanced.call_method1("evaluated_get", (&depsgraph,))?;
+            let instanced_mesh = instanced.call_method0("to_mesh")?;
+            assert_eq!(instanced_mesh.getattr("vertices")?.len()?, 24, "instances must be realized");
+            assert_eq!(instanced_mesh.getattr("polygons")?.len()?, 36, "realized cubes must reach later modifiers");
+            instanced.call_method0("to_mesh_clear")?;
+            let plain = bpy.getattr("data")?.getattr("objects")?.get_item("plain")?;
+            let slot_names = |collection: Bound<'_, PyAny>, field: Option<&str>| -> PyResult<Vec<String>> {
+                collection.try_iter()?.map(|item| {
+                    let item = item?;
+                    let material = match field { Some(field) => item.getattr(field)?, None => item };
+                    if material.is_none() { Ok("<none>".to_owned()) } else { material.getattr("name")?.extract() }
+                }).collect()
+            };
+            let object_slots = slot_names(plain.getattr("material_slots")?, Some("material"))?;
+            let data_slots = slot_names(plain.getattr("data")?.getattr("materials")?, None)?;
+            assert!(
+                object_slots.len() == 1 && object_slots[0].starts_with("LibraryGold"),
+                "named library material must fill the plain object's only slot: object {object_slots:?}, data {data_slots:?}"
+            );
+            Ok(())
+        }).expect("inspect generated object");
+        drop(project);
+        Ok(())
+    })
+    .expect("live generator test");
 }
 
 fn add_socket(

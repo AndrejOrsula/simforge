@@ -1,0 +1,192 @@
+import json
+import os
+import subprocess
+import sys
+import time
+
+import pytest
+import simforge
+
+from simforge.blender import (
+    SimforgeCliError,
+    find_executable,
+    generate,
+    generate_catalog_asset,
+    without_bake,
+)
+
+
+def fake_cli(path, *, status=0, stdout='[]', stderr=''):
+    script = f"""#!{sys.executable}
+import json, os, sys
+args = sys.argv[1:]
+if os.environ.get('SIMFORGE_TEST_LOG'):
+    with open(os.environ['SIMFORGE_TEST_LOG'], 'w', encoding='utf-8') as stream:
+        json.dump(args, stream)
+if os.environ.get('SIMFORGE_TEST_HANG'):
+    import subprocess, time
+    worker = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+    with open(os.environ['SIMFORGE_TEST_HANG'], 'w', encoding='utf-8') as stream:
+        stream.write(str(worker.pid))
+    time.sleep(60)
+if os.environ.get('SIMFORGE_TEST_RECIPE'):
+    with open(os.environ['SIMFORGE_TEST_RECIPE'], 'w', encoding='utf-8') as stream:
+        stream.write(args[1])
+sys.stdout.write({stdout!r})
+sys.stderr.write({stderr!r})
+sys.exit({status})
+"""
+    path.write_text(script, encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def test_find_executable_precedence(tmp_path, monkeypatch):
+    explicit = tmp_path / "explicit"
+    explicit.touch()
+    monkeypatch.setenv("SIMFORGE_EXECUTABLE", "environment-cli")
+    assert find_executable(explicit) == str(explicit)
+    assert find_executable() == "environment-cli"
+
+
+def test_generate_mapping_argv_and_private_recipe_cleanup(tmp_path, monkeypatch):
+    cli = fake_cli(tmp_path / "simforge", stdout='[{"ok":true}]')
+    log = tmp_path / "argv.json"
+    recipe_path_record = tmp_path / "recipe-path.txt"
+    monkeypatch.setenv("SIMFORGE_TEST_LOG", str(log))
+    monkeypatch.setenv("SIMFORGE_TEST_RECIPE", str(recipe_path_record))
+    result = generate(
+        {"name": "test"},
+        tmp_path / "out",
+        seed=9,
+        count=2,
+        formats=["obj", "glb"],
+        cache=False,
+        executable=cli,
+        timeout=3,
+    )
+    args = json.loads(log.read_text(encoding="utf-8"))
+    assert args[0] == "generate"
+    assert args[2:8] == ["--out", str(tmp_path / "out"), "--seed", "9", "--count", "2"]
+    assert args[8:] == ["--format", "obj", "--format", "glb", "--no-cache"]
+    assert result == [{"ok": True}]
+    assert not os.path.exists(recipe_path_record.read_text(encoding="utf-8"))
+
+
+def test_generate_cli_error_and_json_error(tmp_path):
+    cli = fake_cli(tmp_path / "simforge-fail", status=7, stderr="bad recipe")
+    with pytest.raises(SimforgeCliError) as error:
+        generate({}, tmp_path / "out", executable=cli)
+    assert error.value.returncode == 7
+    assert error.value.stderr == "bad recipe"
+    assert error.value.argv[1] == "generate"
+
+    bad_json = fake_cli(tmp_path / "simforge-json", stdout="no json")
+    with pytest.raises(json.JSONDecodeError):
+        generate({}, tmp_path / "out", executable=bad_json)
+
+
+def test_generate_catalog_asset_uses_native_recipe_function(tmp_path, monkeypatch):
+    cli = fake_cli(tmp_path / "simforge")
+    calls = []
+
+    def catalog_recipe(path, asset, params):
+        calls.append((path, asset, params))
+        return {"name": "from_catalog"}
+
+    monkeypatch.setattr(simforge, "catalog_recipe", catalog_recipe)
+    result = generate_catalog_asset(
+        tmp_path / "catalog.json",
+        "cube",
+        {"size": 2},
+        tmp_path / "out",
+        executable=cli,
+    )
+    assert result == []
+    assert calls == [(tmp_path / "catalog.json", "cube", {"size": 2})]
+
+
+def test_generate_forwards_artifact_bound_and_caps_recipe_json(tmp_path, monkeypatch):
+    cli = fake_cli(tmp_path / "simforge")
+    log = tmp_path / "argv.json"
+    monkeypatch.setenv("SIMFORGE_TEST_LOG", str(log))
+    generate({"name": "big"}, tmp_path / "out", max_artifact_bytes=8 << 30, executable=cli)
+    args = json.loads(log.read_text(encoding="utf-8"))
+    assert args[-2:] == ["--max-artifact-bytes", str(8 << 30)]
+
+    log.unlink()
+    # Multibyte text counts by its UTF-8 length, like the CLI's byte cap.
+    oversized = {"name": "é" * (simforge.blender.RECIPE_JSON_LIMIT // 2)}
+    with pytest.raises(ValueError, match="1048576-byte limit"):
+        generate(oversized, tmp_path / "out", executable=cli)
+    assert not log.exists()
+    within = {"name": "é" * (simforge.blender.RECIPE_JSON_LIMIT // 2 - 16)}
+    generate(within, tmp_path / "out", executable=cli)
+    assert log.exists()
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"seed": -1}, {"seed": True}, {"count": 0}, {"count": 1.5}, {"max_artifact_bytes": -1}],
+)
+def test_generate_rejects_invalid_seed_and_count(tmp_path, kwargs):
+    with pytest.raises(ValueError):
+        generate({}, tmp_path / "out", executable="missing-cli", **kwargs)
+
+
+def _process_gone(pid):
+    try:
+        state = open(f"/proc/{pid}/stat", encoding="utf-8").read().rsplit(")", 1)[1].split()[0]
+    except FileNotFoundError:
+        return True
+    return state == "Z"
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="needs Linux /proc")
+def test_generate_timeout_stops_worker_grandchild(tmp_path, monkeypatch):
+    cli = fake_cli(tmp_path / "simforge-hang")
+    pid_file = tmp_path / "worker.pid"
+    monkeypatch.setenv("SIMFORGE_TEST_HANG", str(pid_file))
+    started = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        generate({}, tmp_path / "out", executable=cli, timeout=2)
+    assert time.monotonic() - started < 30
+    worker = int(pid_file.read_text(encoding="utf-8"))
+    deadline = time.monotonic() + 10
+    while not _process_gone(worker) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert _process_gone(worker)
+
+
+def test_without_bake_copies_and_drops_only_the_bake_extension():
+    recipe = {
+        "name": "baked",
+        "extensions": {"blender:bake": {"schema_version": 2}, "blender:operations": {"x": 1}},
+    }
+    stripped = without_bake(recipe)
+    assert stripped == {"name": "baked", "extensions": {"blender:operations": {"x": 1}}}
+    assert "blender:bake" in recipe["extensions"]
+    assert without_bake({"name": "plain"}) == {"name": "plain"}
+
+
+def test_generate_catalog_asset_can_skip_baking(tmp_path, monkeypatch):
+    cli = fake_cli(tmp_path / "simforge")
+    recipes = []
+
+    def catalog_recipe(path, asset, params):
+        return {"name": "baked", "extensions": {"blender:bake": {"schema_version": 2}}}
+
+    original_run = simforge.blender._run
+
+    def capture(argv, timeout):
+        recipes.append(json.loads(open(argv[2], encoding="utf-8").read()))
+        return original_run(argv, timeout)
+
+    monkeypatch.setattr(simforge, "catalog_recipe", catalog_recipe)
+    monkeypatch.setattr(simforge.blender, "_run", capture)
+    generate_catalog_asset(tmp_path / "catalog.json", "rock", out=tmp_path / "out", bake=False, executable=cli)
+    generate_catalog_asset(tmp_path / "catalog.json", "rock", out=tmp_path / "out", executable=cli)
+    assert recipes == [
+        {"name": "baked", "extensions": {}},
+        {"name": "baked", "extensions": {"blender:bake": {"schema_version": 2}}},
+    ]
