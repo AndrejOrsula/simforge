@@ -399,6 +399,89 @@ fn live_all_formats_export_in_one_request() {
 
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn live_exports_name_meshes_after_objects_restore_the_scene_and_repeat_usdz_bytes() {
+    use blr::BlenderSession;
+    use blr::pyo3::prelude::*;
+
+    let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
+    let recipe = fixture();
+    let root = tempfile::tempdir().expect("output root");
+    let formats = [
+        OutputFormat::Glb,
+        OutputFormat::Usda,
+        OutputFormat::Usdz,
+        OutputFormat::Blend,
+    ];
+    let expected: std::collections::BTreeSet<String> = recipe
+        .objects
+        .iter()
+        .map(|object| format!("{}_mesh", object.name))
+        .collect();
+    let mut archives = Vec::new();
+    for run in ["first", "second"] {
+        let output_dir = root.path().join(run);
+        fs::create_dir(&output_dir).expect("create output directory");
+        let output = generate(&generator, &recipe, &output_dir, &formats);
+        assert_fixture_metrics(&output);
+
+        let glb = fs::read(output_dir.join(artifact(&output, OutputFormat::Glb))).expect("GLB");
+        let json_length = u32::from_le_bytes(glb[12..16].try_into().expect("chunk length"));
+        let document: serde_json::Value =
+            serde_json::from_slice(&glb[20..20 + json_length as usize]).expect("GLB JSON");
+        let meshes = document["meshes"].as_array().expect("GLB meshes");
+        let names: std::collections::BTreeSet<String> = meshes
+            .iter()
+            .map(|mesh| mesh["name"].as_str().expect("named mesh").to_owned())
+            .collect();
+        assert_eq!(names, expected, "GLB mesh names");
+
+        let usda = fs::read_to_string(output_dir.join(artifact(&output, OutputFormat::Usda)))
+            .expect("USDA text");
+        for name in &expected {
+            assert!(
+                usda.contains(&format!("def Mesh \"{name}\"")),
+                "USDA lacks mesh prim {name}:\n{usda}"
+            );
+        }
+        archives
+            .push(fs::read(output_dir.join(artifact(&output, OutputFormat::Usdz))).expect("USDZ"));
+
+        // Exports run on temporary realized meshes; the generated scene must be restored.
+        let session = Python::attach(BlenderSession::from_attached).expect("attach Blender");
+        session
+            .with_python(|access| {
+                let bpy = access.raw_python().import("bpy")?;
+                let data = bpy.getattr("data")?;
+                for name in &expected {
+                    assert!(
+                        data.getattr("meshes")?
+                            .call_method1("get", (name,))?
+                            .is_none()
+                    );
+                }
+                for spec in &recipe.objects {
+                    let object = data.getattr("objects")?.get_item(spec.name.as_str())?;
+                    let modifiers = object.getattr("modifiers")?;
+                    assert!(modifiers.len()? > 0, "{} lost its modifiers", spec.name);
+                    for modifier in modifiers.try_iter()? {
+                        let modifier = modifier?;
+                        assert!(modifier.getattr("show_viewport")?.extract::<bool>()?);
+                        assert!(modifier.getattr("show_render")?.extract::<bool>()?);
+                    }
+                }
+                Ok(())
+            })
+            .expect("inspect restored scene");
+        reopen_blend_and_assert_scene(
+            &output_dir.join(artifact(&output, OutputFormat::Blend)),
+            &recipe,
+        );
+    }
+    assert!(archives[0] == archives[1], "repeated USDZ exports differ");
+}
+
+#[test]
+#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
 fn live_legacy_exports_have_real_signatures_and_companions() {
     let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     let recipe = fixture();

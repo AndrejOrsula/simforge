@@ -1200,7 +1200,13 @@ fn apply_material(
     source: &MaterialSource,
     context: &ResourceApplyContext<'_>,
 ) -> PyResult<()> {
-    let material = build_material(py, "SimForgeShaderGroup", source, context)?;
+    // An object's shader-group material takes its node group's name; the other sources keep
+    // the name of the material they resolve to.
+    let name = match source {
+        MaterialSource::ShaderGroup { group, .. } => group.as_str(),
+        _ => "",
+    };
+    let material = build_material(py, name, source, context)?;
     // Clear existing slots, then retain and append the exact returned library/material identity.
     let slots = object.getattr("data")?.getattr("materials")?;
     slots.call_method0("clear")?;

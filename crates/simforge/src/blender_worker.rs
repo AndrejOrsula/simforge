@@ -1,9 +1,17 @@
 //! Process boundary for Blender's Python-owning generator.
+//!
+//! One worker process serves a session of requests, so Blender and Python start once per
+//! [`IsolatedBlenderGenerator`] rather than once per request. The parent writes
+//! `request-<n>.json` into a private session directory and sends `<n>` on the worker's stdin;
+//! the worker answers with `response-<n>.json`, written under a temporary name and renamed.
+//! Closing stdin ends the session.
 
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -15,10 +23,12 @@ use simforge_core::{
     GenerationRequest, Generator, GeneratorDescriptor, OutputFormat, Result, Seed,
 };
 
-const WORKER_PROTOCOL_VERSION: u32 = 1;
+const WORKER_PROTOCOL_VERSION: u32 = 2;
 const MAX_REQUEST_BYTES: u64 = 2_097_152;
 const MAX_RESPONSE_BYTES: u64 = 4_194_304;
 const WORKER_TIMEOUT: Duration = Duration::from_mins(20);
+const WORKER_POLL: Duration = Duration::from_millis(5);
+const WORKER_EXIT_GRACE: Duration = Duration::from_secs(5);
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -68,9 +78,15 @@ enum WorkerValue {
 }
 
 /// Blender generator proxy. Its descriptor is obtained from a live worker at construction.
+///
+/// The worker that answered the descriptor request serves later requests too. Any failed
+/// request, including a generator error, cancellation or timeout, ends that worker; the next
+/// request starts a fresh one from the executable resolved at construction.
 #[derive(Debug)]
 pub struct IsolatedBlenderGenerator {
     descriptor: GeneratorDescriptor,
+    executable: PathBuf,
+    session: Mutex<Option<WorkerSession>>,
 }
 
 impl IsolatedBlenderGenerator {
@@ -88,7 +104,13 @@ impl IsolatedBlenderGenerator {
     /// Returns an error if the worker cannot be started, queried, or reports an
     /// unexpected response or generator identity.
     pub fn try_new() -> Result<Self> {
-        let WorkerValue::Descriptor(mut descriptor) = invoke_worker(WorkerAction::Describe, None)?
+        Self::start(worker_executable()?)
+    }
+
+    fn start(executable: PathBuf) -> Result<Self> {
+        let mut session = WorkerSession::start(&executable)?;
+        let WorkerValue::Descriptor(mut descriptor) =
+            session.request(WorkerAction::Describe, None)?
         else {
             return Err(Error::Backend(
                 "Blender worker returned the wrong response for descriptor request".into(),
@@ -101,24 +123,57 @@ impl IsolatedBlenderGenerator {
             )));
         }
         descriptor.execution = ExecutionModel::IsolatedProcess;
-        Ok(Self { descriptor })
+        Ok(Self {
+            descriptor,
+            executable,
+            session: Mutex::new(Some(session)),
+        })
+    }
+
+    /// Sends one request to the session worker, starting a worker when none is running, and
+    /// passes the response to `accept`. The worker is discarded when the request or `accept`
+    /// fails, so the next request starts a fresh one.
+    fn invoke<T>(
+        &self,
+        action: WorkerAction,
+        cancellation: Option<&CancellationToken>,
+        accept: impl FnOnce(WorkerValue) -> Result<T>,
+    ) -> Result<T> {
+        let mut slot = self.session.lock().unwrap_or_else(|poisoned| {
+            // A panic while the lock was held leaves the session in an unknown state.
+            self.session.clear_poison();
+            let mut slot = poisoned.into_inner();
+            *slot = None;
+            slot
+        });
+        let session = match slot.as_mut() {
+            Some(session) => session,
+            None => slot.insert(WorkerSession::start(&self.executable)?),
+        };
+        let result = session.request(action, cancellation).and_then(accept);
+        if result.is_err() {
+            *slot = None;
+        }
+        result
     }
 
     fn discover_inputs(
+        &self,
         recipe: &AssetRecipe,
         cancellation: Option<&CancellationToken>,
     ) -> Result<Vec<PathBuf>> {
-        match invoke_worker(
+        self.invoke(
             WorkerAction::Dependencies {
                 recipe: recipe.clone(),
             },
             cancellation,
-        )? {
-            WorkerValue::Dependencies(files) => Ok(files),
-            _ => Err(Error::Backend(
-                "Blender worker returned the wrong response for dependency request".into(),
-            )),
-        }
+            |value| match value {
+                WorkerValue::Dependencies(files) => Ok(files),
+                _ => Err(Error::Backend(
+                    "Blender worker returned the wrong response for dependency request".into(),
+                )),
+            },
+        )
     }
 }
 
@@ -129,7 +184,7 @@ impl Generator for IsolatedBlenderGenerator {
 
     fn generate(&self, request: &GenerationRequest<'_>) -> Result<GenerationOutput> {
         request.cancellation.check()?;
-        let result = invoke_worker(
+        let output = self.invoke(
             WorkerAction::Generate {
                 recipe: request.recipe.clone(),
                 output_dir: request.output_dir.to_path_buf(),
@@ -138,29 +193,33 @@ impl Generator for IsolatedBlenderGenerator {
                 limits: request.limits.clone(),
             },
             Some(request.cancellation),
+            |value| {
+                let WorkerValue::Generated {
+                    mut descriptor,
+                    output,
+                } = value
+                else {
+                    return Err(Error::Backend(
+                        "Blender worker returned the wrong response for generation request"
+                            .into(),
+                    ));
+                };
+                descriptor.execution = ExecutionModel::IsolatedProcess;
+                if descriptor != self.descriptor {
+                    return Err(Error::Backend(format!(
+                        "Blender worker identity changed during generation: expected {:?}, found {:?}",
+                        self.descriptor, descriptor
+                    )));
+                }
+                Ok(output)
+            },
         )?;
-        let WorkerValue::Generated {
-            mut descriptor,
-            output,
-        } = result
-        else {
-            return Err(Error::Backend(
-                "Blender worker returned the wrong response for generation request".into(),
-            ));
-        };
-        descriptor.execution = ExecutionModel::IsolatedProcess;
-        if descriptor != self.descriptor {
-            return Err(Error::Backend(format!(
-                "Blender worker identity changed during generation: expected {:?}, found {:?}",
-                self.descriptor, descriptor
-            )));
-        }
         request.cancellation.check()?;
         Ok(output)
     }
 
     fn input_files(&self, recipe: &AssetRecipe) -> Result<Vec<PathBuf>> {
-        Self::discover_inputs(recipe, None)
+        self.discover_inputs(recipe, None)
     }
 
     fn input_files_cancellable(
@@ -169,133 +228,222 @@ impl Generator for IsolatedBlenderGenerator {
         cancellation: &CancellationToken,
     ) -> Result<Vec<PathBuf>> {
         cancellation.check()?;
-        let files = Self::discover_inputs(recipe, Some(cancellation))?;
+        let files = self.discover_inputs(recipe, Some(cancellation))?;
         cancellation.check()?;
         Ok(files)
     }
 }
 
-/// Handles one bounded JSON request for the hidden CLI worker command.
+/// Serves the hidden CLI worker command until the parent closes stdin.
 ///
-/// The function validates and executes the request in this process, then writes a
-/// response to `response_path`. Request, protocol, and generator failures are
-/// encoded in that response; response encoding and writing failures are returned
-/// directly.
-pub fn run_worker(request_path: &Path, response_path: &Path) -> std::io::Result<()> {
-    use std::io::Write;
+/// Each stdin line names the sequence number `n` of `request-<n>.json` in `directory`. The
+/// worker executes the request in this process and writes `response-<n>.json` under a
+/// temporary name before renaming it. Request, protocol, and generator failures are encoded
+/// in the response; malformed control lines and response encoding or writing failures end
+/// the session with an error.
+pub fn run_worker_session(directory: &Path) -> std::io::Result<()> {
+    use std::io::BufRead;
 
-    let result = (|| -> Result<WorkerValue> {
-        let request_bytes = read_limited(request_path, MAX_REQUEST_BYTES)?;
-        let request: WorkerRequest = serde_json::from_slice(&request_bytes)?;
-        if request.protocol_version != WORKER_PROTOCOL_VERSION {
-            return Err(Error::Backend(format!(
-                "unsupported Blender worker protocol version {}",
-                request.protocol_version
-            )));
-        }
-        let generator = BlenderGenerator::try_new()?;
-        match request.action {
-            WorkerAction::Describe => Ok(WorkerValue::Descriptor(generator.descriptor())),
-            WorkerAction::Dependencies { recipe } => {
-                Ok(WorkerValue::Dependencies(generator.input_files(&recipe)?))
-            }
-            WorkerAction::Generate {
-                recipe,
-                output_dir,
-                formats,
-                seed,
-                limits,
-            } => {
-                let descriptor = generator.descriptor();
-                let cancellation = CancellationToken::new();
-                let request = GenerationRequest::new(
-                    &recipe,
-                    &output_dir,
-                    &formats,
-                    seed,
-                    &limits,
-                    &cancellation,
-                );
-                let output = generator.generate(&request)?;
-                Ok(WorkerValue::Generated { descriptor, output })
-            }
-        }
-    })();
-    let response = WorkerResponse {
-        protocol_version: WORKER_PROTOCOL_VERSION,
-        result: result.map_err(|error| error.to_string()),
-    };
-    let mut writer = CappedWriter::new(MAX_RESPONSE_BYTES);
-    serde_json::to_writer(&mut writer, &response).map_err(io_error)?;
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(response_path)?;
-    file.write_all(&writer.into_inner())?;
-    file.sync_all()
+    let generator = BlenderGenerator::try_new().map_err(|error| error.to_string());
+    for line in std::io::stdin().lock().lines() {
+        let line = line?;
+        let sequence: u64 = line.trim().parse().map_err(|error| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("invalid Blender worker control line {line:?}: {error}"),
+            )
+        })?;
+        let result = handle_request(&directory.join(request_name(sequence)), generator.as_ref());
+        let response = WorkerResponse {
+            protocol_version: WORKER_PROTOCOL_VERSION,
+            result: result.map_err(|error| error.to_string()),
+        };
+        let mut writer = CappedWriter::new(MAX_RESPONSE_BYTES);
+        serde_json::to_writer(&mut writer, &response).map_err(io_error)?;
+        let partial = directory.join(format!("{}.partial", response_name(sequence)));
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&partial)?;
+        file.write_all(&writer.into_inner())?;
+        file.sync_all()?;
+        fs::rename(&partial, directory.join(response_name(sequence)))?;
+    }
+    Ok(())
 }
 
-fn invoke_worker(
-    action: WorkerAction,
-    cancellation: Option<&CancellationToken>,
+fn handle_request(
+    request_path: &Path,
+    generator: std::result::Result<&BlenderGenerator, &String>,
 ) -> Result<WorkerValue> {
-    use std::io::Write;
-
-    if let Some(cancellation) = cancellation {
-        cancellation.check()?;
-    }
-    let temp = WorkerTempDir::create()?;
-    let request_path = temp.path.join("request.json");
-    let response_path = temp.path.join("response.json");
-    let request = WorkerRequest {
-        protocol_version: WORKER_PROTOCOL_VERSION,
-        action,
-    };
-    let bytes = serde_json::to_vec(&request)?;
-    if bytes.len() as u64 > MAX_REQUEST_BYTES {
-        return Err(Error::Backend(
-            "Blender worker request exceeds size limit".into(),
-        ));
-    }
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&request_path)?;
-    file.write_all(&bytes)?;
-    file.sync_all()?;
-
-    if let Some(cancellation) = cancellation {
-        cancellation.check()?;
-    }
-    let executable = worker_executable()?;
-    let child = Command::new(executable)
-        .arg("__worker")
-        .arg("--request")
-        .arg(&request_path)
-        .arg("--response")
-        .arg(&response_path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let mut child = WorkerChild::new(child);
-    let status = wait_bounded(&mut child, WORKER_TIMEOUT, cancellation)?;
-    if !status.success() {
+    let request_bytes = read_limited(request_path, MAX_REQUEST_BYTES)?;
+    let request: WorkerRequest = serde_json::from_slice(&request_bytes)?;
+    if request.protocol_version != WORKER_PROTOCOL_VERSION {
         return Err(Error::Backend(format!(
-            "Blender worker exited with status {status}"
+            "unsupported Blender worker protocol version {}",
+            request.protocol_version
         )));
     }
-    let response_bytes = read_limited(&response_path, MAX_RESPONSE_BYTES)?;
-    let response: WorkerResponse = serde_json::from_slice(&response_bytes)?;
-    if response.protocol_version != WORKER_PROTOCOL_VERSION {
-        return Err(Error::Backend(format!(
-            "Blender worker returned unsupported protocol version {}",
-            response.protocol_version
-        )));
+    let generator = generator.map_err(|message| Error::Backend(message.clone()))?;
+    match request.action {
+        WorkerAction::Describe => Ok(WorkerValue::Descriptor(generator.descriptor())),
+        WorkerAction::Dependencies { recipe } => {
+            Ok(WorkerValue::Dependencies(generator.input_files(&recipe)?))
+        }
+        WorkerAction::Generate {
+            recipe,
+            output_dir,
+            formats,
+            seed,
+            limits,
+        } => {
+            let descriptor = generator.descriptor();
+            let cancellation = CancellationToken::new();
+            let request = GenerationRequest::new(
+                &recipe,
+                &output_dir,
+                &formats,
+                seed,
+                &limits,
+                &cancellation,
+            );
+            let output = generator.generate(&request)?;
+            Ok(WorkerValue::Generated { descriptor, output })
+        }
     }
-    response
-        .result
-        .map_err(|message| Error::Backend(format!("Blender worker failed: {message}")))
+}
+
+fn request_name(sequence: u64) -> String {
+    format!("request-{sequence}.json")
+}
+
+fn response_name(sequence: u64) -> String {
+    format!("response-{sequence}.json")
+}
+
+/// A running worker and its private protocol directory.
+///
+/// Dropping a session closes the worker's stdin and gives an idle worker a short grace
+/// period to exit on its own; the child owner then kills and reaps a worker that is still
+/// running, and only then is the protocol directory removed.
+#[derive(Debug)]
+struct WorkerSession {
+    stdin: Option<ChildStdin>,
+    child: WorkerChild,
+    directory: WorkerTempDir,
+    next: u64,
+}
+
+impl WorkerSession {
+    fn start(executable: &Path) -> Result<Self> {
+        let directory = WorkerTempDir::create()?;
+        let mut child = Command::new(executable)
+            .arg("__worker")
+            .arg("--session")
+            .arg(&directory.path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let Some(stdin) = child.stdin.take() else {
+            let _ = terminate_and_reap(&mut child);
+            return Err(Error::Backend(
+                "Blender worker started without a control pipe".into(),
+            ));
+        };
+        Ok(Self {
+            stdin: Some(stdin),
+            child: WorkerChild::new(child),
+            directory,
+            next: 0,
+        })
+    }
+
+    /// Sends one request and waits for its response, bounded by the worker timeout.
+    ///
+    /// Callers discard the session after any error.
+    fn request(
+        &mut self,
+        action: WorkerAction,
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<WorkerValue> {
+        if let Some(cancellation) = cancellation {
+            cancellation.check()?;
+        }
+        let sequence = self.next;
+        self.next += 1;
+        let request = WorkerRequest {
+            protocol_version: WORKER_PROTOCOL_VERSION,
+            action,
+        };
+        let bytes = serde_json::to_vec(&request)?;
+        if bytes.len() as u64 > MAX_REQUEST_BYTES {
+            return Err(Error::Backend(
+                "Blender worker request exceeds size limit".into(),
+            ));
+        }
+        let request_path = self.directory.path.join(request_name(sequence));
+        let response_path = self.directory.path.join(response_name(sequence));
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&request_path)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+
+        if let Some(cancellation) = cancellation {
+            cancellation.check()?;
+        }
+        let stdin = self
+            .stdin
+            .as_mut()
+            .expect("worker stdin remains open until the session drops");
+        writeln!(stdin, "{sequence}")
+            .and_then(|()| stdin.flush())
+            .map_err(|error| {
+                Error::Backend(format!(
+                    "Blender worker stopped accepting requests: {error}"
+                ))
+            })?;
+        match wait_bounded(&mut self.child, WORKER_TIMEOUT, cancellation, || {
+            response_path.exists()
+        })? {
+            Wait::Ready => {}
+            Wait::Exited(status) => {
+                return Err(Error::Backend(format!(
+                    "Blender worker exited with status {status}"
+                )));
+            }
+        }
+        let response_bytes = read_limited(&response_path, MAX_RESPONSE_BYTES)?;
+        let _ = fs::remove_file(&request_path);
+        let _ = fs::remove_file(&response_path);
+        let response: WorkerResponse = serde_json::from_slice(&response_bytes)?;
+        if response.protocol_version != WORKER_PROTOCOL_VERSION {
+            return Err(Error::Backend(format!(
+                "Blender worker returned unsupported protocol version {}",
+                response.protocol_version
+            )));
+        }
+        response
+            .result
+            .map_err(|message| Error::Backend(format!("Blender worker failed: {message}")))
+    }
+}
+
+impl Drop for WorkerSession {
+    fn drop(&mut self) {
+        drop(self.stdin.take());
+        let deadline = std::time::Instant::now() + WORKER_EXIT_GRACE;
+        while let Some(child) = self.child.child_mut() {
+            match child.try_wait() {
+                Ok(Some(_)) => self.child.disarm(),
+                Ok(None) if std::time::Instant::now() < deadline => thread::sleep(WORKER_POLL),
+                Ok(None) | Err(_) => break,
+            }
+        }
+    }
 }
 
 fn worker_executable() -> Result<PathBuf> {
@@ -364,20 +512,33 @@ fn worker_candidate_is_usable(path: &Path) -> bool {
     }
 }
 
+/// How a bounded wait on a worker ended.
+#[derive(Debug)]
+enum Wait {
+    /// The awaited response is available; the worker keeps running.
+    Ready,
+    /// The worker exited before the response appeared.
+    Exited(std::process::ExitStatus),
+}
+
 fn wait_bounded(
     child: &mut WorkerChild,
     timeout: Duration,
     cancellation: Option<&CancellationToken>,
-) -> Result<std::process::ExitStatus> {
+    mut ready: impl FnMut() -> bool,
+) -> Result<Wait> {
     let started = std::time::Instant::now();
     loop {
+        if ready() {
+            return Ok(Wait::Ready);
+        }
         if let Some(status) = child
             .child_mut()
             .expect("worker child remains owned until its exit status is collected")
             .try_wait()?
         {
             child.disarm();
-            return Ok(status);
+            return Ok(Wait::Exited(status));
         }
         if cancellation.is_some_and(CancellationToken::is_cancelled) {
             terminate_and_reap(
@@ -410,11 +571,12 @@ fn wait_bounded(
                 timeout.as_secs()
             )));
         }
-        thread::sleep(Duration::from_millis(25));
+        thread::sleep(WORKER_POLL);
     }
 }
 
 /// Owns a spawned worker until its exit has been collected.
+#[derive(Debug)]
 struct WorkerChild(Option<Child>);
 
 impl WorkerChild {
@@ -471,6 +633,7 @@ fn io_error(error: serde_json::Error) -> std::io::Error {
     std::io::Error::other(error)
 }
 
+#[derive(Debug)]
 struct WorkerTempDir {
     path: PathBuf,
 }
@@ -530,7 +693,7 @@ impl CappedWriter {
     }
 }
 
-impl std::io::Write for CappedWriter {
+impl Write for CappedWriter {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         let next_len =
             self.bytes.len().checked_add(bytes.len()).ok_or_else(|| {
@@ -579,7 +742,12 @@ mod tests {
         let started = std::time::Instant::now();
 
         assert!(matches!(
-            wait_bounded(&mut child, Duration::from_secs(5), Some(&cancellation)),
+            wait_bounded(
+                &mut child,
+                Duration::from_secs(5),
+                Some(&cancellation),
+                || false
+            ),
             Err(Error::Cancelled)
         ));
         assert!(canceller.join().is_ok());
@@ -616,10 +784,10 @@ mod tests {
             .spawn()?;
         let mut owner = WorkerChild::new(child);
 
-        let status = wait_bounded(&mut owner, Duration::from_secs(2), None)
+        let wait = wait_bounded(&mut owner, Duration::from_secs(2), None, || false)
             .expect("worker exits within its deadline");
 
-        assert!(status.success());
+        assert!(matches!(wait, Wait::Exited(status) if status.success()));
         assert!(owner.0.is_none());
         Ok(())
     }
@@ -635,7 +803,7 @@ mod tests {
         let mut owner = WorkerChild::new(child);
         let started = std::time::Instant::now();
 
-        let error = wait_bounded(&mut owner, Duration::from_millis(75), None)
+        let error = wait_bounded(&mut owner, Duration::from_millis(75), None, || false)
             .expect_err("worker must exceed its short timeout");
 
         assert!(matches!(error, Error::Backend(message) if message.contains("was terminated")));
@@ -694,15 +862,15 @@ mod tests {
     #[test]
     fn worker_response_rejects_unknown_fields_at_every_level() {
         let valid =
-            r#"{"protocol_version":1,"result":{"Ok":{"kind":"dependencies","value":["/a"]}}}"#;
+            r#"{"protocol_version":2,"result":{"Ok":{"kind":"dependencies","value":["/a"]}}}"#;
         let response: WorkerResponse = serde_json::from_str(valid).expect("valid response parses");
         assert!(matches!(
             response.result,
             Ok(WorkerValue::Dependencies(ref paths)) if paths == &[PathBuf::from("/a")]
         ));
         for invalid in [
-            r#"{"protocol_version":1,"result":{"Ok":{"kind":"dependencies","value":[],"extra":1}}}"#,
-            r#"{"protocol_version":1,"result":{"Ok":{"kind":"dependencies","value":[]}},"extra":1}"#,
+            r#"{"protocol_version":2,"result":{"Ok":{"kind":"dependencies","value":[],"extra":1}}}"#,
+            r#"{"protocol_version":2,"result":{"Ok":{"kind":"dependencies","value":[]}},"extra":1}"#,
         ] {
             assert!(
                 serde_json::from_str::<WorkerResponse>(invalid).is_err(),
@@ -760,6 +928,190 @@ mod tests {
         let temp = WorkerTempDir::create()?;
         let mode = fs::metadata(&temp.path)?.permissions().mode() & 0o777;
         assert_eq!(mode, 0o700);
+        Ok(())
+    }
+
+    /// A shell stand-in for `simforge __worker --session DIR`. It answers a describe request
+    /// with a Blender descriptor and selects other behavior by recipe name: `fail` returns a
+    /// generator error, `wrong` answers with a descriptor, `exit` exits without answering,
+    /// `hang` sleeps, and any other name answers its own process ID as the single dependency.
+    fn fake_worker(root: &Path) -> std::io::Result<PathBuf> {
+        let descriptor = serde_json::to_string(&WorkerValue::Descriptor(GeneratorDescriptor::new(
+            "blender",
+            "test",
+            vec![OutputFormat::Glb],
+            ExecutionModel::InProcess,
+        )))
+        .map_err(std::io::Error::other)?;
+        let script = root.join("fake-simforge");
+        fs::write(
+            &script,
+            format!(
+                r#"#!/bin/sh
+dir="$3"
+while read -r n; do
+  request="$(cat "$dir/request-$n.json")"
+  case "$request" in
+    *'"action":"describe"'*) body='{{"Ok":{descriptor}}}' ;;
+    *'"name":"exit"'*) exit 3 ;;
+    *'"name":"hang"'*) exec sleep 30 ;;
+    *'"name":"fail"'*) body='{{"Err":"failed"}}' ;;
+    *'"name":"wrong"'*) body='{{"Ok":{descriptor}}}' ;;
+    *) body="{{\"Ok\":{{\"kind\":\"dependencies\",\"value\":[\"$$\"]}}}}" ;;
+  esac
+  printf '{{"protocol_version":{WORKER_PROTOCOL_VERSION},"result":%s}}' "$body" > "$dir/response-$n.json.partial"
+  mv "$dir/response-$n.json.partial" "$dir/response-$n.json"
+done
+"#
+            ),
+        )?;
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700))?;
+        Ok(script)
+    }
+
+    /// Starts the fake worker, retrying while a concurrently forked test child still holds
+    /// the script's write descriptor (`ETXTBSY`).
+    fn start_fake(script: &Path) -> Result<IsolatedBlenderGenerator> {
+        let mut attempts = 0;
+        loop {
+            match IsolatedBlenderGenerator::start(script.to_path_buf()) {
+                Err(Error::Io(error))
+                    if error.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 100 =>
+                {
+                    attempts += 1;
+                    thread::sleep(Duration::from_millis(10));
+                }
+                result => return result,
+            }
+        }
+    }
+
+    fn recipe(name: &str) -> AssetRecipe {
+        AssetRecipe::new(
+            name,
+            simforge_core::AssetKind::Model,
+            "blender",
+            vec![simforge_core::ObjectSpec::new(
+                "body",
+                simforge_core::GeometrySource::Graph {
+                    graph: simforge_graph::Graph::cube([1.0; 3]),
+                },
+            )],
+        )
+    }
+
+    fn worker_pid(generator: &IsolatedBlenderGenerator) -> Result<PathBuf> {
+        let files = generator.input_files(&recipe("pid"))?;
+        assert_eq!(files.len(), 1);
+        Ok(files[0].clone())
+    }
+
+    #[test]
+    fn session_worker_serves_consecutive_requests() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let generator = start_fake(&fake_worker(root.path())?)?;
+        assert_eq!(
+            generator.descriptor().execution,
+            ExecutionModel::IsolatedProcess
+        );
+
+        let first = worker_pid(&generator)?;
+        let cancellation = CancellationToken::new();
+        let second = generator.input_files_cancellable(&recipe("pid"), &cancellation)?;
+
+        assert_eq!(second, [first]);
+        Ok(())
+    }
+
+    #[test]
+    fn failed_requests_restart_the_session_worker() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let generator = start_fake(&fake_worker(root.path())?)?;
+        let mut pid = worker_pid(&generator)?;
+
+        let error = generator
+            .input_files(&recipe("fail"))
+            .expect_err("worker reports a generator failure");
+        assert!(matches!(error, Error::Backend(ref message) if message.ends_with("failed")));
+        assert!(generator.session.lock().expect("session lock").is_none());
+        let next = worker_pid(&generator)?;
+        assert_ne!(next, pid);
+        pid = next;
+
+        let error = generator
+            .input_files(&recipe("wrong"))
+            .expect_err("worker answers with the wrong response variant");
+        assert!(matches!(error, Error::Backend(ref message) if message.contains("wrong response")));
+        let next = worker_pid(&generator)?;
+        assert_ne!(next, pid);
+        pid = next;
+
+        let error = generator
+            .input_files(&recipe("exit"))
+            .expect_err("worker exits without a response");
+        assert!(matches!(error, Error::Backend(ref message) if message.contains("exited")));
+        let next = worker_pid(&generator)?;
+        assert_ne!(next, pid);
+        pid = next;
+
+        let cancellation = CancellationToken::new();
+        let signal = cancellation.clone();
+        let canceller = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            signal.cancel();
+        });
+        let started = std::time::Instant::now();
+        let error = generator
+            .input_files_cancellable(&recipe("hang"), &cancellation)
+            .expect_err("cancellation stops a hung worker");
+        assert!(canceller.join().is_ok());
+        assert!(matches!(error, Error::Cancelled));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_ne!(worker_pid(&generator)?, pid);
+        Ok(())
+    }
+
+    #[test]
+    fn a_poisoned_session_lock_restarts_the_worker_once() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let generator = start_fake(&fake_worker(root.path())?)?;
+        let pid = worker_pid(&generator)?;
+        let poisoned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = generator.session.lock();
+            panic!("poison the session lock");
+        }));
+        assert!(poisoned.is_err());
+        assert!(generator.session.is_poisoned());
+
+        let restarted = worker_pid(&generator)?;
+        assert_ne!(restarted, pid);
+        assert!(!generator.session.is_poisoned());
+        assert_eq!(worker_pid(&generator)?, restarted);
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn dropping_the_generator_ends_its_worker_and_removes_the_session_directory() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let generator = start_fake(&fake_worker(root.path())?)?;
+        let pid = worker_pid(&generator)?;
+        let directory = generator
+            .session
+            .lock()
+            .expect("session lock")
+            .as_ref()
+            .expect("session is running")
+            .directory
+            .path
+            .clone();
+        assert!(Path::new("/proc").join(&pid).exists());
+        assert!(directory.is_dir());
+
+        drop(generator);
+
+        assert!(!Path::new("/proc").join(&pid).exists());
+        assert!(!directory.exists());
         Ok(())
     }
 }

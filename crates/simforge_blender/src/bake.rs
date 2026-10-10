@@ -1,5 +1,6 @@
 //! Bounded Cycles CPU texture baking for the `blender:bake` recipe extension.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
@@ -1096,6 +1097,11 @@ fn bake_buffer_estimate(spec: &BakeSpec, mesh_count: usize) -> Result<u64> {
 
 /// Bake requested material maps and return their delivered image artifacts.
 ///
+/// Temporary bake changes are restored on every exit. Preparation (realized modifiers,
+/// generated UVs, default surfaces) and delivery (baked images, delivered materials and their
+/// renamed sources) change the scene for good, also when a later step fails, so a caller
+/// discards the scene after an error, as the generator does.
+///
 /// # Errors
 ///
 /// Returns an error when cancellation is requested, the bake exceeds recipe or
@@ -1296,6 +1302,7 @@ fn bake_objects(
     bake_settings.setattr("normal_space", "TANGENT")?;
     let objects = bpy.getattr("data")?.getattr("objects")?;
     let mut artifact_paths = Vec::<String>::new();
+    let mut source_names = BTreeMap::<usize, String>::new();
     for (object_index, object_spec) in request.recipe.objects.iter().enumerate() {
         if let Err(error) = request.cancellation.check() {
             return Ok(Err(error));
@@ -1371,16 +1378,45 @@ fn bake_objects(
             ))
             .into());
         }
+        // Slots that share a source material share one delivered copy: the object's baked
+        // images are the same for each of them.
+        let mut deliveries = BTreeMap::<usize, Bound<'_, PyAny>>::new();
         for (slot_index, (material, plan)) in materials.iter().zip(plans).enumerate() {
-            let delivery = material.bind(py).call_method0("copy")?;
+            let source = material.bind(py);
+            let pointer: usize = source.call_method0("as_pointer")?.extract()?;
+            let delivery = match deliveries.entry(pointer) {
+                Entry::Occupied(entry) => entry.get().clone(),
+                Entry::Vacant(entry) => {
+                    let delivery = source.call_method0("copy")?;
+                    take_source_name(source, pointer, &delivery, &mut source_names)?;
+                    wire_delivery_material(py, &delivery, &plan.principled, &baked)?;
+                    entry.insert(delivery).clone()
+                }
+            };
             object
                 .getattr("material_slots")?
                 .get_item(slot_index)?
                 .setattr("material", &delivery)?;
-            wire_delivery_material(py, &delivery, &plan.principled, &baked)?;
         }
     }
     Ok(Ok(artifact_paths))
+}
+
+/// Gives a delivered copy its source material's name, so baked exports name materials as
+/// unbaked ones do. The source is renamed out of the way once; when several objects bake the
+/// same source, the first object's copy takes its name and Blender suffixes the later ones.
+fn take_source_name(
+    source: &Bound<'_, PyAny>,
+    pointer: usize,
+    delivery: &Bound<'_, PyAny>,
+    source_names: &mut BTreeMap<usize, String>,
+) -> PyResult<()> {
+    if let Entry::Vacant(entry) = source_names.entry(pointer) {
+        let name: String = source.getattr("name")?.extract()?;
+        source.setattr("name", format!("{name}.simforge-bake-source"))?;
+        entry.insert(name);
+    }
+    delivery.setattr("name", &source_names[&pointer])
 }
 
 fn kwargs<'py>(py: Python<'py>, values: &[(&str, Py<PyAny>)]) -> PyResult<Bound<'py, PyDict>> {

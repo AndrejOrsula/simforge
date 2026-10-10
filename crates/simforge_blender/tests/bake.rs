@@ -326,6 +326,14 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
         glb.windows(5).any(|bytes| bytes == b"image"),
         "GLB must include baked image/material references"
     );
+    let json_length = u32::from_le_bytes(glb[12..16].try_into().expect("GLB JSON chunk length"));
+    let document: serde_json::Value =
+        serde_json::from_slice(&glb[20..20 + json_length as usize]).expect("GLB JSON");
+    assert_eq!(
+        document["materials"][0]["name"], "SimForgeMaterial_bake-fixture",
+        "the baked material keeps its source name"
+    );
+    assert_eq!(document["meshes"][0]["name"], "bake-fixture_mesh");
     assert!(generated.artifacts.iter().any(
         |artifact| artifact.path == std::path::Path::new("textures/object_0000_base_color.png")
     ));

@@ -114,9 +114,7 @@ enum Command {
     #[command(name = "__worker", hide = true)]
     Worker {
         #[arg(long)]
-        request: PathBuf,
-        #[arg(long)]
-        response: PathBuf,
+        session: PathBuf,
     },
 }
 
@@ -389,12 +387,12 @@ fn run() -> Result<(), Box<dyn Error>> {
             let value: serde_json::Value = serde_json::from_str(template)?;
             write_json(&value)?;
         }
-        Command::Worker { request, response } => {
+        Command::Worker { session } => {
             #[cfg(feature = "blender")]
-            simforge::blender_worker::run_worker(&request, &response)?;
+            simforge::blender_worker::run_worker_session(&session)?;
             #[cfg(not(feature = "blender"))]
             {
-                let _ = (request, response);
+                let _ = session;
                 return Err("Blender worker requires the blender feature".into());
             }
         }
