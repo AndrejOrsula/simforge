@@ -1378,28 +1378,47 @@ fn bake_objects(
             ))
             .into());
         }
-        // Slots that share a source material share one delivered copy: the object's baked
-        // images are the same for each of them.
-        let mut deliveries = BTreeMap::<usize, Bound<'_, PyAny>>::new();
-        for (slot_index, (material, plan)) in materials.iter().zip(plans).enumerate() {
-            let source = material.bind(py);
-            let pointer: usize = source.call_method0("as_pointer")?.extract()?;
-            let delivery = match deliveries.entry(pointer) {
-                Entry::Occupied(entry) => entry.get().clone(),
-                Entry::Vacant(entry) => {
-                    let delivery = source.call_method0("copy")?;
-                    take_source_name(source, pointer, &delivery, &mut source_names)?;
-                    wire_delivery_material(py, &delivery, &plan.principled, &baked)?;
-                    entry.insert(delivery).clone()
-                }
-            };
-            object
-                .getattr("material_slots")?
-                .get_item(slot_index)?
-                .setattr("material", &delivery)?;
-        }
+        deliver_materials(
+            py,
+            &object,
+            &prepared[object_index],
+            &baked,
+            &mut source_names,
+        )?;
     }
     Ok(Ok(artifact_paths))
+}
+
+/// Replaces each evaluated slot's material with a delivered copy wired to the baked images.
+/// Slots that share a source material share one copy: the object's baked images are the same
+/// for each of them.
+fn deliver_materials(
+    py: Python<'_>,
+    object: &Bound<'_, PyAny>,
+    prepared: &PreparedObject,
+    baked: &BTreeMap<BakeMap, Py<PyAny>>,
+    source_names: &mut BTreeMap<usize, String>,
+) -> PyResult<()> {
+    let mut deliveries = BTreeMap::<usize, Bound<'_, PyAny>>::new();
+    for (slot_index, (material, plan)) in prepared.materials.iter().zip(&prepared.plans).enumerate()
+    {
+        let source = material.bind(py);
+        let pointer: usize = source.call_method0("as_pointer")?.extract()?;
+        let delivery = match deliveries.entry(pointer) {
+            Entry::Occupied(entry) => entry.get().clone(),
+            Entry::Vacant(entry) => {
+                let delivery = source.call_method0("copy")?;
+                take_source_name(source, pointer, &delivery, source_names)?;
+                wire_delivery_material(py, &delivery, &plan.principled, baked)?;
+                entry.insert(delivery).clone()
+            }
+        };
+        object
+            .getattr("material_slots")?
+            .get_item(slot_index)?
+            .setattr("material", &delivery)?;
+    }
+    Ok(())
 }
 
 /// Gives a delivered copy its source material's name, so baked exports name materials as
