@@ -26,7 +26,8 @@ use simforge_core::{
 const WORKER_PROTOCOL_VERSION: u32 = 2;
 const MAX_REQUEST_BYTES: u64 = 2_097_152;
 const MAX_RESPONSE_BYTES: u64 = 4_194_304;
-const WORKER_TIMEOUT: Duration = Duration::from_mins(20);
+/// Default deadline for one worker request; see [`IsolatedBlenderGenerator::try_with_request_timeout`].
+pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_mins(20);
 const WORKER_POLL: Duration = Duration::from_millis(5);
 const WORKER_EXIT_GRACE: Duration = Duration::from_secs(5);
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -81,11 +82,14 @@ enum WorkerValue {
 ///
 /// The worker that answered the descriptor request serves later requests too. Any failed
 /// request, including a generator error, cancellation or timeout, ends that worker; the next
-/// request starts a fresh one from the executable resolved at construction.
+/// request starts a fresh one from the executable resolved at construction. Each request,
+/// including the descriptor request during construction, is bounded by
+/// [`DEFAULT_REQUEST_TIMEOUT`] unless [`Self::try_with_request_timeout`] replaces it.
 #[derive(Debug)]
 pub struct IsolatedBlenderGenerator {
     descriptor: GeneratorDescriptor,
     executable: PathBuf,
+    request_timeout: Duration,
     session: Mutex<Option<WorkerSession>>,
 }
 
@@ -104,13 +108,26 @@ impl IsolatedBlenderGenerator {
     /// Returns an error if the worker cannot be started, queried, or reports an
     /// unexpected response or generator identity.
     pub fn try_new() -> Result<Self> {
-        Self::start(worker_executable()?)
+        Self::try_with_request_timeout(DEFAULT_REQUEST_TIMEOUT)
     }
 
-    fn start(executable: PathBuf) -> Result<Self> {
+    /// Like [`Self::try_new`], but bounds every request, starting with the descriptor request
+    /// made here, by `timeout`, measured from the moment the worker is asked. A request that
+    /// exceeds it fails and its worker is killed and reaped. A full-resolution texture bake can
+    /// need more than [`DEFAULT_REQUEST_TIMEOUT`] on few CPUs.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the worker cannot be started, queried, or reports an
+    /// unexpected response or generator identity.
+    pub fn try_with_request_timeout(timeout: Duration) -> Result<Self> {
+        Self::start(worker_executable()?, timeout)
+    }
+
+    fn start(executable: PathBuf, request_timeout: Duration) -> Result<Self> {
         let mut session = WorkerSession::start(&executable)?;
         let WorkerValue::Descriptor(mut descriptor) =
-            session.request(WorkerAction::Describe, None)?
+            session.request(WorkerAction::Describe, request_timeout, None)?
         else {
             return Err(Error::Backend(
                 "Blender worker returned the wrong response for descriptor request".into(),
@@ -126,6 +143,7 @@ impl IsolatedBlenderGenerator {
         Ok(Self {
             descriptor,
             executable,
+            request_timeout,
             session: Mutex::new(Some(session)),
         })
     }
@@ -150,7 +168,9 @@ impl IsolatedBlenderGenerator {
             Some(session) => session,
             None => slot.insert(WorkerSession::start(&self.executable)?),
         };
-        let result = session.request(action, cancellation).and_then(accept);
+        let result = session
+            .request(action, self.request_timeout, cancellation)
+            .and_then(accept);
         if result.is_err() {
             *slot = None;
         }
@@ -359,12 +379,13 @@ impl WorkerSession {
         })
     }
 
-    /// Sends one request and waits for its response, bounded by the worker timeout.
+    /// Sends one request and waits for its response, bounded by `timeout`.
     ///
     /// Callers discard the session after any error.
     fn request(
         &mut self,
         action: WorkerAction,
+        timeout: Duration,
         cancellation: Option<&CancellationToken>,
     ) -> Result<WorkerValue> {
         if let Some(cancellation) = cancellation {
@@ -406,7 +427,7 @@ impl WorkerSession {
                     "Blender worker stopped accepting requests: {error}"
                 ))
             })?;
-        match wait_bounded(&mut self.child, WORKER_TIMEOUT, cancellation, || {
+        match wait_bounded(&mut self.child, timeout, cancellation, || {
             response_path.exists()
         })? {
             Wait::Ready => {}
@@ -567,8 +588,7 @@ fn wait_bounded(
             })?;
             child.disarm();
             return Err(Error::Backend(format!(
-                "Blender worker exceeded {} second timeout and was terminated",
-                timeout.as_secs()
+                "Blender worker exceeded its {timeout:?} request timeout and was terminated"
             )));
         }
         thread::sleep(WORKER_POLL);
@@ -972,9 +992,16 @@ done
     /// Starts the fake worker, retrying while a concurrently forked test child still holds
     /// the script's write descriptor (`ETXTBSY`).
     fn start_fake(script: &Path) -> Result<IsolatedBlenderGenerator> {
+        start_fake_with_timeout(script, DEFAULT_REQUEST_TIMEOUT)
+    }
+
+    fn start_fake_with_timeout(
+        script: &Path,
+        timeout: Duration,
+    ) -> Result<IsolatedBlenderGenerator> {
         let mut attempts = 0;
         loop {
-            match IsolatedBlenderGenerator::start(script.to_path_buf()) {
+            match IsolatedBlenderGenerator::start(script.to_path_buf(), timeout) {
                 Err(Error::Io(error))
                     if error.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 100 =>
                 {
@@ -1067,6 +1094,42 @@ done
         assert!(canceller.join().is_ok());
         assert!(matches!(error, Error::Cancelled));
         assert!(started.elapsed() < Duration::from_secs(5));
+        assert_ne!(worker_pid(&generator)?, pid);
+        Ok(())
+    }
+
+    #[test]
+    fn request_timeout_bounds_construction_and_every_request() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        // A worker that never answers fails construction at the configured deadline.
+        let silent = root.path().join("silent-simforge");
+        fs::write(&silent, "#!/bin/sh\nexec sleep 30\n")?;
+        fs::set_permissions(&silent, fs::Permissions::from_mode(0o700))?;
+        let started = std::time::Instant::now();
+        let error = start_fake_with_timeout(&silent, Duration::from_millis(300))
+            .expect_err("a silent worker exceeds the configured construction deadline");
+        assert!(
+            matches!(error, Error::Backend(ref message) if message.contains("exceeded its 300ms request timeout")),
+            "{error}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+
+        // A generous deadline still bounds later requests and restarts the worker.
+        let generator =
+            start_fake_with_timeout(&fake_worker(root.path())?, Duration::from_secs(2))?;
+        assert_eq!(generator.request_timeout, Duration::from_secs(2));
+        let pid = worker_pid(&generator)?;
+        let started = std::time::Instant::now();
+        let error = generator
+            .input_files(&recipe("hang"))
+            .expect_err("a hung request exceeds the configured timeout");
+        assert!(
+            matches!(error, Error::Backend(ref message) if message.contains("exceeded its 2s request timeout")),
+            "{error}"
+        );
+        assert!(started.elapsed() >= Duration::from_secs(2));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(generator.session.lock().expect("session lock").is_none());
         assert_ne!(worker_pid(&generator)?, pid);
         Ok(())
     }

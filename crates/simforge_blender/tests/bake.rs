@@ -236,6 +236,12 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
             ),
             16
         );
+        // 8-bit RGB, as legacy SimForge delivered: IHDR bit depth 8, color type 2.
+        assert_eq!(
+            (png[24], png[25]),
+            (8, 2),
+            "{map} PNG bit depth and color type"
+        );
     }
     if let Some(results_dir) = std::env::var_os("SIMFORGE_LIVE_OUTPUT") {
         let results_dir = std::path::PathBuf::from(results_dir);
@@ -255,12 +261,19 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
             )?;
             let pixels = image.read_pixels(access)?;
             assert_eq!(pixels.len(), 16 * 16 * 4);
+            // An 8-bit image reads back its stored sRGB-encoded bytes; decode them to the
+            // linear albedo the bake started from.
+            let linear = |encoded: f32| {
+                if encoded <= 0.04045 {
+                    encoded / 12.92
+                } else {
+                    ((encoded + 0.055) / 1.055).powf(2.4)
+                }
+            };
             assert!(
-                pixels
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .any(|pixel| pixel[0] > 0.75 && pixel[1] < 0.25 && pixel[2] < 0.2),
+                pixels.as_chunks::<4>().0.iter().any(|pixel| {
+                    linear(pixel[0]) > 0.75 && linear(pixel[1]) < 0.25 && linear(pixel[2]) < 0.2
+                }),
                 "expected baked red diffuse pixels, observed no matching pixel"
             );
             let py = access.raw_python();

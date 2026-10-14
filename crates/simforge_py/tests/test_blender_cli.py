@@ -125,9 +125,28 @@ def test_generate_forwards_artifact_bound_and_caps_recipe_json(tmp_path, monkeyp
     assert log.exists()
 
 
+def test_generate_forwards_worker_timeout(tmp_path, monkeypatch):
+    cli = fake_cli(tmp_path / "simforge")
+    log = tmp_path / "argv.json"
+    monkeypatch.setenv("SIMFORGE_TEST_LOG", str(log))
+    generate({"name": "baked"}, tmp_path / "out", executable=cli)
+    assert "--worker-timeout" not in json.loads(log.read_text(encoding="utf-8"))
+    monkeypatch.setattr(simforge, "catalog_recipe", lambda path, asset, params: {"name": "baked"})
+    generate_catalog_asset(tmp_path / "catalog.json", "rock", out=tmp_path / "out", worker_timeout=7200, executable=cli)
+    assert json.loads(log.read_text(encoding="utf-8"))[-2:] == ["--worker-timeout", "7200"]
+
+
 @pytest.mark.parametrize(
     "kwargs",
-    [{"seed": -1}, {"seed": True}, {"count": 0}, {"count": 1.5}, {"max_artifact_bytes": -1}],
+    [
+        {"seed": -1},
+        {"seed": True},
+        {"count": 0},
+        {"count": 1.5},
+        {"max_artifact_bytes": -1},
+        {"worker_timeout": 0},
+        {"worker_timeout": 1.5},
+    ],
 )
 def test_generate_rejects_invalid_seed_and_count(tmp_path, kwargs):
     with pytest.raises(ValueError):

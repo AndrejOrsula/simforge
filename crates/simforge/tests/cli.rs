@@ -574,6 +574,53 @@ fn max_artifact_bytes_bounds_generate_and_batch() {
     }
 }
 
+#[test]
+fn worker_timeout_must_be_positive_on_every_generation_command() {
+    let dir = tempdir().expect("create temporary directory for CLI test");
+    let recipe_path = dir.path().join("cube.json");
+    fs::write(&recipe_path, include_str!("../examples/cube.json")).expect("write CLI test fixture");
+    let batch_path = dir.path().join("batch.json");
+    fs::write(&batch_path, include_str!("../examples/batch.json")).expect("write batch fixture");
+    let out = dir.path().join("out");
+
+    for command in [
+        vec!["generate", recipe_path.to_str().expect("UTF-8 path")],
+        vec!["batch", batch_path.to_str().expect("UTF-8 path")],
+        vec!["catalog", "generate", "missing-catalog.json", "asset"],
+    ] {
+        let rejected = simforge()
+            .args(&command)
+            .arg("--out")
+            .arg(&out)
+            .args(["--worker-timeout", "0"])
+            .output()
+            .expect("run generation command with a zero worker timeout");
+        assert_eq!(rejected.status.code(), Some(2), "{command:?}");
+        assert_eq!(rejected.stdout, Vec::<u8>::new(), "{command:?}");
+        let stderr = String::from_utf8_lossy(&rejected.stderr);
+        assert!(stderr.contains("--worker-timeout"), "{command:?}: {stderr}");
+    }
+
+    // Native generation has no worker, so any positive deadline is accepted and unused.
+    for command in [
+        vec!["generate", recipe_path.to_str().expect("UTF-8 path")],
+        vec!["batch", batch_path.to_str().expect("UTF-8 path")],
+    ] {
+        let accepted = simforge()
+            .args(&command)
+            .arg("--out")
+            .arg(&out)
+            .args(["--worker-timeout", "1"])
+            .output()
+            .expect("run generation command with a short worker timeout");
+        assert!(
+            accepted.status.success(),
+            "{command:?}: {}",
+            String::from_utf8_lossy(&accepted.stderr)
+        );
+    }
+}
+
 #[allow(clippy::too_many_lines)] // Keep artifact generation, corruption, and failure checks in one lifecycle test.
 #[test]
 fn verify_checks_real_artifacts_and_reports_manifest_failures() {

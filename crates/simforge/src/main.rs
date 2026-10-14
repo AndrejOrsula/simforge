@@ -3,9 +3,10 @@ use std::error::Error;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use clap::builder::{PossibleValuesParser, TypedValueParser};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 #[cfg(feature = "blender")]
 use simforge::blender_worker::IsolatedBlenderGenerator;
 use simforge::{
@@ -21,6 +22,12 @@ const MAX_RECIPE_BYTES: u64 = MAX_RECIPE_JSON_BYTES as u64;
 const MAX_BATCH_BYTES: u64 = MAX_BATCH_JSON_BYTES as u64;
 /// `GenerationLimits::default().max_artifact_bytes`, the default of every artifact byte bound.
 const DEFAULT_MAX_ARTIFACT_BYTES: u64 = 4_294_967_296;
+/// `blender_worker::DEFAULT_REQUEST_TIMEOUT` in seconds, the default `--worker-timeout`.
+const DEFAULT_WORKER_TIMEOUT_SECONDS: u64 = 1200;
+#[cfg(feature = "blender")]
+const _: () = assert!(
+    simforge::blender_worker::DEFAULT_REQUEST_TIMEOUT.as_secs() == DEFAULT_WORKER_TIMEOUT_SECONDS
+);
 
 #[derive(Debug, Parser)]
 #[command(name = "simforge", version, about = "Procedural asset generation")]
@@ -35,20 +42,8 @@ enum Command {
     #[command(alias = "gen")]
     Generate {
         recipe: PathBuf,
-        #[arg(long, default_value = "simforge-output")]
-        out: PathBuf,
-        #[arg(long, default_value_t = 0)]
-        seed: u64,
-        #[arg(long, default_value_t = 1)]
-        count: u32,
-        /// Output format. Repeat to request multiple formats.
-        #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
-        format: Vec<OutputFormat>,
-        #[arg(long)]
-        no_cache: bool,
-        /// Maximum aggregate artifact bytes; also bounds the Blender bake buffer estimate.
-        #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
-        max_artifact_bytes: u64,
+        #[command(flatten)]
+        generation: GenerationArgs,
     },
     /// Work with a bounded catalog of parameterized recipe templates.
     Catalog {
@@ -105,6 +100,8 @@ enum Command {
         /// Maximum aggregate artifact bytes; also bounds the Blender bake buffer estimate.
         #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
         max_artifact_bytes: u64,
+        #[command(flatten)]
+        worker: WorkerArgs,
     },
     /// List generators and their advertised formats.
     Generators,
@@ -141,21 +138,45 @@ enum CatalogCommand {
         set: Vec<String>,
         #[arg(long, value_name = "FILE")]
         params: Option<PathBuf>,
-        #[arg(long, default_value = "simforge-output")]
-        out: PathBuf,
-        #[arg(long, default_value_t = 0)]
-        seed: u64,
-        #[arg(long, default_value_t = 1)]
-        count: u32,
-        /// Output format. Repeat to request multiple formats.
-        #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
-        format: Vec<OutputFormat>,
-        #[arg(long)]
-        no_cache: bool,
-        /// Maximum aggregate artifact bytes; also bounds the Blender bake buffer estimate.
-        #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
-        max_artifact_bytes: u64,
+        #[command(flatten)]
+        generation: GenerationArgs,
     },
+}
+
+/// Options shared by `generate` and `catalog generate`.
+#[derive(Debug, Args)]
+struct GenerationArgs {
+    #[arg(long, default_value = "simforge-output")]
+    out: PathBuf,
+    #[arg(long, default_value_t = 0)]
+    seed: u64,
+    #[arg(long, default_value_t = 1)]
+    count: u32,
+    /// Output format. Repeat to request multiple formats.
+    #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
+    format: Vec<OutputFormat>,
+    #[arg(long)]
+    no_cache: bool,
+    /// Maximum aggregate artifact bytes; also bounds the Blender bake buffer estimate.
+    #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
+    max_artifact_bytes: u64,
+    #[command(flatten)]
+    worker: WorkerArgs,
+}
+
+#[derive(Debug, Args)]
+struct WorkerArgs {
+    /// Deadline in seconds for each Blender worker request (startup, one dependency discovery
+    /// or one variant); full-resolution texture bakes can need more than the default.
+    #[arg(long, value_name = "SECONDS", default_value_t = DEFAULT_WORKER_TIMEOUT_SECONDS,
+          value_parser = clap::value_parser!(u64).range(1..))]
+    worker_timeout: u64,
+}
+
+impl WorkerArgs {
+    fn timeout(&self) -> Duration {
+        Duration::from_secs(self.worker_timeout)
+    }
 }
 
 fn output_format_parser() -> impl TypedValueParser<Value = OutputFormat> {
@@ -180,18 +201,9 @@ fn main() {
 #[allow(clippy::too_many_lines)]
 fn run() -> Result<(), Box<dyn Error>> {
     match Cli::parse().command {
-        Command::Generate {
-            recipe,
-            out,
-            seed,
-            count,
-            format,
-            no_cache,
-            max_artifact_bytes,
-        } => {
+        Command::Generate { recipe, generation } => {
             let recipe = read_recipe(&recipe)?;
-            let limits = artifact_limits(max_artifact_bytes);
-            generate_recipe(&recipe, out, seed, count, format, no_cache, limits)?;
+            generate_recipe(&recipe, generation)?;
         }
         Command::Catalog { command } => match command {
             CatalogCommand::List { catalog } => {
@@ -239,16 +251,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                 asset,
                 set,
                 params,
-                out,
-                seed,
-                count,
-                format,
-                no_cache,
-                max_artifact_bytes,
+                generation,
             } => {
                 let recipe = instantiate_catalog_recipe(&catalog, &asset, params.as_deref(), &set)?;
-                let limits = artifact_limits(max_artifact_bytes);
-                generate_recipe(&recipe, out, seed, count, format, no_cache, limits)?;
+                generate_recipe(&recipe, generation)?;
             }
         },
         Command::Hash { files } => {
@@ -343,6 +349,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             format,
             no_cache,
             max_artifact_bytes,
+            worker,
         } => {
             let bytes = read_bounded(&batch, MAX_BATCH_BYTES)?;
             let batch: GenerationBatch = serde_json::from_slice(&bytes)?;
@@ -356,7 +363,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 .map(|job| job.recipe.generator.as_str())
                 .collect();
             for generator_id in generator_ids {
-                register_generator(&mut engine, generator_id)?;
+                register_generator(&mut engine, generator_id, worker.timeout())?;
             }
             let results = engine.generate_batch(
                 &batch,
@@ -408,29 +415,22 @@ fn artifact_limits(max_artifact_bytes: u64) -> GenerationLimits {
     }
 }
 
-fn generate_recipe(
-    recipe: &AssetRecipe,
-    out: PathBuf,
-    seed: u64,
-    count: u32,
-    format: Vec<OutputFormat>,
-    no_cache: bool,
-    limits: GenerationLimits,
-) -> Result<(), Box<dyn Error>> {
-    if count > limits.max_variants {
+fn generate_recipe(recipe: &AssetRecipe, args: GenerationArgs) -> Result<(), Box<dyn Error>> {
+    let limits = artifact_limits(args.max_artifact_bytes);
+    if args.count > limits.max_variants {
         return Err(format!("count exceeds CLI limit of {}", limits.max_variants).into());
     }
-    let formats = output_formats_or_glb(format);
+    let formats = output_formats_or_glb(args.format);
     let mut engine = Engine::new();
-    register_generator(&mut engine, &recipe.generator)?;
+    register_generator(&mut engine, &recipe.generator, args.worker.timeout())?;
     let records = engine.generate(
         recipe,
         &GenerateOptions {
-            output_dir: out,
+            output_dir: args.out,
             formats,
-            seed: Seed(seed),
-            count,
-            use_cache: !no_cache,
+            seed: Seed(args.seed),
+            count: args.count,
+            use_cache: !args.no_cache,
             limits,
         },
     )?;
@@ -448,14 +448,23 @@ fn generate_recipe(
     Ok(())
 }
 
-fn register_generator(engine: &mut Engine, generator_id: &str) -> Result<(), Box<dyn Error>> {
+fn register_generator(
+    engine: &mut Engine,
+    generator_id: &str,
+    worker_timeout: Duration,
+) -> Result<(), Box<dyn Error>> {
     match generator_id {
         "native" => engine.register(Box::new(NativeGenerator::new()))?,
         "blender" => {
             #[cfg(feature = "blender")]
-            engine.register(Box::new(IsolatedBlenderGenerator::try_new()?))?;
+            engine.register(Box::new(
+                IsolatedBlenderGenerator::try_with_request_timeout(worker_timeout)?,
+            ))?;
             #[cfg(not(feature = "blender"))]
-            return Err("Blender support is disabled; rebuild with --features blender".into());
+            {
+                let _ = worker_timeout;
+                return Err("Blender support is disabled; rebuild with --features blender".into());
+            }
         }
         _ => {}
     }

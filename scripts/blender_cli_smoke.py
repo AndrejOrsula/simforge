@@ -143,5 +143,15 @@ expect_failure(
     ["generate", recipe_path, "--out", smoke_root / "invalid-format", "--format", "not-a-format"],
     "invalid value",
 )
+# A 2048-pixel bake takes far longer than one second, so the worker deadline must end the call.
+expect_failure(
+    [
+        "catalog", "generate", "catalogs/foundry/catalog.json", "asteroid",
+        "--set", "base_color_resolution=2048", "--set", "normal_resolution=2048",
+        "--out", smoke_root / "worker-timeout", "--format", "glb", "--no-cache",
+        "--worker-timeout", "1",
+    ],
+    "request timeout and was terminated",
+)
 
 print(f"Isolated Blender CLI smoke results: {smoke_root}", flush=True)

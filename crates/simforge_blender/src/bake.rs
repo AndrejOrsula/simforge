@@ -1074,8 +1074,9 @@ fn realize_and_preflight(
 
 /// Estimated float-buffer bytes for baking `spec` on `mesh_count` objects.
 fn bake_buffer_estimate(spec: &BakeSpec, mesh_count: usize) -> Result<u64> {
-    // Every baked image keeps a float buffer of four f32 channels per texel until delivery, and
-    // one Cycles result buffer of the same layout exists for the largest map while it bakes.
+    // Every baked image is counted at four f32 channels per texel, the size of the Cycles
+    // result it is baked from, although the retained image holds 8-bit channels, and one more
+    // such buffer is counted for the largest map while it bakes. The bound is conservative.
     let texels =
         |entry: &BakeMapSpec| u64::from(entry.resolution).checked_mul(u64::from(entry.resolution));
     let largest = spec
@@ -1246,7 +1247,8 @@ fn new_bake_image<'py>(
     let map = entry.map;
     let image_kwargs = PyDict::new(py);
     image_kwargs.set_item("alpha", false)?;
-    image_kwargs.set_item("float_buffer", true)?;
+    // 8-bit channels, like legacy SimForge: PNG output is 8-bit RGB.
+    image_kwargs.set_item("float_buffer", false)?;
     image_kwargs.set_item("is_data", !map.is_color())?;
     let image = bpy.getattr("data")?.getattr("images")?.call_method(
         "new",

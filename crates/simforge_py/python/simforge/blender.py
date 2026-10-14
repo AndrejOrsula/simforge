@@ -109,18 +109,23 @@ def generate(
     formats: Sequence[str] | None = None,
     cache: bool = True,
     max_artifact_bytes: int | None = None,
+    worker_timeout: int | None = None,
     executable: str | os.PathLike[str] | None = None,
     timeout: float | None = None,
 ) -> list[dict[str, Any]]:
     """Generate assets through the CLI and return its JSON result.
 
     ``max_artifact_bytes`` replaces the CLI's 4 GiB aggregate artifact bound, which also bounds
-    the Blender bake buffer estimate.
+    the Blender bake buffer estimate. ``worker_timeout`` replaces the CLI's 1200-second deadline
+    for each Blender worker request (one variant); full-resolution bakes can need more.
+    ``timeout`` bounds the whole call.
     """
     seed = _checked_int(seed, "seed")
     count = _checked_int(count, "count", minimum=1)
     if max_artifact_bytes is not None:
         max_artifact_bytes = _checked_int(max_artifact_bytes, "max_artifact_bytes")
+    if worker_timeout is not None:
+        worker_timeout = _checked_int(worker_timeout, "worker_timeout", minimum=1)
     cli = find_executable(executable)
     with tempfile.TemporaryDirectory(prefix="simforge-") as temporary:
         if isinstance(recipe, Mapping):
@@ -145,6 +150,8 @@ def generate(
             argv.append("--no-cache")
         if max_artifact_bytes is not None:
             argv.extend(("--max-artifact-bytes", str(max_artifact_bytes)))
+        if worker_timeout is not None:
+            argv.extend(("--worker-timeout", str(worker_timeout)))
         completed = _run(argv, timeout)
         if completed.returncode != 0:
             raise SimforgeCliError(completed.returncode, completed.stderr, argv)
@@ -163,6 +170,7 @@ def generate_catalog_asset(
     cache: bool = True,
     bake: bool = True,
     max_artifact_bytes: int | None = None,
+    worker_timeout: int | None = None,
     executable: str | os.PathLike[str] | None = None,
     timeout: float | None = None,
 ) -> list[dict[str, Any]]:
@@ -183,6 +191,7 @@ def generate_catalog_asset(
         formats=formats,
         cache=cache,
         max_artifact_bytes=max_artifact_bytes,
+        worker_timeout=worker_timeout,
         executable=executable,
         timeout=timeout,
     )
