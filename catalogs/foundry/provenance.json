@@ -48,7 +48,12 @@
           "identifier": "Socket_5",
           "socket_type": "NodeSocketMaterial"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 1,
+        "transform_rotation": 1
+      }
     },
     {
       "blend": "geometry/bag.blend",
@@ -83,7 +88,12 @@
           "identifier": "Socket_4",
           "socket_type": "NodeSocketMaterial"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 1,
+        "transform_rotation": 1
+      }
     },
     {
       "blend": "geometry/cubesat.blend",
@@ -150,7 +160,12 @@
           "identifier": "Socket_11",
           "socket_type": "NodeSocketMaterial"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 3,
+        "subdivision_quality": 0,
+        "transform_rotation": 1
+      }
     },
     {
       "blend": "geometry/hole.blend",
@@ -250,7 +265,12 @@
           "identifier": "Socket_21",
           "socket_type": "NodeSocketBool"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 1,
+        "subdivision_quality": 0,
+        "transform_rotation": 3
+      }
     },
     {
       "blend": "geometry/module.blend",
@@ -312,7 +332,12 @@
           "identifier": "Socket_10",
           "socket_type": "NodeSocketFloat"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 0,
+        "transform_rotation": 0
+      }
     },
     {
       "blend": "geometry/peg.blend",
@@ -394,7 +419,12 @@
           "identifier": "Socket_14",
           "socket_type": "NodeSocketBool"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 1,
+        "subdivision_quality": 0,
+        "transform_rotation": 0
+      }
     },
     {
       "blend": "geometry/rock.blend",
@@ -443,7 +473,12 @@
           "identifier": "Socket_7",
           "socket_type": "NodeSocketMaterial"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 1,
+        "transform_rotation": 1
+      }
     },
     {
       "blend": "geometry/scoop.blend",
@@ -490,7 +525,12 @@
           "identifier": "Socket_6",
           "socket_type": "NodeSocketFloat"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 2,
+        "transform_rotation": 2
+      }
     },
     {
       "blend": "geometry/solar_panel.blend",
@@ -537,7 +577,12 @@
           "identifier": "Socket_7",
           "socket_type": "NodeSocketMaterial"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 0,
+        "transform_rotation": 0
+      }
     },
     {
       "blend": "geometry/mars_surface.blend",
@@ -583,7 +628,12 @@
           "identifier": "Socket_6",
           "socket_type": "NodeSocketMaterial"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 1,
+        "transform_rotation": 1
+      }
     },
     {
       "blend": "geometry/moon_surface.blend",
@@ -629,7 +679,12 @@
           "identifier": "Socket_6",
           "socket_type": "NodeSocketMaterial"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 1,
+        "transform_rotation": 1
+      }
     },
     {
       "blend": "material/random.blend",
@@ -817,7 +872,12 @@
           "identifier": "Socket_35",
           "socket_type": "NodeSocketMaterial"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 0,
+        "transform_rotation": 0
+      }
     },
     {
       "blend": "material/brushed_chrome.blend",
@@ -884,7 +944,12 @@
           "identifier": "Socket_11",
           "socket_type": "NodeSocketColor"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 0,
+        "transform_rotation": 0
+      }
     },
     {
       "blend": "material/scratched_metal.blend",
@@ -946,7 +1011,12 @@
           "identifier": "Socket_10",
           "socket_type": "NodeSocketFloat"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 0,
+        "transform_rotation": 0
+      }
     },
     {
       "blend": "material/smooth_gold.blend",
@@ -957,7 +1027,12 @@
         "GoldSmoothShader"
       ],
       "tree_type": "ShaderNodeTree",
-      "inputs": []
+      "inputs": [],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 0,
+        "transform_rotation": 0
+      }
     },
     {
       "blend": "material/smooth_metal.blend",
@@ -999,7 +1074,12 @@
           "identifier": "Socket_6",
           "socket_type": "NodeSocketFloat"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 0,
+        "transform_rotation": 0
+      }
     },
     {
       "blend": "material/asteroid.blend",
@@ -1027,7 +1107,12 @@
           "identifier": "Socket_3",
           "socket_type": "NodeSocketColor"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 0,
+        "transform_rotation": 0
+      }
     },
     {
       "blend": "material/mars_rock.blend",
@@ -1043,7 +1128,12 @@
         "RockShader | 4"
       ],
       "tree_type": "ShaderNodeTree",
-      "inputs": []
+      "inputs": [],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 0,
+        "transform_rotation": 0
+      }
     },
     {
       "blend": "material/mars_surface.blend",
@@ -1062,7 +1152,12 @@
         "SandShader"
       ],
       "tree_type": "ShaderNodeTree",
-      "inputs": []
+      "inputs": [],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 0,
+        "transform_rotation": 0
+      }
     },
     {
       "blend": "material/moon_rock.blend",
@@ -1165,7 +1260,12 @@
           "identifier": "Socket_18",
           "socket_type": "NodeSocketFloat"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 0,
+        "transform_rotation": 0
+      }
     },
     {
       "blend": "material/moon_surface.blend",
@@ -1184,7 +1284,12 @@
         "SmoothRockShader"
       ],
       "tree_type": "ShaderNodeTree",
-      "inputs": []
+      "inputs": [],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 0,
+        "transform_rotation": 0
+      }
     },
     {
       "blend": "material/scratched_plastic.blend",
@@ -1271,7 +1376,12 @@
           "identifier": "Socket_15",
           "socket_type": "NodeSocketFloat"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 0,
+        "transform_rotation": 0
+      }
     },
     {
       "blend": "material/solar_cell.blend",
@@ -1313,7 +1423,12 @@
           "identifier": "Socket_6",
           "socket_type": "NodeSocketFloat"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 0,
+        "transform_rotation": 0
+      }
     },
     {
       "blend": "material/solar_panel.blend",
@@ -1336,7 +1451,12 @@
           "identifier": "Socket_2",
           "socket_type": "NodeSocketColor"
         }
-      ]
+      ],
+      "legacy_behavior_nodes": {
+        "integer_random_value": 0,
+        "subdivision_quality": 0,
+        "transform_rotation": 0
+      }
     }
   ]
 }

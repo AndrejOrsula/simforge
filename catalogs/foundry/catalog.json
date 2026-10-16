@@ -86,7 +86,7 @@
                 "path": {
                   "$path": "blends/geometry/asteroid.blend"
                 },
-                "blake3": "861e6fc12bb2f469fcb8df8b9e3fc5eccc2cf5c3e8163525713fe266c49cc818",
+                "blake3": "3384b5f962acfe64fb17ca8546553ae8d19548d2856d47320cea671bcfa1cf0d",
                 "dependencies": []
               },
               "material_asteroid": {
@@ -245,7 +245,7 @@
                 "path": {
                   "$path": "blends/geometry/asteroid.blend"
                 },
-                "blake3": "861e6fc12bb2f469fcb8df8b9e3fc5eccc2cf5c3e8163525713fe266c49cc818",
+                "blake3": "3384b5f962acfe64fb17ca8546553ae8d19548d2856d47320cea671bcfa1cf0d",
                 "dependencies": []
               }
             },
@@ -364,7 +364,7 @@
                 "path": {
                   "$path": "blends/geometry/bag.blend"
                 },
-                "blake3": "1d8b110d3eb1555e3609a429899cd3ad1b3ea7fd95c68d577ca069ea9ca03a70",
+                "blake3": "14aa6de412b4c7e41fabcf539bdd02b0ccad0c871f56aa3731b906ab1c84dacc",
                 "dependencies": []
               },
               "material_mars_rock": {
@@ -631,7 +631,7 @@
                 "path": {
                   "$path": "blends/geometry/bag.blend"
                 },
-                "blake3": "1d8b110d3eb1555e3609a429899cd3ad1b3ea7fd95c68d577ca069ea9ca03a70",
+                "blake3": "14aa6de412b4c7e41fabcf539bdd02b0ccad0c871f56aa3731b906ab1c84dacc",
                 "dependencies": []
               },
               "material_mars_rock": {
@@ -896,7 +896,7 @@
                 "path": {
                   "$path": "blends/geometry/cubesat.blend"
                 },
-                "blake3": "c7cfa1d7ecbcaf79947cf190a5f1222e3bac26c877075aec3422cfd30edc9bf0",
+                "blake3": "1bb32f682886e15da42f8c8b0430d11b35b86e34f8589d27a272853959f265fd",
                 "dependencies": []
               },
               "material_brushed_chrome": {
@@ -1212,7 +1212,7 @@
                 "path": {
                   "$path": "blends/geometry/cubesat.blend"
                 },
-                "blake3": "c7cfa1d7ecbcaf79947cf190a5f1222e3bac26c877075aec3422cfd30edc9bf0",
+                "blake3": "1bb32f682886e15da42f8c8b0430d11b35b86e34f8589d27a272853959f265fd",
                 "dependencies": []
               },
               "material_brushed_chrome": {
@@ -1619,7 +1619,7 @@
                 "path": {
                   "$path": "blends/geometry/hole.blend"
                 },
-                "blake3": "de810249f11d33049901ab811796297c1dcc4a393f6cc4b321d2a2629e213e33",
+                "blake3": "ad4c0dfae2e821e8c8d0ad7fbbcd4679fe2813bc6a9a12e63d2a9d001e5b7f91",
                 "dependencies": []
               },
               "geometry_module": {
@@ -1891,7 +1891,7 @@
                 "path": {
                   "$path": "blends/geometry/rock.blend"
                 },
-                "blake3": "53aeb2614138f77f251e09ff5bb0fff7fa64d80be6022ad256dc78ae29003fc6",
+                "blake3": "33b22ee1772edf87639884ad1bc4e092c048048162bfe252c9f6a104a891ecb9",
                 "dependencies": []
               },
               "material_mars_rock": {
@@ -2068,7 +2068,7 @@
                 "path": {
                   "$path": "blends/geometry/mars_surface.blend"
                 },
-                "blake3": "215d895dcdb5801a58af866066cabd8a76422cede3862765c90f28b62da285e6",
+                "blake3": "64453eb314ff55dd28848e393c153328d9de64992637b0f201c028aa3de55923",
                 "dependencies": []
               },
               "material_mars_surface": {
@@ -2218,7 +2218,7 @@
                 "path": {
                   "$path": "blends/geometry/mars_surface.blend"
                 },
-                "blake3": "215d895dcdb5801a58af866066cabd8a76422cede3862765c90f28b62da285e6",
+                "blake3": "64453eb314ff55dd28848e393c153328d9de64992637b0f201c028aa3de55923",
                 "dependencies": []
               }
             },
@@ -2533,7 +2533,7 @@
                 "path": {
                   "$path": "blends/geometry/rock.blend"
                 },
-                "blake3": "53aeb2614138f77f251e09ff5bb0fff7fa64d80be6022ad256dc78ae29003fc6",
+                "blake3": "33b22ee1772edf87639884ad1bc4e092c048048162bfe252c9f6a104a891ecb9",
                 "dependencies": []
               },
               "material_moon_rock": {
@@ -2798,7 +2798,7 @@
                 "path": {
                   "$path": "blends/geometry/moon_surface.blend"
                 },
-                "blake3": "3fe388fd39f64cddf0973320729d01395496a8b3b384888a1386f1e1ac4bee93",
+                "blake3": "f82910d85528d0e7f294a1c52861d8e025ece602fdaa97bfabde267706a10d18",
                 "dependencies": []
               },
               "material_moon_surface": {
@@ -2948,7 +2948,7 @@
                 "path": {
                   "$path": "blends/geometry/moon_surface.blend"
                 },
-                "blake3": "3fe388fd39f64cddf0973320729d01395496a8b3b384888a1386f1e1ac4bee93",
+                "blake3": "f82910d85528d0e7f294a1c52861d8e025ece602fdaa97bfabde267706a10d18",
                 "dependencies": []
               }
             },
@@ -3108,7 +3108,7 @@
                 "path": {
                   "$path": "blends/geometry/peg.blend"
                 },
-                "blake3": "dbb61b35387a04a39ff478c1c89fd39ab745f4ff88a0a3ed8c1ccdd36fd1f0df",
+                "blake3": "3bf84670af4a64cbbf09ad826eb6284e5051bd210daba705b81bc063ee42bd34",
                 "dependencies": []
               }
             },
@@ -3281,7 +3281,7 @@
                 "path": {
                   "$path": "blends/geometry/rock.blend"
                 },
-                "blake3": "53aeb2614138f77f251e09ff5bb0fff7fa64d80be6022ad256dc78ae29003fc6",
+                "blake3": "33b22ee1772edf87639884ad1bc4e092c048048162bfe252c9f6a104a891ecb9",
                 "dependencies": []
               }
             },
@@ -3421,7 +3421,7 @@
                 "path": {
                   "$path": "blends/geometry/scoop.blend"
                 },
-                "blake3": "d7da9bf245ae8b4792edf16147cb1f9b442aa198c7f289c417e81028a066b905",
+                "blake3": "4b6d2249f91b265c4fc248a78ee375ad605693623f2b12b9e005f4a74093b501",
                 "dependencies": []
               },
               "material_asteroid": {
@@ -3831,7 +3831,7 @@
                 "path": {
                   "$path": "blends/geometry/scoop.blend"
                 },
-                "blake3": "d7da9bf245ae8b4792edf16147cb1f9b442aa198c7f289c417e81028a066b905",
+                "blake3": "4b6d2249f91b265c4fc248a78ee375ad605693623f2b12b9e005f4a74093b501",
                 "dependencies": []
               },
               "material_asteroid": {

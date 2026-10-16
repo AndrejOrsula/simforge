@@ -13,8 +13,12 @@ legacy defaults. Three stages, each run where its interpreter lives:
 
    SITE_DIR holds the installed `simforge_foundry/` package and its
    `simforge_foundry-<version>.dist-info/`; every script must match its RECORD hash.
-2. `resave` appends each main group with the pinned Blender 5.2.2 `bpy` module and writes the
-   compressed pack blends, `provenance.json` and the license:
+2. `resave` appends each main group with the pinned Blender 5.2.2 `bpy` module, restores three
+   Blender 4.5 Geometry Nodes behaviors that 5.x changed without versioning older files
+   (integer Random Value, Subdivision Surface refinement and tiny Transform Geometry
+   rotations, see `legacy_integer_random`, `legacy_subdivision_quality` and
+   `legacy_transform_rotation`), and writes the compressed pack blends, `provenance.json` and
+   the license:
 
        python3 scripts/build_foundry_catalog.py resave STAGE_DIR catalogs/foundry
 
@@ -166,6 +170,157 @@ def interface(group) -> list[dict]:
     ]
 
 
+def enabled_input(node, name: str):
+    found = [socket for socket in node.inputs if socket.enabled and socket.name == name]
+    if len(found) != 1:
+        raise SystemExit(f"{node.id_data.name}/{node.name}: expected one enabled input {name!r}")
+    return found[0]
+
+
+def feed(tree, source, target) -> None:
+    """Give `target` what the input `source` receives: its link source or its default value."""
+    if source.is_linked:
+        tree.links.new(source.links[0].from_socket, target)
+    else:
+        target.default_value = source.default_value
+
+
+def legacy_integer_random(tree) -> int:
+    """Rebuild each integer Random Value node with Blender 4.5's formula; return the count.
+
+    Blender 4.5 returned floor(hash_to_float(ID, Seed) * (Max + 1 - Min) + Min) in float32;
+    Blender 5.x returns Min + hash(ID, Seed) % (Max - Min + 1) (upstream commit 513c0494ba4),
+    which draws other integers for the same ID and seed. A float Random Value returns
+    hash_to_float(Seed, ID) * (Max - Min) + Min in both, so one with Min 0, Max 1 and ID and
+    Seed swapped yields 4.5's hash. Integer Math nodes take Min and Max so implicit float to
+    integer conversions match the original integer sockets.
+    """
+    nodes, links = tree.nodes, tree.links
+    count = 0
+    for node in list(nodes):
+        if node.bl_idname != "FunctionNodeRandomValue" or node.data_type != "INT":
+            continue
+        outputs = [socket for socket in node.outputs if socket.enabled and socket.name == "Value"]
+        unit = nodes.new("FunctionNodeRandomValue")
+        unit.data_type = "FLOAT"
+        enabled_input(unit, "Min").default_value = 0.0
+        enabled_input(unit, "Max").default_value = 1.0
+        seed = enabled_input(node, "Seed")
+        if seed.is_linked:
+            feed(tree, seed, enabled_input(unit, "ID"))
+        else:
+            # ID is an implicit field input that ignores its default value; link a constant.
+            constant = nodes.new("FunctionNodeInputInt")
+            constant.integer = seed.default_value
+            links.new(constant.outputs[0], enabled_input(unit, "ID"))
+        identifier = enabled_input(node, "ID")
+        if identifier.is_linked:
+            feed(tree, identifier, enabled_input(unit, "Seed"))
+        else:
+            links.new(nodes.new("GeometryNodeInputID").outputs[0], enabled_input(unit, "Seed"))
+        low = nodes.new("FunctionNodeIntegerMath")
+        low.operation = "ADD"
+        feed(tree, enabled_input(node, "Min"), low.inputs[0])
+        low.inputs[1].default_value = 0
+        high = nodes.new("FunctionNodeIntegerMath")
+        high.operation = "ADD"
+        feed(tree, enabled_input(node, "Max"), high.inputs[0])
+        high.inputs[1].default_value = 1
+        span = nodes.new("FunctionNodeIntegerMath")
+        span.operation = "SUBTRACT"
+        links.new(high.outputs[0], span.inputs[0])
+        links.new(low.outputs[0], span.inputs[1])
+        scale = nodes.new("ShaderNodeMath")
+        scale.operation = "MULTIPLY"
+        links.new(next(s for s in unit.outputs if s.enabled and s.name == "Value"), scale.inputs[0])
+        links.new(span.outputs[0], scale.inputs[1])
+        offset = nodes.new("ShaderNodeMath")
+        offset.operation = "ADD"
+        links.new(scale.outputs[0], offset.inputs[0])
+        links.new(low.outputs[0], offset.inputs[1])
+        result = nodes.new("FunctionNodeFloatToInt")
+        result.rounding_mode = "FLOOR"
+        links.new(offset.outputs[0], result.inputs[0])
+        for socket in outputs:
+            for link in list(socket.links):
+                links.new(result.outputs[0], link.to_socket)
+        nodes.remove(node)
+        count += 1
+    return count
+
+
+def legacy_subdivision_quality(tree) -> int:
+    """Feed each Subdivision Surface node's Level into its Quality input; return the count.
+
+    Blender 4.5 refined the limit surface to Level. Blender 5.2 added a Quality input
+    (default 3, clamped to 1-10) that takes Level's place when Limit Surface is on (upstream
+    commit d9cf1963537), without versioning older files, so a level other than 3 moved
+    vertices. Equal to 4.5 for levels up to 10.
+    """
+    count = 0
+    for node in tree.nodes:
+        if node.bl_idname != "GeometryNodeSubdivisionSurface":
+            continue
+        feed(tree, enabled_input(node, "Level"), enabled_input(node, "Quality"))
+        count += 1
+    return count
+
+
+def legacy_transform_rotation(tree) -> int:
+    """Skip tiny rotations in Transform Geometry nodes as Blender 4.5 did; return the count.
+
+    Blender 4.5 only translated when 2 * acos(W) of the rotation quaternion was at most 1e-7
+    and the scale was 1 within 1e-9, which in float32 skipped rotations below about 0.04
+    degrees. Blender 5.x tests the quaternion's imaginary part instead (upstream commit
+    a6082d7b3f2) and applies them. Each component-mode node with a rotation that is linked
+    or nonzero receives the identity rotation exactly when 4.5 would have ignored its own.
+    """
+    nodes, links = tree.nodes, tree.links
+    count = 0
+    for node in list(nodes):
+        if node.bl_idname != "GeometryNodeTransform":
+            continue
+        # 5.x turned the mode property into a menu input; its value reads "Components".
+        modes = [socket for socket in node.inputs if socket.name == "Mode"]
+        if modes and (modes[0].is_linked or str(modes[0].default_value).upper() != "COMPONENTS"):
+            continue
+        rotation = enabled_input(node, "Rotation")
+        if not rotation.is_linked and not any(rotation.default_value):
+            continue
+        quaternion = nodes.new("FunctionNodeRotationToQuaternion")
+        feed(tree, rotation, quaternion.inputs[0])
+        arc = nodes.new("ShaderNodeMath")
+        arc.operation = "ARCCOSINE"
+        links.new(next(s for s in quaternion.outputs if s.name == "W"), arc.inputs[0])
+        angle = nodes.new("ShaderNodeMath")
+        angle.operation = "MULTIPLY"
+        links.new(arc.outputs[0], angle.inputs[0])
+        angle.inputs[1].default_value = 2.0
+        turns = nodes.new("FunctionNodeCompare")
+        turns.data_type = "FLOAT"
+        turns.operation = "GREATER_THAN"
+        links.new(angle.outputs[0], enabled_input(turns, "A"))
+        enabled_input(turns, "B").default_value = 1e-7
+        scales = nodes.new("FunctionNodeCompare")
+        scales.data_type = "VECTOR"
+        scales.mode = "ELEMENT"
+        scales.operation = "NOT_EQUAL"
+        feed(tree, enabled_input(node, "Scale"), enabled_input(scales, "A"))
+        enabled_input(scales, "B").default_value = (1.0, 1.0, 1.0)
+        enabled_input(scales, "Epsilon").default_value = 1e-9
+        keep = nodes.new("FunctionNodeBooleanMath")
+        keep.operation = "OR"
+        links.new(turns.outputs[0], keep.inputs[0])
+        links.new(scales.outputs[0], keep.inputs[1])
+        switch = nodes.new("GeometryNodeSwitch")
+        switch.input_type = "ROTATION"
+        links.new(keep.outputs[0], enabled_input(switch, "Switch"))
+        feed(tree, rotation, enabled_input(switch, "True"))
+        links.new(switch.outputs[0], rotation)
+        count += 1
+    return count
+
+
 def resave(stage_dir: Path, pack_dir: Path) -> None:
     import bpy
 
@@ -181,6 +336,12 @@ def resave(stage_dir: Path, pack_dir: Path) -> None:
                 raise SystemExit(f"{item['group']!r} missing from {source}")
             data_to.node_groups = [item["group"]]
         group = bpy.data.node_groups[item["group"]]
+        geometry_trees = [tree for tree in bpy.data.node_groups if tree.bl_idname == "GeometryNodeTree"]
+        legacy = {
+            "integer_random_value": sum(legacy_integer_random(tree) for tree in geometry_trees),
+            "subdivision_quality": sum(legacy_subdivision_quality(tree) for tree in geometry_trees),
+            "transform_rotation": sum(legacy_transform_rotation(tree) for tree in geometry_trees),
+        }
         output = pack_dir / "blends" / item["blend"]
         output.parent.mkdir(parents=True, exist_ok=True)
         bpy.data.libraries.write(str(output), set(bpy.data.node_groups), fake_user=True, compress=True)
@@ -190,6 +351,7 @@ def resave(stage_dir: Path, pack_dir: Path) -> None:
                 "groups": sorted(node_group.name for node_group in bpy.data.node_groups),
                 "tree_type": group.bl_idname,
                 "inputs": interface(group),
+                "legacy_behavior_nodes": legacy,
             }
         )
         print(f"resaved {item['blend']}", flush=True)

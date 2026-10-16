@@ -21,6 +21,12 @@ const MAX_SAMPLES: u32 = 4096;
 /// Principled inputs zeroed while baking base color, so the diffuse color pass is not darkened
 /// by metallic, coat, or sheen layers.
 const BASE_COLOR_ZEROED_INPUTS: [&str; 3] = ["Metallic", "Coat Weight", "Sheen Weight"];
+/// Smart UV Project angle limit of the legacy baker, in radians (its literal, just under π/4).
+// Keep the legacy literal rather than `FRAC_PI_4`, so the fallback unwrap matches legacy exactly.
+#[allow(clippy::approx_constant)]
+const LEGACY_UV_ANGLE_LIMIT: f64 = 0.785_398;
+/// Spacing between packed UV islands, the legacy baker's `pack_islands` margin.
+const PACK_ISLAND_MARGIN: f64 = 0.01;
 
 /// A material channel that can be baked to a PNG texture.
 ///
@@ -167,12 +173,16 @@ impl BakeSpec {
         }
     }
 
-    /// Largest margin-to-resolution ratio, so UV islands stay apart in every requested map.
-    fn island_margin(&self) -> f64 {
-        self.maps
+    /// Smart UV Project island margin of the legacy baker: an eighth of a texel of the smallest
+    /// requested map. The packing step sets the final spacing.
+    fn smart_project_margin(&self) -> f64 {
+        let lowest = self
+            .maps
             .iter()
-            .map(|entry| f64::from(entry.effective_margin()) / f64::from(entry.resolution))
-            .fold(0.0, f64::max)
+            .map(|entry| entry.resolution)
+            .min()
+            .unwrap_or(MAX_RESOLUTION);
+        0.125 / f64::from(lowest)
     }
 }
 
@@ -817,6 +827,104 @@ fn bake_pass(py: Python<'_>, bpy: &Bound<'_, PyAny>, pass: &str, color_only: boo
     Ok(())
 }
 
+/// Unwrap the active object's mesh into a fresh `SimForgeBakeUV` layer as the legacy baker did:
+/// a minimum-stretch unwrap of every face, then Smart UV Project instead when Blender reports
+/// an island it failed to solve, then packing the islands to fill the unit square. Returns with
+/// the object in edit mode.
+fn unwrap_for_bake(
+    py: Python<'_>,
+    bpy: &Bound<'_, PyAny>,
+    mesh: &Bound<'_, PyAny>,
+    spec: &BakeSpec,
+) -> PyResult<()> {
+    let text = |value: &str| -> Py<PyAny> {
+        value
+            .into_pyobject(py)
+            .expect("string conversion to Python is infallible")
+            .into_any()
+            .unbind()
+    };
+    let float = |value: f64| -> Py<PyAny> {
+        value
+            .into_pyobject(py)
+            .expect("f64 conversion to Python is infallible")
+            .into_any()
+            .unbind()
+    };
+    // Replace the layer in object mode: in edit mode `uv_layers.new` returns no layer.
+    let uv_layers = mesh.getattr("uv_layers")?;
+    if uv_layers.len()? > 0 {
+        uv_layers.call_method1("remove", (uv_layers.get_item(0)?,))?;
+    }
+    let layer = uv_layers.call_method(
+        "new",
+        (),
+        Some(&kwargs(py, &[("name", text("SimForgeBakeUV"))])?),
+    )?;
+    // The operators unwrap the active layer and the bake samples the render layer; a mesh that
+    // kept a second source layer would otherwise leave either pointing at that layer.
+    layer.setattr("active", true)?;
+    layer.setattr("active_render", true)?;
+    bpy.getattr("ops")?.getattr("object")?.call_method(
+        "mode_set",
+        (),
+        Some(&kwargs(py, &[("mode", text("EDIT"))])?),
+    )?;
+    bpy.getattr("ops")?.getattr("mesh")?.call_method(
+        "select_all",
+        (),
+        Some(&kwargs(py, &[("action", text("SELECT"))])?),
+    )?;
+    let uv = bpy.getattr("ops")?.getattr("uv")?;
+    // Blender writes operator warnings to Python's stdout; the legacy baker captured them the
+    // same way to detect "Unwrap failed to solve N of M island(s)".
+    let reports = py.import("io")?.call_method0("StringIO")?;
+    let redirect = py
+        .import("contextlib")?
+        .call_method1("redirect_stdout", (&reports,))?;
+    redirect.call_method0("__enter__")?;
+    let unwrapped = uv.call_method(
+        "unwrap",
+        (),
+        Some(&kwargs(py, &[("method", text("MINIMUM_STRETCH"))])?),
+    );
+    redirect.call_method1("__exit__", (py.None(), py.None(), py.None()))?;
+    unwrapped?;
+    if reports
+        .call_method0("getvalue")?
+        .extract::<String>()?
+        .contains("failed")
+    {
+        uv.call_method(
+            "smart_project",
+            (),
+            Some(&kwargs(
+                py,
+                &[
+                    ("angle_limit", float(LEGACY_UV_ANGLE_LIMIT)),
+                    ("island_margin", float(spec.smart_project_margin())),
+                    ("rotate_method", text("AXIS_ALIGNED")),
+                    ("margin_method", text("ADD")),
+                    (
+                        "scale_to_bounds",
+                        true.into_pyobject(py)
+                            .expect("bool conversion to Python is infallible")
+                            .to_owned()
+                            .into_any()
+                            .unbind(),
+                    ),
+                ],
+            )?),
+        )?;
+    }
+    uv.call_method(
+        "pack_islands",
+        (),
+        Some(&kwargs(py, &[("margin", float(PACK_ISLAND_MARGIN))])?),
+    )?;
+    Ok(())
+}
+
 // Keep Blender selection, realization, UV creation, and material checks in one
 // ordered pass because each step operates on the same active scene state.
 #[allow(clippy::too_many_lines)]
@@ -931,103 +1039,7 @@ fn realize_and_preflight(
                 object_spec.name
             )));
         }
-        bpy.getattr("ops")?.getattr("object")?.call_method(
-            "mode_set",
-            (),
-            Some(&kwargs(
-                py,
-                &[(
-                    "mode",
-                    "EDIT"
-                        .into_pyobject(py)
-                        .expect("string conversion to Python is infallible")
-                        .into_any()
-                        .unbind(),
-                )],
-            )?),
-        )?;
-        bpy.getattr("ops")?.getattr("mesh")?.call_method(
-            "select_all",
-            (),
-            Some(&kwargs(
-                py,
-                &[(
-                    "action",
-                    "SELECT"
-                        .into_pyobject(py)
-                        .expect("string conversion to Python is infallible")
-                        .into_any()
-                        .unbind(),
-                )],
-            )?),
-        )?;
-        let uv_layers = mesh.getattr("uv_layers")?;
-        if uv_layers.len()? > 0 {
-            uv_layers.call_method1("remove", (uv_layers.get_item(0)?,))?;
-        }
-        uv_layers.call_method(
-            "new",
-            (),
-            Some(&kwargs(
-                py,
-                &[(
-                    "name",
-                    "SimForgeBakeUV"
-                        .into_pyobject(py)
-                        .expect("string conversion to Python is infallible")
-                        .into_any()
-                        .unbind(),
-                )],
-            )?),
-        )?;
-        let uv_kwargs = kwargs(
-            py,
-            &[
-                (
-                    "angle_limit",
-                    std::f64::consts::FRAC_PI_4
-                        .into_pyobject(py)
-                        .expect("f64 conversion to Python is infallible")
-                        .into_any()
-                        .unbind(),
-                ),
-                (
-                    "island_margin",
-                    spec.island_margin()
-                        .into_pyobject(py)
-                        .expect("f64 conversion to Python is infallible")
-                        .into_any()
-                        .unbind(),
-                ),
-                (
-                    "rotate_method",
-                    "AXIS_ALIGNED"
-                        .into_pyobject(py)
-                        .expect("string conversion to Python is infallible")
-                        .into_any()
-                        .unbind(),
-                ),
-                (
-                    "margin_method",
-                    "ADD"
-                        .into_pyobject(py)
-                        .expect("string conversion to Python is infallible")
-                        .into_any()
-                        .unbind(),
-                ),
-                (
-                    "scale_to_bounds",
-                    true.into_pyobject(py)
-                        .expect("bool conversion to Python is infallible")
-                        .to_owned()
-                        .into_any()
-                        .unbind(),
-                ),
-            ],
-        )?;
-        bpy.getattr("ops")?
-            .getattr("uv")?
-            .call_method("smart_project", (), Some(&uv_kwargs))?;
+        unwrap_for_bake(py, bpy, &mesh, spec)?;
         bpy.getattr("ops")?.getattr("object")?.call_method(
             "mode_set",
             (),

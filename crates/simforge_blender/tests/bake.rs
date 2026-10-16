@@ -354,6 +354,146 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
 
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+// Keep the scene setup, bake, and layout checks in one Blender session.
+#[allow(clippy::too_many_lines)]
+fn live_bake_unwraps_and_packs_uvs_like_the_legacy_baker() {
+    use blr::BlendProject;
+    use blr::BlenderSession;
+    use blr::pyo3::Python;
+    use blr::pyo3::types::{PyAnyMethods, PyDict, PyDictMethods};
+    use simforge_core::{AssetKind, GeometrySource, Mesh, ObjectSpec};
+
+    Python::initialize();
+    let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
+    let _project = BlendProject::empty(&session).expect("create empty project");
+    session
+        .with_python(|access| {
+            let py = access.raw_python();
+            let namespace = PyDict::new(py);
+            namespace.set_item("bpy", py.import("bpy")?)?;
+            // A closed cube has no boundary, so the minimum-stretch unwrap fails and Smart UV
+            // Project splits it into its six faces. An open dome (a disk) unwraps as one island,
+            // which Smart UV Project at 45 degrees would split.
+            py.run(
+                c"import math
+material = bpy.data.materials.new('BakeUvMaterial')
+material.use_nodes = True
+bpy.ops.mesh.primitive_cube_add()
+box = bpy.context.object
+box.name = 'bake-uv-box'
+box.data.materials.append(material)
+rings, segments = 4, 12
+verts = [(0.0, 0.0, 1.0)]
+for ring in range(1, rings + 1):
+    polar = ring * math.pi / (2 * rings)
+    for segment in range(segments):
+        azimuth = 2 * math.pi * segment / segments
+        verts.append((math.sin(polar) * math.cos(azimuth), math.sin(polar) * math.sin(azimuth), math.cos(polar)))
+faces = [(0, 1 + s, 1 + (s + 1) % segments) for s in range(segments)]
+for ring in range(rings - 1):
+    a = 1 + ring * segments
+    b = a + segments
+    faces += [(a + s, b + s, b + (s + 1) % segments, a + (s + 1) % segments) for s in range(segments)]
+mesh = bpy.data.meshes.new('bake-uv-dome')
+mesh.from_pydata(verts, [], faces)
+mesh.materials.append(material)
+dome = bpy.data.objects.new('bake-uv-dome', mesh)
+bpy.context.scene.collection.objects.link(dome)
+",
+                Some(&namespace),
+                Some(&namespace),
+            )?;
+
+            let objects = ["bake-uv-dome", "bake-uv-box"]
+                .into_iter()
+                .map(|name| {
+                    ObjectSpec::new(
+                        name,
+                        GeometrySource::Mesh {
+                            mesh: Mesh::new(Vec::new(), Vec::new()),
+                        },
+                    )
+                })
+                .collect();
+            let mut recipe = AssetRecipe::new("bake-uv", AssetKind::Model, "blender", objects);
+            recipe.extensions.insert(
+                BAKE_EXTENSION.into(),
+                serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16,"samples":1,"margin":0}]}),
+            );
+            let output = tempfile::tempdir().expect("temporary output");
+            let formats = [OutputFormat::Glb];
+            let limits = GenerationLimits::default();
+            let cancellation = CancellationToken::new();
+            let request = GenerationRequest::new(
+                &recipe,
+                output.path(),
+                &formats,
+                Seed(5),
+                &limits,
+                &cancellation,
+            );
+            let spec = bake::parse_bake(&recipe)
+                .expect("valid bake extension parses")
+                .expect("bake extension is present");
+            bake::apply(&session, &request, &spec).expect("bake both objects");
+
+            py.run(
+                c"from bpy_extras import mesh_utils
+layouts = {}
+for name in ('bake-uv-dome', 'bake-uv-box'):
+    mesh = bpy.data.objects[name].data
+    coordinates = [value for loop in mesh.uv_layers.active.data for value in loop.uv]
+    layouts[name] = (
+        [layer.name for layer in mesh.uv_layers],
+        mesh.uv_layers.active.name,
+        [layer.name for layer in mesh.uv_layers if layer.active_render],
+        len(mesh_utils.mesh_linked_uv_islands(mesh)),
+        coordinates,
+    )
+",
+                Some(&namespace),
+                Some(&namespace),
+            )?;
+            let layouts = namespace
+                .get_item("layouts")?
+                .expect("inspection stores the UV layouts");
+            for (name, expected_islands) in [("bake-uv-dome", 1), ("bake-uv-box", 6)] {
+                let (layers, active, render, islands, coordinates): (
+                    Vec<String>,
+                    String,
+                    Vec<String>,
+                    usize,
+                    Vec<f64>,
+                ) = layouts.get_item(name)?.extract()?;
+                assert_eq!(layers, ["SimForgeBakeUV"], "{name} UV layers");
+                assert_eq!(active, "SimForgeBakeUV", "{name} active UV layer");
+                assert_eq!(render, ["SimForgeBakeUV"], "{name} render UV layer");
+                assert_eq!(islands, expected_islands, "{name} UV islands");
+                assert!(
+                    coordinates
+                        .iter()
+                        .all(|value| (-1e-6..=1.0 + 1e-6).contains(value)),
+                    "{name} UVs must stay in the unit square"
+                );
+                let span = |axis: usize| {
+                    let values = coordinates.iter().skip(axis).step_by(2);
+                    values.clone().copied().fold(f64::NEG_INFINITY, f64::max)
+                        - values.copied().fold(f64::INFINITY, f64::min)
+                };
+                assert!(
+                    span(0).max(span(1)) >= 0.9,
+                    "{name} islands must be packed to fill the unit square, spans {} and {}",
+                    span(0),
+                    span(1)
+                );
+            }
+            Ok(())
+        })
+        .expect("bake and inspect UV layouts");
+}
+
+#[test]
+#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
 fn live_bake_error_restores_metallic_and_removes_temporary_nodes() {
     use blr::BlendProject;
     use blr::BlenderSession;

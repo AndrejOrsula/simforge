@@ -278,7 +278,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "simforge_core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "blake3",
  "serde",
@@ -289,7 +289,7 @@ dependencies = [
 
 [[package]]
 name = "simforge_engine"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "blake3",
  "serde",
@@ -300,7 +300,7 @@ dependencies = [
 
 [[package]]
 name = "simforge_format"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "serde_json",
  "simforge_core",
@@ -308,7 +308,7 @@ dependencies = [
 
 [[package]]
 name = "simforge_graph"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "serde",
  "thiserror",
@@ -316,7 +316,7 @@ dependencies = [
 
 [[package]]
 name = "simforge_native"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "serde",
  "simforge_core",
@@ -326,7 +326,7 @@ dependencies = [
 
 [[package]]
 name = "simforge_py"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "pyo3",
  "serde",
