@@ -34,6 +34,11 @@ jobs:
       PYTHONPATH: ""
       PYTHONHOME: ""
       RUSTUP_TOOLCHAIN: 1.99.1
+      # Cargo reads `.cargo/config.toml` in every folder above the job root, so a
+      # work folder inside a home directory would inherit its wrapper, linker and flags.
+      RUSTC_WRAPPER: ""
+      RUSTFLAGS: ""
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: cc
       CARGO_BUILD_JOBS: 4
       RUST_TEST_THREADS: 4
       npm_config_cache: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/npm-cache
