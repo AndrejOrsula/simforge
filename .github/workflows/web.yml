@@ -39,6 +39,7 @@ jobs:
       RUSTC_WRAPPER: ""
       RUSTFLAGS: ""
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: cc
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: cc
       CARGO_BUILD_JOBS: 4
       RUST_TEST_THREADS: 4
       npm_config_cache: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/npm-cache
@@ -66,6 +67,9 @@ jobs:
             "$workspace_real/.ci/"*) ;;
             *) echo "CI_ROOT resolves outside the workspace .ci directory: $ci_root_real" >&2; exit 2 ;;
           esac
+      - name: Size Cargo jobs and test threads to the runner container
+        if: runner.arch == 'ARM64'
+        run: printf 'CARGO_BUILD_JOBS=8\nRUST_TEST_THREADS=8\n' >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge

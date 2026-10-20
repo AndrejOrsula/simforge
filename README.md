@@ -4,7 +4,7 @@ SimForge generates procedural assets from versioned JSON recipes. Native Rust ge
 
 The Rust API defines a bounded recipe/graph contract. It is not a drop-in replacement for the earlier Python package.
 
-All ten Rust packages live under `crates/`, with each crate's source, tests and examples kept together. Root workspace configuration, Python packaging metadata, scripts, CI and documentation stay at the repository root. The standalone Python extension and browser WASM adapter live outside the root Cargo workspace, each with its own Cargo manifest; Python sources live in `crates/simforge_py/`.
+All ten Rust packages live under `crates/`, with each crate's source, tests and any examples kept together. Root workspace configuration, Python packaging metadata, scripts, CI and documentation stay at the repository root. The standalone Python extension and browser WASM adapter live outside the root Cargo workspace, each with its own Cargo manifest; Python sources live in `crates/simforge_py/`.
 
 ## Quick start
 
@@ -79,7 +79,7 @@ cargo run --locked -p simforge -- catalog recipe catalogs/foundry/catalog.json m
 cargo run --locked -p simforge --features blender -- catalog generate catalogs/foundry/catalog.json moon_rock --out output --seed 7 --count 8 --format usdz
 ```
 
-Foundry models bake their textures on the CPU; the `<map>_resolution` parameters set each map's size, and `--max-artifact-bytes` (default 4 GiB) bounds both the artifacts and the bake buffer estimate. Each Blender worker request (one variant) must finish within `--worker-timeout` seconds (default 1200); an 8192-pixel bake on a few CPUs takes longer, so raise it for full-resolution maps. Generated assets reproduce the legacy parameter values and, for most assets, legacy's geometry for the same seed. The pack restores the Blender 4.5.8 node behaviors that legacy relied on and 5.2.2 changed. The Voronoi-based assets (asteroid, rocks, surfaces) still differ per sample and match legacy only in distribution, because 5.x changed the Voronoi hash.
+Foundry models bake their textures on the CPU; the `<map>_resolution` parameters set each map's size, and `--max-artifact-bytes` (default 4 GiB) bounds both the artifacts and the bake buffer estimate. Each Blender worker request (worker startup, one dependency discovery or one variant) must finish within `--worker-timeout` seconds (default 1200); an 8192-pixel bake on a few CPUs takes longer, so raise it for full-resolution maps. Generated assets reproduce the legacy parameter values and, for most assets, legacy's geometry for the same seed. The pack restores the Blender 4.5.8 node behaviors that legacy relied on and 5.2.2 changed. The Voronoi-based assets (asteroid, rocks, surfaces) still differ per sample and match legacy only in distribution, because 5.x changed the Voronoi hash.
 
 `simforge clean <out>` lists the engine-owned entries of an output root with their sizes, and `--yes` removes them; other files and symlinks stay. `simforge hash FILE...` prints BLAKE3 digests for pinning `blender:operations` resources.
 

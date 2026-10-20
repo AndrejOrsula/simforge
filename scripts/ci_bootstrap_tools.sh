@@ -6,10 +6,26 @@ if [[ $# -lt 1 || $# -gt 2 ]]; then
     exit 2
 fi
 
-if [[ "$(uname -s)" != Linux || "$(uname -m)" != x86_64 ]]; then
-    printf 'CI tool bootstrap supports x86_64 Linux only (got %s %s).\n' "$(uname -s)" "$(uname -m)" >&2
-    exit 2
-fi
+case "$(uname -s)/$(uname -m)" in
+    Linux/x86_64)
+        host_triple=x86_64-unknown-linux-gnu
+        rustup_init_sha256=5be191e8c70a5007074254cb74d78dbfdd25cd5a61c27de7b8e5410122ec24f4
+        uv_sha256=e4f169ec380f1793b898a6f1fcbacd22db25cf7ca0349a6e96ffb85b69998d04
+        node_platform=linux-x64
+        node_sha256=44836872d9aec49f1e6b52a9a922872db9a2b02d235a616a5681b6a85fec8d89
+        ;;
+    Linux/aarch64)
+        host_triple=aarch64-unknown-linux-gnu
+        rustup_init_sha256=a9c168dbea81a84671c6b7a5c1795cb0eb699020110d107ddfca427bd797e697
+        uv_sha256=611ff684f193a84d2fdad29c5f12505d02ece94984c7c982cdde950eba5c95b9
+        node_platform=linux-arm64
+        node_sha256=73afc234d558c24919875f51c2d1ea002a2ada4ea6f83601a383869fefa64eed
+        ;;
+    *)
+        printf 'CI tool bootstrap supports x86_64 and aarch64 Linux only (got %s %s).\n' "$(uname -s)" "$(uname -m)" >&2
+        exit 2
+        ;;
+esac
 
 : "${GITHUB_WORKSPACE:?GITHUB_WORKSPACE is required}"
 : "${GITHUB_ENV:?GITHUB_ENV is required}"
@@ -81,10 +97,10 @@ mkdir -p "$CI_ROOT/tools/bin" "$CARGO_HOME" "$RUSTUP_HOME" "$UV_CACHE_DIR" \
 export PATH="$CARGO_HOME/bin:$CI_ROOT/tools/bin:$PATH"
 rustup_init="$CI_ROOT/tools/rustup-init"
 curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
-    https://static.rust-lang.org/rustup/archive/1.29.2/x86_64-unknown-linux-gnu/rustup-init \
+    "https://static.rust-lang.org/rustup/archive/1.29.2/$host_triple/rustup-init" \
     -o "$rustup_init"
 printf '%s  %s\n' \
-    5be191e8c70a5007074254cb74d78dbfdd25cd5a61c27de7b8e5410122ec24f4 "$rustup_init" \
+    "$rustup_init_sha256" "$rustup_init" \
     > "$CI_ROOT/tools/rustup-init.sha256"
 sha256sum --check --strict "$CI_ROOT/tools/rustup-init.sha256"
 chmod 700 "$rustup_init"
@@ -102,32 +118,32 @@ done
 rustfmt +1.99.1 --version
 cargo +1.99.1 clippy --version
 
-uv_archive="$CI_ROOT/tools/uv-x86_64-unknown-linux-gnu.tar.gz"
+uv_archive="$CI_ROOT/tools/uv-$host_triple.tar.gz"
 curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
-    https://github.com/astral-sh/uv/releases/download/0.13.3/uv-x86_64-unknown-linux-gnu.tar.gz \
+    "https://github.com/astral-sh/uv/releases/download/0.13.3/uv-$host_triple.tar.gz" \
     -o "$uv_archive"
 printf '%s  %s\n' \
-    e4f169ec380f1793b898a6f1fcbacd22db25cf7ca0349a6e96ffb85b69998d04 "$uv_archive" \
+    "$uv_sha256" "$uv_archive" \
     > "$CI_ROOT/tools/uv.sha256"
 sha256sum --check --strict "$CI_ROOT/tools/uv.sha256"
 tar -xzf "$uv_archive" -C "$CI_ROOT/tools"
-install -m 755 "$CI_ROOT/tools/uv-x86_64-unknown-linux-gnu/uv" "$CI_ROOT/tools/bin/uv"
-install -m 755 "$CI_ROOT/tools/uv-x86_64-unknown-linux-gnu/uvx" "$CI_ROOT/tools/bin/uvx"
+install -m 755 "$CI_ROOT/tools/uv-$host_triple/uv" "$CI_ROOT/tools/bin/uv"
+install -m 755 "$CI_ROOT/tools/uv-$host_triple/uvx" "$CI_ROOT/tools/bin/uvx"
 uv --version
 uvx --version
 
 node_bin=
 if [[ "$mode" == web ]]; then
-    node_archive="$CI_ROOT/tools/node-v24.15.0-linux-x64.tar.gz"
+    node_archive="$CI_ROOT/tools/node-v24.15.0-$node_platform.tar.gz"
     curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
-        https://nodejs.org/dist/v24.15.0/node-v24.15.0-linux-x64.tar.gz \
+        "https://nodejs.org/dist/v24.15.0/node-v24.15.0-$node_platform.tar.gz" \
         -o "$node_archive"
     printf '%s  %s\n' \
-        44836872d9aec49f1e6b52a9a922872db9a2b02d235a616a5681b6a85fec8d89 "$node_archive" \
+        "$node_sha256" "$node_archive" \
         > "$CI_ROOT/tools/node.sha256"
     sha256sum --check --strict "$CI_ROOT/tools/node.sha256"
     tar -xzf "$node_archive" -C "$CI_ROOT/tools"
-    node_bin="$CI_ROOT/tools/node-v24.15.0-linux-x64/bin"
+    node_bin="$CI_ROOT/tools/node-v24.15.0-$node_platform/bin"
     export PATH="$node_bin:$PATH"
     node --version
     npm --version
