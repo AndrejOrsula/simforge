@@ -39,6 +39,7 @@ def read_manifest(path: Path) -> tuple[Path, dict]:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise ValidationError(f"cannot read manifest {manifest_path}: {error}") from error
+    require(isinstance(manifest, dict), f"manifest is not a JSON object: {manifest_path}")
     require(isinstance(manifest.get("artifacts"), list), "manifest lacks artifacts list")
     return manifest_path.parent, manifest
 
@@ -46,6 +47,7 @@ def read_manifest(path: Path) -> tuple[Path, dict]:
 def artifact_paths(root: Path, manifest: dict) -> dict[str, list[Path]]:
     result: dict[str, list[Path]] = {}
     for artifact in manifest["artifacts"]:
+        require(isinstance(artifact, dict), "invalid artifact entry")
         fmt = artifact.get("format")
         relative = artifact.get("path")
         require(isinstance(fmt, str) and isinstance(relative, str), "invalid artifact entry")
