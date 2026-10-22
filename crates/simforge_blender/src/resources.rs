@@ -78,8 +78,9 @@ pub struct BlenderOperations {
     /// Named Blender files referenced by operations. Defaults to an empty map.
     #[serde(default)]
     pub resources: BTreeMap<String, BlendResource>,
-    /// Named materials shared by node inputs and object material sources. Each entry is a
-    /// library or shader-group source, creates one Blender material named after its key, and
+    /// Named materials shared by node inputs and object material sources. A shader-group entry
+    /// creates a new material named after its key (Blender adds a numeric suffix if that name is
+    /// taken); a library entry uses the appended material with its own datablock name. Each entry
     /// must be referenced at least once. Defaults to an empty map.
     #[serde(default)]
     pub materials: BTreeMap<String, MaterialSource>,

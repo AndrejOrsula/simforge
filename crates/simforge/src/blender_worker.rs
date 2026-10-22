@@ -112,9 +112,12 @@ impl IsolatedBlenderGenerator {
     }
 
     /// Like [`Self::try_new`], but bounds every request, starting with the descriptor request
-    /// made here, by `timeout`, measured from the moment the worker is asked. A request that
-    /// exceeds it fails and its worker is killed and reaped. A full-resolution texture bake can
-    /// need more than [`DEFAULT_REQUEST_TIMEOUT`] on few CPUs.
+    /// made here, by `timeout`. The clock starts once the request file is written and synced and
+    /// its sequence number is sent, and stops when the response file appears; serialization and
+    /// reading the response are outside it. A freshly spawned worker starts Blender before it
+    /// reads its first request, so that startup counts against the first request's deadline. A
+    /// request that exceeds it fails and its worker is killed and reaped. A full-resolution
+    /// texture bake can need more than [`DEFAULT_REQUEST_TIMEOUT`] on few CPUs.
     ///
     /// # Errors
     ///
@@ -379,7 +382,7 @@ impl WorkerSession {
         })
     }
 
-    /// Sends one request and waits for its response, bounded by `timeout`.
+    /// Sends one request and waits for its response file to appear, bounded by `timeout`.
     ///
     /// Callers discard the session after any error.
     fn request(
