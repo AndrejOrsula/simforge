@@ -63,6 +63,23 @@ def read_bounded(stream, limit: int, label: str, member: str) -> bytes:
     return bytes(data)
 
 
+_STREAM_CHUNK_BYTES = 1024 * 1024
+
+
+def skip_bounded(stream, limit: int, label: str, member: str) -> int:
+    # Count actual bytes in fixed-size chunks without keeping them, with the
+    # same one-byte-past-the-budget rule as read_bounded.
+    size = 0
+    while size <= limit:
+        chunk = stream.read(min(_STREAM_CHUNK_BYTES, limit + 1 - size))
+        if not chunk:
+            break
+        size += len(chunk)
+    if size > limit:
+        fail(f"{label} actual uncompressed data exceeds limit at {member}")
+    return size
+
+
 _CACHE_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
 _LICENSE_FILES = {"LICENSE-APACHE", "LICENSE-MIT"}
 _SDIST_NATIVE_CRATES = (
@@ -95,6 +112,29 @@ _SDIST_ROOT_FILES = {
     "LICENSE-MIT",
     "PKG-INFO",
 }
+_LICENSE_NAMES = "|".join(re.escape(name) for name in sorted(_LICENSE_FILES))
+_WHEEL_METADATA = re.compile(r"simforge-[^/]+\.dist-info/METADATA")
+# The only member contents the checks read: check_wheel reads the simforge
+# dist-info METADATA and its licenses/ files, check_sdist reads the license
+# files under the single top-level directory. Every other member is streamed
+# only to enforce the size limits, so peak memory follows these members.
+_CONTENT_MEMBERS = {
+    "wheel": re.compile(
+        rf"simforge-[^/]+\.dist-info/(?:METADATA|licenses/(?:{_LICENSE_NAMES}))"
+    ),
+    "sdist": re.compile(rf"[^/]+/(?:{_LICENSE_NAMES})"),
+}
+
+
+def retains_contents(label: str, member: str) -> bool:
+    return _CONTENT_MEMBERS[label].fullmatch(member) is not None
+
+
+def read_member(stream, limit: int, label: str, member: str) -> tuple[int, bytes | None]:
+    if retains_contents(label, member):
+        contents = read_bounded(stream, limit, label, member)
+        return len(contents), contents
+    return skip_bounded(stream, limit, label, member), None
 
 
 def check_no_caches(paths: set[str], label: str) -> None:
@@ -128,6 +168,7 @@ def check_licenses(
 def wheel_members(path: str) -> tuple[set[str], dict[str, bytes]]:
     try:
         with zipfile.ZipFile(path) as archive:
+            paths: set[str] = set()
             files: dict[str, bytes] = {}
             items = archive.infolist()
             check_member_count(len(items), "wheel")
@@ -135,7 +176,7 @@ def wheel_members(path: str) -> tuple[set[str], dict[str, bytes]]:
             for item in items:
                 if item.is_dir():
                     continue
-                if item.filename in files:
+                if item.filename in paths:
                     fail(f"wheel contains duplicate archive path: {item.filename}")
                 check_declared_size(item.file_size, total_size, "wheel", item.filename)
                 remaining = min(
@@ -143,38 +184,51 @@ def wheel_members(path: str) -> tuple[set[str], dict[str, bytes]]:
                     MAX_TOTAL_UNCOMPRESSED_BYTES - total_size,
                 )
                 with archive.open(item) as stream:
-                    contents = read_bounded(stream, remaining, "wheel", item.filename)
-                total_size += len(contents)
-                files[item.filename] = contents
+                    size, contents = read_member(
+                        stream, remaining, "wheel", item.filename
+                    )
+                total_size += size
+                paths.add(item.filename)
+                if contents is not None:
+                    files[item.filename] = contents
     except (OSError, zipfile.BadZipFile) as error:
         fail(f"cannot read wheel {path}: {error}")
-    return set(files), files
+    return paths, files
+
+
+def unsafe_sdist_path(name: str) -> bool:
+    member_path = PurePosixPath(name)
+    return (
+        not name
+        or name.startswith("/")
+        or "\\" in name
+        or not member_path.parts
+        or ":" in member_path.parts[0]
+        or ".." in member_path.parts
+    )
+
+
+def check_sdist_member(item: tarfile.TarInfo, paths: set[str]) -> None:
+    if unsafe_sdist_path(item.name):
+        fail(f"sdist contains unsafe archive path: {item.name}")
+    if not (item.isfile() or item.isdir()):
+        fail(f"sdist contains unsupported archive member: {item.name}")
+    if item.isfile() and item.name in paths:
+        fail(f"sdist contains duplicate archive path: {item.name}")
 
 
 def sdist_members(path: str) -> tuple[set[str], dict[str, bytes]]:
     try:
         with tarfile.open(path, "r:gz") as archive:
+            paths: set[str] = set()
             files: dict[str, bytes] = {}
             total_size = 0
             # Iterate lazily so the member cap applies before every header is
             # materialized.
             for count, item in enumerate(archive, start=1):
                 check_member_count(count, "sdist")
-                member_path = PurePosixPath(item.name)
-                if (
-                    not item.name
-                    or item.name.startswith("/")
-                    or "\\" in item.name
-                    or not member_path.parts
-                    or ":" in member_path.parts[0]
-                    or ".." in member_path.parts
-                ):
-                    fail(f"sdist contains unsafe archive path: {item.name}")
-                if not (item.isfile() or item.isdir()):
-                    fail(f"sdist contains unsupported archive member: {item.name}")
+                check_sdist_member(item, paths)
                 if item.isfile():
-                    if item.name in files:
-                        fail(f"sdist contains duplicate archive path: {item.name}")
                     check_declared_size(item.size, total_size, "sdist", item.name)
                     stream = archive.extractfile(item)
                     if stream is None:
@@ -183,12 +237,16 @@ def sdist_members(path: str) -> tuple[set[str], dict[str, bytes]]:
                         MAX_MEMBER_UNCOMPRESSED_BYTES,
                         MAX_TOTAL_UNCOMPRESSED_BYTES - total_size,
                     )
-                    contents = read_bounded(stream, remaining, "sdist", item.name)
-                    total_size += len(contents)
-                    files[item.name] = contents
+                    size, contents = read_member(
+                        stream, remaining, "sdist", item.name
+                    )
+                    total_size += size
+                    paths.add(item.name)
+                    if contents is not None:
+                        files[item.name] = contents
     except (OSError, tarfile.TarError) as error:
         fail(f"cannot read sdist {path}: {error}")
-    return set(files), files
+    return paths, files
 
 
 def check_wheel(path: str) -> None:
@@ -215,13 +273,22 @@ def check_wheel(path: str) -> None:
     metadata_paths = sorted(
         name
         for name in paths
-        if re.fullmatch(r"simforge-[^/]+\.dist-info/METADATA", name)
+        if _WHEEL_METADATA.fullmatch(name)
     )
     if len(metadata_paths) != 1:
         fail(f"expected one simforge dist-info/METADATA, found {len(metadata_paths)}")
     metadata = files[metadata_paths[0]].decode("utf-8", errors="replace")
     dist_info = metadata_paths[0].removesuffix("/METADATA")
     check_licenses(paths, files, f"{dist_info}/licenses/", "wheel")
+    check_wheel_metadata(metadata)
+    print(
+        "wheel: passed; native extension and metadata present; "
+        "Python sources/types and MIT/Apache licenses present; no caches; "
+        "only the optional pytest test extra is declared"
+    )
+
+
+def check_wheel_metadata(metadata: str) -> None:
     if not re.search(r"(?im)^Name: simforge\s*$", metadata):
         fail("wheel metadata does not declare Name: simforge")
     if not re.search(r"(?im)^Requires-Python: >=3\.10\s*$", metadata):
@@ -239,35 +306,33 @@ def check_wheel(path: str) -> None:
     ]
     if runtime_deps:
         fail(f"native wheel declares unexpected runtime dependencies: {runtime_deps}")
-    print(
-        "wheel: passed; native extension and metadata present; "
-        "Python sources/types and MIT/Apache licenses present; no caches; "
-        "only the optional pytest test extra is declared"
-    )
 
 
-def normalized_sdist(files: dict[str, bytes]) -> dict[str, bytes]:
+def normalized_sdist(
+    paths: set[str], files: dict[str, bytes]
+) -> tuple[set[str], dict[str, bytes]]:
     roots = {
-        PurePosixPath(name).parts[0] for name in files if PurePosixPath(name).parts
+        PurePosixPath(name).parts[0] for name in paths if PurePosixPath(name).parts
     }
     if len(roots) != 1:
         fail(f"sdist must contain one top-level directory, found: {sorted(roots)}")
     root = next(iter(roots))
     prefix = root + "/"
-    return {
-        name[len(prefix) :]: data
-        for name, data in files.items()
-        if name.startswith(prefix)
-    }
+    return (
+        {name[len(prefix) :] for name in paths if name.startswith(prefix)},
+        {
+            name[len(prefix) :]: data
+            for name, data in files.items()
+            if name.startswith(prefix)
+        },
+    )
 
 
-def check_sdist(path: str) -> None:
-    _, raw_files = sdist_members(path)
-    files = normalized_sdist(raw_files)
+def check_sdist_layout(paths: set[str]) -> None:
     unexpected_roots = sorted(
         {
             PurePosixPath(name).parts[0]
-            for name in files
+            for name in paths
             if PurePosixPath(name).parts
         }
         - {"crates"}
@@ -280,7 +345,7 @@ def check_sdist(path: str) -> None:
         )
     crate_roots = {
         "/".join(PurePosixPath(name).parts[:2])
-        for name in files
+        for name in paths
         if len(PurePosixPath(name).parts) > 1
         and PurePosixPath(name).parts[0] == "crates"
     }
@@ -290,8 +355,13 @@ def check_sdist(path: str) -> None:
             "sdist contains unexpected crate directories: "
             + ", ".join(unexpected_crates)
         )
-    check_no_caches(set(files), "sdist")
-    check_licenses(set(files), files, "", "sdist")
+
+
+def check_sdist(path: str) -> None:
+    paths, files = normalized_sdist(*sdist_members(path))
+    check_sdist_layout(paths)
+    check_no_caches(paths, "sdist")
+    check_licenses(paths, files, "", "sdist")
     required = {
         "pyproject.toml",
         "Cargo.toml",
@@ -302,7 +372,7 @@ def check_sdist(path: str) -> None:
         "crates/simforge_py/python/simforge/__init__.pyi",
         "crates/simforge_py/python/simforge/py.typed",
     }
-    missing = sorted(required - files.keys())
+    missing = sorted(required - paths)
     if missing:
         fail(f"sdist is missing required build/type files: {', '.join(missing)}")
 
@@ -310,13 +380,13 @@ def check_sdist(path: str) -> None:
         f"crates/{crate}/{file}"
         for crate in _SDIST_NATIVE_CRATES
         for file in ("Cargo.toml", "src/lib.rs")
-        if f"crates/{crate}/{file}" not in files
+        if f"crates/{crate}/{file}" not in paths
     )
     if missing_crate_files:
         fail(
             f"sdist is missing expected native crate files: {', '.join(missing_crate_files)}"
         )
-    missing_module_files = sorted(_SDIST_NATIVE_MODULE_FILES - files.keys())
+    missing_module_files = sorted(_SDIST_NATIVE_MODULE_FILES - paths)
     if missing_module_files:
         fail(
             "sdist is missing expected native module files: "
