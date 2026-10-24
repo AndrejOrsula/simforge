@@ -13,7 +13,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from build_foundry_catalog import BLENDS, check_interfaces, check_record, render  # noqa: E402
+from build_foundry_catalog import (  # noqa: E402
+    BLENDS,
+    check_blender_version,
+    check_distribution,
+    check_interfaces,
+    check_record,
+    render,
+)
 
 PACK = Path(__file__).resolve().parents[2] / "catalogs" / "foundry"
 
@@ -65,6 +72,36 @@ class FoundryCatalogTests(unittest.TestCase):
         provenance["blends"].reverse()
         with self.assertRaisesRegex(SystemExit, "blend list"):
             render(provenance, committed_digests(self.catalog))
+
+
+class PinTests(unittest.TestCase):
+    def test_pinned_distribution_passes(self) -> None:
+        check_distribution({"Name": "simforge_foundry", "Version": "0.3.1"})
+
+    def test_wrong_distribution_name_is_rejected(self) -> None:
+        with self.assertRaisesRegex(SystemExit, "Name.*simforge_foundry.*other_foundry"):
+            check_distribution({"Name": "other_foundry", "Version": "0.3.1"})
+
+    def test_wrong_distribution_version_is_rejected(self) -> None:
+        with self.assertRaisesRegex(SystemExit, r"Version.*0\.3\.1.*0\.3\.2"):
+            check_distribution({"Name": "simforge_foundry", "Version": "0.3.2"})
+
+    def test_pinned_blender_versions_pass(self) -> None:
+        for stage, version in (("author", (4, 5, 8)), ("resave", (5, 2, 2))):
+            with self.subTest(stage=stage):
+                check_blender_version(stage, version)
+
+    def test_wrong_blender_versions_are_rejected(self) -> None:
+        cases = (
+            ("author", (4, 5, 9), "4, 5, 8.*4, 5, 9"),
+            ("author", (5, 2, 2), "4, 5, 8.*5, 2, 2"),
+            ("resave", (5, 2, 1), "5, 2, 2.*5, 2, 1"),
+            ("resave", (4, 5, 8), "5, 2, 2.*4, 5, 8"),
+        )
+        for stage, version, mismatch in cases:
+            with self.subTest(stage=stage, version=version):
+                with self.assertRaisesRegex(SystemExit, f"{stage}.*{mismatch}"):
+                    check_blender_version(stage, version)
 
 
 class RecordTests(unittest.TestCase):

@@ -48,6 +48,9 @@ from pathlib import Path
 
 CATALOG_NAME = "simforge-foundry"
 LICENSE_NAME = "LICENSE-CC0"
+SOURCE_DISTRIBUTION = "simforge_foundry"
+SOURCE_VERSION = "0.3.1"
+BLENDER_VERSIONS = {"author": (4, 5, 8), "resave": (5, 2, 2)}
 
 # (pack path below blends/, foundry node script, main node group)
 BLENDS = [
@@ -94,6 +97,21 @@ def write_json(path: Path, value) -> None:
 # Stage 1: author (Blender 4.5.8).
 
 
+def check_distribution(fields: dict[str, str]) -> None:
+    """Fail unless METADATA identifies the pinned source distribution."""
+    for key, expected in (("Name", SOURCE_DISTRIBUTION), ("Version", SOURCE_VERSION)):
+        actual = fields.get(key)
+        if actual != expected:
+            raise SystemExit(f"source distribution {key} must be {expected!r}, got {actual!r}")
+
+
+def check_blender_version(stage: str, version: tuple[int, int, int]) -> None:
+    """Fail unless the runtime matches the stage's pinned Blender version."""
+    expected = BLENDER_VERSIONS[stage]
+    if version != expected:
+        raise SystemExit(f"{stage} requires Blender {expected}, got {version}")
+
+
 def check_record(site_dir: Path, dist_info: Path) -> None:
     """Fail unless every node script `BLENDS` runs matches the distribution's RECORD hash."""
     with (dist_info / "RECORD").open(encoding="utf-8", newline="") as record:
@@ -112,12 +130,14 @@ def check_record(site_dir: Path, dist_info: Path) -> None:
 def author(site_dir: Path, stage_dir: Path) -> None:
     import bpy
 
+    check_blender_version("author", bpy.app.version)
     foundry = site_dir / "simforge_foundry"
     dist_infos = sorted(site_dir.glob("simforge_foundry-*.dist-info"))
     if len(dist_infos) != 1 or not foundry.is_dir():
         raise SystemExit(f"{site_dir} must hold simforge_foundry/ and exactly one dist-info")
     metadata = (dist_infos[0] / "METADATA").read_text(encoding="utf-8").splitlines()
     fields = dict(line.split(": ", 1) for line in metadata if ": " in line and not line.startswith(" "))
+    check_distribution(fields)
     licenses = [path for path in dist_infos[0].rglob(LICENSE_NAME) if path.is_file()]
     if len(licenses) != 1:
         raise SystemExit(f"expected one {LICENSE_NAME} in {dist_infos[0]}")
@@ -324,6 +344,7 @@ def legacy_transform_rotation(tree) -> int:
 def resave(stage_dir: Path, pack_dir: Path) -> None:
     import bpy
 
+    check_blender_version("resave", bpy.app.version)
     record = json.loads((stage_dir / "author.json").read_text(encoding="utf-8"))
     if [(item["blend"], item["group"]) for item in record["blends"]] != [(b, g) for b, _, g in BLENDS]:
         raise SystemExit("author.json does not match this builder's blend list")
