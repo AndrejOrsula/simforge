@@ -4,7 +4,7 @@
 //! [`IsolatedBlenderGenerator`] rather than once per request. The parent writes
 //! `request-<n>.json` into a private session directory and sends `<n>` on the worker's stdin;
 //! the worker answers with `response-<n>.json`, written under a temporary name and renamed.
-//! Closing stdin ends the session.
+//! Closing stdin ends the session; on Unix the worker also ends itself when its parent exits.
 
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -30,6 +30,7 @@ const MAX_RESPONSE_BYTES: u64 = 4_194_304;
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_mins(20);
 const WORKER_POLL: Duration = Duration::from_millis(5);
 const WORKER_EXIT_GRACE: Duration = Duration::from_secs(5);
+const PARENT_POLL: Duration = Duration::from_secs(1);
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -264,11 +265,22 @@ impl Generator for IsolatedBlenderGenerator {
 /// temporary name before renaming it. Request, protocol, and generator failures are encoded
 /// in the response; malformed control lines and response encoding or writing failures end
 /// the session with an error.
+///
+/// On Unix the worker also kills itself within about a second of its parent process exiting,
+/// even mid-request, because it reads stdin only between requests.
 pub fn run_worker_session(directory: &Path) -> std::io::Result<()> {
-    use std::io::BufRead;
-
+    watch_parent()?;
     let generator = BlenderGenerator::try_new().map_err(|error| error.to_string());
-    for line in std::io::stdin().lock().lines() {
+    serve_requests(directory, std::io::stdin().lock(), generator.as_ref())
+}
+
+/// Answers each control line of `input` until it ends; see [`run_worker_session`].
+fn serve_requests(
+    directory: &Path,
+    input: impl std::io::BufRead,
+    generator: std::result::Result<&BlenderGenerator, &String>,
+) -> std::io::Result<()> {
+    for line in input.lines() {
         let line = line?;
         let sequence: u64 = line.trim().parse().map_err(|error| {
             std::io::Error::new(
@@ -276,23 +288,75 @@ pub fn run_worker_session(directory: &Path) -> std::io::Result<()> {
                 format!("invalid Blender worker control line {line:?}: {error}"),
             )
         })?;
-        let result = handle_request(&directory.join(request_name(sequence)), generator.as_ref());
+        let result = handle_request(&directory.join(request_name(sequence)), generator);
         let response = WorkerResponse {
             protocol_version: WORKER_PROTOCOL_VERSION,
             result: result.map_err(|error| error.to_string()),
         };
-        let mut writer = CappedWriter::new(MAX_RESPONSE_BYTES);
-        serde_json::to_writer(&mut writer, &response).map_err(io_error)?;
-        let partial = directory.join(format!("{}.partial", response_name(sequence)));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&partial)?;
-        file.write_all(&writer.into_inner())?;
-        file.sync_all()?;
-        fs::rename(&partial, directory.join(response_name(sequence)))?;
+        write_response(directory, sequence, &response)?;
     }
     Ok(())
+}
+
+/// Writes `response-<sequence>.json` under a temporary name, syncs it, then renames it.
+fn write_response(
+    directory: &Path,
+    sequence: u64,
+    response: &WorkerResponse,
+) -> std::io::Result<()> {
+    let mut writer = CappedWriter::new(MAX_RESPONSE_BYTES);
+    serde_json::to_writer(&mut writer, response).map_err(io_error)?;
+    let partial = directory.join(format!("{}.partial", response_name(sequence)));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&partial)?;
+    file.write_all(&writer.into_inner())?;
+    file.sync_all()?;
+    fs::rename(&partial, directory.join(response_name(sequence)))
+}
+
+/// Starts a thread that kills this process once its parent changes.
+///
+/// The parent is sampled before Blender starts. A parent that is already gone by then leaves
+/// the worker to the stdin end-of-file it will read before its first request.
+#[cfg(unix)]
+fn watch_parent() -> std::io::Result<()> {
+    let parent = std::os::unix::process::parent_id();
+    thread::Builder::new()
+        .name("simforge-parent-watch".to_owned())
+        .spawn(move || {
+            wait_for_parent_change(parent, PARENT_POLL, std::os::unix::process::parent_id);
+            kill_process(std::process::id());
+            std::process::abort();
+        })?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn watch_parent() -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Returns once `current_parent` stops reporting `parent`, sampling every `interval`.
+#[cfg(unix)]
+fn wait_for_parent_change(parent: u32, interval: Duration, current_parent: impl Fn() -> u32) {
+    while current_parent() == parent {
+        thread::sleep(interval);
+    }
+}
+
+/// Sends SIGKILL to `pid` through `/bin/sh`, as this crate forbids the unsafe `kill(2)` call.
+///
+/// SIGKILL skips Blender's exit handlers and crash reports, which could stall or write files.
+#[cfg(unix)]
+fn kill_process(pid: u32) {
+    let _ = Command::new("/bin/sh")
+        .args(["-c", "kill -KILL \"$1\"", "sh", &pid.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 fn handle_request(
@@ -794,6 +858,71 @@ mod tests {
         drop(owner);
 
         assert!(!Path::new(&format!("/proc/{pid}")).exists());
+        Ok(())
+    }
+
+    #[test]
+    fn session_answers_each_control_line_and_rejects_malformed_ones() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let request = WorkerRequest {
+            protocol_version: WORKER_PROTOCOL_VERSION,
+            action: WorkerAction::Describe,
+        };
+        fs::write(
+            directory.path().join(request_name(3)),
+            serde_json::to_vec(&request)?,
+        )?;
+        let unavailable = "Blender is unavailable".to_owned();
+
+        serve_requests(directory.path(), "3\n".as_bytes(), Err(&unavailable))?;
+
+        let response: WorkerResponse =
+            serde_json::from_slice(&fs::read(directory.path().join(response_name(3)))?)?;
+        assert_eq!(response.protocol_version, WORKER_PROTOCOL_VERSION);
+        assert!(
+            matches!(response.result, Err(message) if message.contains("Blender is unavailable"))
+        );
+        assert!(
+            !directory
+                .path()
+                .join(format!("{}.partial", response_name(3)))
+                .exists()
+        );
+        let error = serve_requests(directory.path(), "x\n".as_bytes(), Err(&unavailable))
+            .expect_err("a malformed control line ends the session");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        Ok(())
+    }
+
+    #[test]
+    fn parent_watch_returns_only_after_the_parent_changes() {
+        let samples = std::sync::atomic::AtomicU32::new(0);
+
+        wait_for_parent_change(7, Duration::from_millis(1), || {
+            if samples.fetch_add(1, Ordering::SeqCst) < 3 {
+                7
+            } else {
+                1
+            }
+        });
+
+        assert_eq!(samples.load(Ordering::SeqCst), 4);
+    }
+
+    #[test]
+    fn kill_process_ends_the_target_with_sigkill() -> std::io::Result<()> {
+        use std::os::unix::process::ExitStatusExt;
+
+        let mut child = Command::new("sh")
+            .args(["-c", "exec sleep 30"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+
+        kill_process(child.id());
+
+        assert_eq!(child.wait()?.signal(), Some(9));
         Ok(())
     }
 
