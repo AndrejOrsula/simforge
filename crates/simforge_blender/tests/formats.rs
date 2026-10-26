@@ -399,7 +399,7 @@ fn live_all_formats_export_in_one_request() {
 
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
-fn live_exports_name_meshes_after_objects_restore_the_scene_and_repeat_usdz_bytes() {
+fn live_exports_name_meshes_after_objects_restore_the_scene_and_stamp_usdz_entries() {
     use blr::BlenderSession;
     use blr::pyo3::prelude::*;
 
@@ -417,7 +417,6 @@ fn live_exports_name_meshes_after_objects_restore_the_scene_and_repeat_usdz_byte
         .iter()
         .map(|object| format!("{}_mesh", object.name))
         .collect();
-    let mut archives = Vec::new();
     for run in ["first", "second"] {
         let output_dir = root.path().join(run);
         fs::create_dir(&output_dir).expect("create output directory");
@@ -443,8 +442,19 @@ fn live_exports_name_meshes_after_objects_restore_the_scene_and_repeat_usdz_byte
                 "USDA lacks mesh prim {name}:\n{usda}"
             );
         }
-        archives
-            .push(fs::read(output_dir.join(artifact(&output, OutputFormat::Usdz))).expect("USDZ"));
+        // Blender's USD exporter orders sibling prims differently between runs (observed with
+        // 5.2.2), so repeated archives of this two-object asset need not be byte-identical; the
+        // entry timestamps, the only clock bytes, must still be the ZIP epoch.
+        let archive =
+            fs::read(output_dir.join(artifact(&output, OutputFormat::Usdz))).expect("USDZ");
+        let stamps = usdz_entry_stamps(&archive);
+        assert!(!stamps.is_empty(), "USDZ has entries");
+        assert!(
+            stamps
+                .iter()
+                .all(|stamp| *stamp == ([0, 0, 0x21, 0], [0, 0, 0x21, 0])),
+            "USDZ entries keep exporter timestamps: {stamps:?}"
+        );
 
         // Exports run on temporary realized meshes; the generated scene must be restored.
         let session = Python::attach(BlenderSession::from_attached).expect("attach Blender");
@@ -477,7 +487,40 @@ fn live_exports_name_meshes_after_objects_restore_the_scene_and_repeat_usdz_byte
             &recipe,
         );
     }
-    assert!(archives[0] == archives[1], "repeated USDZ exports differ");
+}
+
+/// Returns each USDZ entry's MS-DOS time and date fields from its central and its local header.
+fn usdz_entry_stamps(archive: &[u8]) -> Vec<([u8; 4], [u8; 4])> {
+    let u16_at = |at: usize| usize::from(u16::from_le_bytes([archive[at], archive[at + 1]]));
+    let u32_at = |at: usize| {
+        usize::try_from(u32::from_le_bytes(
+            archive[at..at + 4].try_into().expect("four bytes"),
+        ))
+        .expect("offset fits usize")
+    };
+    let end = archive.len() - 22;
+    assert_eq!(
+        &archive[end..end + 4],
+        b"PK\x05\x06",
+        "USDZ ends in its directory record"
+    );
+    let mut entry = u32_at(end + 16);
+    let mut stamps = Vec::new();
+    for _ in 0..u16_at(end + 10) {
+        assert_eq!(&archive[entry..entry + 4], b"PK\x01\x02", "central header");
+        let local = u32_at(entry + 42);
+        assert_eq!(&archive[local..local + 4], b"PK\x03\x04", "local header");
+        stamps.push((
+            archive[entry + 12..entry + 16]
+                .try_into()
+                .expect("central stamp"),
+            archive[local + 10..local + 14]
+                .try_into()
+                .expect("local stamp"),
+        ));
+        entry += 46 + u16_at(entry + 28) + u16_at(entry + 30) + u16_at(entry + 32);
+    }
+    stamps
 }
 
 #[test]

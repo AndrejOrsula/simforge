@@ -1388,7 +1388,7 @@ const ZIP_END_LENGTH: usize = 22;
 const ZIP_ENTRY_LENGTH: usize = 46;
 
 /// Replaces the wall-clock modification times that the USD exporter writes into a USDZ archive with
-/// [`ZIP_EPOCH`], so a repeated generation writes identical bytes. Only the time and date
+/// [`ZIP_EPOCH`], so no archive byte depends on the clock. Only the time and date
 /// fields of the local and central headers change; an archive that needs ZIP64 records is
 /// left unchanged. The exporter adds no extended-timestamp extra field (its only extra field
 /// is the 0x1986 alignment padding), so these fields are the archive's only clock bytes.

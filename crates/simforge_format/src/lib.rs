@@ -202,7 +202,8 @@ impl fmt::Write for BudgetWriter<'_, '_> {
 /// SDF lists its metadata and GLB mesh. This convenience function uses default
 /// byte and cancellation options. An I/O, encoding, or cancellation error can
 /// leave partial files in `output_dir`; use fresh staging storage when the
-/// caller needs failure-safe publication.
+/// caller needs failure-safe publication. Artifact paths are opened as
+/// [`export_scene_with_options`] describes, following an existing symlink.
 ///
 /// # Errors
 ///
@@ -224,6 +225,10 @@ pub fn export_scene(
 /// byte limit covers all encoded files from this call, including sidecars, but
 /// is not a memory-allocation or atomicity guarantee. If a failure occurs after
 /// files are created, this direct API may leave partial output in `output_dir`.
+/// Files are created at predictable names like [`std::fs::File::create`] does:
+/// an existing file is truncated and a symlink already at an artifact path is
+/// followed, so `output_dir` must be a directory no other user can write. The
+/// engine always exports into fresh private staging.
 ///
 /// # Errors
 ///
