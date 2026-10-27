@@ -12,18 +12,17 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
+if __package__:
+    from .validate_assets import ValidationError, gltf_document, require
+else:  # run as `python3 scripts/validate_primitives.py`
+    from validate_assets import ValidationError, gltf_document, require
+
 TOL = 3e-5
 SHAPES = [
     {"name": "offset_cylinder", "kind": "cylinder", "radius": 1.25, "depth": 3.5, "segments": 12, "center": [-3.0, 0.0, 1.0], "color": [0.78, 0.32, 0.12, 1.0]},
     {"name": "offset_cone", "kind": "cone", "radius": 0.8, "depth": 2.4, "segments": 8, "center": [3.0, 0.0, -0.5], "color": [0.08, 0.62, 0.58, 1.0]},
 ]
 
-class ValidationError(RuntimeError):
-    pass
-
-def require(condition: bool, message: str) -> None:
-    if not condition:
-        raise ValidationError(message)
 
 def manifest_artifacts(path: Path) -> tuple[Path, dict[str, list[Path]]]:
     manifest_path = path / "manifest.json" if path.is_dir() else path
@@ -68,19 +67,6 @@ def load_meshes(path: Path) -> list[tuple[str, trimesh.Trimesh]]:
         meshes.append((str(node), mesh))
     require(meshes, f"{path}: no mesh geometry decoded")
     return meshes
-
-def gltf_document(path: Path) -> dict:
-    try:
-        if path.suffix == ".gltf":
-            return json.loads(path.read_text(encoding="utf-8"))
-        data = path.read_bytes()
-        require(data[:4] == b"glTF" and int.from_bytes(data[4:8], "little") == 2, f"{path}: invalid GLB header")
-        length = int.from_bytes(data[8:12], "little")
-        chunk = int.from_bytes(data[12:16], "little")
-        require(length == len(data) and data[16:20] == b"JSON" and 20 + chunk <= len(data), f"{path}: invalid GLB JSON chunk")
-        return json.loads(data[20:20 + chunk].decode("utf-8").rstrip(" \t\r\n\0"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError, IndexError) as error:
-        raise ValidationError(f"cannot inspect glTF {path}: {error}") from error
 
 def polygon_metrics(shape: dict) -> tuple[float, float]:
     n, r, h = shape["segments"], shape["radius"], shape["depth"]
@@ -186,7 +172,7 @@ def validate_file(path: Path, sdf_root: Path | None = None) -> dict:
     # Welding can leave disconnected objects in one decoded mesh, so split by face connectivity.
     components = []
     for _, mesh in meshes:
-        components.extend(mesh.split(only_watertight=False))
+        components.extend(mesh.split(only_watertight=False, repair=False))
     require(len(components) == 2, f"{actual}: expected two disconnected primitive components, got {len(components)}")
     expected = sorted(SHAPES, key=lambda item: item["center"][0])
     ordered = sorted(components, key=lambda mesh: float(mesh.bounds[0][0]))

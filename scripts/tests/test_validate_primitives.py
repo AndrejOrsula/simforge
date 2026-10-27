@@ -3,11 +3,15 @@ from __future__ import annotations
 
 import json
 import math
+import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
+import trimesh
+
 from scripts.validate_primitives import (
-    SHAPES, ValidationError, gltf_materials, obj_materials, polygon_metrics, validate_coverage,
+    SHAPES, ValidationError, gltf_materials, obj_materials, polygon_metrics, validate_coverage, validate_file,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -84,6 +88,20 @@ class PrimitiveFixtureTests(unittest.TestCase):
         self.assertTrue(math.isclose(area_cylinder, 4.0 + 8.0 * math.sqrt(2.0), abs_tol=1e-12))
         self.assertTrue(math.isclose(volume_cone, 4.0 / 3.0, abs_tol=1e-12))
         self.assertTrue(math.isclose(area_cone, 8.0, abs_tol=1e-12))
+
+    def test_a_missing_triangle_is_not_repaired_before_the_watertight_check(self) -> None:
+        primitives = []
+        for shape in SHAPES:
+            make = trimesh.creation.cylinder if shape["kind"] == "cylinder" else trimesh.creation.cone
+            mesh = make(radius=shape["radius"], height=shape["depth"], sections=shape["segments"])
+            primitives.append(mesh)
+        joined = trimesh.util.concatenate(primitives)
+        joined.update_faces(np.arange(1, len(joined.faces)))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "primitives.ply"
+            joined.export(path)
+            with self.assertRaisesRegex(ValidationError, "is not watertight"):
+                validate_file(path)
 
 if __name__ == "__main__":
     unittest.main()
