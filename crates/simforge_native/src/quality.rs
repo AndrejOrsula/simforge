@@ -1,6 +1,6 @@
 //! Bounded, index-based topology and surface diagnostics for native meshes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use simforge_core::{
@@ -83,14 +83,6 @@ pub struct NativeQualityAnalysis {
     pub objects: Vec<ObjectQuality>,
 }
 
-#[derive(Clone, Copy, Default)]
-struct EdgeIncidence {
-    count: usize,
-    first_face: usize,
-    first_forward: bool,
-    same_direction: bool,
-}
-
 /// Diagnose topology and finite surface metrics without changing the mesh.
 ///
 /// Vertex indices define topology; positions are never welded. Repeated-index
@@ -110,8 +102,9 @@ pub fn mesh_quality(mesh: &Mesh, limits: &GenerationLimits) -> Result<MeshQualit
 /// Cancellable form of [`mesh_quality`].
 ///
 /// Cancellation is checked during topology and metric work. Structural mesh
-/// validation itself is not interruptible, so cancellation latency includes
-/// the time spent in that validation and work since the most recent checkpoint.
+/// validation and the single sort of edge incidences are not interruptible, so
+/// cancellation latency includes the time spent in those steps and work since
+/// the most recent checkpoint.
 ///
 /// # Errors
 ///
@@ -158,7 +151,16 @@ fn mesh_quality_inner(
         mesh.validate()?;
     }
 
-    let mut edges = BTreeMap::<(u32, u32), EdgeIncidence>::new();
+    if u32::try_from(mesh.triangles.len()).is_err() {
+        return Err(Error::InvalidRecipe(format!(
+            "mesh has {} triangles, quality analysis supports at most {}",
+            mesh.triangles.len(),
+            u32::MAX
+        )));
+    }
+    // One `(edge, face, forward)` entry per side of each nondegenerate face;
+    // sorting groups the incidences of an edge in face order.
+    let mut edges = Vec::<(u64, u32, bool)>::with_capacity(mesh.triangles.len().saturating_mul(3));
     let mut used = vec![false; mesh.positions.len()];
     let mut parents: Vec<usize> = (0..mesh.triangles.len()).collect();
     let mut ranks = vec![0_u8; mesh.triangles.len()];
@@ -192,51 +194,49 @@ fn mesh_quality_inner(
             volume_sum.add_expansion(&tetra_volume_term(origin, pa, pb, pc));
         }
 
+        let face_id = u32::try_from(face).expect("triangle count checked above");
         for (from, to) in [(a, b), (b, c), (c, a)] {
-            let (key, forward) = if from < to {
-                ((from, to), true)
-            } else {
-                ((to, from), false)
-            };
-            let incidence = edges.entry(key).or_default();
-            if incidence.count == 0 {
-                incidence.first_face = face;
-                incidence.first_forward = forward;
-            } else {
-                if incidence.count == 1 && incidence.first_forward == forward {
-                    incidence.same_direction = true;
-                }
-                union(&mut parents, &mut ranks, incidence.first_face, face);
-            }
-            incidence.count += 1;
+            let forward = from < to;
+            let (low, high) = if forward { (from, to) } else { (to, from) };
+            edges.push(((u64::from(low) << 32) | u64::from(high), face_id, forward));
         }
     }
 
+    // The sort is one uninterruptible step; (edge, face) pairs are unique, so
+    // the unstable sort is deterministic.
     check(cancellation)?;
+    edges.sort_unstable();
+    check(cancellation)?;
+    let mut unique_edges = 0;
     let mut boundary_edges = 0;
     let mut nonmanifold_edges = 0;
     let mut inconsistent_winding_edges = 0;
-    for (index, incidence) in edges.values().enumerate() {
+    for (index, incidences) in edges.chunk_by(|left, right| left.0 == right.0).enumerate() {
         periodic_check(cancellation, index)?;
-        match incidence.count {
-            1 => boundary_edges += 1,
-            2 => {
-                if incidence.same_direction {
+        unique_edges += 1;
+        let (_, first_face, first_forward) = incidences[0];
+        match incidences {
+            [_] => boundary_edges += 1,
+            [_, (_, _, second_forward)] => {
+                if *second_forward == first_forward {
                     inconsistent_winding_edges += 1;
                 }
             }
             _ => nonmanifold_edges += 1,
         }
-    }
-
-    let mut roots = BTreeSet::new();
-    for (face, active) in active_faces.iter().enumerate() {
-        periodic_check(cancellation, face)?;
-        if *active {
-            roots.insert(find(&mut parents, face));
+        for &(_, face, _) in &incidences[1..] {
+            union(&mut parents, &mut ranks, first_face as usize, face as usize);
         }
     }
-    let connected_components = roots.len();
+
+    // Every edge-connected set of active faces has exactly one root, itself active.
+    let mut connected_components = 0;
+    for (face, active) in active_faces.iter().enumerate() {
+        periodic_check(cancellation, face)?;
+        if *active && find(&mut parents, face) == face {
+            connected_components += 1;
+        }
+    }
     let isolated_vertices = used.iter().filter(|&&is_used| !is_used).count();
 
     let surface_area = area_sum.finish(false, cancellation)?;
@@ -259,7 +259,7 @@ fn mesh_quality_inner(
         schema_version: SCHEMA_VERSION,
         vertices: mesh.positions.len(),
         triangles: mesh.triangles.len(),
-        unique_edges: edges.len(),
+        unique_edges,
         boundary_edges,
         nonmanifold_edges,
         inconsistent_winding_edges,
@@ -384,19 +384,13 @@ impl Scaled {
 const MAX_EXPANSION_TERMS: usize = 192;
 
 /// Sparse exponent-tagged expansion that retains every exact scalar tail.
-#[derive(Clone)]
+///
+/// Terms live on the heap and grow on demand: most expansions hold a handful
+/// of terms, and a fixed `MAX_EXPANSION_TERMS` array made every operation zero
+/// and copy 4.6 KB.
+#[derive(Clone, Default)]
 struct Expansion {
-    terms: [Scaled; MAX_EXPANSION_TERMS],
-    len: usize,
-}
-
-impl Default for Expansion {
-    fn default() -> Self {
-        Self {
-            terms: [Scaled::default(); MAX_EXPANSION_TERMS],
-            len: 0,
-        }
-    }
+    terms: Vec<Scaled>,
 }
 
 impl Expansion {
@@ -417,20 +411,19 @@ impl Expansion {
                 continue;
             }
             assert!(
-                self.len < MAX_EXPANSION_TERMS,
+                self.terms.len() < MAX_EXPANSION_TERMS,
                 "bounded determinant expansion"
             );
-            self.terms[self.len] = Scaled {
+            self.terms.push(Scaled {
                 fraction: value,
                 residual: 0.0,
                 exponent: term.exponent,
-            };
-            self.len += 1;
+            });
         }
     }
 
     fn add_expansion(&mut self, other: &Self, negative: bool) {
-        for term in &other.terms[..other.len] {
+        for term in &other.terms {
             let mut term = *term;
             if negative {
                 term.fraction = -term.fraction;
@@ -448,8 +441,8 @@ impl Expansion {
 
     fn mul(&self, other: &Self) -> Self {
         let mut result = Self::default();
-        for left in &self.terms[..self.len] {
-            for right in &other.terms[..other.len] {
+        for left in &self.terms {
+            for right in &other.terms {
                 let exponent = left.exponent + right.exponent;
                 let (product, residual) = two_product(left.fraction, right.fraction);
                 result.add_term(Scaled::normalized(product, 0.0, exponent));
@@ -460,9 +453,9 @@ impl Expansion {
     }
 
     fn collapse(&self) -> Scaled {
-        let mut terms = self.terms;
-        terms[..self.len].sort_by_key(|term| std::cmp::Reverse(term.exponent));
-        terms[..self.len]
+        let mut terms = self.terms.clone();
+        terms.sort_by_key(|term| std::cmp::Reverse(term.exponent));
+        terms
             .iter()
             .fold(Scaled::default(), |sum, term| sum.add(*term))
     }
@@ -621,7 +614,7 @@ impl ScaledSum {
     }
 
     fn add_expansion(&mut self, expansion: &Expansion) {
-        for term in &expansion.terms[..expansion.len] {
+        for term in &expansion.terms {
             self.add(*term);
         }
     }

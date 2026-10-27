@@ -389,3 +389,113 @@ fn edge_and_face_work_remain_bounded_by_generation_limits() {
     small.max_triangles = 1;
     assert!(simforge_native::quality::mesh_quality(&input, &small).is_err());
 }
+
+/// Closed, jittered two-sided grid ("pillow") with dyadic coordinates, so every
+/// metric is reproducible bit for bit on any IEEE 754 platform.
+fn pillow(cells: u32) -> Mesh {
+    let mut state = 0x2545_f491_u32;
+    let mut jitter = move || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        f64::from(state >> 22) / 4096.0 + 1.0 / 64.0
+    };
+    let side = cells + 1;
+    let border = |i: u32, j: u32| i == 0 || j == 0 || i == cells || j == cells;
+    let mut positions = Vec::new();
+    let mut top = vec![0_u32; (side * side) as usize];
+    let mut bottom = top.clone();
+    for j in 0..side {
+        for i in 0..side {
+            let index = (j * side + i) as usize;
+            let (x, y) = (f64::from(i) / 8.0, f64::from(j) / 8.0);
+            top[index] = u32::try_from(positions.len()).expect("small mesh");
+            if border(i, j) {
+                positions.push([x, y, 0.0]);
+                bottom[index] = top[index];
+            } else {
+                positions.push([x, y, jitter()]);
+                bottom[index] = u32::try_from(positions.len()).expect("small mesh");
+                positions.push([x, y, -jitter()]);
+            }
+        }
+    }
+    let mut triangles = Vec::new();
+    for j in 0..cells {
+        for i in 0..cells {
+            let corner = |di: u32, dj: u32| ((j + dj) * side + i + di) as usize;
+            let (a, b, c, d) = (corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1));
+            // Alternating diagonals keep every triangle off the flat seam (even `cells`).
+            let quad = if (i + j) % 2 == 0 {
+                [[a, b, c], [a, c, d]]
+            } else {
+                [[a, b, d], [b, c, d]]
+            };
+            for [p, q, r] in quad {
+                triangles.push([top[p], top[q], top[r]]);
+                triangles.push([bottom[p], bottom[r], bottom[q]]);
+            }
+        }
+    }
+    Mesh::new(positions, triangles)
+}
+
+#[test]
+fn jittered_pillow_metrics_are_exact() {
+    let closed =
+        simforge_native::quality::mesh_quality(&pillow(24), &limits()).expect("valid closed mesh");
+    let summary = |report: &simforge_native::quality::MeshQuality| {
+        (
+            report.vertices,
+            report.triangles,
+            report.unique_edges,
+            report.boundary_edges,
+            report.nonmanifold_edges,
+            report.inconsistent_winding_edges,
+            report.connected_components,
+            report.isolated_vertices,
+            report.degenerate_triangles,
+            report.surface_area.map(f64::to_bits),
+            report.signed_volume.map(f64::to_bits),
+        )
+    };
+    assert_eq!(
+        summary(&closed),
+        (
+            1154,
+            2304,
+            3456,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            Some(4_628_379_630_008_026_913),
+            Some(4_612_231_490_727_226_026)
+        ),
+        "closed pillow"
+    );
+
+    let mut flipped = pillow(24);
+    for triangle in flipped.triangles.iter_mut().step_by(7) {
+        triangle.swap(1, 2);
+    }
+    let flipped =
+        simforge_native::quality::mesh_quality(&flipped, &limits()).expect("valid flipped mesh");
+    assert_eq!(
+        summary(&flipped),
+        (
+            1154,
+            2304,
+            3456,
+            0,
+            0,
+            990,
+            1,
+            0,
+            0,
+            Some(4_628_379_630_008_026_913),
+            None
+        ),
+        "pillow with every seventh face flipped"
+    );
+}
