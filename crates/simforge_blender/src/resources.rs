@@ -8,7 +8,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use blr::blr_sys::PyObjectBase;
-use blr::blr_sys::bpy::types::{NodeGroupInput, NodeGroupOutput};
+use blr::blr_sys::bpy::types::{Node, NodeGroupInput, NodeGroupOutput};
 use blr::prelude::DecimateModifierMethods;
 use blr::pyo3::types::PyAnyMethods;
 use blr::pyo3::{Bound, IntoPyObject, Py, PyAny, PyResult, Python};
@@ -1017,18 +1017,33 @@ fn append_realize_instances_modifier(
     object_name: &str,
 ) -> std::result::Result<(), blr::error::BlError> {
     let object = Object::from_name(access, object_name)?;
-    let tree = GeometryNodeTree::new(access, &format!("SimForgeRealize_{object_name}"))?;
+    let (tree, _realize) = single_node_geometry_tree(
+        access,
+        &format!("SimForgeRealize_{object_name}"),
+        "GeometryNodeRealizeInstances",
+    )?;
+    object.add_geometry_nodes(access, &tree)?;
+    Ok(())
+}
+
+/// Create a Geometry Nodes group named `tree_name` that passes its Geometry input through one
+/// `node_type` node to its Geometry output, and return the group and that node.
+fn single_node_geometry_tree(
+    access: blr::runtime::SessionAccess<'_, '_>,
+    tree_name: &str,
+    node_type: &str,
+) -> std::result::Result<(GeometryNodeTree, Node), blr::error::BlError> {
+    let tree = GeometryNodeTree::new(access, tree_name)?;
     let interface = tree
         .group_interface(access)?
         .ok_or_else(|| blr::error::BlError::ValueError("geometry group has no interface".into()))?;
     interface.add_geometry_io(access)?;
     let group_input = tree.add_node::<NodeGroupInput>(access)?;
-    let realize = tree.add_node_by_name(access, "GeometryNodeRealizeInstances")?;
+    let node = tree.add_node_by_name(access, node_type)?;
     let group_output = tree.add_node::<NodeGroupOutput>(access)?;
-    tree.link(access, &group_input, "Geometry", &realize, "Geometry")?;
-    tree.link(access, &realize, "Geometry", &group_output, "Geometry")?;
-    object.add_geometry_nodes(access, &tree)?;
-    Ok(())
+    tree.link(access, &group_input, "Geometry", &node, "Geometry")?;
+    tree.link(access, &node, "Geometry", &group_output, "Geometry")?;
+    Ok((tree, node))
 }
 
 fn resolve_interface_socket<'py>(
@@ -1310,17 +1325,11 @@ fn append_material_override_modifier(
     material: &Bound<'_, PyAny>,
 ) -> std::result::Result<(), blr::error::BlError> {
     let object = Object::from_name(access, object_name)?;
-    let tree = GeometryNodeTree::new(access, &format!("SimForgeSurface_{object_name}"))?;
-    let interface = tree
-        .group_interface(access)?
-        .ok_or_else(|| blr::error::BlError::ValueError("geometry group has no interface".into()))?;
-    interface.add_geometry_io(access)?;
-
-    let group_input = tree.add_node::<NodeGroupInput>(access)?;
-    let set_material = tree.add_node_by_name(access, "GeometryNodeSetMaterial")?;
-    let group_output = tree.add_node::<NodeGroupOutput>(access)?;
-    tree.link(access, &group_input, "Geometry", &set_material, "Geometry")?;
-    tree.link(access, &set_material, "Geometry", &group_output, "Geometry")?;
+    let (tree, set_material) = single_node_geometry_tree(
+        access,
+        &format!("SimForgeSurface_{object_name}"),
+        "GeometryNodeSetMaterial",
+    )?;
     set_material.set_input(access, "Material", material.clone())?;
     object.add_geometry_nodes(access, &tree)?;
     Ok(())
