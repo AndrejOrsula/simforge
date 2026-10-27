@@ -4,7 +4,7 @@ import {
   MAX_RECIPE_BYTES,
   MAX_TRIANGLES,
   MAX_VERTICES,
-  type GenerationReport,
+  type AssetReport,
 } from './types.ts';
 
 interface GenerateRequest {
@@ -62,9 +62,9 @@ function validateRequest(request: GenerateRequest): void {
   }
 }
 
-function validateReport(value: unknown): GenerationReport {
+function validateReport(value: unknown): AssetReport {
   if (!value || typeof value !== 'object') throw new Error('WASM returned an invalid generation report');
-  const report = value as Partial<GenerationReport>;
+  const report = value as Partial<AssetReport>;
   const objects = report.scene?.objects;
   if (report.schema_version !== 1 || typeof report.recipe_hash !== 'string' || typeof report.seed !== 'string' ||
       !Array.isArray(objects) || !report.stats || !Array.isArray(report.quality)) {
@@ -73,7 +73,7 @@ function validateReport(value: unknown): GenerationReport {
   if (objects.length > MAX_OBJECTS || report.stats.vertices > MAX_VERTICES || report.stats.triangles > MAX_TRIANGLES) {
     throw new RangeError('Generated geometry exceeds the web demo limits');
   }
-  return report as GenerationReport;
+  return report as AssetReport;
 }
 
 workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {

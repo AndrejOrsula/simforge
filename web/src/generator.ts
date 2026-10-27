@@ -1,6 +1,6 @@
 import {
   MAX_RECIPE_BYTES,
-  type GenerationReport,
+  type AssetReport,
   type GenerationResult,
 } from './types.ts';
 
@@ -15,7 +15,7 @@ interface GeneratorOptions {
 interface WorkerResultMessage {
   type: 'result';
   id: number;
-  report: GenerationReport;
+  report: AssetReport;
   glb: ArrayBuffer;
 }
 

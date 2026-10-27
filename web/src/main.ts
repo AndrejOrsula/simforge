@@ -1,6 +1,6 @@
 import { PRESETS, buildRecipe } from './presets';
 import { parseSettings, settingsQuery, validateSettings } from './state';
-import { MAX_RECIPE_BYTES, type GenerationReport, type GenerationResult, type MeshQuality, type ObjectQuality, type Settings } from './types';
+import { MAX_RECIPE_BYTES, type AssetReport, type GenerationResult, type MeshQuality, type ObjectQualityReport, type Settings } from './types';
 import { Generator } from './generator';
 import { createViewer, type Viewer } from './viewer';
 
@@ -189,7 +189,7 @@ function safeNumber(value: number | null, digits = 2): string {
   return value === null || !Number.isFinite(value) ? '—' : value.toLocaleString(undefined, { maximumFractionDigits: digits });
 }
 
-function displayBounds(bounds: GenerationReport['stats']['bounds']): string {
+function displayBounds(bounds: AssetReport['stats']['bounds']): string {
   if (!bounds || bounds.min.length < 3 || bounds.max.length < 3) return 'Bounds unavailable';
   const axis = ['X', 'Y', 'Z'];
   return axis.map((label, index) => `${label} ${safeNumber(bounds.min[index])}…${safeNumber(bounds.max[index])}`).join('   ');
@@ -224,7 +224,7 @@ function qualityInterpretation(metrics: MeshQuality, isTerrain: boolean): string
   return notes.join(' ');
 }
 
-function qualityCard(entry: ObjectQuality, isTerrain: boolean): HTMLElement {
+function qualityCard(entry: ObjectQualityReport, isTerrain: boolean): HTMLElement {
   const metrics = entry.metrics;
   const card = document.createElement('article');
   card.className = 'quality-object';
@@ -259,7 +259,7 @@ function qualityCard(entry: ObjectQuality, isTerrain: boolean): HTMLElement {
   return card;
 }
 
-function updateReport(report: GenerationReport, snapshot: Settings, custom: boolean): void {
+function updateReport(report: AssetReport, snapshot: Settings, custom: boolean): void {
   const counts = `${formatCount(report.stats.objects)} object${report.stats.objects === 1 ? '' : 's'} · ${formatCount(report.stats.vertices)} vertices · ${formatCount(report.stats.triangles)} triangles`;
   byId<HTMLElement>('summary-counts').textContent = counts;
   const hash = report.recipe_hash.length > 16 ? `${report.recipe_hash.slice(0, 12)}…${report.recipe_hash.slice(-4)}` : report.recipe_hash;
@@ -300,7 +300,7 @@ function filenameStem(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'simforge-asset';
 }
 
-function applyScene(scene: GenerationReport['scene']): void {
+function applyScene(scene: AssetReport['scene']): void {
   // Keep the original WebGL startup diagnosis and its retry action visible.
   // Generation reports and downloads remain useful without a renderer.
   if (!viewer) return;

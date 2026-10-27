@@ -1,3 +1,5 @@
+import type { AssetReport } from './report.generated.ts';
+
 export type PresetId = 'rock' | 'terrain' | 'primitives' | 'assembly';
 
 export interface Settings {
@@ -11,67 +13,11 @@ export interface Settings {
   roughness: number;
 }
 
-export interface Mesh {
-  positions: number[][];
-  triangles: number[][];
-  normals: number[][];
-  uvs: number[][];
-}
-
-export interface Material {
-  base_color: [number, number, number, number];
-  metallic: number;
-  roughness: number;
-}
-
-export interface SceneObject {
-  name: string;
-  mesh: Mesh;
-  material: Material | null;
-}
-
-export interface SceneData {
-  objects: SceneObject[];
-}
-
-export interface GeometryStats {
-  objects: number;
-  vertices: number;
-  triangles: number;
-  bounds: { min: number[]; max: number[] } | null;
-}
-
-export interface MeshQuality {
-  schema_version: number;
-  vertices: number;
-  triangles: number;
-  unique_edges: number;
-  boundary_edges: number;
-  nonmanifold_edges: number;
-  inconsistent_winding_edges: number;
-  connected_components: number;
-  isolated_vertices: number;
-  degenerate_triangles: number;
-  surface_area: number | null;
-  signed_volume: number | null;
-}
-
-export interface ObjectQuality {
-  object_name: string;
-  metrics: MeshQuality;
-}
-
-export interface GenerationReport {
-  schema_version: 1;
-  recipe_hash: string;
-  seed: string;
-  scene: SceneData;
-  stats: GeometryStats;
-  quality: ObjectQuality[];
-}
+// Report types come from the Rust types that serialize them (`crates/simforge_web`), which generates this module.
+export type { AssetReport, MeshQuality, ObjectQualityReport, Scene } from './report.generated.ts';
 
 export interface GenerationResult {
-  report: GenerationReport;
+  report: AssetReport;
   glb: Uint8Array;
 }
 
@@ -91,11 +37,14 @@ export const CONTROL_LIMITS = {
   roughness: { min: 0, max: 1, step: 0.01 },
 } as const;
 
-export const MAX_RECIPE_BYTES = 256 * 1024;
-export const MAX_GRAPH_NODES = 128;
-export const MAX_GRAPH_EDGES = 1_024;
-export const MAX_GRAPH_DEPTH = 32;
-export const MAX_OBJECTS = 16;
-export const MAX_VERTICES = 32_000;
-export const MAX_TRIANGLES = 64_000;
-export const MAX_GLB_BYTES = 16 * 1024 * 1024;
+// Demo limits come from the Rust adapter (`crates/simforge_web`), which generates this module.
+export {
+  MAX_GLB_BYTES,
+  MAX_GRAPH_DEPTH,
+  MAX_GRAPH_EDGES,
+  MAX_GRAPH_NODES,
+  MAX_OBJECTS,
+  MAX_RECIPE_BYTES,
+  MAX_TRIANGLES,
+  MAX_VERTICES,
+} from './limits.generated.ts';

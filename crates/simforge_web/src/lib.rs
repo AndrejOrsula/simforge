@@ -18,8 +18,10 @@ const MAX_RECIPE_BYTES: usize = 256 * 1024;
 const MAX_GLB_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Fixed JSON report contract returned with each generated asset.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Serialize)]
 struct AssetReport {
+    #[cfg_attr(test, ts(type = "1"))]
     schema_version: u32,
     recipe_hash: String,
     seed: String,
@@ -28,6 +30,7 @@ struct AssetReport {
     quality: Vec<ObjectQualityReport>,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Serialize)]
 struct ObjectQualityReport {
     object_name: String,
@@ -187,6 +190,98 @@ mod tests {
         } else {
             String::new()
         }
+    }
+
+    /// TypeScript module that `typescript_limits_match_the_adapter` generates for the web demo.
+    const LIMITS_TS: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../web/src/limits.generated.ts"
+    );
+
+    /// TypeScript module that `typescript_reports_match_the_adapter` generates for the web demo.
+    const REPORT_TS: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../web/src/report.generated.ts"
+    );
+
+    /// Command that rewrites every generated TypeScript module from the adapter.
+    const REGENERATE: &str = "SIMFORGE_WEB_UPDATE_TS=1 cargo test --manifest-path crates/simforge_web/Cargo.toml --locked";
+
+    /// Fails unless `path` holds `expected`, after rewriting it when `SIMFORGE_WEB_UPDATE_TS` is set.
+    fn assert_generated(path: &str, expected: &str) {
+        if std::env::var_os("SIMFORGE_WEB_UPDATE_TS").is_some() {
+            std::fs::write(path, expected).expect("generated TypeScript is writable");
+        }
+        let actual = std::fs::read_to_string(path).unwrap_or_default();
+        assert!(
+            actual == expected,
+            "{path} differs from the adapter; regenerate it with {REGENERATE}"
+        );
+    }
+
+    /// Renders the report types `generate` returns, from the Rust types that serialize them.
+    fn typescript_reports() -> String {
+        use simforge_core::{Bounds, GeometryStats, Material, Mesh, MeshObject, Scene};
+        use simforge_native::MeshQuality;
+        use ts_rs::{Config, TS};
+
+        let declarations: [fn(&Config) -> String; 9] = [
+            Bounds::decl,
+            GeometryStats::decl,
+            Mesh::decl,
+            Material::decl,
+            MeshObject::decl,
+            Scene::decl,
+            MeshQuality::decl,
+            super::ObjectQualityReport::decl,
+            super::AssetReport::decl,
+        ];
+        let config = Config::new();
+        let mut module = format!(
+            "// Generated from the Rust report types by crates/simforge_web/src/lib.rs; do not edit.\n\
+             // Regenerate: {REGENERATE}\n"
+        );
+        module.extend(
+            declarations
+                .iter()
+                .map(|declaration| format!("\nexport {}\n", declaration(&config))),
+        );
+        module
+    }
+
+    /// Renders the demo limits the browser enforces before and after calling the adapter.
+    fn typescript_limits() -> String {
+        let limits = super::demo_limits();
+        let constants = [
+            ("MAX_RECIPE_BYTES", super::MAX_RECIPE_BYTES.to_string()),
+            ("MAX_GRAPH_NODES", limits.graph.max_nodes.to_string()),
+            ("MAX_GRAPH_EDGES", limits.graph.max_edges.to_string()),
+            ("MAX_GRAPH_DEPTH", limits.graph.max_depth.to_string()),
+            ("MAX_OBJECTS", limits.max_objects.to_string()),
+            ("MAX_VERTICES", limits.max_vertices.to_string()),
+            ("MAX_TRIANGLES", limits.max_triangles.to_string()),
+            ("MAX_GLB_BYTES", limits.max_artifact_bytes.to_string()),
+        ];
+        let mut module = format!(
+            "// Generated from crates/simforge_web/src/lib.rs (`demo_limits`, `MAX_RECIPE_BYTES`); do not edit.\n\
+             // Regenerate: {REGENERATE}\n"
+        );
+        module.extend(
+            constants
+                .iter()
+                .map(|(name, value)| format!("export const {name} = {value};\n")),
+        );
+        module
+    }
+
+    #[test]
+    fn typescript_limits_match_the_adapter() {
+        assert_generated(LIMITS_TS, &typescript_limits());
+    }
+
+    #[test]
+    fn typescript_reports_match_the_adapter() {
+        assert_generated(REPORT_TS, &typescript_reports());
     }
 
     #[test]

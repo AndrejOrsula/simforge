@@ -184,6 +184,7 @@ impl Transform {
 }
 
 /// Triangle mesh with optional per-position normals and texture coordinates.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -380,6 +381,7 @@ impl ObjectSpec {
 ///
 /// This fixed value record intentionally supports struct update syntax with
 /// [`Default`]. Call [`Material::validate`] before using caller-supplied values.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Material {

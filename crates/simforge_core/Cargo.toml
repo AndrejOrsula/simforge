@@ -10,12 +10,17 @@ description.workspace = true
 [lints]
 workspace = true
 
+[features]
+# TypeScript declarations of the report types for the web demo; off by default.
+typescript = ["dep:ts-rs"]
+
 [dependencies]
 simforge_graph.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 blake3.workspace = true
+ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true

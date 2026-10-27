@@ -9,6 +9,7 @@ use crate::recipe::validate_name;
 use crate::{Error, Material, Mesh, Result};
 
 /// Axis-aligned bounds in right-handed Z-up coordinates, in meters.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Bounds {
@@ -18,6 +19,7 @@ pub struct Bounds {
     pub max: [f64; 3],
 }
 
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Aggregate object and geometry counts with optional scene bounds.
@@ -35,6 +37,7 @@ pub struct GeometryStats {
     pub bounds: Option<Bounds>,
 }
 
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Mesh, name, and optional inline material for a scene object.
@@ -63,6 +66,7 @@ impl MeshObject {
     }
 }
 
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Collection of mesh objects used by generators and exporters.

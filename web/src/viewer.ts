@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { opaqueCssColor } from './color';
-import type { SceneData } from './types';
+import type { Scene } from './types';
 
 export interface Viewer {
-  setScene(scene: SceneData): void;
+  setScene(scene: Scene): void;
   setWireframe(enabled: boolean): void;
   setGrid(enabled: boolean): void;
   fit(): void;
@@ -182,7 +182,7 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
     render();
   }
 
-  function setScene(data: SceneData): void {
+  function setScene(data: Scene): void {
     if (disposed) return;
     disposeContent();
     removeGrid();

@@ -18,6 +18,7 @@ const CHECK_INTERVAL: usize = 1024;
 /// degenerate and do not contribute to edge topology, connected components,
 /// surface area, or signed volume. These counts describe the supplied mesh and
 /// do not certify that it is suitable for a particular application.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]

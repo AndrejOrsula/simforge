@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Generator } from '../src/generator.ts';
 import { buildRecipe, graphEdgeCount, PRESETS } from '../src/presets.ts';
 import { DEFAULT_SETTINGS, parseSettings, settingsQuery, validateSettings } from '../src/state.ts';
-import { CONTROL_LIMITS, MAX_GRAPH_EDGES, MAX_GRAPH_NODES, type GenerationReport, type Settings } from '../src/types.ts';
+import { CONTROL_LIMITS, MAX_GRAPH_EDGES, MAX_GRAPH_NODES, type AssetReport, type Settings } from '../src/types.ts';
 
 class FakeWorker {
   onmessage: ((event: MessageEvent) => void) | null = null;
@@ -46,7 +46,7 @@ function installBrowserMocks(): { workers: FakeWorker[]; restore: () => void } {
 
 function completeWorker(worker: FakeWorker): void {
   const message = worker.messages[0] as { id: number };
-  const report = { schema_version: 1 } as GenerationReport;
+  const report = { schema_version: 1 } as AssetReport;
   const glb = Uint8Array.of(0x67, 0x6c, 0x54, 0x46).buffer;
   worker.onmessage?.({ data: { type: 'result', id: message.id, report, glb } } as MessageEvent);
 }

@@ -10,11 +10,16 @@ description.workspace = true
 [lints]
 workspace = true
 
+[features]
+# TypeScript declarations of the quality report for the web demo; off by default.
+typescript = ["dep:ts-rs", "simforge_core/typescript"]
+
 [dependencies]
 simforge_core.workspace = true
 simforge_graph.workspace = true
 simforge_format.workspace = true
 serde.workspace = true
+ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
