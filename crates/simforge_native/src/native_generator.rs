@@ -1020,6 +1020,93 @@ mod tests {
     }
 
     #[test]
+    fn join_concatenates_moved_and_shared_inputs_exactly() {
+        let nodes = BTreeMap::from([
+            (
+                "grid".into(),
+                Operation::Grid {
+                    size: [2.0, 1.0],
+                    subdivisions: [3, 2],
+                },
+            ),
+            (
+                "sphere".into(),
+                Operation::UvSphere {
+                    radius: 0.5,
+                    segments: 6,
+                    rings: 4,
+                },
+            ),
+            ("cube".into(), Operation::Cube { size: [1.0; 3] }),
+            (
+                "moved".into(),
+                Operation::Transform {
+                    input: "grid".into(),
+                    translation: [0.0, 0.0, 1.0],
+                    rotation_xyz: [0.0; 3],
+                    scale: [1.0; 3],
+                },
+            ),
+            (
+                "joined".into(),
+                Operation::Join {
+                    inputs: vec![
+                        "grid".into(),
+                        "sphere".into(),
+                        "grid".into(),
+                        "moved".into(),
+                        "cube".into(),
+                    ],
+                },
+            ),
+        ]);
+        let part = |id: &str| {
+            crate::evaluate_graph(&Graph::new(nodes.clone(), id), Seed(0), &limits())
+                .expect("join part evaluates")
+        };
+        let parts = ["grid", "sphere", "grid", "moved", "cube"].map(part);
+        let joined =
+            crate::evaluate_graph(&Graph::new(nodes.clone(), "joined"), Seed(0), &limits())
+                .expect("join with shared and moved inputs evaluates");
+
+        let mut offset = 0;
+        let mut triangles = Vec::new();
+        for mesh in &parts {
+            triangles.extend(mesh.triangles.iter().map(|t| t.map(|index| index + offset)));
+            offset += u32::try_from(mesh.positions.len()).expect("small mesh");
+        }
+        let concat = |field: fn(&Mesh) -> &Vec<[f64; 3]>| -> Vec<[f64; 3]> {
+            parts.iter().flat_map(|mesh| field(mesh).clone()).collect()
+        };
+        assert_eq!(joined.positions, concat(|mesh| &mesh.positions));
+        assert_eq!(joined.triangles, triangles);
+        assert!(
+            parts
+                .iter()
+                .all(|mesh| mesh.normals.len() == mesh.positions.len())
+        );
+        assert_eq!(joined.normals, concat(|mesh| &mesh.normals));
+        // UVs survive only when every input has them: the sphere has none.
+        assert!(parts[1].uvs.is_empty() && joined.uvs.is_empty());
+
+        let mut uv_nodes = nodes.clone();
+        uv_nodes.insert(
+            "joined".into(),
+            Operation::Join {
+                inputs: vec!["grid".into(), "moved".into()],
+            },
+        );
+        let uv_joined = crate::evaluate_graph(&Graph::new(uv_nodes, "joined"), Seed(0), &limits())
+            .expect("join of UV-bearing inputs evaluates");
+        let uvs: Vec<[f64; 2]> = [&parts[0], &parts[3]]
+            .iter()
+            .flat_map(|mesh| mesh.uvs.clone())
+            .collect();
+        assert_eq!(uvs.len(), uv_joined.positions.len());
+        assert_eq!(uv_joined.uvs, uvs);
+    }
+
+    #[test]
     fn shared_graph_input_is_preserved_for_each_consumer() {
         let graph = Graph::new(
             BTreeMap::from([
