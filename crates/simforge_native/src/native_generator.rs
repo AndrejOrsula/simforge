@@ -362,11 +362,7 @@ pub(super) fn transform_mesh(
         [-sin_y, cos_y * sin_x, cos_y * cos_x],
     ];
     for (index, point) in mesh.positions.iter_mut().enumerate() {
-        if index % 4096 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
+        check_every(index, 4096, cancellation)?;
         let p = [point[0] * sx, point[1] * sy, point[2] * sz];
         *point = add(mul_mat_vec(matrix, p), transform.translation);
         if point.iter().any(|v| !v.is_finite()) {
@@ -377,11 +373,7 @@ pub(super) fn transform_mesh(
     }
     if mesh.normals.len() == mesh.positions.len() && !mesh.normals.is_empty() {
         for (index, normal) in mesh.normals.iter_mut().enumerate() {
-            if index % 4096 == 0
-                && let Some(token) = cancellation
-            {
-                token.check()?;
-            }
+            check_every(index, 4096, cancellation)?;
             let n = inverse_scale_normal(*normal, [sx, sy, sz])?;
             *normal = normalize(mul_mat_vec(matrix, n))?;
         }
@@ -389,11 +381,7 @@ pub(super) fn transform_mesh(
     let reflected = sx.is_sign_negative() ^ sy.is_sign_negative() ^ sz.is_sign_negative();
     if reflected {
         for (index, tri) in mesh.triangles.iter_mut().enumerate() {
-            if index % 4096 == 0
-                && let Some(token) = cancellation
-            {
-                token.check()?;
-            }
+            check_every(index, 4096, cancellation)?;
             tri.swap(1, 2);
         }
     }
@@ -424,11 +412,7 @@ pub(super) fn vertex_normals(
     let mut normals = vec![[0.0; 3]; positions.len()];
     let mut normal_scales = vec![f64::NEG_INFINITY; positions.len()];
     for (index, tri) in triangles.iter().enumerate() {
-        if index % 4096 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
+        check_every(index, 4096, cancellation)?;
         let a = *positions
             .get(tri[0] as usize)
             .ok_or_else(|| Error::InvalidRecipe("triangle index out of bounds".into()))?;
@@ -450,11 +434,7 @@ pub(super) fn vertex_normals(
     }
     let mut normalized = Vec::with_capacity(normals.len());
     for (index, normal) in normals.into_iter().enumerate() {
-        if index % 4096 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
+        check_every(index, 4096, cancellation)?;
         normalized.push(normalize(normal)?);
     }
     Ok(normalized)
@@ -483,6 +463,20 @@ fn checked_mesh_clone(
     }
     Ok(clone)
 }
+/// Check `cancellation` at every `interval`th `index`, starting with the first.
+pub(super) fn check_every(
+    index: usize,
+    interval: usize,
+    cancellation: Option<&CancellationToken>,
+) -> Result<()> {
+    if index.is_multiple_of(interval)
+        && let Some(token) = cancellation
+    {
+        token.check()?;
+    }
+    Ok(())
+}
+
 pub(super) fn u32_index(value: usize) -> Result<u32> {
     u32::try_from(value).map_err(|_| Error::InvalidRecipe("mesh exceeds u32 index range".into()))
 }
@@ -1298,6 +1292,23 @@ mod tests {
         let mesh = crate::evaluate_graph(&graph, Seed(0), &limits())
             .expect("reachable small grid should evaluate despite unreachable oversized grid");
         assert_eq!((mesh.positions.len(), mesh.triangles.len()), (8, 12));
+    }
+
+    #[test]
+    fn check_every_checks_only_multiples_of_the_interval() {
+        let token = CancellationToken::new();
+        token.cancel();
+        for index in [0, 256, 512] {
+            assert!(matches!(
+                check_every(index, 256, Some(&token)),
+                Err(Error::Cancelled)
+            ));
+        }
+        for index in [1, 255, 257] {
+            assert!(check_every(index, 256, Some(&token)).is_ok());
+        }
+        assert!(check_every(0, 256, None).is_ok());
+        assert!(check_every(0, 256, Some(&CancellationToken::new())).is_ok());
     }
 
     #[test]

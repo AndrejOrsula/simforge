@@ -151,11 +151,7 @@ pub(super) fn evaluate_graph_inner(
     let mut pending = vec![graph.output.as_str()];
     let mut visited = 0_usize;
     while let Some(id) = pending.pop() {
-        if visited.is_multiple_of(256)
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
+        super::native_generator::check_every(visited, 256, cancellation)?;
         visited += 1;
         if !reachable.insert(id) {
             continue;
@@ -179,11 +175,7 @@ pub(super) fn evaluate_graph_inner(
     }
     let mut remaining_users = BTreeMap::<&str, usize>::new();
     for (index, id) in reachable.iter().enumerate() {
-        if index % 256 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
+        super::native_generator::check_every(index, 256, cancellation)?;
         let operation = graph
             .nodes
             .get(*id)
@@ -342,11 +334,7 @@ fn push_rim(
     cancellation: Option<&CancellationToken>,
 ) -> Result<()> {
     for segment in 0..count {
-        if segment % 256 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
+        super::native_generator::check_every(segment, 256, cancellation)?;
         let angle = std::f64::consts::TAU * segment as f64 / count as f64;
         let (sin, cos) = angle.sin_cos();
         positions.push([radius * cos, radius * sin, z]);
@@ -362,11 +350,7 @@ fn for_each_rim_edge(
     mut emit: impl FnMut(u32, u32),
 ) -> Result<()> {
     for segment in 0..count {
-        if segment % 256 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
+        super::native_generator::check_every(segment, 256, cancellation)?;
         let next = (segment + 1) % count;
         emit(
             super::native_generator::u32_index(segment)?,
@@ -466,25 +450,17 @@ fn grid(size: [f64; 2], cells: [u32; 2], cancellation: Option<&CancellationToken
         .ok_or_else(|| Error::InvalidRecipe("grid triangle count overflow".into()))?;
     let mut positions = Vec::with_capacity(count);
     for iy in 0..ny {
-        if iy % 256 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
         let y = (iy as f64 / cy as f64 - 0.5) * size[1];
         for ix in 0..nx {
+            super::native_generator::check_every(ix, 4096, cancellation)?;
             let x = (ix as f64 / cx as f64 - 0.5) * size[0];
             positions.push([x, y, 0.0]);
         }
     }
     let mut triangles = Vec::with_capacity(tri_count);
     for iy in 0..cy {
-        if iy % 256 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
         for ix in 0..cx {
+            super::native_generator::check_every(ix, 4096, cancellation)?;
             let a = super::native_generator::u32_index(iy * nx + ix)?;
             let b = a + 1;
             let d = super::native_generator::u32_index((iy + 1) * nx + ix)?;
@@ -521,14 +497,10 @@ fn sphere(
     let mut positions = Vec::with_capacity(count);
     positions.push([0.0, 0.0, radius]);
     for row in 1..intervals {
-        if row % 256 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
         let theta = std::f64::consts::PI * row as f64 / intervals as f64;
         let (sin_t, cos_t) = theta.sin_cos();
         for col in 0..seg {
+            super::native_generator::check_every(col, 4096, cancellation)?;
             let phi = std::f64::consts::TAU * col as f64 / seg as f64;
             let (sin_p, cos_p) = phi.sin_cos();
             positions.push([
@@ -549,16 +521,13 @@ fn sphere(
         super::native_generator::u32_index(1 + r * seg + c % seg)
     };
     for col in 0..seg {
+        super::native_generator::check_every(col, 4096, cancellation)?;
         let next = (col + 1) % seg;
         triangles.push([0, row(0, col)?, row(0, next)?]);
     }
     for r in 0..body_rows.saturating_sub(1) {
-        if r % 256 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
         for col in 0..seg {
+            super::native_generator::check_every(col, 4096, cancellation)?;
             let next = (col + 1) % seg;
             let a = row(r, col)?;
             let b = row(r, next)?;
@@ -569,16 +538,13 @@ fn sphere(
         }
     }
     for col in 0..seg {
+        super::native_generator::check_every(col, 4096, cancellation)?;
         let next = (col + 1) % seg;
         triangles.push([row(body_rows - 1, col)?, bottom, row(body_rows - 1, next)?]);
     }
     let mut normals = Vec::with_capacity(positions.len());
     for (index, position) in positions.iter().enumerate() {
-        if index % 4096 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
+        super::native_generator::check_every(index, 4096, cancellation)?;
         normals.push(super::native_generator::normalize(*position)?);
     }
     let mut mesh = Mesh::new(positions, triangles);
@@ -689,11 +655,7 @@ fn join_owned(
             all_uvs = false;
         }
         for (index, tri) in mesh.triangles.into_iter().enumerate() {
-            if index % 4096 == 0
-                && let Some(token) = cancellation
-            {
-                token.check()?;
-            }
+            super::native_generator::check_every(index, 4096, cancellation)?;
             result.triangles.push([
                 tri[0]
                     .checked_add(offset)
@@ -741,11 +703,7 @@ fn noise_displace(
         )?;
     }
     for i in 0..mesh.positions.len() {
-        if i % 4096 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
+        super::native_generator::check_every(i, 4096, cancellation)?;
         let p = mesh.positions[i];
         let domain = [p[0] * frequency, p[1] * frequency, p[2] * frequency];
         if domain.iter().any(|v| !v.is_finite()) {
