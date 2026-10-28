@@ -330,8 +330,54 @@ fn cube(size: [f64; 3], cancellation: Option<&CancellationToken>) -> Result<Mesh
     super::native_generator::mesh_with_normals(positions, triangles, vec![], vec![], cancellation)
 }
 
+/// Append `count` rim vertices at height `z`, starting on +X and running
+/// counterclockwise about +Z.
 // Segment counts are bounded by the validated graph limits before allocation.
 #[allow(clippy::cast_precision_loss)]
+fn push_rim(
+    positions: &mut Vec<[f64; 3]>,
+    radius: f64,
+    z: f64,
+    count: usize,
+    cancellation: Option<&CancellationToken>,
+) -> Result<()> {
+    for segment in 0..count {
+        if segment % 256 == 0
+            && let Some(token) = cancellation
+        {
+            token.check()?;
+        }
+        let angle = std::f64::consts::TAU * segment as f64 / count as f64;
+        let (sin, cos) = angle.sin_cos();
+        positions.push([radius * cos, radius * sin, z]);
+    }
+    Ok(())
+}
+
+/// Call `emit(segment, next)` with the vertex indices of each rim edge, the
+/// last segment wrapping to the first.
+fn for_each_rim_edge(
+    count: usize,
+    cancellation: Option<&CancellationToken>,
+    mut emit: impl FnMut(u32, u32),
+) -> Result<()> {
+    for segment in 0..count {
+        if segment % 256 == 0
+            && let Some(token) = cancellation
+        {
+            token.check()?;
+        }
+        let next = (segment + 1) % count;
+        emit(
+            super::native_generator::u32_index(segment)?,
+            super::native_generator::u32_index(next)?,
+        );
+    }
+    Ok(())
+}
+
+/// Closed Z-centered cylinder. Vertex order: bottom rim, top rim, bottom cap
+/// center, top cap center.
 fn cylinder(
     radius: f64,
     depth: f64,
@@ -349,53 +395,26 @@ fn cylinder(
         .ok_or_else(|| Error::InvalidRecipe("cylinder triangle count overflow".into()))?;
     let mut positions = Vec::with_capacity(vertex_count);
     let half_depth = depth * 0.5;
-    for segment in 0..count {
-        if segment % 256 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
-        let angle = std::f64::consts::TAU * segment as f64 / count as f64;
-        let (sin, cos) = angle.sin_cos();
-        positions.push([radius * cos, radius * sin, -half_depth]);
-    }
-    for segment in 0..count {
-        if segment % 256 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
-        let angle = std::f64::consts::TAU * segment as f64 / count as f64;
-        let (sin, cos) = angle.sin_cos();
-        positions.push([radius * cos, radius * sin, half_depth]);
-    }
-    let bottom_center = super::native_generator::u32_index(positions.len())?;
+    push_rim(&mut positions, radius, -half_depth, count, cancellation)?;
+    push_rim(&mut positions, radius, half_depth, count, cancellation)?;
+    // The vertex count fits u32, so these index sums cannot overflow.
+    let bottom_center = 2 * segments;
+    let top_center = bottom_center + 1;
     positions.push([0.0, 0.0, -half_depth]);
-    let top_center = super::native_generator::u32_index(positions.len())?;
     positions.push([0.0, 0.0, half_depth]);
 
     let mut triangles = Vec::with_capacity(triangle_count);
-    for segment in 0..count {
-        if segment % 256 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
-        let next = (segment + 1) % count;
-        let bottom = super::native_generator::u32_index(segment)?;
-        let bottom_next = super::native_generator::u32_index(next)?;
-        let top = super::native_generator::u32_index(count + segment)?;
-        let top_next = super::native_generator::u32_index(count + next)?;
+    for_each_rim_edge(count, cancellation, |bottom, bottom_next| {
+        let (top, top_next) = (segments + bottom, segments + bottom_next);
         triangles.push([bottom_center, bottom_next, bottom]);
         triangles.push([top_center, top, top_next]);
         triangles.push([bottom, bottom_next, top_next]);
         triangles.push([bottom, top_next, top]);
-    }
+    })?;
     super::native_generator::mesh_with_normals(positions, triangles, vec![], vec![], cancellation)
 }
 
-// Segment counts are bounded by the validated graph limits before allocation.
-#[allow(clippy::cast_precision_loss)]
+/// Closed Z-centered cone. Vertex order: base rim, apex, base center.
 fn cone(
     radius: f64,
     depth: f64,
@@ -412,34 +431,18 @@ fn cone(
         .ok_or_else(|| Error::InvalidRecipe("cone triangle count overflow".into()))?;
     let half_depth = depth * 0.5;
     let mut positions = Vec::with_capacity(vertex_count);
-    for segment in 0..count {
-        if segment % 256 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
-        let angle = std::f64::consts::TAU * segment as f64 / count as f64;
-        let (sin, cos) = angle.sin_cos();
-        positions.push([radius * cos, radius * sin, -half_depth]);
-    }
-    let apex = super::native_generator::u32_index(positions.len())?;
+    push_rim(&mut positions, radius, -half_depth, count, cancellation)?;
+    // The vertex count fits u32, so this index sum cannot overflow.
+    let apex = segments;
+    let bottom_center = apex + 1;
     positions.push([0.0, 0.0, half_depth]);
-    let bottom_center = super::native_generator::u32_index(positions.len())?;
     positions.push([0.0, 0.0, -half_depth]);
 
     let mut triangles = Vec::with_capacity(triangle_count);
-    for segment in 0..count {
-        if segment % 256 == 0
-            && let Some(token) = cancellation
-        {
-            token.check()?;
-        }
-        let next = (segment + 1) % count;
-        let current = super::native_generator::u32_index(segment)?;
-        let next_index = super::native_generator::u32_index(next)?;
-        triangles.push([current, next_index, apex]);
-        triangles.push([bottom_center, next_index, current]);
-    }
+    for_each_rim_edge(count, cancellation, |current, next| {
+        triangles.push([current, next, apex]);
+        triangles.push([bottom_center, next, current]);
+    })?;
     super::native_generator::mesh_with_normals(positions, triangles, vec![], vec![], cancellation)
 }
 
@@ -828,4 +831,35 @@ fn lattice_value(x: i64, y: i64, z: i64, seed: Seed) -> f64 {
     h = h.wrapping_mul(0x94d0_49bb_1331_11eb);
     h ^= h >> 31;
     ((h >> 11) as f64) * (2.0 / ((1_u64 << 53) as f64)) - 1.0
+}
+
+#[cfg(test)]
+mod tests {
+    use simforge_core::{CancellationToken, Error};
+
+    use super::{for_each_rim_edge, push_rim};
+
+    fn cancelled() -> CancellationToken {
+        let token = CancellationToken::new();
+        token.cancel();
+        token
+    }
+
+    #[test]
+    fn rim_helpers_check_cancellation_before_the_first_segment() {
+        let token = cancelled();
+        let mut positions = Vec::new();
+        assert!(matches!(
+            push_rim(&mut positions, 1.0, 0.0, 1, Some(&token)),
+            Err(Error::Cancelled)
+        ));
+        assert_eq!(positions, Vec::<[f64; 3]>::new());
+
+        let mut edges = Vec::new();
+        assert!(matches!(
+            for_each_rim_edge(1, Some(&token), |segment, next| edges.push((segment, next))),
+            Err(Error::Cancelled)
+        ));
+        assert_eq!(edges, Vec::<(u32, u32)>::new());
+    }
 }

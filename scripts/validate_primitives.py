@@ -7,7 +7,9 @@ import json
 import math
 import sys
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import trimesh
@@ -30,9 +32,11 @@ def manifest_artifacts(path: Path) -> tuple[Path, dict[str, list[Path]]]:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise ValidationError(f"cannot read manifest {manifest_path}: {error}") from error
+    require(isinstance(manifest, dict), f"manifest is not a JSON object: {manifest_path}")
     root = manifest_path.parent.resolve()
     grouped: dict[str, list[Path]] = {}
     for item in manifest.get("artifacts", []):
+        require(isinstance(item, dict), "invalid artifact entry")
         fmt, rel = item.get("format"), item.get("path")
         require(isinstance(fmt, str) and isinstance(rel, str), "invalid artifact entry")
         candidate = (root / rel).resolve()
@@ -97,7 +101,7 @@ def check_component(path: Path, mesh: trimesh.Trimesh, shape: dict, gltf_axes: b
     volume, area = polygon_metrics(shape)
     actual_volume = float(mesh.volume)
     actual_area = float(mesh.area)
-    require(actual_volume > 0.0 and math.isclose(actual_volume, volume, rel_tol=TOL, abs_tol=TOL), f"{path}: {shape['name']} signed volume {actual_volume} != polygonal {volume}")
+    require(math.isclose(actual_volume, volume, rel_tol=TOL, abs_tol=TOL), f"{path}: {shape['name']} signed volume {actual_volume} != polygonal {volume}")
     require(math.isclose(actual_area, area, rel_tol=TOL, abs_tol=TOL), f"{path}: {shape['name']} area {actual_area} != polygonal {area}")
     return {"name": shape["name"], "vertices_after_weld": len(mesh.vertices), "triangles": len(mesh.faces), "watertight": True, "signed_volume": actual_volume, "polygonal_volume": volume, "surface_area": actual_area, "polygonal_surface_area": area, "bounds_min": low.tolist(), "bounds_max": high.tolist()}
 
@@ -118,10 +122,14 @@ def validate_coverage(artifacts: dict[str, list[Path]]) -> None:
 def check_gltf_materials(path: Path) -> dict:
     return gltf_materials(gltf_document(path), str(path))
 
+def objects(value: object, label: str) -> list[dict]:
+    require(isinstance(value, list) and all(isinstance(item, dict) for item in value), f"{label} is not a list of JSON objects")
+    return value
+
 def gltf_materials(doc: dict, label: str = "glTF") -> dict:
-    materials = doc.get("materials", [])
-    nodes = doc.get("nodes", [])
-    meshes = doc.get("meshes", [])
+    materials = objects(doc.get("materials", []), f"{label}: materials")
+    nodes = objects(doc.get("nodes", []), f"{label}: nodes")
+    meshes = objects(doc.get("meshes", []), f"{label}: meshes")
     by_name = {shape["name"]: shape for shape in SHAPES}
     found = {}
     for node in nodes:
@@ -130,33 +138,49 @@ def gltf_materials(doc: dict, label: str = "glTF") -> dict:
             continue
         mesh_index = node.get("mesh")
         require(isinstance(mesh_index, int) and 0 <= mesh_index < len(meshes), f"{label}: {name} has invalid mesh binding")
-        primitives = meshes[mesh_index].get("primitives", [])
+        primitives = objects(meshes[mesh_index].get("primitives", []), f"{label}: {name} primitives")
         require(len(primitives) == 1, f"{label}: {name} expected one primitive material binding")
         material_index = primitives[0].get("material")
         require(isinstance(material_index, int) and 0 <= material_index < len(materials), f"{label}: {name} has invalid material binding")
-        factor = materials[material_index].get("pbrMetallicRoughness", {}).get("baseColorFactor")
-        require(factor is not None and np.allclose(factor, by_name[name]["color"], atol=0.003), f"{label}: {name} PBR color {factor} != {by_name[name]['color']}")
+        pbr = materials[material_index].get("pbrMetallicRoughness", {})
+        require(isinstance(pbr, dict), f"{label}: {name} pbrMetallicRoughness is not a JSON object")
+        factor = pbr.get("baseColorFactor")
+        numeric = isinstance(factor, list) and len(factor) == 4 and all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in factor)
+        require(numeric and np.allclose(factor, by_name[name]["color"], atol=0.003), f"{label}: {name} PBR color {factor} != {by_name[name]['color']}")
         found[name] = factor
     require(set(found) == set(by_name), f"{label}: missing named primitive material bindings: {sorted(set(by_name) - set(found))}")
     return {"pbr_materials_by_primitive": found}
 
+def scoped_values(lines: list[str], scope: str, key: str, count: int, convert: Callable[[list[str]], Any]) -> dict[str, Any]:
+    """Map each `scope NAME` line to `convert` of the values on its last `key` line with exactly `count` values.
+
+    Lines with other field counts, and `key` lines before the first scope, are ignored.
+    """
+    values: dict[str, Any] = {}
+    name = None
+    for line in lines:
+        fields = line.split()
+        if fields[:1] == [scope] and len(fields) == 2:
+            name = fields[1]
+        elif fields[:1] == [key] and len(fields) == count + 1 and name is not None:
+            values[name] = convert(fields[1:])
+    return values
+
+def utf8_text(path: Path) -> str:
+    try:
+        return path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValidationError(f"{path}: not UTF-8: {error}") from error
+
+def kd_color(values: list[str]) -> list[float]:
+    try:
+        return [float(value) for value in values]
+    except ValueError as error:
+        raise ValidationError(f"invalid Kd value {' '.join(values)!r}: {error}") from error
+
 def obj_materials(obj_path: Path, mtl_text: str) -> dict:
-    material_colors = {}
-    material_name = None
-    for line in mtl_text.splitlines():
-        fields = line.split()
-        if fields[:1] == ["newmtl"] and len(fields) == 2:
-            material_name = fields[1]
-        elif fields[:1] == ["Kd"] and len(fields) == 4 and material_name is not None:
-            material_colors[material_name] = [float(value) for value in fields[1:]]
-    object_materials = {}
-    current_object = None
-    for line in obj_path.read_text(encoding="utf-8").splitlines():
-        fields = line.split()
-        if fields[:1] == ["o"] and len(fields) == 2:
-            current_object = fields[1]
-        elif fields[:1] == ["usemtl"] and len(fields) == 2 and current_object is not None:
-            object_materials[current_object] = fields[1]
+    material_colors = scoped_values(mtl_text.splitlines(), "newmtl", "Kd", 3, kd_color)
+    object_materials = scoped_values(utf8_text(obj_path).splitlines(), "o", "usemtl", 1, lambda values: values[0])
     expected = {shape["name"]: shape for shape in SHAPES}
     require(set(object_materials) == set(expected), f"{obj_path}: object material bindings {sorted(object_materials)} != {sorted(expected)}")
     for name, shape in expected.items():
@@ -182,7 +206,7 @@ def validate_file(path: Path, sdf_root: Path | None = None) -> dict:
         summary.update(check_gltf_materials(actual))
     elif path.suffix == ".obj":
         mtl = path.with_suffix(".mtl")
-        summary.update(obj_materials(path, mtl.read_text(encoding="utf-8")))
+        summary.update(obj_materials(path, utf8_text(mtl)))
     return summary
 
 def main() -> int:

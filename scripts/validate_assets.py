@@ -257,8 +257,14 @@ def inspect_usd_mesh(path: Path, prim, cache) -> tuple[str, str, tuple[np.ndarra
     from pxr import UsdGeom, UsdShade
 
     mesh = UsdGeom.Mesh(prim)
-    require(len(mesh.GetPointsAttr().Get() or []) > 0, f"{path}: mesh {prim.GetPath()} has no points")
-    require(len(mesh.GetFaceVertexCountsAttr().Get() or []) > 0, f"{path}: mesh {prim.GetPath()} has no faces")
+    point_count = len(mesh.GetPointsAttr().Get() or [])
+    counts = list(mesh.GetFaceVertexCountsAttr().Get() or [])
+    indices = list(mesh.GetFaceVertexIndicesAttr().Get() or [])
+    require(point_count > 0, f"{path}: mesh {prim.GetPath()} has no points")
+    require(len(counts) > 0, f"{path}: mesh {prim.GetPath()} has no faces")
+    require(min(counts) >= 3, f"{path}: mesh {prim.GetPath()} has a face with fewer than 3 vertices")
+    require(sum(counts) == len(indices), f"{path}: mesh {prim.GetPath()} face vertex counts sum to {sum(counts)}, not the {len(indices)} face vertex indices")
+    require(all(0 <= index < point_count for index in indices), f"{path}: mesh {prim.GetPath()} has a face vertex index outside its {point_count} points")
     object_name = str(prim.GetPath()).split("/")[-2]
     require(object_name in {"wide_red_box", "mirrored_blue_box"}, f"{path}: unexpected USD object {object_name!r}")
     bound, _ = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()

@@ -423,6 +423,29 @@ mod tests {
     }
 
     #[test]
+    fn proposal_error_exposes_only_json_and_recipe_errors_as_sources() {
+        use std::error::Error as _;
+
+        let json = ProposalError::from(
+            serde_json::from_slice::<serde_json::Value>(b"{")
+                .expect_err("truncated JSON must fail to decode"),
+        );
+        let source = json.source().expect("JSON source is exposed");
+        assert!(source.downcast_ref::<serde_json::Error>().is_some());
+
+        let recipe = ProposalError::from(simforge_core::Error::InvalidRecipe("bad".into()));
+        let source = recipe.source().expect("recipe source is exposed");
+        assert!(source.downcast_ref::<simforge_core::Error>().is_some());
+
+        for error in [
+            ProposalError::UnsupportedVersion(2),
+            ProposalError::ProvenanceTooLarge,
+        ] {
+            assert!(error.source().is_none(), "{error:?} has no source");
+        }
+    }
+
+    #[test]
     fn proposal_policy_rejects_versions_generators_imports_and_extensions() {
         let mut proposal = Proposal::new(recipe());
         proposal.schema_version = 2;

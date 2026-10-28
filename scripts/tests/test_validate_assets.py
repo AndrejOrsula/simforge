@@ -68,11 +68,12 @@ def write_fixture(directory: Path, uri: str = "meshes/model.glb") -> list[dict]:
 
 def write_usdz(
     path: Path, *, up_axis: str = "Z", default_prim: bool = True, colors: dict = EXPECTED_COLORS, shift: float = 0.0, grow: float = 0.0,
-    parent: str = "/Asset", points: list | None = None, counts: list | None = None, texture: bool = False, preview: bool = True,
+    parent: str = "/Asset", points: list | None = None, counts: list | None = None, indices: list | None = None, texture: bool = False,
+    preview: bool = True,
 ) -> Path:
     """Package the fixture as the Blender USD exporter lays it out: /Asset/<object>/<object>_mesh, bound preview materials.
 
-    `points` and `counts` replace the first mesh's points or face vertex counts; `texture` adds a texture shader
+    `points`, `counts` and `indices` replace the first mesh's points, face vertex counts or face vertex indices; `texture` adds a texture shader
     ahead of the preview surface; `preview=False` leaves only that texture shader.
     """
     from pxr import Sdf, Usd, UsdGeom, UsdShade, UsdUtils
@@ -89,7 +90,7 @@ def write_usdz(
         first = index == 0
         mesh.CreatePointsAttr(points if first and points is not None else [tuple(map(float, point)) for point in box.vertices])
         mesh.CreateFaceVertexCountsAttr(counts if first and counts is not None else [3] * len(box.faces))
-        mesh.CreateFaceVertexIndicesAttr([int(index) for index in box.faces.reshape(-1)])
+        mesh.CreateFaceVertexIndicesAttr(indices if first and indices is not None else [int(index) for index in box.faces.reshape(-1)])
         material = UsdShade.Material.Define(stage, f"/Asset/_materials/{name}")
         if texture or not preview:
             UsdShade.Shader.Define(stage, f"/Asset/_materials/{name}/albedo").CreateIdAttr("UsdUVTexture")
@@ -110,6 +111,23 @@ def glb(payload: bytes, *, magic: bytes = b"glTF", version: int = 2, length_delt
     total = 20 + len(payload)
     header = magic + version.to_bytes(4, "little") + (total + length_delta).to_bytes(4, "little")
     return header + (len(payload) + chunk_delta).to_bytes(4, "little") + chunk_type + payload
+
+
+class FixtureExpectationTests(unittest.TestCase):
+    def test_expected_bounds_and_colors_follow_the_fixture_recipe(self) -> None:
+        """The reader's expectations come from `asymmetric.json`, not from the fixtures these tests build from them."""
+        recipe = json.loads((Path(__file__).resolve().parents[2] / "crates/simforge/tests/fixtures/asymmetric.json").read_text(encoding="utf-8"))
+        self.assertEqual(list(EXPECTED_COLORS), [item["name"] for item in recipe["objects"]])
+        for item, (minimum, maximum) in zip(recipe["objects"], EXPECTED_OBJECT_BOUNDS, strict=True):
+            with self.subTest(name=item["name"]):
+                transform = item["transform"]
+                self.assertEqual(transform["rotation_xyz"], [0.0, 0.0, 0.0])
+                (box,) = item["geometry"]["graph"]["nodes"].values()
+                half = np.abs(np.asarray(box["size"]) * np.asarray(transform["scale"])) / 2
+                center = np.asarray(transform["translation"])
+                np.testing.assert_array_equal(minimum, center - half)
+                np.testing.assert_array_equal(maximum, center + half)
+                self.assertEqual(EXPECTED_COLORS[item["name"]], tuple(recipe["materials"][item["material"]]["base_color"]))
 
 
 class ManifestShapeTests(unittest.TestCase):
@@ -253,7 +271,7 @@ class MainTests(unittest.TestCase):
         variants = [
             ("nested", {"parent": "/Asset/collection"}),
             ("texture shader first", {"texture": True}),
-            ("any nonempty face list", {"counts": [3]}),
+            ("one triangle over all points", {"counts": [3], "indices": [0, 1, 2]}),
         ]
         for name, options in variants:
             with self.subTest(name=name):
@@ -277,8 +295,12 @@ class MainTests(unittest.TestCase):
             ("world bounds", {"shift": 0.5}),
             ("world bounds", {"grow": 0.5}),
             ("has no points", {"points": []}),
-            ("world bounds", {"points": [(0.0, 0.0, 0.0)]}),
+            ("world bounds", {"points": [(0.0, 0.0, 0.0)], "counts": [3], "indices": [0, 0, 0]}),
             ("has no faces", {"counts": []}),
+            ("face vertex counts sum to 3, not the 36 face vertex indices", {"counts": [3]}),
+            ("face with fewer than 3 vertices", {"counts": [2, 1], "indices": [0, 1, 2]}),
+            ("face vertex index outside its 8 points", {"counts": [3], "indices": [0, 1, 8]}),
+            ("face vertex index outside its 8 points", {"counts": [3], "indices": [0, 1, -1]}),
             ("lacks UsdPreviewSurface", {"preview": False}),
             ("defaultPrim None to 0 mesh(es)", {"default_prim": False}),
         ]

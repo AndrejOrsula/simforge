@@ -175,3 +175,80 @@ fn primitive_evaluation_is_deterministic_and_enforces_generation_limits() {
     };
     assert!(simforge_native::evaluate_graph(&graph, Seed(11), &limits).is_err());
 }
+
+/// FNV-1a over every triangle index, so any change to vertex order, winding
+/// or triangle order changes the digest. Indices are integers, so the digest
+/// is the same on every platform.
+fn index_digest(mesh: &Mesh) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for index in mesh.triangles.iter().flatten() {
+        for byte in index.to_le_bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    hash
+}
+
+/// `count` rim points at height `z`, starting on +X and running
+/// counterclockwise about +Z, evaluated with this platform's `sin_cos` as the
+/// evaluator does. Sine and cosine may differ in the last bit between
+/// platforms, so positions are compared per platform, never to stored bits.
+fn rim(radius: f64, z: f64, count: u32) -> Vec<[f64; 3]> {
+    (0..count)
+        .map(|segment| {
+            let angle = std::f64::consts::TAU * f64::from(segment) / f64::from(count);
+            let (sin, cos) = angle.sin_cos();
+            [radius * cos, radius * sin, z]
+        })
+        .collect()
+}
+
+#[test]
+fn cylinder_and_cone_positions_and_indices_are_pinned() {
+    // Index digests captured from the native evaluator at de7e01c. A change
+    // here changes native output and needs a generator version bump.
+    let cylinders = [
+        (1.25, 3.5, 3, 0x2b6b_aa7c_9988_0545),
+        (1.25, 3.5, 12, 0xb605_7dbb_1ab3_f505),
+        (0.3, 7.0, 257, 0x3952_f35a_63ac_86e1),
+    ];
+    for (radius, depth, segments, digest) in cylinders {
+        let mesh = evaluate(Operation::Cylinder {
+            radius,
+            depth,
+            segments,
+        });
+        let half = depth * 0.5;
+        let mut expected = rim(radius, -half, segments);
+        expected.extend(rim(radius, half, segments));
+        expected.extend([[0.0, 0.0, -half], [0.0, 0.0, half]]);
+        assert_eq!(mesh.positions, expected, "cylinder {segments} positions");
+        assert_eq!(
+            (mesh.triangles.len(), index_digest(&mesh)),
+            (4 * segments as usize, digest),
+            "cylinder {segments} indices"
+        );
+    }
+    let cones = [
+        (0.8, 2.4, 3, 0xe9ea_5747_f86c_e722),
+        (0.8, 2.4, 8, 0x3ee7_85c3_3c93_33a5),
+        (2.5, 0.5, 257, 0x7b14_f8fa_d5e2_5992),
+    ];
+    for (radius, depth, segments, digest) in cones {
+        let mesh = evaluate(Operation::Cone {
+            radius,
+            depth,
+            segments,
+        });
+        let half = depth * 0.5;
+        let mut expected = rim(radius, -half, segments);
+        expected.extend([[0.0, 0.0, half], [0.0, 0.0, -half]]);
+        assert_eq!(mesh.positions, expected, "cone {segments} positions");
+        assert_eq!(
+            (mesh.triangles.len(), index_digest(&mesh)),
+            (2 * segments as usize, digest),
+            "cone {segments} indices"
+        );
+    }
+}

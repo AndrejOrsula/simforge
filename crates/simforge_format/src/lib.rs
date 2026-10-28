@@ -615,15 +615,10 @@ impl GltfData {
         self.views.len() - 1
     }
 
-    fn append_component(&mut self, value: f32, state: &ExportState<'_>) -> Result<()> {
+    /// Append one little-endian scalar: an `f32` component or a `u32` index.
+    fn append_le_bytes(&mut self, bytes: [u8; 4], state: &ExportState<'_>) -> Result<()> {
         state.check()?;
-        self.binary.extend_from_slice(&value.to_le_bytes());
-        Ok(())
-    }
-
-    fn append_index(&mut self, value: u32, state: &ExportState<'_>) -> Result<()> {
-        state.check()?;
-        self.binary.extend_from_slice(&value.to_le_bytes());
+        self.binary.extend_from_slice(&bytes);
         Ok(())
     }
 
@@ -696,7 +691,7 @@ fn append_f32_vec3(
             let component = checked_f32(converted[axis], "glTF vector")?;
             min[axis] = min[axis].min(component);
             max[axis] = max[axis].max(component);
-            data.append_component(component, state)?;
+            data.append_le_bytes(component.to_le_bytes(), state)?;
         }
     }
     let view = data.finish_view(offset, 34962);
@@ -778,7 +773,7 @@ fn assemble_gltf(
             let offset = data.begin_view();
             for uv in &object.mesh.uvs {
                 for component in uv {
-                    data.append_component(checked_f32(*component, "glTF UV")?, state)?;
+                    data.append_le_bytes(checked_f32(*component, "glTF UV")?.to_le_bytes(), state)?;
                 }
             }
             let view = data.finish_view(offset, 34962);
@@ -789,7 +784,7 @@ fn assemble_gltf(
         let offset = data.begin_view();
         for triangle in &object.mesh.triangles {
             for &index in triangle {
-                data.append_index(index, state)?;
+                data.append_le_bytes(index.to_le_bytes(), state)?;
             }
         }
         let view = data.finish_view(offset, 34963);
@@ -1284,6 +1279,69 @@ mod tests {
         let parsed = Gltf::from_slice(&bytes).expect("exported GLB is valid glTF");
         assert_eq!(parsed.document.meshes().count(), 1);
         assert_eq!(parsed.document.materials().count(), 1);
+    }
+
+    #[test]
+    fn gltf_binary_buffer_is_pinned_little_endian_f32_attributes_and_u32_indices() {
+        // Z-up positions and normals become Y-up `[x, z, -y]`; negating a zero
+        // keeps its sign bit, so the expected bytes carry `-0.0`.
+        let positions = [[0.0_f32, 0.0, -0.0], [1.0, 0.0, -0.0], [0.0, 0.0, -1.0]];
+        let normals = [[0.0_f32, 1.0, -0.0]; 3];
+        let uvs = [[0.0_f32, 0.0], [1.0, 0.0], [0.0, 1.0]];
+        let mut expected = Vec::new();
+        for component in positions.iter().chain(&normals).flatten() {
+            expected.extend_from_slice(&component.to_le_bytes());
+        }
+        for component in uvs.iter().flatten() {
+            expected.extend_from_slice(&component.to_le_bytes());
+        }
+        for index in [0_u32, 1, 2] {
+            expected.extend_from_slice(&index.to_le_bytes());
+        }
+
+        let glb = encode_glb(&sample_scene(), &ExportOptions::default())
+            .expect("sample scene can be encoded in memory");
+        let word = |at: usize| {
+            u32::from_le_bytes(glb[at..at + 4].try_into().expect("GLB word is four bytes"))
+        };
+        let bin_header = 20 + word(12) as usize;
+        assert_eq!(word(bin_header) as usize, expected.len());
+        assert_eq!(word(bin_header + 4), GLB_BIN_CHUNK);
+        assert_eq!(&glb[bin_header + 8..], expected.as_slice());
+
+        let dir = temp();
+        export_scene(&sample_scene(), OutputFormat::Gltf, dir.path(), "part")
+            .expect("sample glTF export succeeds");
+        let bin = fs::read(dir.path().join("part.bin")).expect("glTF buffer can be read");
+        assert_eq!(bin, expected);
+    }
+
+    #[test]
+    fn gltf_buffer_appends_check_cancellation_before_writing_bytes() {
+        let options = ExportOptions::default();
+        let state = ExportState {
+            options: &options,
+            encoded_bytes: 0,
+        };
+        let mut data = GltfData::default();
+        data.append_le_bytes(7_u32.to_le_bytes(), &state)
+            .expect("live export appends");
+        assert_eq!(data.binary, [7, 0, 0, 0]);
+
+        options.cancellation.cancel();
+        assert!(matches!(
+            data.append_le_bytes(9_u32.to_le_bytes(), &state),
+            Err(Error::Cancelled)
+        ));
+        assert!(matches!(
+            append_f32_vec3(&mut data, &[[1.0, 2.0, 3.0]], &state),
+            Err(Error::Cancelled)
+        ));
+        assert_eq!(
+            data.binary,
+            [7, 0, 0, 0],
+            "a cancelled export must not append further bytes"
+        );
     }
 
     #[test]
