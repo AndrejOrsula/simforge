@@ -1790,6 +1790,29 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn delivered_verification_rejects_symlink_directory_with_trailing_separator() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().expect("create temporary directory");
+        let engine = engine(Mode::Good, Arc::new(AtomicUsize::new(0)));
+        let record = engine
+            .generate(&recipe(), &options(tmp.path()))
+            .expect("generate test artifacts")
+            .remove(0);
+        let link = tmp.path().join("link");
+        symlink(&record.directory, &link).expect("create directory symlink");
+
+        for supplied in [link.clone(), link.join(""), link.join(".")] {
+            let result = crate::verify_artifacts(&supplied, &verification_options());
+            assert!(
+                matches!(&result, Err(Error::Cache(message)) if message.contains("is a symlink")),
+                "{} was not rejected as a symlink: {result:?}",
+                supplied.display()
+            );
+        }
+    }
+
     #[test]
     fn delivered_verification_preserves_cancellation() {
         let tmp = tempfile::tempdir()

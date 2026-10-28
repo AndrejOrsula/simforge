@@ -74,7 +74,10 @@ pub fn verify_artifacts_cancellable(
     cancellation.check()?;
 
     let supplied = path.as_ref();
-    let metadata = fs::symlink_metadata(supplied).map_err(|error| {
+    // `lstat` follows a symlink named with a trailing separator or `.` (`link/`), so
+    // inspect the path rebuilt from its components, which drops both.
+    let inspected = supplied.components().collect::<PathBuf>();
+    let metadata = fs::symlink_metadata(&inspected).map_err(|error| {
         Error::Cache(format!(
             "cannot inspect delivered asset path {}: {error}",
             supplied.display()
