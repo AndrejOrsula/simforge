@@ -13,11 +13,13 @@ requested runtime; this script makes no Blender 4.x compatibility claim.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import itertools
 import json
 import math
 import os
 import struct
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, ClassVar
@@ -36,6 +38,57 @@ REQUESTED_SEED = 17
 REQUESTED_COUNT = 2
 EXPECTED_BOUNDS_MIN = (-0.225, -0.8, -0.075)
 EXPECTED_BOUNDS_MAX = (1.025, 1.2, 0.675)
+RECORD_SCHEMA_VERSION = 2
+REFERENCE_MOUNT = "/opt/reference-simforge"
+REFERENCE_REVISION = "7e7e7f23ccef760743f4c1741ff8e562e08e29e9"
+RUNTIME = {"blender": "5.2.2", "python": "3.13.16"}
+
+
+def assert_runtime(blender_version: tuple[int, ...], python_version: tuple[int, ...]) -> None:
+    """Refuse to produce legacy output outside the pinned Blender and Python runtime."""
+    actual = {"blender": ".".join(map(str, blender_version[:3])), "python": ".".join(map(str, python_version[:3]))}
+    if actual != RUNTIME:
+        raise RuntimeError(f"legacy-produce needs the pinned runtime {RUNTIME}, found {actual}")
+
+
+def reference_source_root(module_file: Path) -> Path:
+    """The checkout holding the imported legacy package, which must be the reference mount."""
+    source_root = module_file.parent.parent
+    if source_root != Path(REFERENCE_MOUNT):
+        raise RuntimeError(f"legacy SimForge must be imported from {REFERENCE_MOUNT}, not {source_root}")
+    return source_root
+
+
+def source_blobs(root: Path) -> dict[str, str]:
+    """Git blob IDs of every regular file under `root`, outside `.git` and `__pycache__`."""
+    blobs = {}
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root)
+        if path.is_symlink() or not path.is_file() or {".git", "__pycache__"} & set(relative.parts):
+            continue
+        data = path.read_bytes()
+        blobs[relative.as_posix()] = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+    return blobs
+
+
+def assert_provenance(record: dict[str, Any], reference: Path, revision: str = REFERENCE_REVISION) -> None:
+    """Require the record to come from the mounted reference revision in the pinned runtime."""
+    api = record["legacy_api"]
+    if api["source_root"] != REFERENCE_MOUNT or api["module_file"] != f"{REFERENCE_MOUNT}/simforge/__init__.py":
+        raise AssertionError(f"legacy module was not imported from the reference mount {REFERENCE_MOUNT}: {api['module_file']}")
+    recorded_runtime = {"blender": api["blender_version"], "python": api["python_version"]}
+    if recorded_runtime != RUNTIME:
+        raise AssertionError(f"legacy record runtime {recorded_runtime} is not the pinned {RUNTIME}")
+    listing = subprocess.run(["git", "-C", str(reference), "ls-tree", "-r", revision],
+                             check=True, capture_output=True, text=True).stdout
+    tracked = {}
+    for line in listing.splitlines():
+        meta, path = line.split("\t", 1)
+        tracked[path] = meta.split()[2]
+    if api["source_blobs"] != tracked:
+        differing = sorted(set(tracked) ^ set(api["source_blobs"]) | {
+            path for path in set(tracked) & set(api["source_blobs"]) if tracked[path] != api["source_blobs"][path]})
+        raise AssertionError(f"legacy source files differ from the tracked sources of {revision}: {differing[:10]}")
 
 
 def legacy_produce(output_root: Path, record_path: Path) -> None:
@@ -53,8 +106,10 @@ def legacy_produce(output_root: Path, record_path: Path) -> None:
             "on PYTHONPATH inside the pinned Blender runtime"
         ) from error
 
+    assert_runtime(bpy.app.version, sys.version_info)
     source_file = Path(simforge.__file__).resolve()
-    source_root = source_file.parent.parent
+    source_root = reference_source_root(source_file)
+    blobs = source_blobs(source_root)
     project = tomllib.loads(source_root.joinpath("pyproject.toml").read_text(encoding="utf-8"))
     source_version = project.get("project", {}).get("version")
     if source_version != "0.4.0" or project.get("project", {}).get("name") != "simforge":
@@ -144,14 +199,15 @@ def legacy_produce(output_root: Path, record_path: Path) -> None:
         runs.append({"artifacts": [relative_artifact.as_posix()]})
 
     record = {
-        "schema_version": 1,
+        "schema_version": RECORD_SCHEMA_VERSION,
         "legacy_api": {
             "package": "simforge",
             "version": source_version,
             "source_root": str(source_root),
             "module_file": str(source_file),
-            "blender_version": bpy.app.version_string,
-            "source_provenance": "version read from pyproject.toml adjacent to imported module",
+            "blender_version": ".".join(map(str, bpy.app.version[:3])),
+            "python_version": ".".join(map(str, sys.version_info[:3])),
+            "source_blobs": blobs,
         },
         "requested": {"seed": REQUESTED_SEED, "count": REQUESTED_COUNT, "format": "glb"},
         "effective": {"seed": 0, "count": 1},
@@ -429,6 +485,7 @@ def validate(
     native_generation_cwd: Path,
     native_repeat_result_path: Path,
     native_repeat_generation_cwd: Path,
+    reference: Path,
     recorded_native_cwd: Path | None = None,
 ) -> None:
     recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
@@ -436,8 +493,9 @@ def validate(
         raise AssertionError("recipe JSON must be an object")
     _assert_recipe_contract(recipe)
     record = json.loads(legacy_record_path.read_text(encoding="utf-8"))
-    if record.get("schema_version") != 1 or record["legacy_api"]["version"] != "0.4.0":
+    if record.get("schema_version") != RECORD_SCHEMA_VERSION or record["legacy_api"]["version"] != "0.4.0":
         raise AssertionError("legacy record must identify actual SimForge 0.4.0 API output")
+    assert_provenance(record, reference)
     if record["requested"] != {"seed": REQUESTED_SEED, "count": REQUESTED_COUNT, "format": "glb"}:
         raise AssertionError(f"unexpected legacy request contract: {record['requested']}")
     if record["effective"] != {"seed": 0, "count": 1}:
@@ -489,6 +547,7 @@ def validate(
         "native_seeds": [17, 18],
         "legacy_repeat": legacy_summaries[0],
         "native": native_summaries[0],
+        "legacy_reference_revision": REFERENCE_REVISION,
         "byte_equality_required": False,
     }, indent=2))
 
@@ -508,6 +567,8 @@ def main() -> int:
     checker.add_argument("--native-repeat-result", type=Path, required=True)
     checker.add_argument("--native-repeat-cwd", type=Path, required=True)
     checker.add_argument("--recorded-native-cwd", type=Path)
+    checker.add_argument("--reference", type=Path, required=True,
+                         help=f"host checkout of the legacy reference holding revision {REFERENCE_REVISION}")
     argv = sys.argv[1:]
     if "--" in argv:
         argv = argv[argv.index("--") + 1 :]
@@ -523,6 +584,7 @@ def main() -> int:
             args.native_cwd,
             args.native_repeat_result,
             args.native_repeat_cwd,
+            args.reference,
             args.recorded_native_cwd,
         )
     return 0
