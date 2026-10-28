@@ -83,13 +83,17 @@ if (sysrootResult.error || sysrootResult.status !== 0) {
   });
 }
 const rustSysroot = resolve(sysrootResult.stdout.trim());
+// rustc applies the last matching remap, so longer (more specific) prefixes go last:
+// the repository and toolchain directories usually sit under the home directory.
 const remaps = [
-  `--remap-path-prefix=${repositoryRoot}=.`,
-  `--remap-path-prefix=${userHome}=/home/build`,
-  `--remap-path-prefix=${cargoHome}=/cargo`,
-  `--remap-path-prefix=${rustupHome}=/rustup`,
-  `--remap-path-prefix=${rustSysroot}=/rust/toolchain`,
-];
+  [repositoryRoot, '.'],
+  [userHome, '/home/build'],
+  [cargoHome, '/cargo'],
+  [rustupHome, '/rustup'],
+  [rustSysroot, '/rust/toolchain'],
+]
+  .sort(([left], [right]) => left.length - right.length)
+  .map(([from, to]) => `--remap-path-prefix=${from}=${to}`);
 const rustFlags = [...existingRustFlags, ...remaps].join(' ');
 run('cargo', cargoArgs, {
   env: {
