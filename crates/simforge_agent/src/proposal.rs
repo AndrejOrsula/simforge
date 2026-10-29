@@ -224,11 +224,29 @@ fn validate_provenance(
             return Err(ProposalError::ProvenanceTooLarge);
         }
     }
+    // Keys and terms are compared without case or separators, so `apiKey`, `api key`
+    // and `api-key` all match `api_key`.
+    let alphanumeric = |text: &str| {
+        text.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|character| character.to_ascii_lowercase())
+            .collect::<String>()
+    };
+    let sensitive_terms = [
+        "secret",
+        "token",
+        "password",
+        "credential",
+        "api_key",
+        "private_key",
+        "access_key",
+    ]
+    .map(alphanumeric);
     for key in provenance.metadata.keys() {
-        let normalized = key.to_ascii_lowercase().replace(['-', '.'], "_");
-        if ["secret", "token", "password", "credential", "api_key"]
+        let normalized = alphanumeric(key);
+        if sensitive_terms
             .iter()
-            .any(|sensitive| normalized.contains(sensitive))
+            .any(|sensitive| normalized.contains(sensitive.as_str()))
         {
             return Err(ProposalError::CredentialMetadataKey(key.clone()));
         }
@@ -504,6 +522,32 @@ mod tests {
             ),
             "imports must remain denied under the default policy"
         );
+    }
+
+    #[test]
+    fn credential_key_screening_ignores_case_and_separators() {
+        let validate = |key: &str| {
+            let mut proposal = Proposal::new(recipe());
+            proposal.provenance = Some(ProposalProvenance {
+                metadata: BTreeMap::from([(key.into(), "redacted".into())]),
+                ..ProposalProvenance::default()
+            });
+            proposal.validate(&ProposalPolicy::default())
+        };
+        for key in ["apiKey", "ApiKey", "api key", "privateKey", "access_key"] {
+            let result = validate(key);
+            assert!(
+                matches!(&result, Err(ProposalError::CredentialMetadataKey(rejected))
+                    if rejected == key),
+                "credential-like provenance key {key:?} must be rejected: {result:?}"
+            );
+        }
+        for key in ["run_id", "model-version", "keyframe.count", "Author"] {
+            assert!(
+                validate(key).is_ok(),
+                "harmless provenance key {key:?} must be accepted"
+            );
+        }
     }
 
     #[test]
