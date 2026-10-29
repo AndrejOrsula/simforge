@@ -535,15 +535,8 @@ impl Drop for WorkerSession {
 }
 
 fn worker_executable() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("SIMFORGE_WORKER_EXECUTABLE") {
-        let path = PathBuf::from(path);
-        if path.is_file() {
-            return Ok(path);
-        }
-        return Err(Error::Backend(format!(
-            "SIMFORGE_WORKER_EXECUTABLE is not a file: {}",
-            path.display()
-        )));
+    if let Some(value) = std::env::var_os("SIMFORGE_WORKER_EXECUTABLE") {
+        return configured_worker_executable(&value, std::env::current_dir);
     }
     let current = std::env::current_exe()?;
     if current.file_stem().is_some_and(|name| name == "simforge") {
@@ -567,6 +560,28 @@ fn worker_executable() -> Result<PathBuf> {
     Err(Error::Backend(
         "could not locate the simforge worker executable; set SIMFORGE_WORKER_EXECUTABLE".into(),
     ))
+}
+
+/// Resolves `SIMFORGE_WORKER_EXECUTABLE` once to a canonical absolute path. A relative value,
+/// including a bare name, is a path from the construction-time working directory, never a
+/// PATH search, so a replacement worker started later runs the same executable.
+fn configured_worker_executable(
+    value: &OsStr,
+    current_dir: impl FnOnce() -> std::io::Result<PathBuf>,
+) -> Result<PathBuf> {
+    let path = Path::new(value);
+    let path = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        current_dir()?.join(path)
+    };
+    match fs::canonicalize(&path) {
+        Ok(resolved) if worker_candidate_is_usable(&resolved) => Ok(resolved),
+        _ => Err(Error::Backend(format!(
+            "SIMFORGE_WORKER_EXECUTABLE is not an executable file: {}",
+            Path::new(value).display()
+        ))),
+    }
 }
 
 fn path_worker_executable(path: &OsStr) -> Option<PathBuf> {
@@ -1008,6 +1023,40 @@ mod tests {
         let symlinked = std::env::join_paths([dangling_dir.as_os_str(), linked_dir.as_os_str()])
             .map_err(std::io::Error::other)?;
         assert_eq!(path_worker_executable(&symlinked), Some(linked));
+        Ok(())
+    }
+
+    #[test]
+    fn configured_worker_resolves_once_to_a_canonical_executable() -> std::io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let bin = root.path().join("bin");
+        fs::create_dir(&bin)?;
+        let executable = bin.join("simforge");
+        File::create(&executable)?;
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700))?;
+        File::create(bin.join("plain"))?;
+        let canonical = fs::canonicalize(&executable)?;
+        let construction_dir = || Ok(root.path().to_path_buf());
+
+        let relative = configured_worker_executable(OsStr::new("bin/simforge"), construction_dir)
+            .expect("a relative executable resolves against the construction directory");
+        assert!(relative.is_absolute(), "{}", relative.display());
+        assert_eq!(relative, canonical);
+        let absolute = configured_worker_executable(executable.as_os_str(), || {
+            Err(std::io::Error::other(
+                "an absolute value needs no working directory",
+            ))
+        })
+        .expect("an absolute executable resolves");
+        assert_eq!(absolute, canonical);
+
+        for rejected in ["simforge", "bin/plain", "bin", ""] {
+            let error = configured_worker_executable(OsStr::new(rejected), construction_dir)
+                .expect_err("only an executable file is accepted");
+            let named = matches!(&error, Error::Backend(message)
+                if message.contains("SIMFORGE_WORKER_EXECUTABLE"));
+            assert!(named, "{rejected:?}: {error}");
+        }
         Ok(())
     }
 
