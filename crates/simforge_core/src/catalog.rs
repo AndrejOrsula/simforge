@@ -38,10 +38,10 @@ pub struct CatalogParameter {
     pub r#type: ParameterType,
     /// Value used when instantiation does not supply this parameter.
     pub default: Value,
-    /// Inclusive or exclusive lower bound, applied to every numeric component.
+    /// Inclusive lower bound, applied to every numeric component.
     #[serde(default)]
     pub minimum: Option<f64>,
-    /// Inclusive or exclusive upper bound, applied to every numeric component.
+    /// Inclusive upper bound, applied to every numeric component.
     #[serde(default)]
     pub maximum: Option<f64>,
     /// Exclusive lower threshold, if present.
