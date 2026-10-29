@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import time
+import types
 
 import pytest
 import simforge
@@ -134,6 +135,33 @@ def test_generate_forwards_worker_timeout(tmp_path, monkeypatch):
     monkeypatch.setattr(simforge, "catalog_recipe", lambda path, asset, params: {"name": "baked"})
     generate_catalog_asset(tmp_path / "catalog.json", "rock", out=tmp_path / "out", worker_timeout=7200, executable=cli)
     assert json.loads(log.read_text(encoding="utf-8"))[-2:] == ["--worker-timeout", "7200"]
+
+
+def test_generate_serializes_any_mapping(tmp_path, monkeypatch):
+    cli = fake_cli(tmp_path / "simforge")
+    recipes = []
+    original_run = simforge.blender._run
+
+    def capture(argv, timeout):
+        recipes.append(json.loads(open(argv[2], encoding="utf-8").read()))
+        return original_run(argv, timeout)
+
+    monkeypatch.setattr(simforge.blender, "_run", capture)
+    recipe = types.MappingProxyType(
+        {"name": "proxy", "metadata": types.MappingProxyType({"source": "test"})}
+    )
+    assert generate(recipe, tmp_path / "out", executable=cli) == []
+    assert recipes == [{"name": "proxy", "metadata": {"source": "test"}}]
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_generate_rejects_nonfinite_numbers_before_starting_the_cli(tmp_path, monkeypatch, value):
+    cli = fake_cli(tmp_path / "simforge")
+    log = tmp_path / "argv.json"
+    monkeypatch.setenv("SIMFORGE_TEST_LOG", str(log))
+    with pytest.raises(ValueError, match="JSON compliant"):
+        generate({"name": "nonfinite", "metadata": {"value": value}}, tmp_path / "out", executable=cli)
+    assert not log.exists()
 
 
 @pytest.mark.parametrize(

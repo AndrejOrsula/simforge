@@ -63,11 +63,22 @@ def _checked_int(value: int, name: str, *, minimum: int = 0) -> int:
     return value
 
 
+def _mapping_as_dict(value: object) -> dict[object, object]:
+    if isinstance(value, Mapping):
+        return dict(value)
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+
 def _write_recipe(recipe: Mapping[str, object], path: Path) -> None:
-    """Write a recipe mapping as UTF-8 JSON, stopping once it exceeds the CLI's input cap."""
+    """Write a recipe mapping as UTF-8 JSON, stopping once it exceeds the CLI's input cap.
+
+    Any mapping serializes as a JSON object. NaN and infinities raise ``ValueError``, since the
+    CLI accepts only standard JSON.
+    """
     written = 0
+    encoder = json.JSONEncoder(ensure_ascii=False, allow_nan=False, default=_mapping_as_dict)
     with path.open("w", encoding="utf-8") as stream:
-        for chunk in json.JSONEncoder(ensure_ascii=False).iterencode(recipe):
+        for chunk in encoder.iterencode(recipe):
             written += len(chunk.encode("utf-8"))
             if written > RECIPE_JSON_LIMIT:
                 raise ValueError(f"recipe JSON exceeds the {RECIPE_JSON_LIMIT}-byte limit")
