@@ -255,6 +255,7 @@ def check_wheel(path: str) -> None:
     required = {
         "simforge/__init__.py",
         "simforge/__init__.pyi",
+        "simforge/blender.py",
         "simforge/py.typed",
     }
     missing = sorted(required - paths)
@@ -370,6 +371,7 @@ def check_sdist(path: str) -> None:
         "crates/simforge_py/src/lib.rs",
         "crates/simforge_py/python/simforge/__init__.py",
         "crates/simforge_py/python/simforge/__init__.pyi",
+        "crates/simforge_py/python/simforge/blender.py",
         "crates/simforge_py/python/simforge/py.typed",
     }
     missing = sorted(required - paths)

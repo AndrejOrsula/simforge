@@ -75,6 +75,7 @@ def valid_members() -> dict[str, bytes]:
             "crates/simforge_py/Cargo.lock": b"version = 4\n",
             "crates/simforge_py/python/simforge/__init__.py": b"# package\n",
             "crates/simforge_py/python/simforge/__init__.pyi": b"# types\n",
+            "crates/simforge_py/python/simforge/blender.py": b"# blender wrapper\n",
             "crates/simforge_py/python/simforge/py.typed": b"",
         }
     )
@@ -106,6 +107,15 @@ class SdistInspectorTests(unittest.TestCase):
         del members["crates/simforge_core/src/lib.rs"]
         with self.assertRaisesRegex(PackageCheckError, "missing expected native crate files"):
             self.inspect(members)
+
+    def test_rejects_sdist_without_required_package_files(self) -> None:
+        for name in ("__init__.py", "__init__.pyi", "blender.py", "py.typed"):
+            member = f"crates/simforge_py/python/simforge/{name}"
+            with self.subTest(member=member):
+                members = valid_members()
+                del members[member]
+                with self.assertRaisesRegex(PackageCheckError, f"missing required build/type files: {member}"):
+                    self.inspect(members)
 
     def test_rejects_missing_extracted_native_modules(self) -> None:
         for module in (
@@ -168,6 +178,7 @@ def valid_wheel_members() -> dict[str, bytes]:
         "simforge/__init__.py": b"# package\n",
         "simforge/__init__.pyi": b"# types\n",
         "simforge/py.typed": b"",
+        "simforge/blender.py": b"# blender wrapper\n",
         "simforge/_simforge.abi3.so": b"\x7fELF native\n",
         "simforge-0.2.0.dist-info/METADATA": (
             b"Metadata-Version: 2.4\nName: simforge\nRequires-Python: >=3.10\n"
@@ -196,6 +207,19 @@ class WheelInspectorTests(unittest.TestCase):
         members["simforge-0.2.0.dist-info/licenses/LICENSE-APACHE"] = b"\n"
         with self.assertRaisesRegex(PackageCheckError, "empty license files"):
             self.inspect(members)
+
+    def test_rejects_wheel_without_required_package_files(self) -> None:
+        for name in (
+            "simforge/__init__.py",
+            "simforge/__init__.pyi",
+            "simforge/py.typed",
+            "simforge/blender.py",
+        ):
+            with self.subTest(name=name):
+                members = valid_wheel_members()
+                del members[name]
+                with self.assertRaisesRegex(PackageCheckError, f"missing .*{name}"):
+                    self.inspect(members)
 
     def test_rejects_wheel_without_native_extension(self) -> None:
         members = valid_wheel_members()

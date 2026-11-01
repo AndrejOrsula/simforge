@@ -15,6 +15,9 @@ except ModuleNotFoundError:  # Python 3.10
         import tomli as tomllib
     except ModuleNotFoundError:
         tomllib = None
+if not callable(getattr(tomllib, "loads", None)):
+    # An empty `tomli` directory on the path imports as a namespace package without a parser.
+    tomllib = None
 
 
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
@@ -159,7 +162,9 @@ def read_toml(path: Path) -> dict[str, Any]:
 
 def check_repository(root: Path) -> None:
     if tomllib is None:
-        raise GuardError("Python 3.11+ or Python 3.10 with tomli is required")
+        raise GuardError(
+            "Python 3.11+ or Python 3.10 with a working tomli (one providing loads) is required"
+        )
     validate(
         read_toml(root / "Cargo.lock"),
         read_toml(root / "crates/simforge_py/Cargo.lock"),

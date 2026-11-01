@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
+import tempfile
+import types
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -141,6 +145,22 @@ class DependencyExceptionTests(unittest.TestCase):
                 deny["advisories"]["ignore"] = ignored
                 with self.assertRaisesRegex(GuardError, "must contain only"):
                     validate(root_lock, python_lock, deny)
+
+
+class TomlParserSelectionTests(unittest.TestCase):
+    def test_namespace_tomli_without_loads_is_a_guard_error(self) -> None:
+        # An empty `tomli` directory imports as a namespace package without `loads`.
+        script = Path(__file__).resolve().parents[1] / "check_dependency_exceptions.py"
+        namespace_tomli = types.ModuleType("tomli")
+        namespace_tomli.__path__ = []
+        with patch.dict(sys.modules, {"tomllib": None, "tomli": namespace_tomli}):
+            spec = importlib.util.spec_from_file_location("guard_without_toml", script)
+            assert spec is not None and spec.loader is not None
+            guard = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(guard)
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaisesRegex(guard.GuardError, "tomli"):
+                guard.check_repository(Path(root))
 
 
 if __name__ == "__main__":
