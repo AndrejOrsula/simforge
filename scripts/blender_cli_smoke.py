@@ -179,7 +179,11 @@ def busy_worker_of(parent):
         session = Path(os.fsdecode(argv[argv.index(b"--session") + 1]))
         for request in session.glob("request-*.json"):
             response = session / request.name.replace("request-", "response-")
-            if '"action":"generate"' in request.read_text() and not response.exists():
+            try:
+                generating = '"action":"generate"' in request.read_text()
+            except OSError:
+                continue
+            if generating and not response.exists():
                 return int(entry.name)
     return None
 
