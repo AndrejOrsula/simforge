@@ -6,6 +6,7 @@ mod materials;
 mod validation;
 
 use export::{extension, normalize_zip_timestamps};
+pub(crate) use materials::make_material;
 use materials::{assign_material, read_material};
 use validation::validate_blender_recipe;
 
@@ -97,6 +98,7 @@ impl BlenderGenerator {
             .recipe
             .validate_extensions(&["blender:operations".into(), "blender:bake".into()])?;
         resources::validate(request.recipe)?;
+        resources::validate_request_seed(request.recipe, request.seed)?;
         let bake_spec = bake::parse_bake(request.recipe)?;
         fs::create_dir_all(request.output_dir)?;
 
@@ -131,15 +133,10 @@ impl BlenderGenerator {
                         )?;
                     }
                     GeometrySource::Import { path } => {
-                        if !path.is_file() {
-                            return Err(Error::InvalidRecipe(format!(
-                                "import path is not a file: {}",
-                                path.display()
-                            )));
-                        }
+                        let path = import_source(path)?;
                         let before = self.object_names()?;
                         disable_scripts_auto_execute(&self.session)?;
-                        project.import_default(path).map_err(backend)?;
+                        project.import_default(&path).map_err(backend)?;
                         self.configure_imported(
                             &before,
                             &spec.name,
@@ -722,6 +719,18 @@ pub(crate) fn disable_scripts_auto_execute(session: &BlenderSession) -> Result<(
         })
 }
 
+/// The path Blender imports for a recipe import: the canonical file discovery scanned, confined
+/// and hashed, so the importer resolves relative references from the same directory.
+fn import_source(path: &std::path::Path) -> Result<PathBuf> {
+    if !path.is_file() {
+        return Err(Error::InvalidRecipe(format!(
+            "import path is not a file: {}",
+            path.display()
+        )));
+    }
+    dependencies::canonical_import(path)
+}
+
 fn safe_stem(name: &str) -> String {
     let stem: String = name
         .chars()
@@ -788,5 +797,42 @@ mod tests {
             "sdf"
         );
         assert_eq!(safe_stem("../../a b"), "______a_b");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn imports_resolve_to_the_canonical_path_discovery_scans() {
+        // `assets/scene.gltf` links to `pack/scene.gltf`; Blender must import the pack file so
+        // relative URIs resolve beside it, as discovery resolved, confined and hashed them.
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let pack = dir.path().join("pack");
+        let assets = dir.path().join("assets");
+        fs::create_dir_all(&pack).expect("create pack directory");
+        fs::create_dir_all(&assets).expect("create assets directory");
+        let target = pack.join("scene.gltf");
+        fs::write(
+            &target,
+            br#"{"buffers":[{"uri":"mesh.bin","byteLength":1}]}"#,
+        )
+        .expect("write glTF fixture");
+        fs::write(pack.join("mesh.bin"), b"m").expect("write buffer fixture");
+        let link = assets.join("scene.gltf");
+        std::os::unix::fs::symlink(&target, &link).expect("create import symlink");
+
+        let imported = import_source(&link).expect("symlinked import resolves");
+        assert_eq!(
+            imported,
+            dependencies::canonical_import(&link).expect("discovery resolves the import")
+        );
+        assert_eq!(
+            imported,
+            fs::canonicalize(&target).expect("canonicalize target")
+        );
+
+        let missing = import_source(&assets.join("absent.gltf")).expect_err("missing import");
+        assert!(
+            matches!(&missing, Error::InvalidRecipe(message) if message.contains("import path is not a file")),
+            "{missing}"
+        );
     }
 }

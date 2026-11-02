@@ -4,8 +4,12 @@ use blr::pyo3;
 use blr::pyo3::prelude::*;
 use blr::pyo3::types::{PyAnyMethods, PyDict};
 use blr::{BlendProject, BlenderSession};
+use simforge_blender::BlenderGenerator;
 use simforge_blender::resources::{self, OPERATIONS_EXTENSION};
-use simforge_core::{AssetKind, AssetRecipe, GeometrySource, Material, Mesh, ObjectSpec, Seed};
+use simforge_core::{
+    AssetKind, AssetRecipe, CancellationToken, GenerationLimits, GenerationRequest, Generator,
+    GeometrySource, Material, Mesh, ObjectSpec, OutputFormat, Seed,
+};
 
 #[test]
 fn resource_extension_rejects_unknown_resource_references() {
@@ -186,7 +190,7 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
         let dependency_path = fixture.path().join("texture.data");
         fs::write(&dependency_path, b"declared external dependency").expect("write dependency");
         let project = BlendProject::empty(&session).expect("empty project");
-        let (scale_id, geometry_material_id, shader_value_id, shader_output_id) = session.with_python(|access| {
+        let (scale_id, geometry_material_id, glass_material_id, shader_value_id, shader_output_id) = session.with_python(|access| {
             let py = access.raw_python();
             let bpy = py.import("bpy")?;
             let group = bpy.getattr("data")?.getattr("node_groups")?.call_method1("new", ("ScaleGeometry", "GeometryNodeTree"))?;
@@ -197,6 +201,8 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
             // This display alias equals another socket's stable identifier. Stable IDs win.
             add_socket(py, &interface, &scale_id, "INPUT", "NodeSocketVector")?;
             let geometry_material_id = add_socket(py, &interface, "CoreMaterial", "INPUT", "NodeSocketMaterial")?;
+            // Receives a recipe material that no object uses, so it is built only for this input.
+            let glass_material_id = add_socket(py, &interface, "GlassMaterial", "INPUT", "NodeSocketMaterial")?;
             add_socket(py, &interface, "Geometry", "OUTPUT", "NodeSocketGeometry")?;
             let nodes = group.getattr("nodes")?;
             let links = group.getattr("links")?;
@@ -240,7 +246,7 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
             kwargs.set_item("filepath", blend_path.to_string_lossy().as_ref())?;
             bpy.getattr("ops")?.getattr("wm")?.call_method("save_as_mainfile", (), Some(&kwargs))?;
             drop((library_material, project));
-            Ok((scale_id, geometry_material_id, shader_value_id, shader_output_id))
+            Ok((scale_id, geometry_material_id, glass_material_id, shader_value_id, shader_output_id))
         }).expect("build and save self-contained resource");
 
         // Re-open a clean scene, add the recipe object, then apply resources to that object.
@@ -283,6 +289,12 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
         recipe
             .materials
             .insert("core".into(), Material::default());
+        let glass = Material {
+            base_color: [0.2, 0.4, 0.6, 0.25],
+            metallic: 0.1,
+            roughness: 0.3,
+        };
+        recipe.materials.insert("glass".into(), glass);
         let mut operations = serde_json::json!({
             "schema_version":2,
             "resources":{"lib":{"path":blend_path,"blake3":digest,"dependencies":[dependency_path]}},
@@ -293,6 +305,7 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
         });
         operations["objects"]["z-asset"]["modifiers"][1]["inputs"][scale_id.clone()] = serde_json::json!({"kind":"vector","value":[2.0,2.0,2.0]});
         operations["objects"]["z-asset"]["modifiers"][1]["inputs"][geometry_material_id.clone()] = serde_json::json!({"kind":"material","value":"core"});
+        operations["objects"]["z-asset"]["modifiers"][1]["inputs"][glass_material_id.clone()] = serde_json::json!({"kind":"material","value":"glass"});
         operations["objects"]["z-asset"]["material"]["inputs"][shader_value_id.clone()] = serde_json::json!({"kind":"float","value":0.25});
         recipe.extensions.insert(OPERATIONS_EXTENSION.into(), operations);
         resources::validate(&recipe).expect("valid resource digest and extension");
@@ -319,6 +332,14 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
             let core_material = py.import("bpy")?.getattr("data")?.getattr("materials")?.get_item("CoreRecipeMaterial")?;
             let core_input = modifiers.get_item(1)?.getattr("properties")?.getattr("inputs")?.getattr(geometry_material_id.as_str())?.getattr("value")?;
             assert_eq!(core_input.getattr("as_pointer")?.call0()?.extract::<usize>()?, core_material.getattr("as_pointer")?.call0()?.extract::<usize>()?, "later GN input must retain the core material identity after earlier library replacement");
+            // An input-only recipe material is built like an object's material, alpha included.
+            let glass_input = modifiers.get_item(1)?.getattr("properties")?.getattr("inputs")?.getattr(glass_material_id.as_str())?.getattr("value")?;
+            assert_eq!(glass_input.getattr("name")?.extract::<String>()?, "SimForgeInputMaterial_glass");
+            let glass_inputs = glass_input.getattr("node_tree")?.getattr("nodes")?.get_item("Principled BSDF")?.getattr("inputs")?;
+            let glass_alpha = glass_inputs.get_item("Alpha")?.getattr("default_value")?.extract::<f64>()?;
+            assert!((glass_alpha - 0.25).abs() < 1e-6, "input material must keep the recipe alpha, got {glass_alpha}");
+            let glass_base = glass_inputs.get_item("Base Color")?.getattr("default_value")?.extract::<Vec<f64>>()?;
+            assert!((glass_base[2] - 0.6).abs() < 1e-6, "input material must keep the recipe color: {glass_base:?}");
             assert_eq!(object.getattr("data")?.getattr("materials")?.len()?, 1);
             let material_nodes = object.getattr("data")?.getattr("materials")?.get_item(0)?.getattr("node_tree")?.getattr("nodes")?;
             let mut has_group = false;
@@ -738,6 +759,93 @@ fn live_generator_group_takes_request_seed_and_named_materials() {
         Ok(())
     })
     .expect("live generator test");
+}
+
+#[test]
+#[ignore = "requires pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn live_generation_rejects_oversized_request_seed_before_scene_mutation() {
+    let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
+    let fixture = tempfile::tempdir().expect("resource tempdir");
+    // Generation must stop before Blender loads the resource, so any bytes with a matching
+    // digest serve as the resource file.
+    let resource = fixture.path().join("unused.blend");
+    fs::write(&resource, b"never loaded").expect("write resource");
+    let digest = blake3::hash(&fs::read(&resource).expect("read resource"))
+        .to_hex()
+        .to_string();
+    let mut recipe = AssetRecipe::cube("seeded", [1.0; 3]);
+    recipe.generator = "blender".into();
+    recipe.extensions.insert(OPERATIONS_EXTENSION.into(), serde_json::json!({
+        "schema_version": 2,
+        "resources": {"lib": {"path": resource, "blake3": digest, "dependencies": []}},
+        "objects": {"seeded": {"modifiers": [{"kind": "geometry_nodes", "resource": "lib", "group": "G", "inputs": {
+            "Seed": {"kind": "request_seed"}
+        }}]}}
+    }));
+    let object_names = || -> Vec<String> {
+        Python::attach(BlenderSession::from_attached)
+            .expect("attach Blender to inspect the scene")
+            .with_python(|access| {
+                access
+                    .raw_python()
+                    .import("bpy")?
+                    .getattr("data")?
+                    .getattr("objects")?
+                    .try_iter()?
+                    .map(|object| object?.getattr("name")?.extract::<String>())
+                    .collect::<PyResult<Vec<_>>>()
+                    .map_err(Into::into)
+            })
+            .expect("list scene objects")
+    };
+    Python::attach(BlenderSession::from_attached)
+        .expect("attach Blender to mark the scene")
+        .with_python(|access| {
+            let bpy = access.raw_python().import("bpy")?;
+            let mesh = bpy
+                .getattr("data")?
+                .getattr("meshes")?
+                .call_method1("new", ("SeedMarker",))?;
+            let object = bpy
+                .getattr("data")?
+                .getattr("objects")?
+                .call_method1("new", ("SeedMarker", mesh))?;
+            bpy.getattr("context")?
+                .getattr("collection")?
+                .getattr("objects")?
+                .call_method1("link", (&object,))?;
+            Ok(())
+        })
+        .expect("add scene marker");
+    let before = object_names();
+    assert!(before.iter().any(|name| name == "SeedMarker"));
+
+    let output = tempfile::tempdir().expect("temporary output directory");
+    let limits = GenerationLimits::default();
+    let cancellation = CancellationToken::new();
+    let formats = [OutputFormat::Glb];
+    let request = GenerationRequest::new(
+        &recipe,
+        output.path(),
+        &formats,
+        Seed(1 << 31),
+        &limits,
+        &cancellation,
+    );
+    let error = generator
+        .generate(&request)
+        .expect_err("request seed above i32::MAX must fail")
+        .to_string();
+    assert!(
+        error.contains("2147483647"),
+        "unexpected seed range error: {error}"
+    );
+    // A failure after preflight would have reset the document and built the recipe object.
+    assert_eq!(
+        object_names(),
+        before,
+        "seed rejection must precede scene mutation"
+    );
 }
 
 fn add_socket(

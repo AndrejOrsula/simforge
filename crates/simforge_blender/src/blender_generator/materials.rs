@@ -20,7 +20,7 @@ pub(super) fn assign_material(
     Ok(())
 }
 
-pub(super) fn make_material<'py>(
+pub(crate) fn make_material<'py>(
     py: Python<'py>,
     bpy: &Bound<'py, PyAny>,
     name: &str,

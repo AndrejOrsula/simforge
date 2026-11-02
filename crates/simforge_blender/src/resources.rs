@@ -174,15 +174,15 @@ pub enum ModifierSpec {
 /// object. Seed values accept integer or float sockets and derive a repeatable value from the
 /// request seed and `stream`: integer sockets receive a value in `0..=2^31-1`, float sockets a
 /// value in `[0, 1)`. A request seed passes the generation request's seed unchanged to an
-/// integer socket, which matches legacy Python seeding; generation fails when that seed
-/// exceeds `2^31-1`, Blender's integer socket range.
+/// integer socket, which matches legacy Python seeding; generation fails before scene mutation
+/// when that seed exceeds `2^31-1`, Blender's integer socket range.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum NodeInput {
     /// Boolean value for a boolean socket.
     Boolean { value: bool },
-    /// Signed integer value for an integer socket.
+    /// Signed integer value for an integer socket, within the signed 32-bit range.
     Integer { value: i64 },
     /// Finite floating-point value for a float socket.
     Float { value: f64 },
@@ -273,6 +273,30 @@ pub fn validate(recipe: &AssetRecipe) -> Result<()> {
     Ok(())
 }
 
+/// Check that the request seed fits every `request_seed` input before Blender scene mutation.
+///
+/// # Errors
+///
+/// Returns an error when the extension is invalid or a `request_seed` input receives a seed
+/// above `2^31-1`, Blender's integer socket maximum.
+pub(crate) fn validate_request_seed(recipe: &AssetRecipe, seed: Seed) -> Result<()> {
+    match parse_operations(recipe)? {
+        Some(operations) => check_request_seed(&operations, seed),
+        None => Ok(()),
+    }
+}
+
+fn check_request_seed(operations: &BlenderOperations, seed: Seed) -> Result<()> {
+    if i32::try_from(seed.0).is_err() && uses_request_seed(operations) {
+        return Err(invalid(format!(
+            "request seed {} exceeds the Blender integer socket maximum {}",
+            seed.0,
+            i32::MAX
+        )));
+    }
+    Ok(())
+}
+
 /// Returns every `.blend` and declared sidecar dependency, in stable order.
 ///
 /// # Errors
@@ -310,13 +334,7 @@ pub fn apply(
     for resource in operations.resources.values() {
         verify_resource_digest(resource)?;
     }
-    if i32::try_from(seed.0).is_err() && uses_request_seed(&operations) {
-        return Err(invalid(format!(
-            "request seed {} exceeds the Blender integer socket maximum {}",
-            seed.0,
-            i32::MAX
-        )));
-    }
+    check_request_seed(&operations, seed)?;
     // Append each distinct requested datablock once and retain the returned Blender identity.
     let mut groups = BTreeMap::new();
     let mut materials = BTreeMap::new();
@@ -569,27 +587,14 @@ fn capture_core_materials(
         let identity = if let Some(identity) = identity {
             identity
         } else {
-            let material = bpy
-                .getattr("data")?
-                .getattr("materials")?
-                .call_method1("new", (format!("SimForgeInputMaterial_{material_id}"),))?;
-            material.setattr("diffuse_color", definition.base_color)?;
-            material.setattr("use_nodes", true)?;
-            let sockets = material
-                .getattr("node_tree")?
-                .getattr("nodes")?
-                .get_item("Principled BSDF")?
-                .getattr("inputs")?;
-            sockets
-                .get_item("Base Color")?
-                .setattr("default_value", definition.base_color)?;
-            sockets
-                .get_item("Metallic")?
-                .setattr("default_value", definition.metallic)?;
-            sockets
-                .get_item("Roughness")?
-                .setattr("default_value", definition.roughness)?;
-            material.unbind()
+            // Build it as recipe objects' materials are built, including Principled Alpha.
+            crate::blender_generator::make_material(
+                bpy.py(),
+                bpy,
+                &format!("SimForgeInputMaterial_{material_id}"),
+                *definition,
+            )?
+            .unbind()
         };
         captured.insert(material_id.clone(), identity);
     }
@@ -796,6 +801,11 @@ fn validate_inputs(
     for (key, input) in inputs {
         nonempty(key, "node input key")?;
         match input {
+            NodeInput::Integer { value } if i32::try_from(*value).is_err() => {
+                return Err(invalid(format!(
+                    "node integer input {value} exceeds Blender's signed 32-bit integer socket range"
+                )));
+            }
             NodeInput::Float { value } if !value.is_finite() => {
                 return Err(invalid("node float input must be finite"));
             }
@@ -1396,6 +1406,56 @@ mod tests {
             parse_operations(&recipe),
             Err(error) if error.to_string().contains("ratio")
         ));
+    }
+
+    fn integer_and_seed_inputs(value: i64) -> AssetRecipe {
+        let mut recipe = AssetRecipe::cube("r", [1.0; 3]);
+        recipe.extensions.insert(OPERATIONS_EXTENSION.into(), serde_json::json!({
+            "schema_version": 2,
+            "resources": {"lib": {"path": "lib.blend", "blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "dependencies": []}},
+            "materials": {"panel": {"kind": "shader_group", "resource": "lib", "group": "Panel", "inputs": {
+                "Count": {"kind": "integer", "value": value}
+            }}},
+            "objects": {"r": {
+                "modifiers": [{"kind": "geometry_nodes", "resource": "lib", "group": "G", "inputs": {
+                    "Seed": {"kind": "request_seed"},
+                    "Count": {"kind": "integer", "value": value}
+                }}],
+                "material": {"kind": "named", "material": "panel"}
+            }}
+        }));
+        recipe
+    }
+
+    #[test]
+    fn integer_inputs_must_fit_blender_integer_sockets() {
+        for value in [i64::from(i32::MIN), 0, i64::from(i32::MAX)] {
+            parse_operations(&integer_and_seed_inputs(value)).expect("i32 integer input");
+        }
+        for value in [i64::from(i32::MIN) - 1, i64::from(i32::MAX) + 1, i64::MAX] {
+            let error = parse_operations(&integer_and_seed_inputs(value))
+                .expect_err("integer input beyond i32 must be rejected");
+            assert!(
+                matches!(&error, Error::InvalidRecipe(message) if message.contains("32-bit")),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn request_seed_range_is_checked_without_blender() {
+        let recipe = integer_and_seed_inputs(1);
+        validate_request_seed(&recipe, Seed(0)).expect("seed zero fits");
+        validate_request_seed(&recipe, Seed((1 << 31) - 1)).expect("2^31-1 fits");
+        let error = validate_request_seed(&recipe, Seed(1 << 31))
+            .expect_err("2^31 exceeds the integer socket");
+        assert!(
+            matches!(&error, Error::InvalidRecipe(message) if message.contains("2147483647")),
+            "{error}"
+        );
+        // Without a request_seed input any seed is accepted.
+        let plain = AssetRecipe::cube("r", [1.0; 3]);
+        validate_request_seed(&plain, Seed(u64::MAX)).expect("no request_seed input");
     }
 
     #[test]

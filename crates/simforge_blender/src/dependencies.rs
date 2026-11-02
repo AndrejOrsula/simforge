@@ -40,7 +40,7 @@ pub(crate) fn input_files(session: &BlenderSession, recipe: &AssetRecipe) -> Res
         let GeometrySource::Import { path } = &object.geometry else {
             continue;
         };
-        let main = canonical_file(path)?;
+        let main = canonical_import(path)?;
         let mut dependencies = scan_import_sidecars(&main)?;
         if matches!(extension(&main).as_str(), "usd" | "usda" | "usdc" | "usdz") {
             scan_usd(session, &main, &mut dependencies)?;
@@ -529,11 +529,7 @@ fn scan_usd(session: &BlenderSession, root: &Path, files: &mut BTreeSet<PathBuf>
     for raw in paths {
         // OpenUSD's package resolver renders an internal asset as
         // `/archive.usdz[member/path]`; hash the enclosing archive itself.
-        let enclosing = raw
-            .find('[')
-            .filter(|index| raw[..*index].to_ascii_lowercase().ends_with(".usdz"))
-            .map(|index| &raw[..index]);
-        let path = canonical_file(Path::new(enclosing.unwrap_or(&raw)))?;
+        let path = canonical_file(Path::new(usd_enclosing_file(&raw)))?;
         files.insert(path);
         if files.len() > MAX_DISCOVERED_FILES {
             return Err(Error::Unsupported(format!(
@@ -542,6 +538,39 @@ fn scan_usd(session: &BlenderSession, root: &Path, files: &mut BTreeSet<PathBuf>
         }
     }
     Ok(())
+}
+
+/// The file holding a resolved USD asset: the outermost archive for a `/archive.usdz[member]`
+/// package path, otherwise the path itself. The package bracket is the one matching the final
+/// `]`, so brackets in directory names and nested `[inner.usdz[member]]` paths stay intact.
+fn usd_enclosing_file(raw: &str) -> &str {
+    if !raw.ends_with(']') {
+        return raw;
+    }
+    let bytes = raw.as_bytes();
+    let escaped = |index: usize| index > 0 && bytes[index - 1] == b'\\';
+    let mut depth = 0usize;
+    for index in (0..bytes.len()).rev() {
+        match bytes[index] {
+            b']' if !escaped(index) => depth += 1,
+            b'[' if !escaped(index) => {
+                let Some(remaining) = depth.checked_sub(1) else {
+                    return raw;
+                };
+                depth = remaining;
+                if depth == 0 {
+                    let archive = &raw[..index];
+                    return if archive.to_ascii_lowercase().ends_with(".usdz") {
+                        archive
+                    } else {
+                        raw
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
+    raw
 }
 
 fn expand_udim(raw: &str) -> Result<Vec<PathBuf>> {
@@ -606,6 +635,12 @@ fn expand_udim(raw: &str) -> Result<Vec<PathBuf>> {
 
 fn backend(error: impl std::fmt::Display) -> Error {
     Error::Backend(format!("Blender dependency discovery failed: {error}"))
+}
+
+/// The canonical file a recipe import resolves to. Discovery scans and hashes this path, and
+/// generation imports it, so relative references resolve from the same directory in both.
+pub(crate) fn canonical_import(path: &Path) -> Result<PathBuf> {
+    canonical_file(path)
 }
 
 fn canonical_file(path: &Path) -> Result<PathBuf> {
@@ -1034,6 +1069,37 @@ fn unsupported<T>(reason: &str, path: &Path) -> Result<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn usd_package_members_resolve_to_their_enclosing_archive() {
+        assert_eq!(
+            usd_enclosing_file("/data/pack.usdz[textures/albedo.png]"),
+            "/data/pack.usdz"
+        );
+        assert_eq!(
+            usd_enclosing_file("/data/run[1]/x.usdz[geo/mesh.usdc]"),
+            "/data/run[1]/x.usdz"
+        );
+        assert_eq!(
+            usd_enclosing_file("/data/run[1]/X.USDZ[a.usdz[b.png]]"),
+            "/data/run[1]/X.USDZ"
+        );
+        assert_eq!(
+            usd_enclosing_file("/data/run[1]/x.usda"),
+            "/data/run[1]/x.usda"
+        );
+        assert_eq!(usd_enclosing_file("/data/x.usda[1]"), "/data/x.usda[1]");
+        assert_eq!(usd_enclosing_file("/data/x]"), "/data/x]");
+        assert_eq!(usd_enclosing_file(r"/data/x.usdz[y\]"), r"/data/x.usdz[y\]");
+        assert_eq!(
+            usd_enclosing_file(r"/data/x.usdz[a\]b.png]"),
+            "/data/x.usdz"
+        );
+        assert_eq!(
+            usd_enclosing_file("/data/run[1]/x.usdz"),
+            "/data/run[1]/x.usdz"
+        );
+    }
 
     #[test]
     fn gltf_closure_resolves_percent_encoded_and_embedded_references() {
