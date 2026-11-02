@@ -30,16 +30,16 @@ keywords = ["procedural", "robotics", "simulation", "blender", "geometry"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/AndrejOrsula/simforge"
 rust-version = "1.92"
-version = "0.3.1"
+version = "0.3.2"
 
 [workspace.dependencies]
-simforge_core = { path = "crates/simforge_core", version = "0.3.1" }
-simforge_graph = { path = "crates/simforge_graph", version = "0.3.1" }
-simforge_format = { path = "crates/simforge_format", version = "0.3.1" }
-simforge_native = { path = "crates/simforge_native", version = "0.3.1" }
-simforge_engine = { path = "crates/simforge_engine", version = "0.3.1" }
-simforge_agent = { path = "crates/simforge_agent", version = "0.3.1" }
-simforge_blender = { path = "crates/simforge_blender", version = "0.3.1" }
+simforge_core = { path = "crates/simforge_core", version = "0.3.2" }
+simforge_graph = { path = "crates/simforge_graph", version = "0.3.2" }
+simforge_format = { path = "crates/simforge_format", version = "0.3.2" }
+simforge_native = { path = "crates/simforge_native", version = "0.3.2" }
+simforge_engine = { path = "crates/simforge_engine", version = "0.3.2" }
+simforge_agent = { path = "crates/simforge_agent", version = "0.3.2" }
+simforge_blender = { path = "crates/simforge_blender", version = "0.3.2" }
 blr = { path = "../blr/crates/blr", version = "0.2.0" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
