@@ -360,6 +360,7 @@ fn surface_principled(material: &Bound<'_, PyAny>) -> PyResult<Vec<PrincipledRef
         &tree,
         0,
         &mut found,
+        &mut BTreeMap::new(),
     )?;
     if found.is_empty() {
         return Err(pyo3::exceptions::PyValueError::new_err(
@@ -369,19 +370,55 @@ fn surface_principled(material: &Bound<'_, PyAny>) -> PyResult<Vec<PrincipledRef
     Ok(found)
 }
 
+/// Node outputs already walked, keyed by node pointer and output socket identifier, with the
+/// deepest depth each was walked from. A walk from that depth or shallower reaches the same
+/// Principled nodes and no new depth or structural error, so it is skipped; a deeper one is
+/// walked again so the depth limit still applies to every path.
+type WalkedShaders = BTreeMap<(usize, String), usize>;
+
+/// Check the depth limit and record the walk; `false` when an equal or deeper walk of this node
+/// output already happened.
+fn enter_shader(
+    node: &Bound<'_, PyAny>,
+    output_socket: &Bound<'_, PyAny>,
+    depth: usize,
+    walked: &mut WalkedShaders,
+) -> PyResult<bool> {
+    if depth > 64 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "bake shader graph nesting exceeds 64 levels",
+        ));
+    }
+    let pointer: usize = node.call_method0("as_pointer")?.extract()?;
+    let output_id: String = output_socket.getattr("identifier")?.extract()?;
+    match walked.entry((pointer, output_id)) {
+        Entry::Occupied(entry) if *entry.get() >= depth => Ok(false),
+        Entry::Occupied(mut entry) => {
+            entry.insert(depth);
+            Ok(true)
+        }
+        Entry::Vacant(entry) => {
+            entry.insert(depth);
+            Ok(true)
+        }
+    }
+}
+
 fn visit_shader(
     node: &Bound<'_, PyAny>,
     output_socket: &Bound<'_, PyAny>,
     tree: &Bound<'_, PyAny>,
     depth: usize,
     found: &mut Vec<PrincipledRef>,
+    walked: &mut WalkedShaders,
 ) -> PyResult<()> {
-    if depth > 64 {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "bake shader graph nesting exceeds 64 levels",
-        ));
+    if !enter_shader(node, output_socket, depth, walked)? {
+        return Ok(());
     }
-    let follow = |socket: Bound<'_, PyAny>, found: &mut Vec<PrincipledRef>| -> PyResult<()> {
+    let follow = |socket: Bound<'_, PyAny>,
+                  found: &mut Vec<PrincipledRef>,
+                  walked: &mut WalkedShaders|
+     -> PyResult<()> {
         let links = socket.getattr("links")?;
         if links.len()? == 0 {
             return Ok(());
@@ -393,6 +430,7 @@ fn visit_shader(
             tree,
             depth + 1,
             found,
+            walked,
         )
     };
     match node.getattr("type")?.extract::<String>()?.as_str() {
@@ -409,15 +447,15 @@ fn visit_shader(
         }
         "MIX_SHADER" => {
             let inputs = node.getattr("inputs")?;
-            follow(inputs.get_item(1)?, found)?;
-            follow(inputs.get_item(2)?, found)
+            follow(inputs.get_item(1)?, found, walked)?;
+            follow(inputs.get_item(2)?, found, walked)
         }
         "ADD_SHADER" => {
             let inputs = node.getattr("inputs")?;
-            follow(inputs.get_item(0)?, found)?;
-            follow(inputs.get_item(1)?, found)
+            follow(inputs.get_item(0)?, found, walked)?;
+            follow(inputs.get_item(1)?, found, walked)
         }
-        "REROUTE" => follow(node.getattr("inputs")?.get_item(0)?, found),
+        "REROUTE" => follow(node.getattr("inputs")?.get_item(0)?, found, walked),
         "GROUP" => {
             let group_tree = node.getattr("node_tree")?;
             let mut outputs = Vec::new();
@@ -464,6 +502,7 @@ fn visit_shader(
                 &group_tree,
                 depth + 1,
                 found,
+                walked,
             )
         }
         kind => Err(pyo3::exceptions::PyValueError::new_err(format!(

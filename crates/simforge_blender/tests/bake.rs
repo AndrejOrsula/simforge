@@ -808,6 +808,98 @@ fn live_bake_replaces_surface_connected_principled_not_first_node() {
 
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn live_bake_walks_shared_mix_shader_inputs_once() {
+    use blr::BlendProject;
+    use blr::BlenderSession;
+    use blr::pyo3::Python;
+    use blr::pyo3::types::PyAnyMethods;
+
+    // Each Mix Shader takes both shader inputs from the previous one, so a walk that follows
+    // every path visits 2^40 nodes; a walk that skips walked nodes visits each once.
+    const MIX_CHAIN: usize = 40;
+    Python::initialize();
+    let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
+    let _project = BlendProject::empty(&session).expect("create empty project");
+    session
+        .with_python(|access| {
+            let py = access.raw_python();
+            let bpy = py.import("bpy")?;
+            bpy.getattr("ops")?
+                .getattr("mesh")?
+                .getattr("primitive_cube_add")?
+                .call0()?;
+            let object = bpy.getattr("context")?.getattr("object")?;
+            object.setattr("name", "mix-chain")?;
+            let material = bpy
+                .getattr("data")?
+                .getattr("materials")?
+                .call_method1("new", ("MixChainFixture",))?;
+            material.setattr("use_nodes", true)?;
+            let tree = material.getattr("node_tree")?;
+            let nodes = tree.getattr("nodes")?;
+            let links = tree.getattr("links")?;
+            let surface = nodes
+                .get_item("Material Output")?
+                .getattr("inputs")?
+                .get_item("Surface")?;
+            let mut previous = nodes
+                .get_item("Principled BSDF")?
+                .getattr("outputs")?
+                .get_item("BSDF")?;
+            for _ in 0..MIX_CHAIN {
+                let mix = nodes.call_method1("new", ("ShaderNodeMixShader",))?;
+                let inputs = mix.getattr("inputs")?;
+                links.call_method1("new", (&previous, inputs.get_item(1)?))?;
+                links.call_method1("new", (&previous, inputs.get_item(2)?))?;
+                previous = mix.getattr("outputs")?.get_item("Shader")?;
+            }
+            links.call_method1("new", (&previous, &surface))?;
+            object
+                .getattr("data")?
+                .getattr("materials")?
+                .call_method1("append", (&material,))?;
+            Ok(())
+        })
+        .expect("create Mix Shader chain material");
+
+    let mut recipe = AssetRecipe::cube("mix-chain", [1.0; 3]);
+    recipe.objects[0].name = "mix-chain".into();
+    recipe.extensions.insert(
+        BAKE_EXTENSION.into(),
+        serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16,"samples":1,"margin":0}]}),
+    );
+    let output_dir = tempfile::tempdir().expect("temporary output");
+    let formats = [OutputFormat::Glb];
+    let limits = GenerationLimits::default();
+    let cancellation = CancellationToken::new();
+    let request = GenerationRequest::new(
+        &recipe,
+        output_dir.path(),
+        &formats,
+        Seed(31),
+        &limits,
+        &cancellation,
+    );
+    let bake = bake::parse_bake(&recipe)
+        .expect("valid bake extension parses")
+        .expect("bake extension is present");
+    let started = std::time::Instant::now();
+    bake::apply(&session, &request, &bake).expect("bake through the Mix Shader chain");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(120),
+        "bake took {:?}",
+        started.elapsed()
+    );
+    assert!(
+        output_dir
+            .path()
+            .join("textures/object_0000_base_color.png")
+            .is_file()
+    );
+}
+
+#[test]
+#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
 // Keep evaluated material fixture setup, bake, export, and verification together.
 #[allow(clippy::too_many_lines)]
 fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
