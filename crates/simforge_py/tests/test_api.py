@@ -88,6 +88,14 @@ def test_json_input_size_limit_applies_before_parsing(tmp_path):
         simforge.evaluate_graph(oversized_json)
 
 
+def test_mapping_size_limit_counts_utf8_bytes_like_a_string():
+    # 300,000 two-byte characters: 600,000 UTF-8 bytes, but 1,800,000 as \u escapes.
+    recipe = cube_recipe()
+    recipe["metadata"] = {"note": "\u00e9" * 300_000}
+    from_string = simforge.validate_recipe(json.dumps(recipe, ensure_ascii=False))
+    assert simforge.validate_recipe(recipe)["recipe_hash"] == from_string["recipe_hash"]
+
+
 def test_capabilities_and_graph_evaluation():
     descriptors = simforge.capabilities()["generators"]
     assert descriptors[0]["id"] == "native"

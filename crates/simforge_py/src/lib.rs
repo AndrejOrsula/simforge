@@ -8,7 +8,9 @@ use pyo3::exceptions::{PyIOError, PyValueError};
 use pyo3::prelude::{Bound, Py, PyAny, PyErr, PyRef, PyResult, Python};
 use pyo3::pyfunction;
 use pyo3::pymodule;
-use pyo3::types::{PyAnyMethods, PyList, PyModule, PyString, PyStringMethods};
+use pyo3::types::{
+    PyAnyMethods, PyDict, PyDictMethods, PyList, PyModule, PyString, PyStringMethods,
+};
 use pyo3::{pyclass, pymethods, wrap_pyfunction};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -89,8 +91,12 @@ fn bounded_json(value: &Bound<'_, PyAny>, max_bytes: usize) -> PyResult<String> 
         return Ok(json.to_owned());
     }
 
+    // Encode without `\uXXXX` escapes, so the cap counts the UTF-8 bytes a string input of
+    // the same document would have.
     let json = value.py().import("json")?;
-    let encoder = json.getattr("JSONEncoder")?.call0()?;
+    let options = PyDict::new(value.py());
+    options.set_item("ensure_ascii", false)?;
+    let encoder = json.getattr("JSONEncoder")?.call((), Some(&options))?;
     let chunks = encoder.call_method1("iterencode", (value,))?;
     let mut output = String::new();
     for chunk in chunks.try_iter()? {
