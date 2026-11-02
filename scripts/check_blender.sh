@@ -76,7 +76,37 @@ if [[ -n "${SIMFORGE_BLENDER_TEST_FILTER:-}" ]]; then
     docker_env+=(--env "SIMFORGE_BLENDER_TEST_FILTER=${SIMFORGE_BLENDER_TEST_FILTER}")
 fi
 
+# Record the container ID so an interrupted run can be cleaned up by ID, then
+# remove the container if it outlived the Docker CLI and assert it is gone.
+run_dir="$(mktemp -d "${results_root}/check-run.XXXXXXXX")"
+cid_file="${run_dir}/container.id"
+container_present() {
+    [[ -n "$(docker container ls --all --quiet --no-trunc --filter "id=$1")" ]]
+}
+cleanup_container() {
+    local status=$?
+    trap - EXIT
+    if [[ -s "${cid_file}" ]]; then
+        local container_id
+        container_id="$(<"${cid_file}")"
+        if container_present "${container_id}"; then
+            docker rm --force "${container_id}" >/dev/null 2>&1 || :
+        fi
+        if container_present "${container_id}"; then
+            printf 'Blender gate container %s is still present.\n' "${container_id}" >&2
+            status=125
+        else
+            printf 'Blender gate container %s is absent (ID file %s).\n' "${container_id}" "${cid_file}" >&2
+        fi
+    fi
+    exit "${status}"
+}
+trap cleanup_container EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 docker run --rm \
+    --cidfile "${cid_file}" \
     --label simforge.check=blender \
     --cpus "${blender_cpus}" \
     --memory "${blender_memory}" \
