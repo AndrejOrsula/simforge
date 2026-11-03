@@ -576,7 +576,13 @@ async function main() {
     const validRecipe = await page.locator('#recipe-editor').inputValue();
     await page.locator('#recipe-editor').fill('{ invalid json');
     await page.locator('#apply-recipe').click();
-    await waitForFailure(page, /json|recipe|unexpected|invalid/i);
+    // Editing alone already sets a status naming the recipe, so require Apply's own parse failure.
+    await page.waitForFunction(() => {
+      const error = document.querySelector('#recipe-error');
+      const status = document.querySelector('#generation-status')?.textContent ?? '';
+      return error instanceof HTMLElement && !error.hidden && /json|unexpected|expected/i.test(error.textContent ?? '') &&
+        /could not be applied/i.test(status);
+    }, undefined, { timeout: timeoutMs });
     await page.locator('#recipe-editor').fill(validRecipe);
     await page.locator('#apply-recipe').click();
     await waitForReady(page);
@@ -768,6 +774,8 @@ async function main() {
     });
     await waitForReady(page);
     assert.equal(await page.locator('#seed-input').inputValue(), '18446744073709551614', 'latest rapid request seed is retained');
+    assert.equal((await currentReport(page))?.seed, '18446744073709551614', 'latest rapid request produced the last worker result');
+    assert.match(await page.locator('#stats-grid').textContent() ?? '', /18446744073709551614/, 'latest rapid request result is the displayed report');
     await page.evaluate(() => {
       document.querySelector('#generate-button').click();
       document.querySelector('#cancel-button').click();
