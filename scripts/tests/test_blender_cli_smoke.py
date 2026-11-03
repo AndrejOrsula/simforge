@@ -11,19 +11,15 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-SCRIPT = Path(__file__).resolve().parents[1] / "blender_cli_smoke.py"
+SCRIPT = Path(__file__).absolute().parents[1] / "blender_cli_smoke.py"
 
 
 def smoke_function(name: str) -> Any:
-    """Compile one top-level function of the smoke script without running the script."""
+    """Compile the smoke script's top-level functions without running the script."""
     module = ast.parse(SCRIPT.read_text(encoding="utf-8"), str(SCRIPT))
-    (function,) = (
-        node
-        for node in module.body
-        if isinstance(node, ast.FunctionDef) and node.name == name
-    )
+    functions = [node for node in module.body if isinstance(node, ast.FunctionDef)]
     namespace: dict[str, Any] = {"os": os, "Path": Path}
-    exec(compile(ast.Module([function], []), str(SCRIPT), "exec"), namespace)
+    exec(compile(ast.Module(functions, []), str(SCRIPT), "exec"), namespace)
     return namespace[name]
 
 
@@ -53,6 +49,8 @@ class BusyWorkerTests(unittest.TestCase):
             (session / "request-1.json").write_text('{"action":"generate"}')
             child = self.worker(session)
             self.assertEqual(busy_worker_of(os.getpid()), child.pid)
+            # The worker belongs to this process, so another parent has no busy worker.
+            self.assertIsNone(busy_worker_of(1))
             (session / "response-1.json").write_text("{}")
             self.assertIsNone(busy_worker_of(os.getpid()))
 

@@ -176,16 +176,22 @@ def busy_worker_of(parent):
             continue
         if int(fields[1]) != parent or b"__worker" not in argv:
             continue
-        session = Path(os.fsdecode(argv[argv.index(b"--session") + 1]))
-        for request in session.glob("request-*.json"):
-            response = session / request.name.replace("request-", "response-")
-            try:
-                generating = '"action":"generate"' in request.read_text()
-            except OSError:
-                continue
-            if generating and not response.exists():
-                return int(entry.name)
+        if has_pending_generate(Path(os.fsdecode(argv[argv.index(b"--session") + 1]))):
+            return int(entry.name)
     return None
+
+
+def has_pending_generate(session):
+    """Whether `session` holds a generate request without a response yet."""
+    for request in session.glob("request-*.json"):
+        response = session / request.name.replace("request-", "response-")
+        try:
+            generating = '"action":"generate"' in request.read_text()
+        except OSError:
+            continue
+        if generating and not response.exists():
+            return True
+    return False
 
 
 # A worker whose parent dies mid-request must exit promptly instead of finishing the request.
