@@ -361,8 +361,9 @@ while queue:
     visited.add(owner)
     with bpy.data.libraries.load(owner, link=True) as (data_from, data_to):
         library_names = list(data_from.libraries)
-        # Reject escaping libraries before requesting them, whatever this
-        # Blender version reads when a library entry is requested.
+        # `data_from.libraries` yields library names, so this pre-check
+        # catches only a name that is itself an escaping path. The check
+        # after linking, on each library's stored `filepath`, is the guard.
         for library in library_names:
             resolved = _simforge_resolve(owner, getattr(library, 'filepath', library))
             if resolved:
@@ -618,7 +619,7 @@ fn expand_udim(raw: &str) -> Result<Vec<PathBuf>> {
         };
         if tile.len() == 4
             && tile.bytes().all(|byte| byte.is_ascii_digit())
-            && (1001..=1999).contains(&tile.parse::<u32>().unwrap_or(0))
+            && (1001..=2000).contains(&tile.parse::<u32>().unwrap_or(0))
         {
             results.push(canonical_file(&entry.path())?);
         }
@@ -864,40 +865,42 @@ fn scan_obj(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
         Error::Unsupported(format!("OBJ metadata is not UTF-8: {}", path.display()))
     })?;
     for line in logical_lines(text) {
-        let tokens = tokenize(&line)?;
-        if tokens
-            .first()
-            .is_some_and(|value| value.eq_ignore_ascii_case("call"))
-        {
+        // Only `call` and `mtllib` name files; other lines (object, group and material names)
+        // may hold quotes or backslashes that are not OBJ quoting, so they are not tokenized.
+        let directive = first_word(&line);
+        if directive.eq_ignore_ascii_case("call") {
             return Err(Error::Unsupported(format!(
                 "OBJ call directives can introduce undeclared files: {}",
                 path.display()
             )));
         }
-        if tokens
-            .first()
-            .is_some_and(|value| value.eq_ignore_ascii_case("mtllib"))
-        {
-            if tokens.len() < 2 {
-                return unsupported("OBJ mtllib has no filename", path);
-            }
-            // OBJ's unquoted syntax treats every following token as a library.
-            // Quoted names are preserved by tokenize().
-            for name in tokens.iter().skip(1) {
-                let mtl = resolve_local_uri(name, path)?.ok_or_else(|| {
-                    Error::Unsupported("OBJ mtllib cannot be an embedded data URI".into())
-                })?;
-                // Check the library before reading its metadata. Its textures
-                // may use `..` as long as they stay under the OBJ directory.
-                let import_dir = canonical_file(path)?
-                    .parent()
-                    .expect("canonical file has a parent")
-                    .to_path_buf();
-                require_import_directory(&mtl, &[import_dir])?;
-                files.insert(mtl.clone());
-                scan_mtl(&mtl, files)?;
-            }
+        if directive.eq_ignore_ascii_case("mtllib") {
+            let tokens = tokenize(&line)?;
+            scan_mtllib(tokens.get(1..).unwrap_or_default(), path, files)?;
         }
+    }
+    Ok(())
+}
+
+fn scan_mtllib(names: &[String], path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
+    if names.is_empty() {
+        return unsupported("OBJ mtllib has no filename", path);
+    }
+    // OBJ's unquoted syntax treats every following token as a library.
+    // Quoted names are preserved by tokenize().
+    for name in names {
+        let mtl = resolve_local_uri(name, path)?.ok_or_else(|| {
+            Error::Unsupported("OBJ mtllib cannot be an embedded data URI".into())
+        })?;
+        // Check the library before reading its metadata. Its textures
+        // may use `..` as long as they stay under the OBJ directory.
+        let import_dir = canonical_file(path)?
+            .parent()
+            .expect("canonical file has a parent")
+            .to_path_buf();
+        require_import_directory(&mtl, &[import_dir])?;
+        files.insert(mtl.clone());
+        scan_mtl(&mtl, files)?;
     }
     Ok(())
 }
@@ -908,19 +911,11 @@ fn scan_mtl(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
         Error::Unsupported(format!("MTL metadata is not UTF-8: {}", path.display()))
     })?;
     for line in logical_lines(text) {
-        let tokens = tokenize(&line)?;
-        let Some(command) = tokens.first() else {
-            continue;
-        };
-        let command = command.to_ascii_lowercase();
-        if !(command.starts_with("map_")
-            || matches!(
-                command.as_str(),
-                "bump" | "map_bump" | "disp" | "decal" | "refl"
-            ))
-        {
+        // Only texture statements name files; `newmtl` and other names are not tokenized.
+        if !is_mtl_texture_statement(first_word(&line)) {
             continue;
         }
+        let tokens = tokenize(&line)?;
         let filename = mtl_texture_filename(&tokens[1..], path)?;
         let dependencies = resolve_local_uris(filename, path)?;
         if dependencies.is_empty() {
@@ -931,6 +926,19 @@ fn scan_mtl(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
         files.extend(dependencies);
     }
     Ok(())
+}
+
+fn first_word(line: &str) -> &str {
+    line.split_whitespace().next().unwrap_or_default()
+}
+
+fn is_mtl_texture_statement(command: &str) -> bool {
+    let command = command.to_ascii_lowercase();
+    command.starts_with("map_")
+        || matches!(
+            command.as_str(),
+            "bump" | "map_bump" | "disp" | "decal" | "refl"
+        )
 }
 
 fn mtl_texture_filename<'a>(tokens: &'a [String], path: &Path) -> Result<&'a str> {
@@ -1186,6 +1194,43 @@ mod tests {
     }
 
     #[test]
+    fn obj_call_directives_and_empty_mtllib_fail_closed() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let obj = dir.path().join("mesh.obj");
+        for (text, expected) in [
+            ("v 0 0 0\nCALL other.obj\n", "call directives"),
+            ("mtllib\n", "mtllib has no filename"),
+        ] {
+            fs::write(&obj, text).expect("dependency fixture operation");
+            let error = scan_obj(&obj, &mut BTreeSet::new()).expect_err(text);
+            assert!(
+                matches!(&error, Error::Unsupported(message) if message.contains(expected)),
+                "{text:?}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn obj_names_with_quotes_or_backslashes_do_not_block_discovery() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let obj = dir.path().join("mesh.obj");
+        let mtl = dir.path().join("lib.mtl");
+        fs::write(&mtl, "newmtl Bob's \"paint\"\n").expect("dependency fixture operation");
+        fs::write(
+            &obj,
+            "# Bob's chair\no Bob's_chair\ng seat\\back\nmtllib lib.mtl\nusemtl Bob's\nv 0 0 0\n",
+        )
+        .expect("dependency fixture operation");
+
+        let mut files = BTreeSet::new();
+        scan_obj(&obj, &mut files).expect("names on non-file directives are not parsed");
+        assert_eq!(
+            files,
+            BTreeSet::from([fs::canonicalize(mtl).expect("dependency fixture operation")])
+        );
+    }
+
+    #[test]
     fn dependency_uris_fail_closed_for_remote_malformed_and_missing_files() {
         let dir = tempfile::tempdir().expect("temporary directory");
         let owner = dir.path().join("scene.gltf");
@@ -1307,6 +1352,12 @@ mod tests {
         let second = dir.path().join("albedo.1002.png");
         fs::write(&first, b"a").expect("dependency fixture operation");
         fs::write(&second, b"b").expect("dependency fixture operation");
+        // UDIM tiles are 1001 + u + 10 v for u in 0..10 and v in 0..100, so 2000 is the last.
+        let last = dir.path().join("albedo.2000.png");
+        fs::write(&last, b"c").expect("dependency fixture operation");
+        for ignored in ["albedo.1000.png", "albedo.2001.png"] {
+            fs::write(dir.path().join(ignored), b"ignored").expect("dependency fixture operation");
+        }
         fs::write(dir.path().join("albedo.999.png"), b"ignored")
             .expect("dependency fixture operation");
         fs::write(dir.path().join("albedo.1001.exr"), b"ignored")
@@ -1322,7 +1373,8 @@ mod tests {
             found,
             [
                 fs::canonicalize(first).expect("dependency fixture operation"),
-                fs::canonicalize(second).expect("dependency fixture operation")
+                fs::canonicalize(second).expect("dependency fixture operation"),
+                fs::canonicalize(last).expect("dependency fixture operation")
             ]
         );
         assert!(
