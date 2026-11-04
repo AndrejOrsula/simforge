@@ -85,9 +85,7 @@ jobs:
         run: |
           bash scripts/ci_bootstrap_tools.sh python "${{ matrix.python-version }}"
           env -u PYTHONPATH -u PYTHONHOME "$UV_PYTHON_BIN_DIR/python${{ matrix.python-version }}" -m venv "$CI_ROOT/venv"
-          if [[ "${{ matrix.python-version }}" == "3.10" ]]; then
-            env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m pip install tomli
-          fi
+          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m pip install --require-hashes --only-binary=:all: -r .github/ci-requirements.txt
           mkdir -p "$CI_ROOT/dist" "$CI_ROOT/test-run"
           echo "$CI_ROOT/venv/bin" >> "$GITHUB_PATH"
 
@@ -98,6 +96,13 @@ jobs:
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_dependency_exceptions -v
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_build_foundry_catalog -v
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_legacy_migration_smoke scripts.tests.test_blender_cli_smoke -v
+          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_ci_pins -v
+          # The USDZ reader cases skip without OpenUSD, so require it wherever a wheel
+          # exists; only Python 3.10 on aarch64 has none.
+          if [[ "${{ matrix.python-version }}" != 3.10 || "$(uname -m)" != aarch64 ]]; then
+            env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -c 'import pxr.Usd'
+          fi
+          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_validate_assets scripts.tests.test_validate_primitives -v
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B scripts/check_dependency_exceptions.py
           cargo install cargo-deny --version 0.20.2 --locked --root "$CI_ROOT/tools"
           cargo deny --manifest-path crates/simforge_py/Cargo.toml --config deny.toml --locked check
@@ -110,8 +115,7 @@ jobs:
         working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/simforge
         run: |
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m unittest discover -s scripts/tests -p 'test_check_python_package.py' -v
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m pip install build pytest
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m build --outdir "$CI_ROOT/dist" .
+          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m build --no-isolation --outdir "$CI_ROOT/dist" .
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" scripts/check_python_package.py "$CI_ROOT"/dist/*.whl "$CI_ROOT"/dist/*.tar.gz
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m pip install --no-deps "$CI_ROOT"/dist/*.whl
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -c 'import pathlib, simforge, sys; path = pathlib.Path(simforge.__file__).resolve(); assert pathlib.Path(sys.argv[1]).resolve() in path.parents, path; print(f"installed import: {path}")' "$CI_ROOT/venv"

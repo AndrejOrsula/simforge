@@ -1,0 +1,14 @@
+# Python tools the CI jobs install. Regenerate the lock after any change:
+#   uv pip compile --universal --python-version 3.10 --generate-hashes --no-header \
+#     --only-binary :all: .github/ci-requirements.in -o .github/ci-requirements.txt
+build
+maturin>=1.1,<2.0
+networkx
+numpy
+pytest
+scipy
+tomli
+trimesh
+# 26.8 matches requirements-blender.txt but has no aarch64 wheels; 26.11 has them for CPython 3.11+.
+usd-core==26.8 ; platform_machine == 'x86_64'
+usd-core==26.11 ; platform_machine == 'aarch64' and python_version >= '3.11'

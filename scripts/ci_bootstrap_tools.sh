@@ -13,6 +13,8 @@ case "$(uname -s)/$(uname -m)" in
         uv_sha256=e4f169ec380f1793b898a6f1fcbacd22db25cf7ca0349a6e96ffb85b69998d04
         node_platform=linux-x64
         node_sha256=44836872d9aec49f1e6b52a9a922872db9a2b02d235a616a5681b6a85fec8d89
+        chromium_platform=linux64
+        chromium_sha256=43fd31766c7533a02dda2ded5ad50c2f861cd5400be7509c0abad71129f79d79
         ;;
     Linux/aarch64)
         host_triple=aarch64-unknown-linux-gnu
@@ -20,6 +22,8 @@ case "$(uname -s)/$(uname -m)" in
         uv_sha256=611ff684f193a84d2fdad29c5f12505d02ece94984c7c982cdde950eba5c95b9
         node_platform=linux-arm64
         node_sha256=73afc234d558c24919875f51c2d1ea002a2ada4ea6f83601a383869fefa64eed
+        chromium_platform=linux-arm64
+        chromium_sha256=910a12fff6170202195f72ef3d353801c7063d301ab80b1f51b77d791fda60ce
         ;;
     *)
         printf 'CI tool bootstrap supports x86_64 and aarch64 Linux only (got %s %s).\n' "$(uname -s)" "$(uname -m)" >&2
@@ -176,6 +180,25 @@ for python_version in "${python_versions[@]}"; do
         printf 'PYTHON_BIN=%s\n' "$python_bin" >> "$GITHUB_ENV"
     fi
 done
+
+if [[ "$mode" == web ]]; then
+    # The Chrome for Testing build locked playwright-core expects; web.yml checks the match.
+    chromium_version=156.0.8078.4
+    chromium_archive="$CI_ROOT/tools/chrome-$chromium_platform.zip"
+    curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
+        "https://cdn.playwright.dev/builds/cft/$chromium_version/$chromium_platform/chrome-$chromium_platform.zip" \
+        -o "$chromium_archive"
+    printf '%s  %s\n' \
+        "$chromium_sha256" "$chromium_archive" \
+        > "$CI_ROOT/tools/chromium.sha256"
+    sha256sum --check --strict "$CI_ROOT/tools/chromium.sha256"
+    uv run --no-project --managed-python --python 3.13 python scripts/ci_extract_zip.py \
+        "$chromium_archive" "$CI_ROOT/tools/chromium"
+    rm -- "$chromium_archive"
+    chrome_bin="$CI_ROOT/tools/chromium/chrome-$chromium_platform/chrome"
+    test -x "$chrome_bin"
+    printf 'CHROME_BIN=%s\nCHROMIUM_VERSION=%s\n' "$chrome_bin" "$chromium_version" >> "$GITHUB_ENV"
+fi
 
 printf '%s\n' "$CARGO_HOME/bin" "$CI_ROOT/tools/bin" >> "$GITHUB_PATH"
 if [[ "$mode" == web ]]; then

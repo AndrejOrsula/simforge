@@ -43,7 +43,6 @@ jobs:
       CARGO_BUILD_JOBS: 4
       RUST_TEST_THREADS: 4
       npm_config_cache: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/npm-cache
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/playwright-browsers
     steps:
       - name: Prepare isolated job root
         id: prepare_job_root
@@ -113,18 +112,15 @@ jobs:
         working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge/web
         run: npm run test:unit
 
-      - name: Provision job-owned Chromium
+      - name: Check that the pinned Chromium matches Playwright
         shell: bash
         working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge/web
         run: |
-          ./node_modules/.bin/playwright-core install chromium
-          chrome_bin="$(node --input-type=module -e "import { chromium } from 'playwright-core'; console.log(chromium.executablePath());")"
-          case "$chrome_bin" in
-            "$PLAYWRIGHT_BROWSERS_PATH"/*) ;;
-            *) echo "Refusing browser outside the job root: $chrome_bin" >&2; exit 2 ;;
-          esac
-          test -x "$chrome_bin"
-          printf 'CHROME_BIN=%s\n' "$chrome_bin" >> "$GITHUB_ENV"
+          expected="$(node -p "require('./node_modules/playwright-core/browsers.json').browsers.find((browser) => browser.name === 'chromium').browserVersion")"
+          if [[ "$expected" != "$CHROMIUM_VERSION" ]]; then
+            echo "playwright-core expects Chromium $expected; update the pin in scripts/ci_bootstrap_tools.sh (now $CHROMIUM_VERSION)" >&2
+            exit 2
+          fi
 
       - name: Run browser acceptance
         shell: bash
