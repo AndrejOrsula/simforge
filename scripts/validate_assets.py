@@ -154,20 +154,42 @@ def material_factor(material) -> tuple[float, ...] | None:
 def gltf_document(path: Path) -> dict:
     try:
         if path.suffix.lower() == ".gltf":
-            return json.loads(path.read_text(encoding="utf-8"))
-        data = path.read_bytes()
-        require(data[:4] == b"glTF" and int.from_bytes(data[4:8], "little") == 2, f"{path}: invalid GLB header")
-        require(int.from_bytes(data[8:12], "little") == len(data), f"{path}: GLB length header mismatch")
-        chunk_length = int.from_bytes(data[12:16], "little")
-        require(data[16:20] == b"JSON" and 20 + chunk_length <= len(data), f"{path}: missing GLB JSON chunk")
-        return json.loads(data[20 : 20 + chunk_length].decode("utf-8").rstrip(" \t\r\n\0"))
+            document = json.loads(path.read_text(encoding="utf-8"))
+        else:
+            data = path.read_bytes()
+            require(data[:4] == b"glTF" and int.from_bytes(data[4:8], "little") == 2, f"{path}: invalid GLB header")
+            require(int.from_bytes(data[8:12], "little") == len(data), f"{path}: GLB length header mismatch")
+            chunk_length = int.from_bytes(data[12:16], "little")
+            require(data[16:20] == b"JSON" and 20 + chunk_length <= len(data), f"{path}: missing GLB JSON chunk")
+            document = json.loads(data[20 : 20 + chunk_length].decode("utf-8").rstrip(" \t\r\n\0"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, IndexError) as error:
         raise ValidationError(f"cannot inspect glTF document {path}: {error}") from error
+    require(isinstance(document, dict), f"{path}: glTF document must be a JSON object")
+    return document
+
+
+def member(value, kind: type, path: Path, where: str):
+    """Return a glTF member of the expected JSON shape, or fail validation."""
+    names = {list: "a list", dict: "an object"}
+    require(isinstance(value, kind), f"{path}: glTF {where} must be {names[kind]}")
+    return value
+
+
+def gltf_primitives(document: dict, path: Path) -> list[dict]:
+    """Every mesh primitive, with `attributes` checked to be an object."""
+    primitives = []
+    for m, mesh in enumerate(member(document.get("meshes", []), list, path, "meshes")):
+        mesh = member(mesh, dict, path, f"meshes[{m}]")
+        for p, primitive in enumerate(member(mesh.get("primitives", []), list, path, f"meshes[{m}].primitives")):
+            primitive = member(primitive, dict, path, f"meshes[{m}].primitives[{p}]")
+            member(primitive.get("attributes", {}), dict, path, f"meshes[{m}].primitives[{p}].attributes")
+            primitives.append(primitive)
+    return primitives
 
 
 def validate_gltf_materials(scene: trimesh.Scene, path: Path) -> dict:
     document = gltf_document(path)
-    primitives = [primitive for mesh in document.get("meshes", []) for primitive in mesh.get("primitives", [])]
+    primitives = gltf_primitives(document, path)
     require(primitives and all("NORMAL" in primitive.get("attributes", {}) for primitive in primitives), f"{path}: glTF mesh lacks explicit NORMAL attributes")
     found: dict[str, tuple[float, ...]] = {}
     normal_checks = 0

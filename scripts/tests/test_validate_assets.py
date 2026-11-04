@@ -17,6 +17,7 @@ import trimesh
 
 from scripts.validate_assets import (
     EXPECTED_COLORS, EXPECTED_OBJECT_BOUNDS, ValidationError, artifact_paths, gltf_document, main, read_manifest,
+    validate_gltf_materials,
 )
 
 GLTF_AXES = np.array([[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, -1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]])
@@ -194,6 +195,32 @@ class GltfDocumentTests(unittest.TestCase):
         for name, data in (("model.gltf", b"{"), ("model.glb", glb(b"\xff\xff\xff\xff"))):
             with self.subTest(name=name), self.assertRaisesRegex(ValidationError, "cannot inspect glTF"):
                 gltf_document(self.write(name, data))
+
+    def test_a_non_object_document_is_a_validation_error(self) -> None:
+        for name, data in (("model.gltf", b"[]"), ("model.glb", glb(b"\"glTF\""))):
+            with self.subTest(name=name), self.assertRaisesRegex(ValidationError, "glTF document must be a JSON object"):
+                gltf_document(self.write(name, data))
+
+    def test_misshapen_mesh_members_are_validation_errors(self) -> None:
+        # The reader inspects primitives before it touches the scene, so a
+        # malformed document must fail validation, never raise a traceback.
+        cases = [
+            ("meshes must be a list", {"meshes": {"0": {}}}),
+            (r"meshes\[0\] must be an object", {"meshes": [[]]}),
+            (r"meshes\[0\]\.primitives must be a list", {"meshes": [{"primitives": "triangles"}]}),
+            (r"meshes\[0\]\.primitives\[1\] must be an object", {"meshes": [{"primitives": [{"attributes": {"NORMAL": 0}}, 7]}]}),
+            (r"meshes\[0\]\.primitives\[0\]\.attributes must be an object", {"meshes": [{"primitives": [{"attributes": ["NORMAL"]}]}]}),
+        ]
+        for message, document in cases:
+            path = self.write("model.gltf", json.dumps(document).encode("utf-8"))
+            with self.subTest(document=document), self.assertRaisesRegex(ValidationError, message):
+                validate_gltf_materials(trimesh.Scene(), path)
+
+    def test_missing_normals_are_still_reported_on_a_well_shaped_document(self) -> None:
+        path = self.write("model.gltf", json.dumps({"meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}]}).encode("utf-8"))
+        with self.assertRaisesRegex(ValidationError, "lacks explicit NORMAL attributes"):
+            validate_gltf_materials(trimesh.Scene(), path)
+
 
 class MainTests(unittest.TestCase):
     def setUp(self) -> None:
