@@ -417,14 +417,23 @@ async function main() {
     page = await context.newPage();
     attachDiagnostics(page, diagnostics, 'desktop', origin);
     await page.addInitScript(() => {
-      const descriptor = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage');
+      // The seed-variation worker generates other seeds; only the preview worker's events are recorded.
+      const variationWorkers = new WeakSet();
+      const NativeWorker = window.Worker;
+      window.Worker = class extends NativeWorker {
+        constructor(url, options) {
+          super(url, options);
+          if (options?.name === 'simforge-variations') variationWorkers.add(this);
+        }
+      };
+      const descriptor = Object.getOwnPropertyDescriptor(NativeWorker.prototype, 'onmessage');
       if (!descriptor?.set) return;
-      Object.defineProperty(Worker.prototype, 'onmessage', {
+      Object.defineProperty(NativeWorker.prototype, 'onmessage', {
         configurable: descriptor.configurable,
         enumerable: descriptor.enumerable,
         get: descriptor.get,
         set(handler) {
-          descriptor.set.call(this, typeof handler === 'function' ? (event) => {
+          descriptor.set.call(this, typeof handler === 'function' && !variationWorkers.has(this) ? (event) => {
             if (event.data?.type === 'result') window.__browserAcceptanceReport = event.data.report;
             if (event.data?.type === 'result') {
               window.__browserAcceptanceWorkerEvent = { type: 'result', id: event.data.id, report: event.data.report };
@@ -503,6 +512,23 @@ async function main() {
     assert.equal(await page.locator('#live-toggle').getAttribute('aria-pressed'), 'false', 'live toggle turns live updates off');
     assert.equal(await page.evaluate(() => localStorage.getItem('simforge-live')), '0', 'live preference is stored');
     results.checks.push('live mode regenerates after a settings change, reports timing, and turns off persistently');
+
+    const variationSeed = await page.locator('#seed-input').inputValue();
+    await page.waitForFunction(() => {
+      const buttons = [...document.querySelectorAll('#variation-list button.variation')];
+      return buttons.length === 6 && buttons.every((button) => !button.disabled && button.querySelector('img')?.src.startsWith('data:image/png'));
+    }, undefined, { timeout: timeoutMs });
+    const variationSeeds = await page.locator('#variation-list button.variation').evaluateAll((buttons) => buttons.map((button) => button.dataset.seed));
+    assert.deepEqual(variationSeeds, [1, 2, 3, 4, 5, 6].map((step) => (BigInt(variationSeed) + BigInt(step)).toString()), 'variations show the next six seeds');
+    const pickedSeed = variationSeeds[2];
+    await page.locator(`#variation-list button.variation[data-seed="${pickedSeed}"]`).click();
+    await page.waitForFunction((seed) => window.__browserAcceptanceReport?.seed === seed, pickedSeed, { timeout: timeoutMs });
+    await waitForReady(page);
+    assert.equal(await page.locator('#seed-input').inputValue(), pickedSeed, 'choosing a variation adopts its seed');
+    await page.locator('#seed-input').fill(variationSeed);
+    await generateCurrent(page);
+    assert.equal((await currentReport(page))?.seed, variationSeed);
+    results.checks.push('seed variations render the next six seeds and adopt a chosen one');
 
     const initialReport = await page.evaluate(() => JSON.parse(document.querySelector('#recipe-editor').value));
     assert.ok(initialReport && initialReport.generator === 'native');

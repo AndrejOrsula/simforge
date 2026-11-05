@@ -12,6 +12,7 @@ class FakeWorker {
   onmessageerror: (() => void) | null = null;
   terminated = false;
   readonly messages: unknown[] = [];
+  options: WorkerOptions | undefined;
 
   postMessage(message: unknown): void {
     this.messages.push(message);
@@ -27,8 +28,9 @@ function installBrowserMocks(): { workers: FakeWorker[]; restore: () => void } {
   const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const workers: FakeWorker[] = [];
   class TrackedWorker extends FakeWorker {
-    constructor() {
+    constructor(_url: URL, options?: WorkerOptions) {
       super();
+      this.options = options;
       workers.push(this);
     }
   }
@@ -229,6 +231,24 @@ test('generator supersedes and cancels work by terminating its worker', async ()
     assert.ok(activeWorker?.terminated);
     await cancelledResult;
     generator.dispose();
+  } finally {
+    browser.restore();
+  }
+});
+
+test('generator workers carry a name for developer tools, configurable per generator', () => {
+  const browser = installBrowserMocks();
+  try {
+    const main = new Generator();
+    const variations = new Generator({ name: 'simforge-variations' });
+    void main.generate('{}', '0').catch(() => undefined);
+    void variations.generate('{}', '0').catch(() => undefined);
+    assert.deepEqual(browser.workers.map((worker) => worker.options), [
+      { type: 'module', name: 'simforge-generator' },
+      { type: 'module', name: 'simforge-variations' },
+    ]);
+    main.dispose();
+    variations.dispose();
   } finally {
     browser.restore();
   }

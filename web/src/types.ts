@@ -14,7 +14,7 @@ export interface Settings {
 }
 
 // Report types come from the Rust types that serialize them (`crates/simforge_web`), which generates this module.
-export type { AssetReport, MeshQuality, ObjectQualityReport, Scene } from './report.generated.ts';
+export type { AssetReport, Material, Mesh, MeshObject, MeshQuality, ObjectQualityReport, Scene } from './report.generated.ts';
 
 export interface GenerationResult {
   report: AssetReport;

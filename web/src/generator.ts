@@ -10,6 +10,8 @@ const MAX_UINT64 = 18_446_744_073_709_551_615n;
 interface GeneratorOptions {
   wasmUrl?: string;
   timeoutMs?: number;
+  /** Worker name shown in developer tools; defaults to `simforge-generator`. */
+  name?: string;
 }
 
 interface WorkerResultMessage {
@@ -58,10 +60,12 @@ export class Generator {
   private disposed = false;
   private readonly timeoutMs: number;
   private readonly configuredWasmUrl: string | undefined;
+  private readonly name: string;
 
   constructor(options: GeneratorOptions = {}) {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.configuredWasmUrl = options.wasmUrl;
+    this.name = options.name ?? 'simforge-generator';
     if (!Number.isFinite(this.timeoutMs) || this.timeoutMs <= 0) {
       throw new RangeError('Generator timeout must be a positive finite number');
     }
@@ -127,7 +131,7 @@ export class Generator {
     if (!this.worker) {
       const worker = new Worker(new URL('./worker.ts', import.meta.url), {
         type: 'module',
-        name: 'simforge-generator',
+        name: this.name,
       });
       worker.onmessage = (event: MessageEvent<WorkerResponse>) => this.handleMessage(event.data);
       worker.onerror = (event: ErrorEvent) => {

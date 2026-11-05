@@ -124,6 +124,15 @@ h1 span { color: var(--demo-muted); font-weight: 480; }
 .graph-heading { display: flex; align-items: end; justify-content: space-between; gap: 6px 18px; flex-wrap: wrap; margin-bottom: 10px; }
 .graph-heading h2 { margin: 4px 0 0; color: var(--demo-text-strong); font-size: 13px; font-weight: 690; letter-spacing: -.02em; }
 .graph-summary { max-width: 52ch; margin: 0; color: var(--demo-muted); font-size: 10px; }
+.variation-list { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.variation { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 4px 4px 6px; border: 1px solid var(--demo-border); border-radius: 8px; background: var(--demo-surface); color: var(--demo-muted); cursor: pointer; font: inherit; font-size: 10px; text-align: left; transition: border-color .16s ease, color .16s ease; }
+.variation img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 5px; background: var(--demo-bg); }
+.variation img:not([src]) { visibility: hidden; }
+.variation-seed { overflow: hidden; padding-inline: 2px; font-family: var(--demo-mono); text-overflow: ellipsis; white-space: nowrap; }
+.variation:hover:not(:disabled) { border-color: var(--demo-accent); color: var(--demo-text-strong); }
+.variation:focus-visible { outline: 2px solid var(--lab-accent-strong); outline-offset: 2px; }
+.variation:disabled { cursor: progress; }
+.variation.is-failed { cursor: not-allowed; opacity: .55; }
 .graph-view { min-height: 64px; max-height: 300px; overflow: auto; overscroll-behavior: contain; border-radius: 8px; }
 .graph-view:focus-visible { outline: 2px solid var(--lab-accent-strong); outline-offset: 3px; }
 .graph-svg { display: block; overflow: visible; font-family: var(--demo-font); }
@@ -219,6 +228,7 @@ h1 span { color: var(--demo-muted); font-weight: 480; }
 @media (max-width: 700px) {
   .intro { flex-direction: column; align-items: start; padding-top: 28px; }
   .intro-facts { justify-content: flex-start; }
+  .variation-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .workspace-grid { grid-template-columns: minmax(0, 1fr); }
   .canvas-wrap { height: min(105vw, 470px); min-height: 310px; }
   .controls-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 18px; }

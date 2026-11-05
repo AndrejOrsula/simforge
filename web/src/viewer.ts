@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { opaqueCssColor } from './color';
-import type { Scene } from './types';
+import type { MeshObject, Scene } from './types';
+import { frameBounds, meshBuffers, surfaceParams, viewKey } from './viewer-model';
 
 export interface Viewer {
   setScene(scene: Scene): void;
@@ -63,7 +64,7 @@ class StageLighting {
     camera.near = radius * 0.5;
     camera.far = radius * 8;
     camera.updateProjectionMatrix();
-    this.key.shadow.normalBias = radius * 0.004;
+    this.key.shadow.normalBias = radius * 0.02;
     this.catcher.scale.set(radius * 6, radius * 6, 1);
     this.catcher.position.set(center.x, center.y, bounds.min.z - radius * 0.004);
   }
@@ -76,8 +77,137 @@ class StageLighting {
   }
 }
 
-/** Render native SimForge scene data without changing its Z-up coordinate basis. */
-export function createViewer(canvas: HTMLCanvasElement): Viewer {
+function materialsOf(object: THREE.Mesh | THREE.LineSegments): THREE.Material[] {
+  return Array.isArray(object.material) ? object.material : [object.material];
+}
+
+/** One lit, shadowed mesh for a native scene object, or null when it has nothing to draw. */
+function buildMesh(object: MeshObject, wireframe: boolean): THREE.Mesh | null {
+  const buffers = meshBuffers(object.mesh);
+  if (!buffers) return null;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
+  geometry.setIndex(new THREE.BufferAttribute(buffers.indices, 1));
+  if (buffers.normals) geometry.setAttribute('normal', new THREE.BufferAttribute(buffers.normals, 3));
+  else geometry.computeVertexNormals();
+  if (buffers.uvs) geometry.setAttribute('uv', new THREE.BufferAttribute(buffers.uvs, 2));
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+
+  const surface = surfaceParams(object.material);
+  const material = new THREE.MeshStandardMaterial({
+    color: new THREE.Color().setRGB(...surface.rgb, THREE.LinearSRGBColorSpace),
+    opacity: surface.opacity,
+    transparent: surface.transparent,
+    roughness: surface.roughness,
+    metalness: surface.metalness,
+    wireframe,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = object.name;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** Replaces the group's meshes with the scene's and returns their combined bounds. */
+function fillContent(group: THREE.Group, data: Scene, wireframe: boolean): THREE.Box3 {
+  clearContent(group);
+  const bounds = new THREE.Box3();
+  for (const object of data.objects) {
+    const mesh = buildMesh(object, wireframe);
+    if (!mesh) continue;
+    if (mesh.geometry.boundingBox) bounds.union(mesh.geometry.boundingBox);
+    group.add(mesh);
+  }
+  return bounds;
+}
+
+function clearContent(group: THREE.Group): void {
+  for (const child of [...group.children]) {
+    group.remove(child);
+    if (!(child instanceof THREE.Mesh)) continue;
+    child.geometry.dispose();
+    for (const material of materialsOf(child)) material.dispose();
+  }
+}
+
+/** Points a camera at the bounds and returns its target, or null when there is nothing to frame. */
+function aimCamera(camera: THREE.PerspectiveCamera, bounds: THREE.Box3): THREE.Vector3 | null {
+  const framing = frameBounds(bounds.min.toArray(), bounds.max.toArray(), camera.fov, camera.aspect);
+  if (!framing) return null;
+  camera.position.set(...framing.position);
+  camera.near = framing.near;
+  camera.far = framing.far;
+  camera.lookAt(...framing.target);
+  camera.updateProjectionMatrix();
+  return new THREE.Vector3(...framing.target);
+}
+
+/** The faint ground grid under the content, coloured from the page theme. */
+class GroundGrid {
+  enabled = true;
+  private grid: THREE.GridHelper | null = null;
+  private readonly scene: THREE.Scene;
+  private readonly canvas: HTMLCanvasElement;
+
+  constructor(scene: THREE.Scene, canvas: HTMLCanvasElement) {
+    this.scene = scene;
+    this.canvas = canvas;
+  }
+
+  private cssColor(variables: string[], fallback: string): THREE.Color {
+    const style = getComputedStyle(this.canvas);
+    const value = variables.map((name) => style.getPropertyValue(name).trim()).find(Boolean) || fallback;
+    return new THREE.Color(opaqueCssColor(value));
+  }
+
+  private themeColors(): { grid: THREE.Color; gridMajor: THREE.Color } {
+    const style = getComputedStyle(this.canvas);
+    const bg =
+      style.getPropertyValue('--demo-canvas').trim() ||
+      style.getPropertyValue('--demo-bg').trim() ||
+      style.getPropertyValue('--lab-canvas').trim() ||
+      style.backgroundColor;
+    const background = new THREE.Color(opaqueCssColor(bg || '#111827'));
+    const isLight = background.getHSL({ h: 0, s: 0, l: 0 }).l > 0.52;
+    return {
+      grid: this.cssColor(['--demo-canvas-grid', '--demo-grid', '--lab-canvas-grid'], isLight ? '#738096' : '#8190a8'),
+      gridMajor: this.cssColor(['--demo-accent', '--lab-accent'], isLight ? '#53647d' : '#afc3e8'),
+    };
+  }
+
+  remove(): void {
+    if (!this.grid) return;
+    this.scene.remove(this.grid);
+    this.grid.geometry.dispose();
+    for (const material of materialsOf(this.grid)) material.dispose();
+    this.grid = null;
+  }
+
+  /** Rebuilds the grid under the bounds with current theme colours; nothing when disabled or empty. */
+  rebuild(bounds: THREE.Box3): void {
+    this.remove();
+    if (!this.enabled || bounds.isEmpty()) return;
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+    const scale = Math.max(size.length(), 0.02);
+    const colors = this.themeColors();
+    const grid = new THREE.GridHelper(Math.max(scale * 3.2, 0.2), 24, colors.gridMajor, colors.grid);
+    grid.rotation.x = Math.PI / 2;
+    grid.position.set(center.x, center.y, bounds.min.z - Math.max(scale * 0.012, 0.002));
+    for (const material of materialsOf(grid)) {
+      material.transparent = true;
+      material.opacity = 0.18;
+      material.depthWrite = false;
+    }
+    this.grid = grid;
+    this.scene.add(grid);
+  }
+}
+
+function startRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
   let context: WebGL2RenderingContext | null;
   try {
     context = canvas.getContext('webgl2', { antialias: true, alpha: true });
@@ -88,362 +218,249 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
   if (!context) {
     throw new Error('3D preview requires WebGL 2. Enable WebGL or use a supported browser, then retry.');
   }
-
   let renderer: THREE.WebGLRenderer;
   try {
-    renderer = new THREE.WebGLRenderer({
-      canvas,
-      context: context as unknown as WebGLRenderingContext,
-      antialias: true,
-      alpha: true,
-    });
+    renderer = new THREE.WebGLRenderer({ canvas, context: context as unknown as WebGLRenderingContext, antialias: true, alpha: true });
   } catch (error) {
     const reason = error instanceof Error ? `: ${error.message}` : '';
     throw new Error(`3D preview is unavailable because WebGL could not be started${reason}`);
   }
-
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(38, 1, 0.01, 1000);
-  camera.up.set(0, 0, 1);
-
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.95;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  return renderer;
+}
 
-  const controls = new OrbitControls(camera, canvas);
-  controls.enableDamping = false;
-  controls.screenSpacePanning = true;
-  const previousTouchAction = canvas.style.touchAction;
-  canvas.style.touchAction = 'pan-y';
-  controls.addEventListener('change', render);
-  controls.addEventListener('start', onInteractionStart);
+/** Owns the renderer, camera, controls and content of one preview canvas. */
+class Preview implements Viewer {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(38, 1, 0.01, 1000);
+  private readonly controls: OrbitControls;
+  private readonly lighting: StageLighting;
+  private readonly ground: GroundGrid;
+  private readonly content = new THREE.Group();
+  private readonly resizeObserver: ResizeObserver;
+  private readonly previousTouchAction: string;
+  private bounds = new THREE.Box3();
+  private spinning = false;
+  private wireframe = false;
+  private disposed = false;
+  private contextLost = false;
 
-  const lighting = new StageLighting(renderer, scene);
+  // Listeners keep stable identities so dispose can remove them.
+  private readonly onRender = (): void => this.render();
+  private readonly onResize = (): void => this.resize();
+  private readonly onTheme = (): void => this.refreshTheme();
+  private readonly onInteractionStart = (): void => this.stopSpinForUser();
+  private readonly onContextLost = (event: Event): void => this.loseContext(event);
+  private readonly onContextRestored = (): void => this.restoreContext();
+  private readonly onKeyDown = (event: KeyboardEvent): void => this.handleKey(event);
+  private readonly onFrame = (): void => {
+    this.controls.update();
+  };
 
-  const content = new THREE.Group();
-  scene.add(content);
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.renderer = startRenderer(canvas);
+    this.camera.up.set(0, 0, 1);
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableDamping = false;
+    this.controls.screenSpacePanning = true;
+    this.previousTouchAction = canvas.style.touchAction;
+    canvas.style.touchAction = 'pan-y';
+    this.controls.addEventListener('change', this.onRender);
+    this.controls.addEventListener('start', this.onInteractionStart);
+    this.lighting = new StageLighting(this.renderer, this.scene);
+    this.scene.add(this.content);
+    this.ground = new GroundGrid(this.scene, canvas);
 
-  let grid: THREE.GridHelper | null = null;
-  let spinning = false;
-  let gridEnabled = true;
-  let wireframe = false;
-  let disposed = false;
-  let contextLost = false;
-  let bounds = new THREE.Box3();
-
-  function notifyError(message: string): void {
-    canvas.dispatchEvent(new CustomEvent(ERROR_EVENT, { detail: { message } }));
+    this.resizeObserver = new ResizeObserver(this.onResize);
+    this.resizeObserver.observe(canvas);
+    canvas.addEventListener('webglcontextlost', this.onContextLost);
+    canvas.addEventListener('webglcontextrestored', this.onContextRestored);
+    canvas.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('resize', this.onResize);
+    window.addEventListener('demo-theme', this.onTheme);
+    document.addEventListener('demo-theme', this.onTheme);
+    this.resize();
   }
 
-  function notifyRestored(): void {
-    canvas.dispatchEvent(new CustomEvent(RESTORED_EVENT));
-  }
-
-  function render(): void {
-    if (disposed || contextLost) return;
+  private render(): void {
+    if (this.disposed || this.contextLost) return;
     try {
-      renderer.render(scene, camera);
+      this.renderer.render(this.scene, this.camera);
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'unknown rendering error';
-      notifyError(`3D preview stopped: ${reason}`);
+      this.notifyError(`3D preview stopped: ${reason}`);
     }
   }
 
-  function cssColor(variables: string[], fallback: string): THREE.Color {
-    const style = getComputedStyle(canvas);
-    const value = variables.map((name) => style.getPropertyValue(name).trim()).find(Boolean) || fallback;
-    return new THREE.Color(opaqueCssColor(value));
+  private notifyError(message: string): void {
+    this.canvas.dispatchEvent(new CustomEvent(ERROR_EVENT, { detail: { message } }));
   }
 
-  function themeColors(): { grid: THREE.Color; gridMajor: THREE.Color } {
-    const style = getComputedStyle(canvas);
-    const bg =
-      style.getPropertyValue('--demo-canvas').trim() ||
-      style.getPropertyValue('--demo-bg').trim() ||
-      style.getPropertyValue('--lab-canvas').trim() ||
-      style.backgroundColor;
-    const background = new THREE.Color(opaqueCssColor(bg || '#111827'));
-    const isLight = background.getHSL({ h: 0, s: 0, l: 0 }).l > 0.52;
-    return {
-      grid: cssColor(
-        ['--demo-canvas-grid', '--demo-grid', '--lab-canvas-grid'],
-        isLight ? '#738096' : '#8190a8',
-      ),
-      gridMajor: cssColor(['--demo-accent', '--lab-accent'], isLight ? '#53647d' : '#afc3e8'),
-    };
+  fit(): void {
+    if (this.disposed) return;
+    const target = aimCamera(this.camera, this.bounds);
+    if (!target) return;
+    this.controls.target.copy(target);
+    this.controls.update();
+    this.render();
   }
 
-  function removeGrid(): void {
-    if (!grid) return;
-    scene.remove(grid);
-    grid.geometry.dispose();
-    const materials = Array.isArray(grid.material) ? grid.material : [grid.material];
-    for (const material of materials) material.dispose();
-    grid = null;
+  setScene(data: Scene): void {
+    if (this.disposed) return;
+    this.bounds = fillContent(this.content, data, this.wireframe);
+    this.lighting.fit(this.bounds);
+    this.ground.rebuild(this.bounds);
+    this.fit();
   }
 
-  function rebuildGrid(): void {
-    removeGrid();
-    if (!gridEnabled || bounds.isEmpty()) return;
-
-    const size = bounds.getSize(new THREE.Vector3());
-    const center = bounds.getCenter(new THREE.Vector3());
-    const scale = Math.max(size.length(), 0.02);
-    const gridSize = Math.max(scale * 3.2, 0.2);
-    const colors = themeColors();
-    grid = new THREE.GridHelper(gridSize, 24, colors.gridMajor, colors.grid);
-    grid.rotation.x = Math.PI / 2;
-    grid.position.set(center.x, center.y, bounds.min.z - Math.max(scale * 0.012, 0.002));
-    const materials = Array.isArray(grid.material) ? grid.material : [grid.material];
-    for (const material of materials) {
-      material.transparent = true;
-      material.opacity = 0.18;
-      material.depthWrite = false;
+  setWireframe(enabled: boolean): void {
+    this.wireframe = enabled;
+    for (const child of this.content.children) {
+      if (!(child instanceof THREE.Mesh)) continue;
+      for (const material of materialsOf(child)) {
+        if (material instanceof THREE.MeshStandardMaterial) material.wireframe = enabled;
+      }
     }
-    scene.add(grid);
+    this.render();
   }
 
-  function disposeContent(): void {
-    for (const child of [...content.children]) {
-      content.remove(child);
-      child.traverse((node) => {
-        if (!(node instanceof THREE.Mesh)) return;
-        node.geometry.dispose();
-        const materials = Array.isArray(node.material) ? node.material : [node.material];
-        for (const material of materials) material.dispose();
-      });
-    }
+  setGrid(enabled: boolean): void {
+    if (this.ground.enabled === enabled) return;
+    this.ground.enabled = enabled;
+    this.ground.rebuild(this.bounds);
+    this.render();
   }
 
-  function fit(): void {
-    if (disposed || bounds.isEmpty()) return;
-    const center = bounds.getCenter(new THREE.Vector3());
-    const size = bounds.getSize(new THREE.Vector3());
-    const radius = Math.max(size.length() * 0.5, 0.01);
-    const halfFov = THREE.MathUtils.degToRad(camera.fov * 0.5);
-    const halfHorizontalFov = Math.atan(Math.tan(halfFov) * camera.aspect);
-    const fitFov = Math.min(halfFov, halfHorizontalFov);
-    const distance = radius / Math.sin(fitFov);
-    const direction = new THREE.Vector3(1, -1.15, 0.92).normalize();
-
-    controls.target.copy(center);
-    camera.position.copy(center).addScaledVector(direction, distance);
-    camera.near = Math.max(radius / 5000, 0.0001);
-    camera.far = Math.max(distance + radius * 8, camera.near * 1000);
-    camera.updateProjectionMatrix();
-    controls.update();
-    render();
+  setSpin(enabled: boolean): void {
+    if (this.disposed || this.spinning === enabled) return;
+    this.spinning = enabled;
+    this.controls.autoRotate = enabled;
+    this.controls.autoRotateSpeed = 1.2;
+    this.renderer.setAnimationLoop(enabled ? this.onFrame : null);
   }
 
-  function setScene(data: Scene): void {
-    if (disposed) return;
-    disposeContent();
-    removeGrid();
-    bounds = new THREE.Box3();
-
-    for (const object of data.objects) {
-      const positions = object.mesh.positions;
-      const triangles = object.mesh.triangles;
-      if (positions.length === 0 || triangles.length === 0) continue;
-
-      const geometry = new THREE.BufferGeometry();
-      const positionValues = new Float32Array(positions.length * 3);
-      for (let i = 0; i < positions.length; i += 1) {
-        positionValues.set(positions[i], i * 3);
-      }
-      geometry.setAttribute('position', new THREE.BufferAttribute(positionValues, 3));
-
-      const indexValues = new Uint32Array(triangles.length * 3);
-      for (let i = 0; i < triangles.length; i += 1) {
-        indexValues.set(triangles[i], i * 3);
-      }
-      geometry.setIndex(new THREE.BufferAttribute(indexValues, 1));
-
-      if (object.mesh.normals.length === positions.length) {
-        const normalValues = new Float32Array(positions.length * 3);
-        for (let i = 0; i < object.mesh.normals.length; i += 1) {
-          normalValues.set(object.mesh.normals[i], i * 3);
-        }
-        geometry.setAttribute('normal', new THREE.BufferAttribute(normalValues, 3));
-      } else {
-        geometry.computeVertexNormals();
-      }
-
-      if (object.mesh.uvs.length === positions.length) {
-        const uvValues = new Float32Array(positions.length * 2);
-        for (let i = 0; i < object.mesh.uvs.length; i += 1) {
-          uvValues.set(object.mesh.uvs[i], i * 2);
-        }
-        geometry.setAttribute('uv', new THREE.BufferAttribute(uvValues, 2));
-      }
-
-      geometry.computeBoundingBox();
-      geometry.computeBoundingSphere();
-      if (geometry.boundingBox) bounds.union(geometry.boundingBox);
-
-      const rgba = object.material?.base_color ?? [0.68, 0.73, 0.82, 1];
-      const color = new THREE.Color().setRGB(rgba[0], rgba[1], rgba[2], THREE.LinearSRGBColorSpace);
-      const material = new THREE.MeshStandardMaterial({
-        color,
-        opacity: rgba[3],
-        transparent: rgba[3] < 0.999,
-        roughness: object.material?.roughness ?? 0.72,
-        metalness: object.material?.metallic ?? 0.05,
-        wireframe,
-        side: THREE.DoubleSide,
-      });
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.name = object.name;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      content.add(mesh);
-    }
-
-    lighting.fit(bounds);
-    rebuildGrid();
-    fit();
+  private stopSpinForUser(): void {
+    if (!this.spinning) return;
+    this.setSpin(false);
+    this.canvas.dispatchEvent(new CustomEvent(SPIN_EVENT, { detail: { spinning: false } }));
   }
 
-  function animate(): void {
-    controls.update();
+  private resize(): void {
+    if (this.disposed) return;
+    const width = Math.max(this.canvas.clientWidth, 1);
+    const height = Math.max(this.canvas.clientHeight, 1);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.render();
   }
 
-  function setSpin(enabled: boolean): void {
-    if (disposed || spinning === enabled) return;
-    spinning = enabled;
-    controls.autoRotate = enabled;
-    controls.autoRotateSpeed = 1.2;
-    renderer.setAnimationLoop(enabled ? animate : null);
+  private refreshTheme(): void {
+    if (this.disposed) return;
+    this.ground.rebuild(this.bounds);
+    this.render();
   }
 
-  function onInteractionStart(): void {
-    if (!spinning) return;
-    setSpin(false);
-    canvas.dispatchEvent(new CustomEvent(SPIN_EVENT, { detail: { spinning: false } }));
-  }
-
-  function resize(): void {
-    if (disposed) return;
-    const width = Math.max(canvas.clientWidth, 1);
-    const height = Math.max(canvas.clientHeight, 1);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(width, height, false);
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-    render();
-  }
-
-  function refreshTheme(): void {
-    if (disposed) return;
-    rebuildGrid();
-    render();
-  }
-
-  function onContextLost(event: Event): void {
+  private loseContext(event: Event): void {
     event.preventDefault();
-    contextLost = true;
-    notifyError(
-      '3D preview lost its WebGL context. Trying to restore it; select Retry preview if it stays unavailable.',
-    );
+    this.contextLost = true;
+    this.notifyError('3D preview lost its WebGL context. Trying to restore it; select Retry preview if it stays unavailable.');
   }
 
-  function onContextRestored(): void {
-    contextLost = false;
-    render();
-    notifyRestored();
+  private restoreContext(): void {
+    this.contextLost = false;
+    this.render();
+    this.canvas.dispatchEvent(new CustomEvent(RESTORED_EVENT));
   }
 
-  function onKeyDown(event: KeyboardEvent): void {
-    if (event.target !== canvas || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) {
-      return;
-    }
-
-    const orbitStep = event.shiftKey ? Math.PI / 18 : Math.PI / 36;
-    switch (event.key) {
-      case 'ArrowLeft':
-        controls.rotateLeft(orbitStep);
-        break;
-      case 'ArrowRight':
-        controls.rotateLeft(-orbitStep);
-        break;
-      case 'ArrowUp':
-        controls.rotateUp(orbitStep);
-        break;
-      case 'ArrowDown':
-        controls.rotateUp(-orbitStep);
-        break;
-      case '+':
-      case '=':
-        controls.dollyIn(0.82);
-        break;
-      case '-':
-      case '_':
-        controls.dollyOut(0.82);
-        break;
-      case 'Home':
-        event.preventDefault();
-        fit();
-        return;
-      default:
-        return;
-    }
-
+  private handleKey(event: KeyboardEvent): void {
+    if (event.target !== this.canvas || event.defaultPrevented) return;
+    const action = viewKey(event);
+    if (!action) return;
     event.preventDefault();
+    if (action.kind === 'fit') this.fit();
+    else if (action.kind === 'orbit') {
+      this.controls.rotateLeft(action.left);
+      this.controls.rotateUp(action.up);
+    } else if (action.direction === 'in') this.controls.dollyIn(action.factor);
+    else this.controls.dollyOut(action.factor);
   }
 
-  const resizeObserver = new ResizeObserver(resize);
-  resizeObserver.observe(canvas);
-  canvas.addEventListener('webglcontextlost', onContextLost);
-  canvas.addEventListener('webglcontextrestored', onContextRestored);
-  canvas.addEventListener('keydown', onKeyDown);
-  window.addEventListener('resize', resize);
-  window.addEventListener('demo-theme', refreshTheme);
-  document.addEventListener('demo-theme', refreshTheme);
-  resize();
+  dispose(): void {
+    if (this.disposed) return;
+    this.setSpin(false);
+    this.disposed = true;
+    this.resizeObserver.disconnect();
+    this.controls.removeEventListener('change', this.onRender);
+    this.controls.removeEventListener('start', this.onInteractionStart);
+    this.controls.dispose();
+    this.canvas.style.touchAction = this.previousTouchAction;
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
+    this.canvas.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('demo-theme', this.onTheme);
+    document.removeEventListener('demo-theme', this.onTheme);
+    this.ground.remove();
+    clearContent(this.content);
+    this.lighting.dispose();
+    this.renderer.dispose();
+  }
+}
 
-  return {
-    setScene,
-    setWireframe(enabled: boolean): void {
-      wireframe = enabled;
-      for (const child of content.children) {
-        if (!(child instanceof THREE.Mesh)) continue;
-        const materials = Array.isArray(child.material) ? child.material : [child.material];
-        for (const material of materials) {
-          if (material instanceof THREE.MeshStandardMaterial) material.wireframe = enabled;
-        }
-      }
-      render();
-    },
-    setGrid(enabled: boolean): void {
-      if (gridEnabled === enabled) return;
-      gridEnabled = enabled;
-      rebuildGrid();
-      render();
-    },
-    setSpin,
-    fit,
-    dispose(): void {
-      if (disposed) return;
-      setSpin(false);
-      disposed = true;
-      resizeObserver.disconnect();
-      controls.removeEventListener('change', render);
-      controls.removeEventListener('start', onInteractionStart);
-      controls.dispose();
-      canvas.style.touchAction = previousTouchAction;
-      canvas.removeEventListener('webglcontextlost', onContextLost);
-      canvas.removeEventListener('webglcontextrestored', onContextRestored);
-      canvas.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('resize', resize);
-      window.removeEventListener('demo-theme', refreshTheme);
-      document.removeEventListener('demo-theme', refreshTheme);
-      removeGrid();
-      disposeContent();
-      lighting.dispose();
-      renderer.dispose();
-    },
-  };
+/** Render native SimForge scene data without changing its Z-up coordinate basis. */
+export function createViewer(canvas: HTMLCanvasElement): Viewer {
+  return new Preview(canvas);
+}
+
+export interface Thumbnailer {
+  /** Draws a scene with the preview's lighting and framing and returns it as a PNG data URL. */
+  render(scene: Scene): string;
+  dispose(): void;
+}
+
+class ThumbnailStage implements Thumbnailer {
+  private readonly canvas = document.createElement('canvas');
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly lighting: StageLighting;
+  private readonly content = new THREE.Group();
+
+  constructor(width: number, height: number) {
+    this.renderer = startRenderer(this.canvas);
+    this.renderer.setSize(width, height, false);
+    this.camera = new THREE.PerspectiveCamera(38, width / height, 0.01, 1000);
+    this.camera.up.set(0, 0, 1);
+    this.lighting = new StageLighting(this.renderer, this.scene);
+    this.scene.add(this.content);
+  }
+
+  render(data: Scene): string {
+    const bounds = fillContent(this.content, data, false);
+    this.lighting.fit(bounds);
+    aimCamera(this.camera, bounds);
+    this.renderer.render(this.scene, this.camera);
+    return this.canvas.toDataURL('image/png');
+  }
+
+  dispose(): void {
+    clearContent(this.content);
+    this.lighting.dispose();
+    this.renderer.dispose();
+  }
+}
+
+/** An offscreen renderer for small previews; throws like createViewer when WebGL 2 is unavailable. */
+export function createThumbnailer(width: number, height: number): Thumbnailer {
+  return new ThumbnailStage(width, height);
 }

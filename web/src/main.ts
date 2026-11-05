@@ -1,8 +1,9 @@
 import { PRESETS, buildRecipe, selectPreset } from './presets';
 import { parseSettings, settingsQuery, validateSettings } from './state';
-import { MAX_RECIPE_BYTES, type AssetReport, type GenerationResult, type MeshQuality, type ObjectQualityReport, type Settings } from './types';
+import { MAX_RECIPE_BYTES, type AssetReport, type GenerationResult, type MeshQuality, type ObjectQualityReport, type Scene, type Settings } from './types';
 import { Generator } from './generator';
-import { createViewer, type Viewer } from './viewer';
+import { createThumbnailer, createViewer, type Thumbnailer, type Viewer } from './viewer';
+import { neighborSeeds, SeedVariations } from './variations';
 import { graphCaption, recipeGraphs } from './graph';
 import { renderGraphs } from './graph-view';
 import { formatDuration, LiveUpdates, readFlag, writeFlag, type FlagStorage } from './live';
@@ -35,6 +36,11 @@ const graphView = byId<HTMLDivElement>('graph-view');
 const graphSummary = byId<HTMLParagraphElement>('graph-summary');
 
 const generator = new Generator();
+const variationGenerator = new Generator({ name: 'simforge-variations' });
+const variationSection = byId<HTMLElement>('variations');
+const variationList = byId<HTMLUListElement>('variation-list');
+const VARIATION_COUNT = 6;
+let thumbnailer: Thumbnailer | null = null;
 let settings: Settings = parseSettings(window.location.search);
 let viewer: Viewer | null = null;
 let lastResult: GenerationResult | null = null;
@@ -373,6 +379,73 @@ function applyScene(scene: AssetReport['scene']): void {
   message.hidden = true;
 }
 
+const variations = new SeedVariations<Scene>({
+  generate: async (recipe, seed) => (await variationGenerator.generate(recipe, seed)).report.scene,
+  render: (scene) => {
+    if (!thumbnailer) throw new Error('Thumbnails need WebGL 2.');
+    return thumbnailer.render(scene);
+  },
+  cancel: () => variationGenerator.cancel(),
+  show: (index, seed, image) => {
+    const button = variationButtons()[index];
+    if (!button) return;
+    button.querySelector('img')?.setAttribute('src', image);
+    button.disabled = false;
+    button.setAttribute('aria-label', `Use seed ${seed}`);
+  },
+  fail: (index, seed) => {
+    const button = variationButtons()[index];
+    if (!button) return;
+    button.classList.add('is-failed');
+    button.setAttribute('aria-label', `Seed ${seed} could not be generated`);
+  },
+});
+
+function variationButtons(): HTMLButtonElement[] {
+  return [...variationList.querySelectorAll<HTMLButtonElement>('button.variation')];
+}
+
+function variationItem(seed: string): HTMLLIElement {
+  const item = document.createElement('li');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'variation';
+  button.disabled = true;
+  button.dataset.seed = seed;
+  button.setAttribute('aria-label', `Seed ${seed}, generating`);
+  const image = document.createElement('img');
+  image.alt = '';
+  image.width = 240;
+  image.height = 180;
+  const label = document.createElement('span');
+  label.className = 'variation-seed';
+  label.textContent = `seed ${seed}`;
+  button.append(image, label);
+  button.addEventListener('click', () => adoptSeed(seed));
+  item.append(button);
+  return item;
+}
+
+/** Restarts the strip for the recipe and seed of the latest result; hidden where WebGL cannot draw thumbnails. */
+function refreshVariations(source: string, seed: string): void {
+  if (!thumbnailer) {
+    try {
+      thumbnailer = createThumbnailer(240, 180);
+    } catch {
+      variationSection.hidden = true;
+      return;
+    }
+  }
+  const seeds = neighborSeeds(seed, VARIATION_COUNT);
+  variationList.replaceChildren(...seeds.map(variationItem));
+  void variations.refresh(source, seeds);
+}
+
+function adoptSeed(seed: string): void {
+  changeSettings({ ...settings, seed });
+  void generate(customRecipe ? editor.value : buildRecipe(settings), { ...settings }, customRecipe);
+}
+
 async function generate(source: string, snapshot: Settings, custom: boolean): Promise<void> {
   const bytes = new TextEncoder().encode(source).byteLength;
   if (bytes > MAX_RECIPE_BYTES) {
@@ -381,6 +454,8 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
     return;
   }
   stopObsoleteRun('Previous generation replaced.');
+  // The preview gets the CPU first; the strip restarts after a successful run.
+  variations.stop();
   const thisRun = ++runId;
   active = true;
   customRecipe = custom;
@@ -415,6 +490,7 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
       }
     }
     setStatus(`${describeRunSuccess(result, snapshot)} · ${formatDuration(elapsed)}`);
+    refreshVariations(source, snapshot.seed);
   } catch (error) {
     if (thisRun !== runId) return;
     const name = error instanceof Error ? error.name : '';
@@ -614,8 +690,13 @@ shareButton.addEventListener('click', async () => {
 window.addEventListener('pagehide', (event) => {
   if (event.persisted) {
     stopObsoleteRun('Generation cancelled while the page was cached; last valid mesh kept.');
+    variations.stop();
   } else {
+    variations.stop();
     generator.dispose();
+    variationGenerator.dispose();
+    thumbnailer?.dispose();
+    thumbnailer = null;
   }
   viewer?.dispose();
   viewer = null;
