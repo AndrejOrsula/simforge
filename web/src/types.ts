@@ -1,6 +1,6 @@
 import type { AssetReport } from './report.generated.ts';
 
-export type PresetId = 'rock' | 'terrain' | 'primitives' | 'assembly';
+export type PresetId = 'rock' | 'asteroid' | 'boulders' | 'rover' | 'terrain' | 'assembly' | 'primitives';
 
 export interface Settings {
   preset: PresetId;
@@ -21,10 +21,14 @@ export interface GenerationResult {
   glb: Uint8Array;
 }
 
+/** The surface and noise a preset starts from; seed, detail and scale carry over between presets. */
+export type PresetLook = Pick<Settings, 'color' | 'roughness'> & Partial<Pick<Settings, 'amplitude' | 'frequency'>>;
+
 export interface Preset {
   id: PresetId;
   title: string;
   description: string;
+  look: PresetLook;
 }
 
 export const CONTROL_LIMITS = {

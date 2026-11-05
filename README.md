@@ -164,7 +164,7 @@ records = blender.generate_catalog_asset(
 
 Open the [live SimForge demo](https://andrejorsula.github.io/simforge-demo/).
 
-The standalone web demo runs the native Rust recipe evaluator and GLB encoder as WebAssembly in a worker. It offers rock, terrain, primitive and assembly presets, recipe editing, seed and geometry/material controls, preview tools, topology reports, and recipe/GLB downloads. Generation runs in the browser, with no API, server-side generation or Blender/BLR service. Input is capped at 256 KiB, graphs at 128 nodes, 1,024 edges and depth 32, output at 16 objects, 32,000 vertices, 64,000 triangles and a 16 MiB GLB.
+The standalone web demo runs the native Rust recipe evaluator and GLB encoder as WebAssembly in a worker. It offers seven presets (weathered rock, asteroid, boulder field, a multi-material planetary rover, terrain, signal tower and primitives), recipe editing, a diagram of the recipe's operation graph, seed and geometry/material controls with live regeneration and timing, an environment-lit preview with shadows and turntable spin, topology reports, and recipe/GLB downloads. Generation runs in the browser, with no API, server-side generation or Blender/BLR service. Input is capped at 256 KiB, graphs at 128 nodes, 1,024 edges and depth 32, output at 16 objects, 32,000 vertices, 64,000 triangles and a 16 MiB GLB.
 
 The canvas supports arrow keys to orbit, `+`/`-` to zoom and `Home` to fit. Recipe downloads match the most recent successful GLB; editing the recipe or controls leaves that result available until another generation succeeds. Selecting a preset returns to its generated recipe. Share links preserve preset controls; download custom recipe JSON to share it, since it is not embedded in a URL.
 

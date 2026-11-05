@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { opaqueCssColor } from './color';
 import type { Scene } from './types';
 
@@ -7,12 +8,73 @@ export interface Viewer {
   setScene(scene: Scene): void;
   setWireframe(enabled: boolean): void;
   setGrid(enabled: boolean): void;
+  /** Turntable rotation; user orbiting stops it and dispatches `simforge-viewer-spin`. */
+  setSpin(enabled: boolean): void;
   fit(): void;
   dispose(): void;
 }
 
 const ERROR_EVENT = 'simforge-viewer-error';
 const RESTORED_EVENT = 'simforge-viewer-restored';
+const SPIN_EVENT = 'simforge-viewer-spin';
+
+/** Image-based light, a key light whose shadows follow the content, a fill light and a shadow-only ground. */
+class StageLighting {
+  private readonly environment: THREE.Texture;
+  private readonly key = new THREE.DirectionalLight(0xfff3e2, 1.9);
+  private readonly catcher = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.28, depthWrite: false }));
+  // Key light direction relative to the content.
+  private readonly keyDirection = new THREE.Vector3(-0.45, -0.6, 0.9).normalize();
+
+  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
+    // A procedural room gives metals and glossy paint something to reflect, without any download.
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    this.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+    scene.environment = this.environment;
+    scene.environmentIntensity = 0.35;
+
+    const ambient = new THREE.HemisphereLight(0xf5f8ff, 0x6b604f, 0.4);
+    ambient.position.set(0, 0, 1);
+    const fill = new THREE.DirectionalLight(0xbad8ff, 0.45);
+    fill.position.set(5, 4, 3);
+    this.key.castShadow = true;
+    this.key.shadow.mapSize.set(2048, 2048);
+    this.key.shadow.bias = -0.0004;
+    // Floating assets still read as resting somewhere.
+    this.catcher.receiveShadow = true;
+    this.catcher.visible = false;
+    scene.add(ambient, fill, this.key, this.key.target, this.catcher);
+  }
+
+  /** Aims the key light and sizes its shadow frustum and the shadow ground to the content bounds. */
+  fit(bounds: THREE.Box3): void {
+    this.catcher.visible = !bounds.isEmpty();
+    if (bounds.isEmpty()) return;
+    const center = bounds.getCenter(new THREE.Vector3());
+    const radius = Math.max(bounds.getSize(new THREE.Vector3()).length() * 0.5, 0.01);
+    this.key.target.position.copy(center);
+    this.key.position.copy(center).addScaledVector(this.keyDirection, radius * 4);
+    const camera = this.key.shadow.camera;
+    camera.left = -radius * 1.3;
+    camera.right = radius * 1.3;
+    camera.top = radius * 1.3;
+    camera.bottom = -radius * 1.3;
+    camera.near = radius * 0.5;
+    camera.far = radius * 8;
+    camera.updateProjectionMatrix();
+    this.key.shadow.normalBias = radius * 0.004;
+    this.catcher.scale.set(radius * 6, radius * 6, 1);
+    this.catcher.position.set(center.x, center.y, bounds.min.z - radius * 0.004);
+  }
+
+  dispose(): void {
+    this.catcher.geometry.dispose();
+    this.catcher.material.dispose();
+    this.key.shadow.map?.dispose();
+    this.environment.dispose();
+  }
+}
 
 /** Render native SimForge scene data without changing its Z-up coordinate basis. */
 export function createViewer(canvas: HTMLCanvasElement): Viewer {
@@ -46,7 +108,9 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
 
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 0.95;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
   const controls = new OrbitControls(camera, canvas);
@@ -55,23 +119,15 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
   const previousTouchAction = canvas.style.touchAction;
   canvas.style.touchAction = 'pan-y';
   controls.addEventListener('change', render);
+  controls.addEventListener('start', onInteractionStart);
 
-  const ambient = new THREE.HemisphereLight(0xf5f8ff, 0x8a9aad, 1.8);
-  ambient.position.set(0, 0, 1);
-  scene.add(ambient);
-
-  const keyLight = new THREE.DirectionalLight(0xfff5e7, 3.1);
-  keyLight.position.set(-4, -5, 8);
-  scene.add(keyLight);
-
-  const fillLight = new THREE.DirectionalLight(0xbad8ff, 1.35);
-  fillLight.position.set(5, 4, 3);
-  scene.add(fillLight);
+  const lighting = new StageLighting(renderer, scene);
 
   const content = new THREE.Group();
   scene.add(content);
 
   let grid: THREE.GridHelper | null = null;
+  let spinning = false;
   let gridEnabled = true;
   let wireframe = false;
   let disposed = false;
@@ -170,7 +226,7 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
     const halfFov = THREE.MathUtils.degToRad(camera.fov * 0.5);
     const halfHorizontalFov = Math.atan(Math.tan(halfFov) * camera.aspect);
     const fitFov = Math.min(halfFov, halfHorizontalFov);
-    const distance = (radius / Math.sin(fitFov)) * 1.22;
+    const distance = radius / Math.sin(fitFov);
     const direction = new THREE.Vector3(1, -1.15, 0.92).normalize();
 
     controls.target.copy(center);
@@ -241,11 +297,32 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
       });
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = object.name;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       content.add(mesh);
     }
 
+    lighting.fit(bounds);
     rebuildGrid();
     fit();
+  }
+
+  function animate(): void {
+    controls.update();
+  }
+
+  function setSpin(enabled: boolean): void {
+    if (disposed || spinning === enabled) return;
+    spinning = enabled;
+    controls.autoRotate = enabled;
+    controls.autoRotateSpeed = 1.2;
+    renderer.setAnimationLoop(enabled ? animate : null);
+  }
+
+  function onInteractionStart(): void {
+    if (!spinning) return;
+    setSpin(false);
+    canvas.dispatchEvent(new CustomEvent(SPIN_EVENT, { detail: { spinning: false } }));
   }
 
   function resize(): void {
@@ -346,12 +423,15 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
       rebuildGrid();
       render();
     },
+    setSpin,
     fit,
     dispose(): void {
       if (disposed) return;
+      setSpin(false);
       disposed = true;
       resizeObserver.disconnect();
       controls.removeEventListener('change', render);
+      controls.removeEventListener('start', onInteractionStart);
       controls.dispose();
       canvas.style.touchAction = previousTouchAction;
       canvas.removeEventListener('webglcontextlost', onContextLost);
@@ -362,6 +442,7 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
       document.removeEventListener('demo-theme', refreshTheme);
       removeGrid();
       disposeContent();
+      lighting.dispose();
       renderer.dispose();
     },
   };

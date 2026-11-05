@@ -43,8 +43,13 @@
         <div>
           <p class="eyebrow"><span class="eyebrow-dot"></span> Browser-based asset studio</p>
           <h1 id="page-title">Procedural assets, <span>from a recipe.</span></h1>
-          <p class="intro-copy">Shape a model, tune its surface, and inspect the mesh. Every result is generated locally with SimForge.</p>
+          <p class="intro-copy">Pick a starting point and drag a slider: SimForge's Rust geometry engine rebuilds the mesh right here in your browser. Inspect its graph and topology, then take the exact recipe and GLB with you.</p>
         </div>
+        <ul class="intro-facts" aria-label="How the demo runs">
+          <li><strong>Rust</strong> compiled to WebAssembly</li>
+          <li><strong>Same seed,</strong> same mesh</li>
+          <li><strong>No server</strong> or uploads</li>
+        </ul>
       </section>
 
       <div class="workspace-grid">
@@ -58,6 +63,7 @@
               </div>
             </div>
             <div class="viewport-tools" role="group" aria-label="Preview options">
+              <button id="spin-toggle" class="tool-button" type="button" aria-pressed="false" title="Turntable rotation; orbiting stops it">Spin</button>
               <button id="wireframe-toggle" class="tool-button" type="button" aria-pressed="false" title="Show wireframe">Wireframe</button>
               <button id="grid-toggle" class="tool-button" type="button" aria-pressed="true" title="Toggle ground grid">Grid</button>
               <button id="fit-button" class="tool-button tool-square" type="button" aria-label="Fit model in view" title="Fit model">⌗</button>
@@ -71,10 +77,18 @@
           <div class="preview-foot">
             <p id="generation-status" class="status-line" role="status" aria-live="polite">Preparing the first model…</p>
             <div class="preview-actions">
+              <button id="live-toggle" class="button button-quiet live-toggle" type="button" aria-pressed="true" title="Regenerate automatically when settings change">Live</button>
               <button id="cancel-button" class="button button-quiet" type="button" hidden>Cancel</button>
               <button id="generate-button" class="button button-primary" type="button">Generate asset <span aria-hidden="true">↗</span></button>
             </div>
           </div>
+          <section class="graph-strip" aria-labelledby="graph-heading">
+            <div class="graph-heading">
+              <div><p class="section-kicker">How it was built</p><h2 id="graph-heading">Recipe graph</h2></div>
+              <p id="graph-summary" class="graph-summary">Each node is one native operation; the highlighted node is the graph output.</p>
+            </div>
+            <div id="graph-view" class="graph-view" role="img" tabindex="0" aria-label="The recipe graph appears after the first generation."></div>
+          </section>
         </section>
 
         <aside class="controls-card" aria-labelledby="controls-title">

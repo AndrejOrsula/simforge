@@ -1,8 +1,11 @@
-import { PRESETS, buildRecipe } from './presets';
+import { PRESETS, buildRecipe, selectPreset } from './presets';
 import { parseSettings, settingsQuery, validateSettings } from './state';
 import { MAX_RECIPE_BYTES, type AssetReport, type GenerationResult, type MeshQuality, type ObjectQualityReport, type Settings } from './types';
 import { Generator } from './generator';
 import { createViewer, type Viewer } from './viewer';
+import { graphCaption, recipeGraphs } from './graph';
+import { renderGraphs } from './graph-view';
+import { formatDuration, LiveUpdates, readFlag, writeFlag, type FlagStorage } from './live';
 
 const byId = <T extends HTMLElement>(id: string): T => {
   const element = document.getElementById(id);
@@ -28,6 +31,8 @@ const presetList = byId<HTMLDivElement>('preset-list');
 const qualityList = byId<HTMLDivElement>('quality-list');
 const statsGrid = byId<HTMLDivElement>('stats-grid');
 const inspector = byId<HTMLDetailsElement>('inspector');
+const graphView = byId<HTMLDivElement>('graph-view');
+const graphSummary = byId<HTMLParagraphElement>('graph-summary');
 
 const generator = new Generator();
 let settings: Settings = parseSettings(window.location.search);
@@ -41,6 +46,31 @@ let recipeText = buildRecipe(settings);
 let objectName = 'Asset';
 let gridVisible = true;
 let wireframeVisible = false;
+// Turntable spin starts on, except for visitors who ask for reduced motion.
+let spinning = !(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+const spinButton = byId<HTMLButtonElement>('spin-toggle');
+const liveButton = byId<HTMLButtonElement>('live-toggle');
+const LIVE_KEY = 'simforge-live';
+
+function preferences(): FlagStorage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+// Live mode regenerates once input pauses; it stays on unless the visitor turned it off.
+let liveEnabled = readFlag(preferences(), LIVE_KEY, true);
+const live = new LiveUpdates({
+  delayMs: 220,
+  busy: () => active,
+  start: () => {
+    if (liveEnabled && !customRecipe) void generate(buildRecipe(settings), { ...settings }, false);
+  },
+  setTimer: (run, delay) => window.setTimeout(run, delay),
+  clearTimer: (id) => window.clearTimeout(id),
+});
 
 function describeSettings(value: Settings): string {
   return PRESETS.find((preset) => preset.id === value.preset)?.title ?? 'Asset';
@@ -104,7 +134,7 @@ function installPresets(): void {
     button.append(title, description);
     button.addEventListener('click', () => {
       customRecipe = false;
-      changeSettings({ ...settings, preset: preset.id });
+      changeSettings(selectPreset(settings, preset.id));
     });
     presetList.append(button);
   }
@@ -123,6 +153,7 @@ function refreshRecipeForSettings(): void {
 }
 
 function stopObsoleteRun(reason: string): void {
+  live.cancel();
   if (!active) return;
   runId += 1;
   active = false;
@@ -138,12 +169,35 @@ function changeSettings(next: Settings): void {
     syncControls();
     refreshRecipeForSettings();
     updateQuery();
-    stopObsoleteRun('Settings changed. Generate to update the preview; the last valid mesh is kept.');
-    if (customRecipe) setStatus('Custom recipe and last mesh kept. Seed applies on generate; download JSON to share.');
-    else setStatus(lastResult ? 'Settings changed. Generate to update the preview; the last valid mesh is kept.' : 'Ready to generate this recipe.');
+    if (liveEnabled && !customRecipe) {
+      setStatus('Updating the preview…', 'working');
+      live.request();
+    } else {
+      stopObsoleteRun('Settings changed. Generate to update the preview; the last valid mesh is kept.');
+      describeDraft();
+    }
     setShareAvailability();
   } catch (error) {
     setRecipeError(error);
+  }
+}
+
+function describeDraft(): void {
+  if (customRecipe) setStatus('Custom recipe and last mesh kept. Seed applies on generate; download JSON to share.');
+  else setStatus(lastResult ? 'Settings changed. Generate to update the preview; the last valid mesh is kept.' : 'Ready to generate this recipe.');
+}
+
+function setLive(enabled: boolean): void {
+  liveEnabled = enabled;
+  liveButton.setAttribute('aria-pressed', String(enabled));
+  writeFlag(preferences(), LIVE_KEY, enabled);
+  const stale = !customRecipe && lastResultRecipe !== recipeText;
+  if (enabled && stale) {
+    setStatus('Updating the preview…', 'working');
+    live.request();
+  } else if (!enabled) {
+    live.cancel();
+    if (!active && stale) describeDraft();
   }
 }
 
@@ -279,6 +333,15 @@ function updateReport(report: AssetReport, snapshot: Settings, custom: boolean):
   byId<HTMLParagraphElement>('asset-title').textContent = custom ? 'Custom recipe' : `${describeSettings(snapshot)} study`;
 }
 
+/** Draws the graphs of the recipe that produced the shown result, never a draft. */
+function showRecipeGraph(source: string): void {
+  const graphs = recipeGraphs(source);
+  renderGraphs(graphView, graphs);
+  const caption = graphCaption(graphs);
+  graphSummary.textContent = caption.summary;
+  graphView.setAttribute('aria-label', caption.label);
+}
+
 function refreshDownloadState(): void {
   downloadGlbButton.disabled = !lastResult;
   downloadRecipeButton.disabled = !lastResultRecipe;
@@ -327,13 +390,16 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
   generateButton.disabled = true;
   cancelButton.hidden = false;
   setStatus(lastResult ? 'Generating… the last valid mesh stays visible.' : 'Generating the first mesh…', 'working');
+  const started = performance.now();
   try {
     const result = await generator.generate(source, snapshot.seed);
+    const elapsed = performance.now() - started;
     if (thisRun !== runId) return;
     lastResult = result;
     lastResultRecipe = source;
     objectName = custom ? `simforge-custom-seed-${snapshot.seed}` : `simforge-${snapshot.preset}-seed-${snapshot.seed}`;
     updateReport(result.report, snapshot, custom);
+    showRecipeGraph(source);
     refreshDownloadState();
     try {
       applyScene(result.report.scene);
@@ -348,7 +414,7 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
         // The worker accepted the source; retain its exact text if it is not JSON formatable.
       }
     }
-    setStatus(describeRunSuccess(result, snapshot));
+    setStatus(`${describeRunSuccess(result, snapshot)} · ${formatDuration(elapsed)}`);
   } catch (error) {
     if (thisRun !== runId) return;
     const name = error instanceof Error ? error.name : '';
@@ -362,6 +428,7 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
       active = false;
       generateButton.disabled = false;
       cancelButton.hidden = true;
+      live.settled();
     }
   }
 }
@@ -380,6 +447,7 @@ function initializeViewer(): void {
     viewer = createViewer(canvas);
     viewer.setGrid(gridVisible);
     viewer.setWireframe(wireframeVisible);
+    viewer.setSpin(spinning);
     if (lastResult) viewer.setScene(lastResult.report.scene);
     message.hidden = true;
   } catch (error) {
@@ -394,9 +462,16 @@ canvas.addEventListener('simforge-viewer-error', (event) => {
   const detail = (event as CustomEvent<{ message?: string }>).detail;
   showViewerError(detail?.message ?? 'The preview stopped responding. Your generated data is still available.');
 });
+canvas.addEventListener('simforge-viewer-spin', () => setSpinning(false));
 canvas.addEventListener('simforge-viewer-restored', () => {
   message.hidden = true;
 });
+
+function setSpinning(enabled: boolean): void {
+  spinning = enabled;
+  spinButton.setAttribute('aria-pressed', String(enabled));
+  viewer?.setSpin(enabled);
+}
 
 function showViewerError(error: unknown): void {
   const text = error instanceof Error ? error.message : String(error);
@@ -413,6 +488,8 @@ function showViewerError(error: unknown): void {
 }
 
 installPresets();
+spinButton.setAttribute('aria-pressed', String(spinning));
+liveButton.setAttribute('aria-pressed', String(liveEnabled));
 syncControls();
 editor.value = JSON.stringify(JSON.parse(recipeText) as unknown, null, 2);
 setShareAvailability();
@@ -457,6 +534,7 @@ byId<HTMLButtonElement>('generate-button').addEventListener('click', () => {
   void generate(source, { ...settings, seed }, customRecipe);
 });
 cancelButton.addEventListener('click', () => {
+  live.cancel();
   if (!active) return;
   runId += 1;
   active = false;
@@ -505,6 +583,8 @@ byId<HTMLButtonElement>('grid-toggle').addEventListener('click', (event) => {
   viewer?.setGrid(gridVisible);
 });
 byId<HTMLButtonElement>('fit-button').addEventListener('click', () => viewer?.fit());
+spinButton.addEventListener('click', () => setSpinning(!spinning));
+liveButton.addEventListener('click', () => setLive(!liveEnabled));
 
 downloadGlbButton.addEventListener('click', () => {
   if (!lastResult) return;

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { Generator } from '../src/generator.ts';
-import { buildRecipe, graphEdgeCount, PRESETS } from '../src/presets.ts';
+import { buildRecipe, graphEdgeCount, PRESETS, selectPreset } from '../src/presets.ts';
 import { DEFAULT_SETTINGS, parseSettings, settingsQuery, validateSettings } from '../src/state.ts';
 import { CONTROL_LIMITS, MAX_GRAPH_EDGES, MAX_GRAPH_NODES, type AssetReport, type Settings } from '../src/types.ts';
 
@@ -51,8 +52,8 @@ function completeWorker(worker: FakeWorker): void {
   worker.onmessage?.({ data: { type: 'result', id: message.id, report, glb } } as MessageEvent);
 }
 
-test('four deterministic presets cover the native graph v1 operation set', () => {
-  assert.deepEqual(PRESETS.map(({ id }) => id), ['rock', 'terrain', 'primitives', 'assembly']);
+test('seven deterministic presets cover the native graph v1 operation set', () => {
+  assert.deepEqual(PRESETS.map(({ id }) => id), ['rock', 'asteroid', 'boulders', 'rover', 'terrain', 'assembly', 'primitives']);
   const operations = new Set<string>();
   for (const preset of PRESETS) {
     const recipe = JSON.parse(buildRecipe({ ...DEFAULT_SETTINGS, preset: preset.id })) as {
@@ -69,6 +70,68 @@ test('four deterministic presets cover the native graph v1 operation set', () =>
   assert.deepEqual([...operations].sort(), [
     'Cone', 'Cube', 'Cylinder', 'Grid', 'Join', 'NoiseDisplace', 'Transform', 'UvSphere',
   ]);
+});
+
+test('every object references a declared material and every declared material is used', () => {
+  for (const preset of PRESETS) {
+    const recipe = JSON.parse(buildRecipe({ ...DEFAULT_SETTINGS, preset: preset.id })) as {
+      objects: { name: string; material: string }[];
+      materials: Record<string, { base_color: number[]; metallic: number; roughness: number }>;
+    };
+    const used = new Set(recipe.objects.map(({ material }) => material));
+    assert.deepEqual([...used].sort(), Object.keys(recipe.materials).sort(), `${preset.id} materials`);
+    assert.equal(new Set(recipe.objects.map(({ name }) => name)).size, recipe.objects.length, `${preset.id} object names are unique`);
+    for (const material of Object.values(recipe.materials)) {
+      assert.ok([...material.base_color, material.metallic, material.roughness].every((value) => value >= 0 && value <= 1), `${preset.id} material values`);
+    }
+  }
+  const rover = JSON.parse(buildRecipe({ ...DEFAULT_SETTINGS, preset: 'rover' })) as { objects: { name: string; material: string }[] };
+  assert.ok(new Set(rover.objects.map(({ material }) => material)).size >= 4, 'the rover combines several materials');
+});
+
+test('selecting a preset applies its look and keeps seed, detail and scale', () => {
+  const current: Settings = { ...DEFAULT_SETTINGS, seed: '42', detail: 5, scale: 2, color: '#123456', roughness: 0.1, amplitude: 0.01, frequency: 7 };
+  for (const preset of PRESETS) {
+    const next = selectPreset(current, preset.id);
+    assert.deepEqual(validateSettings(next), next, `${preset.id} look is within the control limits`);
+    assert.equal(next.preset, preset.id);
+    assert.deepEqual([next.seed, next.detail, next.scale], ['42', 5, 2]);
+    assert.deepEqual(next, { ...current, ...preset.look, preset: preset.id });
+    assert.ok(preset.look.color && preset.look.roughness !== undefined, `${preset.id} sets a surface`);
+  }
+  assert.deepEqual(selectPreset(DEFAULT_SETTINGS, 'rock'), DEFAULT_SETTINGS, 'the default settings are the rock look');
+  assert.notEqual(selectPreset(current, 'rover').color, selectPreset(current, 'asteroid').color);
+});
+
+// A share link stores settings, not the recipe; these digests keep every preset's recipe for
+// given settings unchanged, so links already shared keep reproducing the same asset.
+// Changing a preset's geometry or materials changes these deliberately; say so in the commit.
+const PINNED_PRESET_DIGESTS: Record<string, string> = {
+  rock: 'c7a7d460d93c9a35fe6f762c3ecfc9758479233f636c02eac04a05d7b5caba21',
+  asteroid: '083349f1642f644b3d34db06576163789a7ac5fb65b2cdf0292ec0e40019e366',
+  boulders: '9d923d0a1c98582289615aa1a9a9e43f80e5fd688bbac44b0df3195c0e932c0b',
+  rover: '0a147e27f402f6024b93571328f7e07ae9b6257910d8b8433ba198164caef388',
+  terrain: '03b91b10fb54adf6e2b10eb913cb98ee7a91d7a7eeacdea54f187772513e42f6',
+  assembly: '508a509d95a098c7a5a94ade26cd942b054928477db5014b2eac228868379760',
+  primitives: '7f3af50f0d977d11e0d438ed74d7368c985886007b6c73bc5baf3c7ced0b3cce',
+};
+
+test('preset recipes are pinned so existing share links keep reproducing the same asset', () => {
+  const variants: Partial<Settings>[] = [
+    {},
+    { detail: 1, amplitude: 0, frequency: 0.1, scale: 0.25, color: '#000000', roughness: 0 },
+    { detail: 5, amplitude: 0.45, frequency: 8, scale: 3, color: '#ffffff', roughness: 1 },
+    { detail: 2, amplitude: 0.07, frequency: 3.3, scale: 1.35, color: '#0a3d73', roughness: 0.3 },
+  ];
+  const digests = Object.fromEntries(PRESETS.map((preset) => {
+    const recipes = variants.map((variant) => buildRecipe({ ...DEFAULT_SETTINGS, ...preset.look, ...variant, preset: preset.id }));
+    return [preset.id, createHash('sha256').update(recipes.join('\n')).digest('hex')];
+  }));
+  assert.deepEqual(digests, PINNED_PRESET_DIGESTS);
+});
+
+test('selecting an unknown preset is rejected', () => {
+  assert.throws(() => selectPreset(DEFAULT_SETTINGS, 'moon' as Settings['preset']), /unknown preset moon/);
 });
 
 test('graph edges count every input reference and presets stay within the demo graph limits', () => {

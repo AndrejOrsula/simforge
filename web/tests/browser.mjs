@@ -482,6 +482,28 @@ async function main() {
     assert.equal(injected.wasm, 1, 'first WASM request was deliberately failed');
     results.checks.push('worker and WASM retry succeeds');
 
+    assert.equal(await page.locator('#live-toggle').getAttribute('aria-pressed'), 'true', 'live updates start on');
+    const liveBaseline = (await currentReport(page))?.recipe_hash;
+    const liveAmplitude = await page.locator('#amplitude-input').inputValue();
+    const setAmplitude = (value) => page.locator('#amplitude-input').evaluate((input, next) => {
+      input.value = next;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }, value);
+    const waitForLiveHash = async (accept) => {
+      await page.waitForFunction(accept, liveBaseline, { timeout: timeoutMs });
+      await waitForReady(page);
+    };
+    await setAmplitude(String(Number(liveAmplitude) + 0.05));
+    assert.match(await page.locator('#generation-status').textContent(), /updating/i, 'a settings change in live mode announces the update');
+    await waitForLiveHash((previous) => Boolean(window.__browserAcceptanceReport?.recipe_hash) && window.__browserAcceptanceReport.recipe_hash !== previous);
+    assert.match(await page.locator('#generation-status').textContent(), /^Generated .+ · (<1 ms|\d+ ms|\d+\.\d s)$/, 'live result reports its generation time');
+    await setAmplitude(liveAmplitude);
+    await waitForLiveHash((previous) => window.__browserAcceptanceReport?.recipe_hash === previous);
+    await page.locator('#live-toggle').click();
+    assert.equal(await page.locator('#live-toggle').getAttribute('aria-pressed'), 'false', 'live toggle turns live updates off');
+    assert.equal(await page.evaluate(() => localStorage.getItem('simforge-live')), '0', 'live preference is stored');
+    results.checks.push('live mode regenerates after a settings change, reports timing, and turns off persistently');
+
     const initialReport = await page.evaluate(() => JSON.parse(document.querySelector('#recipe-editor').value));
     assert.ok(initialReport && initialReport.generator === 'native');
     const initialGeneration = await currentReport(page);
@@ -509,6 +531,13 @@ async function main() {
     results.contentSecurityPolicy = contentSecurityPolicy;
     results.checks.push('Content-Security-Policy is delivered and generation runs under it');
     results.checks.push('default generation reports visible mesh and geometry statistics');
+    const recipeGraph = await page.evaluate(() => ({
+      nodes: [...document.querySelectorAll('#graph-view .graph-node')].map((node) => node.getAttribute('class')),
+      label: document.querySelector('#graph-view')?.getAttribute('aria-label') ?? '',
+    }));
+    assert.deepEqual(recipeGraph.nodes, ['graph-node graph-op-uvsphere', 'graph-node graph-op-noisedisplace is-output'], 'default rock recipe graph is drawn with its output marked');
+    assert.match(recipeGraph.label, /rock: UvSphere, then NoiseDisplace \(output\)/, 'recipe graph has a text alternative');
+    results.checks.push('recipe graph of the generated recipe is drawn with a text alternative');
 
     await page.locator('#inspector > summary').click();
     await page.locator('#summary-counts').waitFor({ state: 'visible' });
@@ -539,8 +568,9 @@ async function main() {
     results.artifacts.desktopDark = 'desktop-dark.png';
 
     const presetButtons = page.locator('[data-preset]');
-    assert.equal(await presetButtons.count(), 4, 'all four preset choices are exposed');
-    for (const preset of ['rock', 'terrain', 'primitives', 'assembly']) {
+    const presetIds = ['rock', 'asteroid', 'boulders', 'rover', 'terrain', 'assembly', 'primitives'];
+    assert.equal(await presetButtons.count(), presetIds.length, 'all seven preset choices are exposed');
+    for (const preset of presetIds) {
       await page.locator(`[data-preset="${preset}"]`).click();
       await generateCurrent(page);
       assert.equal((await page.locator('#recipe-editor').inputValue()).includes(`simforge_${preset}`), true, `${preset} recipe is selected`);
@@ -730,6 +760,7 @@ async function main() {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${origin}${basePath}#light`, { waitUntil: 'networkidle' });
     await waitForReady(page);
+    assert.equal(await page.locator('#live-toggle').getAttribute('aria-pressed'), 'false', 'live preference survives a reload');
     const mobileGeometry = await page.evaluate(() => ({
       viewport: document.documentElement.clientWidth,
       document: document.documentElement.scrollWidth,
@@ -755,6 +786,16 @@ async function main() {
     assert.ok(await page.locator('#generate-button').evaluate((button) =>
       getComputedStyle(button).transitionDuration.split(',').every((value) => Number.parseFloat(value) <= 0.00001),
     ), 'reduced motion shortens control transitions');
+    assert.equal(await page.locator('#spin-toggle').getAttribute('aria-pressed'), 'false', 'reduced motion starts without turntable spin');
+    await page.locator('#spin-toggle').click();
+    assert.equal(await page.locator('#spin-toggle').getAttribute('aria-pressed'), 'true', 'spin toggle starts the turntable');
+    const spinBox = await page.locator('#asset-canvas').boundingBox();
+    await page.mouse.move(spinBox.x + spinBox.width / 2, spinBox.y + spinBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(spinBox.x + spinBox.width / 2 + 30, spinBox.y + spinBox.height / 2);
+    await page.mouse.up();
+    await page.waitForFunction(() => document.querySelector('#spin-toggle')?.getAttribute('aria-pressed') === 'false', undefined, { timeout: timeoutMs });
+    results.checks.push('turntable spin is off under reduced motion, toggles on, and stops when the user orbits');
     await page.locator('#fit-button').focus();
     await page.keyboard.press('Enter');
     await page.locator('#asset-canvas').focus();

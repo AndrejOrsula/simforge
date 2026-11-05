@@ -11,7 +11,7 @@ export const DEFAULT_SETTINGS: Settings = {
   roughness: 0.82,
 };
 
-const PRESET_IDS = new Set<PresetId>(['rock', 'terrain', 'primitives', 'assembly']);
+const PRESET_IDS = new Set<PresetId>(['rock', 'asteroid', 'boulders', 'rover', 'terrain', 'assembly', 'primitives']);
 const UINT64_MAX = BigInt(CONTROL_LIMITS.seed.max);
 
 function boundedNumber(value: number, name: string, min: number, max: number): void {
@@ -22,7 +22,7 @@ function boundedNumber(value: number, name: string, min: number, max: number): v
 
 export function validateSettings(settings: Settings): Settings {
   if (!settings || !PRESET_IDS.has(settings.preset)) {
-    throw new TypeError('preset must be rock, terrain, primitives, or assembly');
+    throw new TypeError(`preset must be one of ${[...PRESET_IDS].join(', ')}`);
   }
   if (settings.seed.length > 20 || !/^(0|[1-9][0-9]*)$/.test(settings.seed)) {
     throw new TypeError('seed must be a decimal unsigned 64-bit integer');
