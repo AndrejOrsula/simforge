@@ -284,10 +284,20 @@ fn serialized_batch_contract_rejects_unknown_fields() {
         "jobs": [{ "recipe": recipe(), "seed": 3 }],
         "extra": true
     });
-    assert!(serde_json::from_value::<GenerationBatch>(encoded).is_err());
+    let error = serde_json::from_value::<GenerationBatch>(encoded)
+        .expect_err("unknown batch field is rejected");
+    assert!(
+        error.to_string().contains("unknown field `extra`"),
+        "{error}"
+    );
     let encoded = serde_json::json!({
         "schema_version": 1,
         "jobs": [{ "recipe": recipe(), "seed": 3, "extra": true }]
     });
-    assert!(serde_json::from_value::<GenerationBatch>(encoded).is_err());
+    let error = serde_json::from_value::<GenerationBatch>(encoded)
+        .expect_err("unknown job field is rejected");
+    assert!(
+        error.to_string().contains("unknown field `extra`"),
+        "{error}"
+    );
 }

@@ -108,7 +108,7 @@ fn primitive_parameters_are_checked_even_when_unreachable() {
 }
 
 #[test]
-fn serde_uses_exact_variant_tags_and_rejects_extra_fields() {
+fn serde_uses_exact_variant_tags() {
     for (name, expected) in [
         ("Cylinder", cylinder(1.5, 2.5, 12)),
         ("Cone", cone(1.5, 2.5, 12)),
@@ -124,16 +124,26 @@ fn serde_uses_exact_variant_tags_and_rejects_extra_fields() {
             expected
         );
     }
+}
 
-    for invalid in [
-        r#"{"op":"cylinder","radius":1.0,"depth":1.0,"segments":3}"#,
-        r#"{"op":"Cylinder","radius":1.0,"depth":1.0,"segments":3,"extra":true}"#,
-        r#"{"op":"Cone","radius":1.0,"depth":1.0,"segments":3,"input":"x"}"#,
+#[test]
+fn serde_rejects_inexact_tags_and_extra_fields() {
+    for (invalid, expected) in [
+        (
+            r#"{"op":"cylinder","radius":1.0,"depth":1.0,"segments":3}"#,
+            "unknown variant `cylinder`",
+        ),
+        (
+            r#"{"op":"Cylinder","radius":1.0,"depth":1.0,"segments":3,"extra":true}"#,
+            "unknown field `extra`",
+        ),
+        (
+            r#"{"op":"Cone","radius":1.0,"depth":1.0,"segments":3,"input":"x"}"#,
+            "unknown field `input`",
+        ),
     ] {
-        assert!(
-            serde_json::from_str::<Operation>(invalid).is_err(),
-            "{invalid}"
-        );
+        let error = serde_json::from_str::<Operation>(invalid).expect_err(invalid);
+        assert!(error.to_string().contains(expected), "{invalid}: {error}");
     }
 }
 

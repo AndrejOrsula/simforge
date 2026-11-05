@@ -213,6 +213,26 @@ fn example_validate_and_generate_emit_json_and_real_artifact() {
         artifact.is_file(),
         "missing generated artifact: {artifact:?}"
     );
+    let artifacts = records[0]["manifest"]["artifacts"]
+        .as_array()
+        .expect("manifest artifacts field is an array");
+    assert_eq!(artifacts.len(), 1, "default generation writes one GLB");
+    assert_eq!(artifacts[0]["format"], "glb");
+    let glb = fs::read(&artifact).expect("read generated GLB");
+    let header_word = |offset: usize| {
+        u32::from_le_bytes(
+            glb[offset..offset + 4]
+                .try_into()
+                .expect("GLB header word is four bytes"),
+        )
+    };
+    assert_eq!(&glb[..4], b"glTF", "GLB magic");
+    assert_eq!(header_word(4), 2, "GLB container version");
+    assert_eq!(
+        usize::try_from(header_word(8)).expect("GLB length fits usize"),
+        glb.len()
+    );
+    assert_eq!(artifacts[0]["bytes"], serde_json::json!(glb.len()));
 
     let cached = simforge()
         .args([
@@ -350,6 +370,11 @@ fn generation_handles_zero_count_overflow_and_invalid_recipe() {
             recipe_path
                 .to_str()
                 .expect("temporary CLI path is valid UTF-8"),
+            "--out",
+            dir.path()
+                .join("too-many")
+                .to_str()
+                .expect("temporary CLI path is valid UTF-8"),
             "--count",
             "10001",
         ])
@@ -357,6 +382,7 @@ fn generation_handles_zero_count_overflow_and_invalid_recipe() {
         .expect("run excessive-count generation command");
     assert!(!too_many.status.success());
     assert!(String::from_utf8_lossy(&too_many.stderr).contains("count exceeds"));
+    assert!(!dir.path().join("too-many").exists());
 
     let mut bad_recipe: Value = serde_json::from_str(include_str!("../examples/cube.json"))
         .expect("parse cube recipe fixture JSON");

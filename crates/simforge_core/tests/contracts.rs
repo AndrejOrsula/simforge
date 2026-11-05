@@ -124,22 +124,22 @@ fn recipe_limits_and_extension_support_are_explicit() {
 fn mesh_scene_transform_and_material_reject_invalid_values() {
     let mesh = Mesh::new(vec![[0.0, 0.0, 0.0]], vec![[0, 0, 1]]);
     assert!(matches!(mesh.validate(), Err(Error::InvalidRecipe(_))));
-    assert!(
+    assert!(matches!(
         Transform {
             scale: [1.0, 0.0, 1.0],
             ..Transform::default()
         }
-        .validate()
-        .is_err()
-    );
-    assert!(
+        .validate(),
+        Err(Error::InvalidRecipe(message)) if message.contains("scale components must be nonzero")
+    ));
+    assert!(matches!(
         Material {
             metallic: f64::NAN,
             ..Material::default()
         }
-        .validate()
-        .is_err()
-    );
+        .validate(),
+        Err(Error::InvalidRecipe(message)) if message.contains("material values must be finite")
+    ));
 
     let scene = Scene {
         objects: vec![MeshObject::new(
@@ -171,7 +171,11 @@ fn seeds_are_repeatable_separated_and_checked() {
 #[test]
 fn serde_rejects_unknown_recipe_fields_and_cancellation_is_shared() {
     let json = r#"{"schema_version":1,"name":"cube","kind":"model","generator":"native","objects":[],"materials":{},"metadata":{},"extensions":{},"unexpected":true}"#;
-    assert!(serde_json::from_str::<AssetRecipe>(json).is_err());
+    let error = serde_json::from_str::<AssetRecipe>(json).expect_err("unknown field is rejected");
+    assert!(
+        error.to_string().contains("unknown field `unexpected`"),
+        "{error}"
+    );
     let token = CancellationToken::new();
     let clone = token.clone();
     token.cancel();

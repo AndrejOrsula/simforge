@@ -173,7 +173,12 @@ fn primitive_evaluation_is_deterministic_and_enforces_generation_limits() {
         max_vertices: 17,
         ..GenerationLimits::default()
     };
-    assert!(simforge_native::evaluate_graph(&graph, Seed(11), &limits).is_err());
+    assert!(matches!(
+        simforge_native::evaluate_graph(&graph, Seed(11), &limits),
+        Err(simforge_core::Error::Graph(
+            simforge_graph::GraphError::TooManyVertices { limit: 17, .. }
+        ))
+    ));
 }
 
 /// FNV-1a over every triangle index, so any change to vertex order, winding

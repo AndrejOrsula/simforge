@@ -112,7 +112,27 @@ fn catalog_recipe_params_set_override_and_generate_share_recipe() {
     );
     let generated: Value =
         serde_json::from_slice(&generated.stdout).expect("parse generation output");
-    assert_ne!(generated[0]["manifest"]["recipe_hash"].as_str(), Some(""));
+    let recipe_path = dir.path().join("instantiated.json");
+    fs::write(&recipe_path, &instantiated.stdout).expect("write instantiated recipe");
+    let analyzed = simforge()
+        .arg("analyze")
+        .arg(&recipe_path)
+        .output()
+        .expect("analyze instantiated recipe");
+    assert!(
+        analyzed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&analyzed.stderr)
+    );
+    let analysis: Value = serde_json::from_slice(&analyzed.stdout).expect("parse analysis");
+    let recipe_hash = analysis["recipe_hash"]
+        .as_str()
+        .expect("analysis reports a recipe hash");
+    assert_eq!(recipe_hash.len(), 64, "{recipe_hash}");
+    assert_eq!(
+        generated[0]["manifest"]["recipe_hash"].as_str(),
+        Some(recipe_hash)
+    );
     assert_eq!(
         generated[0]["manifest"]["generator"]["id"],
         recipe["generator"]
