@@ -21,11 +21,6 @@ serde_json.workspace = true
 serde.workspace = true
 blake3.workspace = true
 clap.workspace = true
-simforge_blender = { workspace = true, optional = true }
-
-[features]
-default = []
-blender = ["dep:simforge_blender"]
 
 [dev-dependencies]
 tempfile.workspace = true

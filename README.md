@@ -8,7 +8,7 @@ All ten Rust packages live under `crates/`, with each crate's source, tests and 
 
 ## Quick start
 
-Use the pinned Rust toolchain and a sibling BLR checkout at `../blr`; workspace resolution requires that local dependency even for native commands. From the repository root:
+Use the pinned Rust toolchain. The root workspace needs no sibling checkout; only the optional Blender backend in `crates/simforge_blender` needs BLR at `../blr`. From the repository root:
 
 ```sh
 cargo run --locked -p simforge -- validate crates/simforge/examples/cube.json
@@ -76,7 +76,7 @@ cargo run --locked -p simforge -- catalog recipe catalogs/foundry/catalog.json m
 `--params FILE` supplies a JSON object of values, and each `--set NAME=JSON` overrides one of them; unknown, mistyped or out-of-range values are rejected. Foundry recipes use the Blender generator, so `catalog generate` (which takes the `generate` options) needs a Blender-enabled build inside the pinned runtime:
 
 ```sh
-cargo run --locked -p simforge --features blender -- catalog generate catalogs/foundry/catalog.json moon_rock --out output --seed 7 --count 8 --format usdz
+cargo run --locked --manifest-path crates/simforge_blender/Cargo.toml --bin simforge -- catalog generate catalogs/foundry/catalog.json moon_rock --out output --seed 7 --count 8 --format usdz
 ```
 
 Foundry models bake their textures on the CPU; the `<map>_resolution` parameters set each map's size, and `--max-artifact-bytes` (default 4 GiB) bounds both the artifacts and the bake buffer estimate. Each Blender worker request (one dependency discovery or one variant; worker startup counts against the first) must produce its response within `--worker-timeout` seconds (default 1200), counted from the moment the request is handed to the worker; an 8192-pixel bake on a few CPUs takes longer, so raise it for full-resolution maps. Generated assets reproduce the legacy parameter values and, for most assets, legacy's geometry for the same seed. The pack restores the Blender 4.5.8 node behaviors that legacy relied on and 5.2.2 changed. The Voronoi-based assets (asteroid, rocks, surfaces) still differ per sample and match legacy only in distribution, because 5.x changed the Voronoi hash.
@@ -90,7 +90,7 @@ Foundry models bake their textures on the CPU; the `<map>_resolution` parameters
 | `crates/simforge` | CLI and Rust facade for validation, inspection, examples, generation, delivered-artifact verification, native recipe analysis, quality reports, generation batches, asset catalogs and output-root cleanup. |
 | `crates/simforge_graph`, `crates/simforge_core` | Portable graph operations and shared recipe, mesh, generator and limit contracts. |
 | `crates/simforge_format`, `crates/simforge_native`, `crates/simforge_engine`, `crates/simforge_agent` | Export, native evaluation, bounded cache/publication, and proposal/evaluator interfaces. |
-| `crates/simforge_blender` | Optional Blender backend; the CLI runs it through a child worker. |
+| `crates/simforge_blender` | Optional Blender backend with its own Cargo workspace and lockfile; it builds the Blender-capable `simforge` binary, which runs Blender in a child worker. Needs BLR at `../blr`. |
 | `crates/simforge_py` | Separate native-only Python extension with its own Cargo workspace and lockfile; Python sources are under `crates/simforge_py/python/`. |
 
 Native generation does not invoke Python or Blender. The direct Rust Blender adapter stays on its owning thread.

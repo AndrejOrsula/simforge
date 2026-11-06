@@ -379,7 +379,6 @@ fn workflow_inputs_enforce_size_schema_empty_and_json_errors() {
     assert_cli_error(&oversized_batch, "byte limit");
 }
 
-#[cfg(feature = "blender")]
 #[test]
 fn batch_structural_preflight_precedes_blender_worker_construction() {
     let dir = tempdir().expect("temporary batch directory");
@@ -414,6 +413,24 @@ fn batch_structural_preflight_precedes_blender_worker_construction() {
     assert_cli_error(&output, "invalid recipe");
     assert!(!String::from_utf8_lossy(&output.stderr).contains("SIMFORGE_WORKER_EXECUTABLE"));
     assert!(!sentinel.exists());
+}
+
+#[test]
+fn portable_build_names_the_blender_build_for_blender_recipes() {
+    let dir = tempdir().expect("temporary recipe directory");
+    let recipe_path = dir.path().join("blender.json");
+    let mut recipe = cylinder_recipe();
+    recipe["generator"] = json!("blender");
+    write_json(&recipe_path, &recipe);
+    let output = simforge()
+        .arg("generate")
+        .arg(&recipe_path)
+        .arg("--out")
+        .arg(dir.path().join("output"))
+        .output()
+        .expect("run blender recipe on the portable build");
+    assert_cli_error(&output, "crates/simforge_blender");
+    assert!(!dir.path().join("output").exists(), "nothing is published");
 }
 
 #[test]

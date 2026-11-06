@@ -16,8 +16,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::BlenderGenerator;
 use serde::{Deserialize, Serialize};
-use simforge_blender::BlenderGenerator;
 use simforge_core::{
     AssetRecipe, CancellationToken, Error, ExecutionModel, GenerationLimits, GenerationOutput,
     GenerationRequest, Generator, GeneratorDescriptor, OutputFormat, Result, Seed,
@@ -98,6 +98,10 @@ impl IsolatedBlenderGenerator {
     /// Compatibility alias for [`Self::try_new`].
     ///
     /// Prefer [`Self::try_new`] to make the fallible construction explicit.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Self::try_new`].
     pub fn new() -> Result<Self> {
         Self::try_new()
     }
@@ -268,6 +272,11 @@ impl Generator for IsolatedBlenderGenerator {
 ///
 /// On Unix the worker also kills itself within about a second of its parent process exiting,
 /// even mid-request, because it reads stdin only between requests.
+///
+/// # Errors
+///
+/// Returns an I/O error for a malformed control line, a failed response write, or a failure
+/// to start watching the parent process.
 pub fn run_worker_session(directory: &Path) -> std::io::Result<()> {
     watch_parent()?;
     let generator = BlenderGenerator::try_new().map_err(|error| error.to_string());

@@ -21,8 +21,8 @@ if [[ -n "${SIMFORGE_BLENDER_TEST_FILTER:-}" ]]; then
     exit 0
 fi
 
-cargo test --offline --locked -p simforge_blender -- --test-threads=1
-cargo test --offline --locked -p simforge --features blender --lib --test workflows
-cargo build --offline --locked -p simforge --features blender --bin simforge
+blender_manifest=crates/simforge_blender/Cargo.toml
+cargo test --offline --locked --manifest-path "${blender_manifest}" -- --test-threads=1
+cargo build --offline --locked --manifest-path "${blender_manifest}" --bin simforge
 python3 scripts/run_blender_live_tests.py
 python3 scripts/blender_cli_smoke.py

@@ -6,3 +6,4 @@ pub mod resources;
 
 mod blender_generator;
 pub use blender_generator::BlenderGenerator;
+pub mod worker;

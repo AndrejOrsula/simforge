@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Enforce the one narrowly bounded cargo-deny advisory exception."""
+"""Enforce the one narrowly bounded cargo-deny advisory exception.
+
+The exception belongs to the Blender workspace lock (paste reaches it through BLR); the
+portable root and Python locks must not contain paste at all.
+"""
 
 from __future__ import annotations
 
@@ -26,6 +30,8 @@ PASTE_CHECKSUM = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd
 PULP_VERSION = "0.22.3"
 PULP_CHECKSUM = "046aa45b989642ec2e4717c8e72d677b13edd831a4d3b6cf37d9a3e54912496a"
 ADVISORY = "RUSTSEC-2024-0436"
+BLENDER_LOCK = "crates/simforge_blender/Cargo.lock"
+PORTABLE_LOCKS = ("Cargo.lock", "crates/simforge_py/Cargo.lock")
 DEPENDENCY = re.compile(r"^paste ([^\s()]+)(?: \(([^()]+)\))?$")
 
 
@@ -112,45 +118,53 @@ def validate_deny(deny: dict[str, Any]) -> None:
         )
 
 
+def validate_reference_identity(
+    references: list[tuple[dict[str, Any], str | None, str | None]],
+    paste: dict[str, Any],
+) -> None:
+    for _, version, source in references:
+        if version is not None and version != paste["version"]:
+            raise GuardError(
+                f"{BLENDER_LOCK}: paste dependency reference has an unexpected version"
+            )
+        if source is not None and source != paste["source"]:
+            raise GuardError(
+                f"{BLENDER_LOCK}: paste dependency reference has an unexpected source"
+            )
+
+
 def validate(
-    root_lock: dict[str, Any], python_lock: dict[str, Any], deny: dict[str, Any]
+    blender_lock: dict[str, Any],
+    portable_locks: dict[str, dict[str, Any]],
+    deny: dict[str, Any],
 ) -> None:
     validate_deny(deny)
-    root_packages = packages(root_lock, "Cargo.lock")
+    blender_packages = packages(blender_lock, BLENDER_LOCK)
     paste = named_package(
-        root_packages, "paste", PASTE_VERSION, PASTE_CHECKSUM, "Cargo.lock"
+        blender_packages, "paste", PASTE_VERSION, PASTE_CHECKSUM, BLENDER_LOCK
     )
     pulp = named_package(
-        root_packages, "pulp", PULP_VERSION, PULP_CHECKSUM, "Cargo.lock"
+        blender_packages, "pulp", PULP_VERSION, PULP_CHECKSUM, BLENDER_LOCK
     )
-    expected_identity = (paste["version"], paste["source"])
-    references = references_to_paste(root_packages, "Cargo.lock")
-    for _, version, source in references:
-        if version is not None and version != expected_identity[0]:
-            raise GuardError(
-                "Cargo.lock: paste dependency reference has an unexpected version"
-            )
-        if source is not None and source != expected_identity[1]:
-            raise GuardError(
-                "Cargo.lock: paste dependency reference has an unexpected source"
-            )
+    references = references_to_paste(blender_packages, BLENDER_LOCK)
+    validate_reference_identity(references, paste)
     parents = [package for package, _, _ in references]
     if len(parents) != 1 or parents[0] is not pulp:
         names = sorted(str(package.get("name")) for package in parents)
         raise GuardError(
-            "Cargo.lock: paste must have exactly one direct parent, registry pulp "
+            f"{BLENDER_LOCK}: paste must have exactly one direct parent, registry pulp "
             f"{PULP_VERSION}; found {names}"
         )
+    for label, lock in portable_locks.items():
+        validate_portable(lock, label)
 
-    python_packages = packages(python_lock, "crates/simforge_py/Cargo.lock")
-    python_paste_packages = [
-        package for package in python_packages if package.get("name") == "paste"
-    ]
-    python_paste_references = references_to_paste(
-        python_packages, "crates/simforge_py/Cargo.lock"
-    )
-    if python_paste_packages or python_paste_references:
-        raise GuardError("crates/simforge_py/Cargo.lock: paste must remain absent")
+
+def validate_portable(lock: dict[str, Any], label: str) -> None:
+    lock_packages = packages(lock, label)
+    if any(package.get("name") == "paste" for package in lock_packages) or (
+        references_to_paste(lock_packages, label)
+    ):
+        raise GuardError(f"{label}: paste must remain absent")
 
 
 def read_toml(path: Path) -> dict[str, Any]:
@@ -166,8 +180,8 @@ def check_repository(root: Path) -> None:
             "Python 3.11+ or Python 3.10 with a working tomli (one providing loads) is required"
         )
     validate(
-        read_toml(root / "Cargo.lock"),
-        read_toml(root / "crates/simforge_py/Cargo.lock"),
+        read_toml(root / BLENDER_LOCK),
+        {label: read_toml(root / label) for label in PORTABLE_LOCKS},
         read_toml(root / "deny.toml"),
     )
 
@@ -180,8 +194,8 @@ def main() -> int:
         print(f"dependency exception guard: {error}", file=sys.stderr)
         return 1
     print(
-        "dependency exception guard: RUSTSEC-2024-0436 remains bounded to "
-        "registry paste 1.0.15 <- pulp 0.22.3; standalone Python lock is clean"
+        f"dependency exception guard: {ADVISORY} remains bounded to registry paste "
+        f"{PASTE_VERSION} <- pulp {PULP_VERSION} in {BLENDER_LOCK}; the root and Python locks are clean"
     )
     return 0
 

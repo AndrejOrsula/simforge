@@ -10,12 +10,7 @@ pub use simforge_format as format;
 pub use simforge_graph as graph;
 pub use simforge_native as native;
 
-#[cfg(feature = "blender")]
-pub use simforge_blender as blender;
-
-#[cfg(feature = "blender")]
-#[doc(hidden)]
-pub mod blender_worker;
+pub mod cli;
 
 pub use simforge_core::{
     AssetKind, AssetManifest, AssetRecipe, Bounds, CancellationToken, Error, ExecutionModel,
