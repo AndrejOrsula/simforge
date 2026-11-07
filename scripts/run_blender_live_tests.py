@@ -73,7 +73,9 @@ for line in build.stdout.splitlines():
     target = message.get("target", {})
     if (
         message.get("package_id") in package_ids
-        and target.get("test")
+        # A test harness, not the package's own binary: Cargo also builds `simforge`
+        # for the integration tests and reports it with `target.test` set.
+        and message.get("profile", {}).get("test")
         and message.get("executable")
     ):
         executables.append((target["name"], message["executable"]))

@@ -95,7 +95,7 @@ jobs:
         run: |
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_dependency_exceptions -v
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_build_foundry_catalog -v
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_legacy_migration_smoke scripts.tests.test_blender_cli_smoke -v
+          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_legacy_migration_smoke scripts.tests.test_blender_cli_smoke scripts.tests.test_run_blender_live_tests -v
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_ci_pins -v
           # The USDZ reader cases skip without OpenUSD, so require it wherever a wheel
           # exists; only Python 3.10 on aarch64 has none.
