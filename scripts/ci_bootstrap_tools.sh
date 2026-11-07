@@ -6,6 +6,7 @@ if [[ $# -lt 1 || $# -gt 2 ]]; then
     exit 2
 fi
 
+# Pinned downloads per runner architecture: x86_64 or aarch64.
 case "$(uname -s)/$(uname -m)" in
     Linux/x86_64)
         host_triple=x86_64-unknown-linux-gnu

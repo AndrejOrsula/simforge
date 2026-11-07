@@ -50,6 +50,7 @@ def valid_members() -> dict[str, bytes]:
         "LICENSE-APACHE": b"Apache license\n",
         "LICENSE-MIT": b"MIT license\n",
         "PKG-INFO": b"Name: simforge\n",
+        "README.md": b"# SimForge\n",
     }
     for crate in _NATIVE_CRATES:
         members[f"crates/{crate}/Cargo.toml"] = b"[package]\n"
@@ -109,8 +110,9 @@ class SdistInspectorTests(unittest.TestCase):
             self.inspect(members)
 
     def test_rejects_sdist_without_required_package_files(self) -> None:
-        for name in ("__init__.py", "__init__.pyi", "blender.py", "py.typed"):
-            member = f"crates/simforge_py/python/simforge/{name}"
+        python = "crates/simforge_py/python/simforge"
+        names = ("__init__.py", "__init__.pyi", "blender.py", "py.typed")
+        for member in ("README.md", *(f"{python}/{name}" for name in names)):
             with self.subTest(member=member):
                 members = valid_members()
                 del members[member]

@@ -377,7 +377,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "simforge"
-version = "0.3.2"
+version = "0.5.0"
 dependencies = [
  "blake3",
  "clap",
@@ -394,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "simforge_agent"
-version = "0.3.2"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -406,7 +406,7 @@ dependencies = [
 
 [[package]]
 name = "simforge_core"
-version = "0.3.2"
+version = "0.5.0"
 dependencies = [
  "blake3",
  "serde",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "simforge_engine"
-version = "0.3.2"
+version = "0.5.0"
 dependencies = [
  "blake3",
  "serde",
@@ -430,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "simforge_format"
-version = "0.3.2"
+version = "0.5.0"
 dependencies = [
  "gltf",
  "serde_json",
@@ -440,7 +440,7 @@ dependencies = [
 
 [[package]]
 name = "simforge_graph"
-version = "0.3.2"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -450,7 +450,7 @@ dependencies = [
 
 [[package]]
 name = "simforge_native"
-version = "0.3.2"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",

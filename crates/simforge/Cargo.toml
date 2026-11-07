@@ -5,7 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description.workspace = true
+description = "Procedural asset generation for simulation: CLI and Rust facade for recipes, native generation, verification and analysis"
+authors.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories = ["science::robotics", "simulation", "graphics", "command-line-utilities"]
 
 [lints]
 workspace = true

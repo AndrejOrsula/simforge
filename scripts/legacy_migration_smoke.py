@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Produce real SimForge Python 0.4.0 output or independently compare GLBs.
 
-Legacy API anchors are in the read-only repository checkout:
+Legacy API anchors are in a read-only checkout of the legacy SimForge repository (`validate --reference`):
 simforge/generators/blender/procgen/proc_op.py (BlGeometryOp),
 asset/geometry.py (BlGeometry), asset/model.py (BlModel),
 generators/blender/generator.py (BlGenerator), and

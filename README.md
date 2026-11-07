@@ -2,13 +2,13 @@
 
 SimForge generates procedural assets from versioned JSON recipes. Native Rust generation produces portable meshes; an optional isolated Blender worker adds linked resources, ordered modifiers, materials and CPU texture baking.
 
-The Rust API defines a bounded recipe/graph contract. It is not a drop-in replacement for the earlier Python package.
+The Rust API defines a bounded recipe/graph contract. It is not a drop-in replacement for the earlier Python package. Build, test and packaging commands are under [Development](#development).
 
 All ten Rust packages live under `crates/`, with each crate's source, tests and any examples kept together. Root workspace configuration, Python packaging metadata, scripts, CI and documentation stay at the repository root. The standalone Python extension and browser WASM adapter live outside the root Cargo workspace, each with its own Cargo manifest; Python sources live in `crates/simforge_py/`.
 
 ## Quick start
 
-Use the pinned Rust toolchain. The root workspace needs no sibling checkout; only the optional Blender backend in `crates/simforge_blender` needs BLR at `../blr`. From the repository root:
+Install Rust through rustup; `rust-toolchain.toml` selects the pinned toolchain (1.99.1; the crates' minimum supported Rust is 1.92). The root workspace builds on its own. Only the optional Blender backend in `crates/simforge_blender` needs [BLR](#blender-backend) at `../blr`. From the repository root:
 
 ```sh
 cargo run --locked -p simforge -- validate crates/simforge/examples/cube.json
@@ -73,7 +73,7 @@ cargo run --locked -p simforge -- catalog show catalogs/foundry/catalog.json moo
 cargo run --locked -p simforge -- catalog recipe catalogs/foundry/catalog.json moon_rock --set 'scale=[0.2,0.2,0.1]' --set base_color_resolution=1024
 ```
 
-`--params FILE` supplies a JSON object of values, and each `--set NAME=JSON` overrides one of them; unknown, mistyped or out-of-range values are rejected. Foundry recipes use the Blender generator, so `catalog generate` (which takes the `generate` options) needs a Blender-enabled build inside the pinned runtime:
+`--params FILE` supplies a JSON object of values, and each `--set NAME=JSON` overrides one of them; unknown, mistyped or out-of-range values are rejected. Foundry recipes use the Blender generator, so `catalog generate` (which takes the `generate` options) needs the Blender-enabled build running inside the pinned Blender runtime (see [Blender backend](#blender-backend)):
 
 ```sh
 cargo run --locked --manifest-path crates/simforge_blender/Cargo.toml --bin simforge -- catalog generate catalogs/foundry/catalog.json moon_rock --out output --seed 7 --count 8 --format usdz
@@ -90,8 +90,9 @@ Foundry models bake their textures on the CPU; the `<map>_resolution` parameters
 | `crates/simforge` | CLI and Rust facade for validation, inspection, examples, generation, delivered-artifact verification, native recipe analysis, quality reports, generation batches, asset catalogs and output-root cleanup. |
 | `crates/simforge_graph`, `crates/simforge_core` | Portable graph operations and shared recipe, mesh, generator and limit contracts. |
 | `crates/simforge_format`, `crates/simforge_native`, `crates/simforge_engine`, `crates/simforge_agent` | Export, native evaluation, bounded cache/publication, and proposal/evaluator interfaces. |
-| `crates/simforge_blender` | Optional Blender backend with its own Cargo workspace and lockfile; it builds the Blender-capable `simforge` binary, which runs Blender in a child worker. Needs BLR at `../blr`. |
+| `crates/simforge_blender` | Optional Blender backend with its own Cargo workspace and lockfile; it builds the Blender-capable `simforge` binary, which runs Blender in a child worker. Needs [BLR](#blender-backend) at `../blr`; not published to crates.io. |
 | `crates/simforge_py` | Separate native-only Python extension with its own Cargo workspace and lockfile; Python sources are under `crates/simforge_py/python/`. |
+| `crates/simforge_web`, `web/` | Unpublished WebAssembly adapter and the static browser demo. |
 
 Native generation does not invoke Python or Blender. The direct Rust Blender adapter stays on its owning thread.
 
@@ -129,7 +130,7 @@ recipe.metadata.insert("purpose".into(), "example".into());
 
 Fallible Blender setup is available as `BlenderGenerator::try_new()`. The existing `BlenderGenerator::new()` remains as a compatibility alias and returns the same `Result`.
 
-The standalone Python package exposes native recipe validation, capabilities, graph evaluation, generation, artifact verification, recipe analysis and the quality/batch workflows. `verify_artifacts(path, formats=None, max_bytes=4294967296)` accepts an output directory or manifest; a supplied `formats` list requires exact coverage. `analyze_recipe(recipe, seed=0)` reports native geometry metrics without writing artifacts. `mesh_quality(mesh)` and `analyze_recipe_quality(recipe, seed=0)` return typed index-based diagnostics. `generate_batch(batch, output_dir, formats=None, use_cache=True)` accepts the schema used by the CLI. These functions return typed dictionaries and use the package's existing error subclasses. Long-running calls accept an optional keyword-only `CancellationToken`; it is cloneable and shared, and `cancel()` requests cooperative cancellation. Build it with `python3 -m pip install .`. It has its own Cargo workspace and lockfile.
+The standalone Python package exposes native recipe validation, capabilities, graph evaluation, generation, artifact verification, recipe analysis and the quality/batch workflows. `verify_artifacts(path, formats=None, max_bytes=4294967296)` accepts an output directory or manifest; a supplied `formats` list requires exact coverage. `analyze_recipe(recipe, seed=0)` reports native geometry metrics without writing artifacts. `mesh_quality(mesh)` and `analyze_recipe_quality(recipe, seed=0)` return typed index-based diagnostics. `generate_batch(batch, output_dir, formats=None, use_cache=True)` accepts the schema used by the CLI. These functions return typed dictionaries and use the package's existing error subclasses. Long-running calls accept an optional keyword-only `CancellationToken`; it is cloneable and shared, and `cancel()` requests cooperative cancellation. Build and install it into a virtual environment with `python -m pip install .` from the repository root (Python 3.10 or newer and the Rust toolchain are required); it has its own Cargo workspace and lockfile.
 
 ```python
 import json
@@ -164,19 +165,58 @@ records = blender.generate_catalog_asset(
 
 Open the [live SimForge demo](https://andrejorsula.github.io/simforge-demo/).
 
-The standalone web demo runs the native Rust recipe evaluator and GLB encoder as WebAssembly in a worker. It offers seven presets (weathered rock, asteroid, boulder field, a multi-material planetary rover, terrain, signal tower and primitives), recipe editing, a diagram of the recipe's operation graph, seed and geometry/material controls with live regeneration and timing, thumbnails of the next six seeds to pick from, an environment-lit preview with shadows and turntable spin, topology reports, and recipe/GLB downloads. Generation runs in the browser, with no API, server-side generation or Blender/BLR service. Input is capped at 256 KiB, graphs at 128 nodes, 1,024 edges and depth 32, output at 16 objects, 32,000 vertices, 64,000 triangles and a 16 MiB GLB.
+The standalone web demo ([build and test commands](#web-demo)) runs the native Rust recipe evaluator and GLB encoder as WebAssembly in a worker. It offers seven presets (weathered rock, asteroid, boulder field, a multi-material planetary rover, terrain, signal tower and primitives), recipe editing, a diagram of the recipe's operation graph, seed and geometry/material controls with live regeneration and timing, thumbnails of the next six seeds to pick from, an environment-lit preview with shadows and turntable spin, topology reports, and recipe/GLB downloads. Generation runs in the browser, with no API, server-side generation or Blender/BLR service. Input is capped at 256 KiB, graphs at 128 nodes, 1,024 edges and depth 32, output at 16 objects, 32,000 vertices, 64,000 triangles and a 16 MiB GLB.
 
 The canvas supports arrow keys to orbit, `+`/`-` to zoom and `Home` to fit. Recipe downloads match the most recent successful GLB; editing the recipe or controls leaves that result available until another generation succeeds. Selecting a preset returns to its generated recipe. Share links preserve preset controls; download custom recipe JSON to share it, since it is not embedded in a URL.
 
 Reuse a downloaded recipe with the CLI's `validate` and `generate` commands using the same seed. Runs are deterministic within a build and platform; compare floating-point results across platforms with tolerances, not byte equality. Topology diagnostics use triangle vertex indices and do not weld coincident positions. Degenerate triangles are excluded from topology and area; signed volume requires a closed, consistently oriented manifold without degenerate faces.
 
-The built `web/dist/` directory is a static artifact that can be served at a nested URL path. Serve its scripts, worker and WASM files from the same origin, with `.wasm` served as `application/wasm`; cross-origin isolation headers are not required. The demo vendors byte-identical `theme.js` and `tokens.css` from portfolio demo kit v1. Keep them with the app and same-origin for the embedded theme contract. The app selects a separate font face using relative `./fonts/Inter4.woff2`; retain the bundled SIL Open Font License notice. The deployment repository adds app/dependency license notices and verifies its complete file manifest before publishing through Actions.
+The built `web/dist/` directory is a static artifact that can be served at a nested URL path. Serve its scripts, worker and WASM files from the same origin, with `.wasm` served as `application/wasm`; cross-origin isolation headers are not required. The demo vendors byte-identical `theme.js` and `tokens.css` from portfolio demo kit v1. Keep them with the app and same-origin for the embedded theme contract. The app selects a separate font face using relative `./fonts/Inter4.woff2`; retain the bundled SIL Open Font License notice. A deployment should also ship the license notices of the app and its bundled dependencies.
 
-Native delivery formats: OBJ/MTL, STL, PLY, glTF, GLB and static SDF bundles. Blender adds its native project format, Alembic, FBX and USD variants.
+Native delivery formats: OBJ/MTL, STL, PLY, glTF, GLB and static SDF bundles. Blender adds its native project format, Alembic, FBX and USD variants. Formats keep different information: STL holds triangles and face normals, PLY positions and faces, OBJ/MTL color, opacity and roughness-derived shininess without metallic PBR, glTF/GLB optional normals, UVs and basic PBR, and the SDF bundle is static, with its PBR materials only in the bundled GLB.
 
-## Shared development policy
+## Blender backend
 
-Before a `cargo deny` audit, run `python3 -B scripts/check_dependency_exceptions.py`: the repository guard scopes the advisory exception to the approved lock graph, which `cargo-deny` cannot enforce by itself. `scripts/check.sh` runs the guard and its focused tests before its cargo-deny gates.
+`crates/simforge_blender` adds the `blender` generator: linked node-group resources, ordered modifiers, materials, CPU texture baking and the Blender export formats. It depends on [BLR](https://github.com/AndrejOrsula/blr), a Rust interface for Blender, through a path dependency on `../blr`. BLR's source is not yet published, so this backend cannot be built from this repository alone; the portable crates, the CLI, the Python package and the web demo do not need it. With BLR checked out next to this repository and its Blender 5.2.2 runtime available:
+
+```sh
+cargo build --locked --manifest-path crates/simforge_blender/Cargo.toml --bin simforge
+```
+
+The resulting `simforge` binary accepts every portable command and runs Blender in an isolated child worker per generator.
+
+## Development
+
+`cargo test --workspace --locked` runs the portable test suite. `scripts/check.sh` is the full portable gate: formatting, the advisory-exception guard and its tests, the foundry catalog tests, Rust tests, doctests, docs, Clippy with `-D warnings`, and `cargo deny` on the root and Python locks. It needs Python 3 (with `tomli` on Python 3.10) and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny). `cargo deny` alone cannot bound the one advisory exception to its exact dependency path, so run `python3 -B scripts/check_dependency_exceptions.py` before any `cargo deny` audit.
+
+```sh
+bash scripts/check.sh
+cargo package --workspace --locked
+```
+
+Python package, from the repository root:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install '.[test]'
+.venv/bin/python -m pytest crates/simforge_py/tests
+```
+
+### Web demo
+
+The demo needs the `wasm32-unknown-unknown` target, the exact `wasm-bindgen` CLI 0.2.126 on `PATH`, and Node.js 22.12 or newer. From `web/`:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install --locked --version 0.2.126 wasm-bindgen-cli
+npm ci --ignore-scripts
+npm run build
+npm run test:unit
+CHROME_BIN=/path/to/chrome npm run test:browser
+npm run dev
+```
+
+`npm run build` compiles the release WASM adapter, type-checks and writes the static site to `web/dist/`. The browser test drives headless Chrome or Chromium on software rendering against the built site. Adapter tests and lint run from the repository root with `cargo test --manifest-path crates/simforge_web/Cargo.toml --locked` and the matching `cargo clippy`.
 
 ## License
 

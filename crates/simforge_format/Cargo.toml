@@ -5,7 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description.workspace = true
+description = "Bounded mesh exporters for SimForge scenes: OBJ, STL, PLY, glTF, GLB and SDF bundles"
+authors.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [lints]
 workspace = true

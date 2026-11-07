@@ -16,19 +16,21 @@ authors = ["Andrej Orsula <orsula.andrej@gmail.com>"]
 categories = ["science::robotics", "simulation", "graphics"]
 description = "Modular procedural asset generation for simulation and learning"
 edition = "2024"
-keywords = ["procedural", "robotics", "simulation", "blender", "geometry"]
+homepage = "https://github.com/AndrejOrsula/simforge"
+keywords = ["procedural", "simulation", "robotics", "geometry", "mesh"]
 license = "MIT OR Apache-2.0"
+readme = "README.md"
 repository = "https://github.com/AndrejOrsula/simforge"
 rust-version = "1.92"
-version = "0.3.2"
+version = "0.5.0"
 
 [workspace.dependencies]
-simforge_core = { path = "crates/simforge_core", version = "0.3.2" }
-simforge_graph = { path = "crates/simforge_graph", version = "0.3.2" }
-simforge_format = { path = "crates/simforge_format", version = "0.3.2" }
-simforge_native = { path = "crates/simforge_native", version = "0.3.2" }
-simforge_engine = { path = "crates/simforge_engine", version = "0.3.2" }
-simforge_agent = { path = "crates/simforge_agent", version = "0.3.2" }
+simforge_core = { path = "crates/simforge_core", version = "0.5.0" }
+simforge_graph = { path = "crates/simforge_graph", version = "0.5.0" }
+simforge_format = { path = "crates/simforge_format", version = "0.5.0" }
+simforge_native = { path = "crates/simforge_native", version = "0.5.0" }
+simforge_engine = { path = "crates/simforge_engine", version = "0.5.0" }
+simforge_agent = { path = "crates/simforge_agent", version = "0.5.0" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"

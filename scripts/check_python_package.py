@@ -111,6 +111,7 @@ _SDIST_ROOT_FILES = {
     "LICENSE-APACHE",
     "LICENSE-MIT",
     "PKG-INFO",
+    "README.md",
 }
 _LICENSE_NAMES = "|".join(re.escape(name) for name in sorted(_LICENSE_FILES))
 _WHEEL_METADATA = re.compile(r"simforge-[^/]+\.dist-info/METADATA")
@@ -364,6 +365,7 @@ def check_sdist(path: str) -> None:
     check_no_caches(paths, "sdist")
     check_licenses(paths, files, "", "sdist")
     required = {
+        "README.md",
         "pyproject.toml",
         "Cargo.toml",
         "crates/simforge_py/Cargo.toml",

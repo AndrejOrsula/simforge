@@ -5,14 +5,23 @@ requires = ["maturin>=1.1,<2.0"]
 [project]
 name = "simforge"
 dynamic = ["version"]
+description = "Procedural asset generation for simulation and learning: native-only Python bindings"
+readme = "README.md"
+authors = [{ name = "Andrej Orsula", email = "orsula.andrej@gmail.com" }]
+keywords = ["procedural", "simulation", "robotics", "geometry", "mesh"]
 classifiers = [
   "Programming Language :: Python",
   "Programming Language :: Rust",
   "License :: OSI Approved :: MIT License",
   "License :: OSI Approved :: Apache Software License",
+  "Topic :: Scientific/Engineering",
+  "Topic :: Multimedia :: Graphics :: 3D Modeling",
 ]
 requires-python = ">=3.10"
 dependencies = []
+
+[project.urls]
+Repository = "https://github.com/AndrejOrsula/simforge"
 
 [project.optional-dependencies]
 test = ["pytest"]
@@ -39,7 +48,6 @@ exclude = [
   { path = "/.pre-commit-config.yaml", format = "sdist" },
   { path = "/Cargo.lock", format = "sdist" },
   { path = "/Dockerfile", format = "sdist" },
-  { path = "/README.md", format = "sdist" },
   { path = "/catalogs/**", format = "sdist" },
   { path = "/deny.toml", format = "sdist" },
   { path = "/requirements-blender.txt", format = "sdist" },
