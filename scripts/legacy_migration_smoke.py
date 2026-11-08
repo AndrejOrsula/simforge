@@ -41,7 +41,7 @@ EXPECTED_BOUNDS_MAX = (1.025, 1.2, 0.675)
 RECORD_SCHEMA_VERSION = 2
 REFERENCE_MOUNT = "/opt/reference-simforge"
 REFERENCE_REVISION = "7e7e7f23ccef760743f4c1741ff8e562e08e29e9"
-RUNTIME = {"blender": "5.2.2", "python": "3.13.16"}
+RUNTIME = {"blender": "5.2.2", "python": "3.13.17"}
 
 
 def assert_runtime(blender_version: tuple[int, ...], python_version: tuple[int, ...]) -> None:

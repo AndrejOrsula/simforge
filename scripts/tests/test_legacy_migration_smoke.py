@@ -60,13 +60,13 @@ class LegacyProvenanceTests(unittest.TestCase):
                 assert_provenance(self.record(**{field: value}), self.repo, self.revision)
 
     def test_a_recorded_runtime_other_than_the_pinned_one_fails(self) -> None:
-        for field, value in (("blender_version", "4.5.8"), ("python_version", "3.13.17")):
+        for field, value in (("blender_version", "4.5.8"), ("python_version", "3.13.16")):
             with self.subTest(field), self.assertRaisesRegex(AssertionError, "runtime"):
                 assert_provenance(self.record(**{field: value}), self.repo, self.revision)
 
     def test_the_producer_runtime_check_accepts_only_the_pinned_versions(self) -> None:
-        assert_runtime((5, 2, 2), (3, 13, 16))
-        for blender, python in (((5, 2, 1), (3, 13, 16)), ((5, 2, 2), (3, 13, 17)), ((4, 5, 8), (3, 11, 9))):
+        assert_runtime((5, 2, 2), (3, 13, 17))
+        for blender, python in (((5, 2, 1), (3, 13, 17)), ((5, 2, 2), (3, 13, 16)), ((4, 5, 8), (3, 11, 9))):
             with self.subTest(blender=blender, python=python), self.assertRaisesRegex(RuntimeError, "runtime"):
                 assert_runtime(blender, python)
 

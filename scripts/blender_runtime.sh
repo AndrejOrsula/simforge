@@ -13,7 +13,7 @@ export XDG_DATA_HOME="${CARGO_TARGET_DIR}/data"
 mkdir -p "${XDG_CONFIG_HOME}" "${XDG_CACHE_HOME}" "${XDG_DATA_HOME}"
 
 rustc --version | grep -F "rustc 1.99.1 "
-python3 -c 'import bpy, sys; assert bpy.app.version == (5, 2, 2), bpy.app.version; assert sys.version_info[:3] == (3, 13, 16), sys.version'
+python3 -c 'import bpy, sys; assert bpy.app.version == (5, 2, 2), bpy.app.version; assert sys.version_info[:3] == (3, 13, 17), sys.version'
 python3 -c 'from pxr import UsdUtils; print("USD import closure runtime:", UsdUtils.__name__)'
 
 if [[ -n "${SIMFORGE_BLENDER_TEST_FILTER:-}" ]]; then
