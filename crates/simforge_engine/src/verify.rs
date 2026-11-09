@@ -251,13 +251,6 @@ fn validate_delivered_manifest(manifest: &AssetManifest, limits: &GenerationLimi
     }
     engine::validate_metrics(manifest.metrics, limits)
         .map_err(|error| Error::Cache(format!("invalid delivered metrics: {error}")))?;
-    let metrics = manifest.metrics;
-    if (metrics.vertices > 0) != metrics.bounds.is_some()
-        || (metrics.vertices > 0 && metrics.objects == 0)
-        || (metrics.triangles > 0 && metrics.vertices == 0)
-    {
-        return Err(invalid("geometry counts and bounds are inconsistent"));
-    }
     Ok(())
 }
 

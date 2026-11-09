@@ -851,6 +851,14 @@ pub(super) fn validate_metrics(
             "generator returned invalid geometry bounds".into(),
         ));
     }
+    if (metrics.vertices > 0) != metrics.bounds.is_some()
+        || (metrics.vertices > 0 && metrics.objects == 0)
+        || (metrics.triangles > 0 && metrics.vertices == 0)
+    {
+        return Err(Error::Backend(
+            "generator returned inconsistent geometry counts and bounds".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -1213,6 +1221,7 @@ mod tests {
         Traversal,
         Empty,
         OverLimitMetrics,
+        Metrics(GeometryStats),
         OversizedMetadata,
         ChangeImport(PathBuf),
         Sidecar(PathBuf),
@@ -1271,6 +1280,8 @@ mod tests {
                     vertices: usize::MAX,
                     ..GeometryStats::default()
                 }
+            } else if let Mode::Metrics(metrics) = &self.mode {
+                *metrics
             } else {
                 GeometryStats::default()
             };
@@ -1921,6 +1932,54 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn generation_rejects_metrics_that_verification_would_reject() {
+        let bounds = Some(simforge_core::Bounds {
+            min: [0.0; 3],
+            max: [1.0; 3],
+        });
+        let stats = |objects, vertices, triangles, bounds| GeometryStats {
+            objects,
+            vertices,
+            triangles,
+            bounds,
+        };
+        for metrics in [
+            stats(1, 3, 1, None),
+            stats(1, 0, 0, bounds),
+            stats(0, 3, 0, bounds),
+            stats(1, 0, 1, None),
+        ] {
+            let tmp = tempfile::tempdir().expect("create temporary directory");
+            let engine = engine(Mode::Metrics(metrics), Arc::new(AtomicUsize::new(0)));
+            let error = engine
+                .generate(&recipe(), &options(tmp.path()))
+                .expect_err("inconsistent generator metrics are rejected before publication");
+            assert!(
+                matches!(&error, Error::Backend(message) if message.contains("inconsistent")),
+                "{metrics:?}: {error}"
+            );
+            assert_eq!(
+                fs::read_dir(tmp.path()).expect("read output root").count(),
+                0,
+                "{metrics:?}: nothing is published"
+            );
+        }
+
+        let tmp = tempfile::tempdir().expect("create temporary directory");
+        let consistent = stats(1, 3, 1, bounds);
+        let record = engine(Mode::Metrics(consistent), Arc::new(AtomicUsize::new(0)))
+            .generate(&recipe(), &options(tmp.path()))
+            .expect("consistent metrics publish")
+            .remove(0);
+        assert_eq!(
+            record.manifest.metrics, consistent,
+            "metrics are delivered as returned"
+        );
+        crate::verify_artifacts(&record.directory, &verification_options())
+            .expect("what generation publishes, verification accepts");
     }
 
     #[test]
