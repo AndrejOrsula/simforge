@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 
@@ -75,6 +76,8 @@ def test_catalog_load_assets_and_recipe(tmp_path):
     ]
     recipe = simforge.catalog_recipe(path, "cube", {"size": 2.5})
     assert recipe["objects"][0]["geometry"]["graph"]["nodes"]["cube"]["size"] == [2.5] * 3
+    # Any mapping is accepted, as the annotation says, not only a dict.
+    assert simforge.catalog_recipe(path, "cube", MappingProxyType({"size": 2.5})) == recipe
     assert recipe["metadata"] == {
         "source": str(tmp_path / "assets" / "source.obj"),
         "simforge_catalog": "test_catalog",

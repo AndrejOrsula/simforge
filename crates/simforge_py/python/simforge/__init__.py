@@ -118,4 +118,4 @@ def catalog_recipe(
     """Instantiate a validated catalog asset relative to its catalog file."""
     if params is not None and not isinstance(params, Mapping):
         raise InvalidRecipeError("params must be a mapping")
-    return _catalog_recipe(path, asset, params)
+    return _catalog_recipe(path, asset, None if params is None else dict(params))
