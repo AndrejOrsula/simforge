@@ -165,13 +165,15 @@ impl IsolatedBlenderGenerator {
         cancellation: Option<&CancellationToken>,
         accept: impl FnOnce(WorkerValue) -> Result<T>,
     ) -> Result<T> {
-        let mut slot = self.session.lock().unwrap_or_else(|poisoned| {
-            // A panic while the lock was held leaves the session in an unknown state.
-            self.session.clear_poison();
-            let mut slot = poisoned.into_inner();
-            *slot = None;
-            slot
-        });
+        // A panic while the lock was held leaves the session in an unknown state, so the
+        // generator fails closed; dropping it still ends the worker.
+        let Ok(mut slot) = self.session.lock() else {
+            return Err(Error::Backend(
+                "Blender worker session lock is poisoned: an earlier request panicked; \
+                 create a new generator"
+                    .into(),
+            ));
+        };
         let session = match slot.as_mut() {
             Some(session) => session,
             None => slot.insert(WorkerSession::start(&self.executable)?),
@@ -1324,22 +1326,47 @@ done
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
-    fn a_poisoned_session_lock_restarts_the_worker_once() -> Result<()> {
+    fn a_poisoned_session_lock_refuses_requests_and_drop_still_ends_the_worker() -> Result<()> {
         let root = tempfile::tempdir()?;
         let generator = start_fake(&fake_worker(root.path())?)?;
         let pid = worker_pid(&generator)?;
-        let poisoned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _guard = generator.session.lock();
-            panic!("poison the session lock");
-        }));
-        assert!(poisoned.is_err());
-        assert!(generator.session.is_poisoned());
+        let poisoner = thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let _guard = generator.session.lock();
+                    panic!("poison the session lock");
+                })
+                .join()
+        });
+        assert!(
+            poisoner.is_err(),
+            "the thread panicked while holding the lock"
+        );
 
-        let restarted = worker_pid(&generator)?;
-        assert_ne!(restarted, pid);
-        assert!(!generator.session.is_poisoned());
-        assert_eq!(worker_pid(&generator)?, restarted);
+        for _ in 0..2 {
+            let error = generator
+                .input_files(&recipe("pid"))
+                .expect_err("a poisoned session serves no request");
+            assert!(
+                matches!(error, Error::Backend(ref message) if message.contains("poisoned")),
+                "{error}"
+            );
+        }
+        assert!(
+            generator.session.is_poisoned(),
+            "the session state is never recovered from the poisoned lock"
+        );
+        assert!(
+            Path::new("/proc").join(&pid).exists(),
+            "no request reached a new worker"
+        );
+        drop(generator);
+        assert!(
+            !Path::new("/proc").join(&pid).exists(),
+            "dropping the generator ends the worker"
+        );
         Ok(())
     }
 
