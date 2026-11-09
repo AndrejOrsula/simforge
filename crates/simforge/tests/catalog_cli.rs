@@ -295,8 +295,15 @@ fn check_foundry_recipe(catalog: &Path, asset: &str, model: bool) {
 
 #[test]
 fn foundry_catalog_pins_resources_and_matches_legacy_asset_names() {
-    let catalog = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../catalogs/foundry/catalog.json")
+    // The pack lives in the repository, not in this crate: a packaged crate has no `catalogs`
+    // directory beside the workspace, and only then is there nothing to check.
+    let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalogs");
+    if !packs.is_dir() {
+        eprintln!("skipped: no asset packs at {}", packs.display());
+        return;
+    }
+    let catalog = packs
+        .join("foundry/catalog.json")
         .canonicalize()
         .expect("foundry catalog exists");
     let listed = simforge()
