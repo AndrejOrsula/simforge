@@ -1,5 +1,6 @@
 //! Bounded graph-edit episodes and caller-owned evaluators.
 
+use std::error::Error as StdError;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -62,7 +63,9 @@ impl<O> Evaluation<O> {
 /// evaluator state changes or external side effects. Panics are not caught and
 /// have no rollback guarantee. The seed is stable for a given episode step.
 pub trait GraphEvaluator {
+    /// What one evaluation reports about the graph, returned with each reset and step.
     type Observation;
+    /// Evaluation failure, wrapped in [`EnvironmentError::Evaluation`].
     type Error;
 
     /// Evaluate one graph using the seed assigned to this episode operation.
@@ -467,11 +470,17 @@ impl<E: fmt::Display> fmt::Display for EnvironmentError<E> {
     }
 }
 
-impl<E: fmt::Debug + fmt::Display> std::error::Error for EnvironmentError<E> {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl<E: fmt::Debug + fmt::Display> StdError for EnvironmentError<E> {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
             Self::Graph(error) => Some(error),
-            _ => None,
+            Self::Cancelled
+            | Self::InvalidLimit(_)
+            | Self::TooManyEdits { .. }
+            | Self::EpisodeFinished(_)
+            | Self::StepOverflow
+            | Self::NonFiniteReward
+            | Self::Evaluation(_) => None,
         }
     }
 }
@@ -486,6 +495,7 @@ impl<E> From<GraphError> for EnvironmentError<E> {
 mod tests {
     use std::cell::Cell;
     use std::convert::Infallible;
+    use std::error::Error as _;
     use std::fmt;
 
     use super::{
@@ -800,10 +810,10 @@ mod tests {
             )
             .expect_err("removing the output node must fail");
         let graph_error = EnvironmentError::<DisplayOnly>::Graph(graph_error);
-        let source = std::error::Error::source(&graph_error).expect("graph source is exposed");
+        let source = graph_error.source().expect("graph source is exposed");
         assert!(source.downcast_ref::<GraphError>().is_some());
 
         let evaluator_error = EnvironmentError::Evaluation(DisplayOnly);
-        assert!(std::error::Error::source(&evaluator_error).is_none());
+        assert!(evaluator_error.source().is_none());
     }
 }

@@ -2,11 +2,11 @@
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::{fmt, fs};
 
 use blr::BlenderSession;
-use blr::pyo3;
+use blr::pyo3::exceptions::{PyFileExistsError, PyIOError, PyValueError};
 use blr::pyo3::prelude::*;
 use blr::pyo3::types::{PyDict, PyList};
 use serde::{Deserialize, Serialize};
@@ -325,7 +325,7 @@ fn source_materials_for_request(
     for object_spec in &request.recipe.objects {
         let object = objects.get_item(object_spec.name.as_str())?;
         if object.getattr("type")?.extract::<String>()? != "MESH" {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            return Err(PyValueError::new_err(format!(
                 "baking object {:?} is not a mesh",
                 object_spec.name
             )));
@@ -348,7 +348,7 @@ fn surface_principled(material: &Bound<'_, PyAny>) -> PyResult<Vec<PrincipledRef
     let surface = output.getattr("inputs")?.get_item("Surface")?;
     let links = surface.getattr("links")?;
     if links.len()? != 1 {
-        return Err(pyo3::exceptions::PyValueError::new_err(
+        return Err(PyValueError::new_err(
             "active Material Output Surface must have exactly one shader link",
         ));
     }
@@ -363,7 +363,7 @@ fn surface_principled(material: &Bound<'_, PyAny>) -> PyResult<Vec<PrincipledRef
         &mut BTreeMap::new(),
     )?;
     if found.is_empty() {
-        return Err(pyo3::exceptions::PyValueError::new_err(
+        return Err(PyValueError::new_err(
             "bake surface reaches no Principled BSDF",
         ));
     }
@@ -385,7 +385,7 @@ fn enter_shader(
     walked: &mut WalkedShaders,
 ) -> PyResult<bool> {
     if depth > 64 {
-        return Err(pyo3::exceptions::PyValueError::new_err(
+        return Err(PyValueError::new_err(
             "bake shader graph nesting exceeds 64 levels",
         ));
     }
@@ -468,7 +468,7 @@ fn visit_shader(
                 }
             }
             if outputs.len() != 1 {
-                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                return Err(PyValueError::new_err(format!(
                     "active shader group must have one active Group Output, found {}",
                     outputs.len()
                 )));
@@ -485,13 +485,13 @@ fn visit_shader(
                 }
             }
             if matching_inputs.len() != 1 {
-                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                return Err(PyValueError::new_err(format!(
                     "shader group output socket {output_name:?} is ambiguous or missing",
                 )));
             }
             let links = matching_inputs[0].getattr("links")?;
             if links.len()? != 1 {
-                return Err(pyo3::exceptions::PyValueError::new_err(
+                return Err(PyValueError::new_err(
                     "active shader group output must have exactly one shader link",
                 ));
             }
@@ -505,7 +505,7 @@ fn visit_shader(
                 walked,
             )
         }
-        kind => Err(pyo3::exceptions::PyValueError::new_err(format!(
+        kind => Err(PyValueError::new_err(format!(
             "unsupported active bake surface node {kind:?}; only Principled BSDF, Mix Shader, Add Shader, reroute and shader-group nodes are supported",
         ))),
     }
@@ -526,7 +526,7 @@ fn validate_principled_links(principled: &Bound<'_, PyAny>, spec: &BakeSpec) -> 
             .iter()
             .any(|entry| entry.map.replaces().contains(&name.as_str()));
         if !baked {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            return Err(PyValueError::new_err(format!(
                 "linked Principled input {name:?} is not replaced by a requested bake map; request that map or set unbaked_links to use_default",
             )));
         }
@@ -737,7 +737,7 @@ fn active_material_output<'py>(nodes: &Bound<'py, PyAny>) -> PyResult<Bound<'py,
         }
     }
     if outputs.len() != 1 {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+        return Err(PyValueError::new_err(format!(
             "bake requires exactly one active Material Output, found {}",
             outputs.len()
         )));
@@ -981,7 +981,7 @@ fn realize_and_preflight(
     for (object_index, object_spec) in request.recipe.objects.iter().enumerate() {
         let object = objects.get_item(object_spec.name.as_str())?;
         if object.getattr("type")?.extract::<String>()? != "MESH" {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            return Err(PyValueError::new_err(format!(
                 "baking object {:?} is not a mesh",
                 object_spec.name
             )));
@@ -1013,7 +1013,7 @@ fn realize_and_preflight(
         let object = objects.get_item(object_spec.name.as_str())?;
         let mesh = object.getattr("data")?;
         if mesh.getattr("polygons")?.len()? == 0 {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            return Err(PyValueError::new_err(format!(
                 "baking object {:?} has empty evaluated geometry",
                 object_spec.name
             )));
@@ -1073,7 +1073,7 @@ fn realize_and_preflight(
             }
         }
         if slots.len()? == 0 {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            return Err(PyValueError::new_err(format!(
                 "baking object {:?} has no material",
                 object_spec.name
             )));
@@ -1101,13 +1101,13 @@ fn realize_and_preflight(
         for (index, material) in materials.iter().enumerate() {
             let material = material.bind(py);
             if material.is_none() {
-                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                return Err(PyValueError::new_err(format!(
                     "baking object {:?} has empty evaluated material slot {index}",
                     object_spec.name
                 )));
             }
             if !material.getattr("use_nodes")?.extract::<bool>()? {
-                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                return Err(PyValueError::new_err(format!(
                     "evaluated bake material on {:?} must use shader nodes",
                     object_spec.name
                 )));
@@ -1316,17 +1316,21 @@ fn new_bake_image<'py>(
     Ok(image)
 }
 
-fn save_bake_image(image: &Bound<'_, PyAny>, abs: &std::path::Path, rel: &str) -> PyResult<()> {
+fn save_bake_image(
+    image: &Bound<'_, PyAny>,
+    absolute_path: &Path,
+    relative_path: &str,
+) -> PyResult<()> {
     image.setattr("file_format", "PNG")?;
-    image.setattr("filepath_raw", abs.to_string_lossy().as_ref())?;
+    image.setattr("filepath_raw", absolute_path.to_string_lossy().as_ref())?;
     image.call_method0("save")?;
-    image.setattr("filepath", abs.to_string_lossy().as_ref())?;
+    image.setattr("filepath", absolute_path.to_string_lossy().as_ref())?;
     image.call_method0("pack")?;
-    image.setattr("filepath", format!("//{rel}"))?;
-    if !abs.is_file() {
-        return Err(pyo3::exceptions::PyIOError::new_err(format!(
+    image.setattr("filepath", format!("//{relative_path}"))?;
+    if !absolute_path.is_file() {
+        return Err(PyIOError::new_err(format!(
             "bake did not write {}",
-            abs.display()
+            absolute_path.display()
         )));
     }
     Ok(())
@@ -1377,12 +1381,12 @@ fn bake_objects(
                 return Ok(Err(error));
             }
             let map = entry.map;
-            let rel = format!("textures/object_{object_index:04}_{}.png", map.slug());
-            let abs = request.output_dir.join(&rel);
-            if abs.exists() {
-                return Err(pyo3::exceptions::PyFileExistsError::new_err(format!(
+            let relative_path = format!("textures/object_{object_index:04}_{}.png", map.slug());
+            let absolute_path = request.output_dir.join(&relative_path);
+            if absolute_path.exists() {
+                return Err(PyFileExistsError::new_err(format!(
                     "bake output already exists: {}",
-                    abs.display()
+                    absolute_path.display()
                 ))
                 .into());
             }
@@ -1418,12 +1422,12 @@ fn bake_objects(
                 BakeMap::Emission => bake_pass(py, bpy, "EMIT", false)?,
             }
             restore(py, journal)?;
-            save_bake_image(&image, &abs, &rel)?;
-            artifact_paths.push(rel);
+            save_bake_image(&image, &absolute_path, &relative_path)?;
+            artifact_paths.push(relative_path);
             baked.insert(map, image.unbind());
         }
         if materials.len() != plans.len() {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            return Err(PyValueError::new_err(format!(
                 "evaluated material plan count changed for {:?}: {} materials, {} plans",
                 object_spec.name,
                 materials.len(),
@@ -1502,6 +1506,6 @@ fn kwargs<'py>(py: Python<'py>, values: &[(&str, Py<PyAny>)]) -> PyResult<Bound<
 fn invalid(message: impl Into<String>) -> Error {
     Error::InvalidRecipe(message.into())
 }
-fn backend(error: impl std::fmt::Display) -> Error {
+fn backend(error: impl fmt::Display) -> Error {
     Error::Backend(error.to_string())
 }

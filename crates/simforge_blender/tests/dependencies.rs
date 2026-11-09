@@ -1,3 +1,7 @@
+//! Live import dependency closure in the pinned Blender runtime (ignored elsewhere).
+
+use std::collections::BTreeSet;
+use std::fs;
 use std::path::PathBuf;
 
 use simforge_blender::BlenderGenerator;
@@ -10,14 +14,14 @@ fn obj_closure_includes_source_and_material_library() {
     let obj = dir.path().join("mesh.obj");
     let mtl = dir.path().join("material.mtl");
     let texture = dir.path().join("albedo.ppm");
-    std::fs::write(
+    fs::write(
         &obj,
         "mtllib material.mtl\no Triangle\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl sample\nf 1 2 3\n",
     )
     .expect("write OBJ fixture");
-    std::fs::write(&mtl, "newmtl sample\nKd 0.8 0.8 0.8\nmap_Kd albedo.ppm\n")
+    fs::write(&mtl, "newmtl sample\nKd 0.8 0.8 0.8\nmap_Kd albedo.ppm\n")
         .expect("write material library fixture");
-    std::fs::write(&texture, "P3\n1 1\n255\n255 0 0\n").expect("write texture fixture");
+    fs::write(&texture, "P3\n1 1\n255\n255 0 0\n").expect("write texture fixture");
 
     let mut recipe = AssetRecipe::cube("dependency-obj", [1.0; 3]);
     recipe.generator = "blender".into();
@@ -27,13 +31,13 @@ fn obj_closure_includes_source_and_material_library() {
         .input_files(&recipe)
         .expect("discover input closure");
     assert_eq!(
-        files.into_iter().collect::<std::collections::BTreeSet<_>>(),
+        files.into_iter().collect::<BTreeSet<_>>(),
         [
-            std::fs::canonicalize(obj).expect("canonicalize OBJ fixture"),
-            std::fs::canonicalize(mtl).expect("canonicalize material library fixture"),
-            std::fs::canonicalize(texture).expect("canonicalize texture fixture")
+            fs::canonicalize(obj).expect("canonicalize OBJ fixture"),
+            fs::canonicalize(mtl).expect("canonicalize material library fixture"),
+            fs::canonicalize(texture).expect("canonicalize texture fixture")
         ]
         .into_iter()
-        .collect::<std::collections::BTreeSet<PathBuf>>()
+        .collect::<BTreeSet<PathBuf>>()
     );
 }

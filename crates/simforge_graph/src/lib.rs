@@ -10,9 +10,9 @@
 //! objects reject unknown fields; only schema version 1 is accepted.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
-use std::collections::BTreeSet;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
+use std::slice;
 use thiserror::Error;
 
 /// Current serialized graph schema version.
@@ -106,16 +106,19 @@ pub struct Graph {
 #[serde(tag = "op", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum Operation {
+    /// Axis-aligned box centered on the origin.
     Cube {
         /// Positive X, Y, and Z side lengths in meters.
         size: [f64; 3],
     },
+    /// Flat rectangular grid in the XY plane, centered on the origin.
     Grid {
         /// Positive X and Y dimensions in meters.
         size: [f64; 2],
         /// Nonzero X and Y cell counts.
         subdivisions: [u32; 2],
     },
+    /// UV sphere centered on the origin, with poles on the Z axis.
     UvSphere {
         /// Positive sphere radius in meters.
         radius: f64,
@@ -124,6 +127,7 @@ pub enum Operation {
         /// Number of latitude intervals; at least 2.
         rings: u32,
     },
+    /// Closed cylinder centered on the origin along the Z axis.
     Cylinder {
         /// Positive radius of the circular ends in meters.
         radius: f64,
@@ -132,6 +136,7 @@ pub enum Operation {
         /// Number of segments around the circular ends; at least 3.
         segments: u32,
     },
+    /// Closed cone centered on the origin along the Z axis, apex at the top.
     Cone {
         /// Positive radius of the bottom rim in meters.
         radius: f64,
@@ -140,6 +145,7 @@ pub enum Operation {
         /// Number of segments around the bottom rim; at least 3.
         segments: u32,
     },
+    /// Translates, rotates (XYZ Euler) and scales the input geometry.
     Transform {
         /// Identifier of the input node.
         input: String,
@@ -150,12 +156,15 @@ pub enum Operation {
         /// Nonzero scale factors along X, Y, and Z.
         scale: [f64; 3],
     },
+    /// Combines the input geometries in order into one mesh.
     Join {
         /// Input node identifiers in join order. Must be nonempty; repeated
         /// identifiers are allowed and each reference counts toward the edge
         /// limit.
         inputs: Vec<String>,
     },
+    /// Moves the input's positions along their normals by a seeded noise field bounded
+    /// by `amplitude`.
     NoiseDisplace {
         /// Identifier of the input node.
         input: String,
@@ -177,7 +186,7 @@ impl Operation {
             | Self::Cylinder { .. }
             | Self::Cone { .. } => &[],
             Self::Transform { input, .. } | Self::NoiseDisplace { input, .. } => {
-                std::slice::from_ref(input)
+                slice::from_ref(input)
             }
             Self::Join { inputs } => inputs,
         }

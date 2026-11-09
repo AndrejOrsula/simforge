@@ -1,17 +1,17 @@
+//! Native-only Python extension `simforge._simforge`: validation, evaluation, generation,
+//! verification, analysis and catalogs over JSON contracts, with cooperative cancellation.
+
 use std::collections::BTreeMap;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use pyo3::create_exception;
-use pyo3::exceptions::{PyIOError, PyValueError};
+use pyo3::exceptions::{PyException, PyIOError, PyValueError};
 use pyo3::prelude::{Bound, Py, PyAny, PyErr, PyRef, PyResult, Python};
-use pyo3::pyfunction;
-use pyo3::pymodule;
 use pyo3::types::{
     PyAnyMethods, PyDict, PyDictMethods, PyList, PyModule, PyString, PyStringMethods,
 };
-use pyo3::{pyclass, pymethods, wrap_pyfunction};
+use pyo3::{create_exception, pyclass, pyfunction, pymethods, pymodule, wrap_pyfunction};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use simforge_core::{
@@ -21,12 +21,42 @@ use simforge_core::{
 use simforge_engine::{BatchOptions, Engine, GenerateOptions, GenerationBatch, VerifyOptions};
 use simforge_native::NativeGenerator;
 
-create_exception!(_simforge, SimForgeError, pyo3::exceptions::PyException);
-create_exception!(_simforge, InvalidRecipeError, SimForgeError);
-create_exception!(_simforge, UnsupportedError, SimForgeError);
-create_exception!(_simforge, BackendError, SimForgeError);
-create_exception!(_simforge, CacheError, SimForgeError);
-create_exception!(_simforge, CancelledError, SimForgeError);
+create_exception!(
+    _simforge,
+    SimForgeError,
+    PyException,
+    "Base class of every SimForge error."
+);
+create_exception!(
+    _simforge,
+    InvalidRecipeError,
+    SimForgeError,
+    "A recipe, graph or JSON input failed validation."
+);
+create_exception!(
+    _simforge,
+    UnsupportedError,
+    SimForgeError,
+    "The request needs a generator, format or feature this build does not support."
+);
+create_exception!(
+    _simforge,
+    BackendError,
+    SimForgeError,
+    "The generator backend failed, or the error has no more specific class."
+);
+create_exception!(
+    _simforge,
+    CacheError,
+    SimForgeError,
+    "A cache entry or delivered artifact failed its integrity checks."
+);
+create_exception!(
+    _simforge,
+    CancelledError,
+    SimForgeError,
+    "Work observed its cancellation token."
+);
 
 const MAX_JSON_INPUT_BYTES: usize = MAX_RECIPE_JSON_BYTES;
 const MAX_BATCH_JSON_INPUT_BYTES: usize = MAX_BATCH_JSON_BYTES;
@@ -147,13 +177,13 @@ fn path_buf(py: Python<'_>, path: &Bound<'_, PyAny>) -> PyResult<PathBuf> {
 /// Read and validate a catalog without touching Python objects, so callers can detach.
 fn read_catalog(path: &Path) -> PyResult<(AssetCatalog, PathBuf)> {
     let canonical =
-        std::fs::canonicalize(path).map_err(|error| PyIOError::new_err(error.to_string()))?;
+        fs::canonicalize(path).map_err(|error| PyIOError::new_err(error.to_string()))?;
     let parent = canonical
         .parent()
         .ok_or_else(|| PyValueError::new_err("catalog path has no parent directory"))?
         .to_path_buf();
     let path_metadata =
-        std::fs::metadata(&canonical).map_err(|error| PyIOError::new_err(error.to_string()))?;
+        fs::metadata(&canonical).map_err(|error| PyIOError::new_err(error.to_string()))?;
     if !path_metadata.is_file() {
         return Err(PyValueError::new_err("catalog path must be a regular file"));
     }

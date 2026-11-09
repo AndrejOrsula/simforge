@@ -1,18 +1,17 @@
 //! Translation of a portable graph into a Blender Geometry Nodes modifier.
 
+use std::array;
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::generator::{self, BlenderGenerator};
+use super::materials;
 use blr::GeometryNodeTree;
 use blr::blr_sys::PyObjectBase;
 use blr::error::BlError;
-use blr::pyo3;
+use blr::pyo3::exceptions::PyValueError;
 use blr::pyo3::prelude::*;
-use blr::types::nodes::{NodeTreeExt, NodeTreeInterfaceExt, NodeTreeNewExt};
 use simforge_core::{Material, Result, Seed, Transform};
 use simforge_graph::{Graph, GraphLimits, Operation};
-
-use super::materials::make_material;
-use super::{BlenderGenerator, backend, set_object_transform};
 
 impl BlenderGenerator {
     // Node construction order is significant to Blender's graph evaluation.
@@ -26,6 +25,8 @@ impl BlenderGenerator {
         object_seed: Seed,
         material: Option<Material>,
     ) -> Result<()> {
+        use blr::types::nodes::{NodeTreeExt, NodeTreeInterfaceExt, NodeTreeNewExt};
+
         self.session
             .with_python(|access| {
                 let py = access.raw_python();
@@ -54,7 +55,7 @@ impl BlenderGenerator {
                 let mut outputs = BTreeMap::new();
                 let analysis = graph
                     .validate(graph_limits)
-                    .map_err(|e| PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string()))?;
+                    .map_err(|e| PyErr::new::<PyValueError, _>(e.to_string()))?;
                 let mut reachable = BTreeSet::new();
                 let mut pending = vec![graph.output.as_str()];
                 while let Some(node_key) = pending.pop() {
@@ -73,7 +74,7 @@ impl BlenderGenerator {
                         | Operation::Cylinder { .. }
                         | Operation::Cone { .. } => {}
                         _ => {
-                            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                            return Err(PyValueError::new_err(format!(
                                 "unsupported Blender graph operation: {:?}",
                                 graph.nodes[node_key]
                             ))
@@ -326,19 +327,23 @@ impl BlenderGenerator {
                             );
                         }
                         _ => {
-                            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                            return Err(PyValueError::new_err(format!(
                                 "unsupported Blender graph operation: {op:?}"
                             ))
                             .into());
                         }
                     }
                 }
-                let out = outputs.get(&graph.output).ok_or_else(|| {
-                    pyo3::exceptions::PyValueError::new_err("graph output has no geometry socket")
-                })?;
+                let out = outputs
+                    .get(&graph.output)
+                    .ok_or_else(|| PyValueError::new_err("graph output has no geometry socket"))?;
                 let final_output = if let Some(material) = material {
-                    let blender_material =
-                        make_material(py, &bpy, &format!("SimForgeMaterial_{name}"), material)?;
+                    let blender_material = materials::make_material(
+                        py,
+                        &bpy,
+                        &format!("SimForgeMaterial_{name}"),
+                        material,
+                    )?;
                     obj.getattr("data")?
                         .getattr("materials")?
                         .call_method1("append", (&blender_material,))?;
@@ -373,11 +378,11 @@ impl BlenderGenerator {
                     .getattr("modifiers")?
                     .call_method1("new", ("SimForgeGeometry", "NODES"))?;
                 modifier.setattr("node_group", tree_py)?;
-                set_object_transform(&obj, transform)?;
+                generator::set_object_transform(&obj, transform)?;
                 let _ = group_in;
                 Ok(())
             })
-            .map_err(backend)
+            .map_err(generator::backend)
     }
 }
 
@@ -396,7 +401,7 @@ fn set_primitive_segments(inputs: &Bound<'_, PyAny>, name: &str, value: u32) -> 
     socket.setattr("default_value", i64::from(value))?;
     let actual = socket.getattr("default_value")?.extract::<i64>()?;
     if actual != i64::from(value) {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+        return Err(PyValueError::new_err(format!(
             "Blender primitive socket {name:?} retained {actual} segments, requested {value}"
         )));
     }
@@ -407,7 +412,7 @@ fn set_primitive_fill_type(node: &Bound<'_, PyAny>) -> PyResult<()> {
     node.setattr("fill_type", "TRIANGLE_FAN")?;
     let actual = node.getattr("fill_type")?.extract::<String>()?;
     if actual != "TRIANGLE_FAN" {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+        return Err(PyValueError::new_err(format!(
             "Blender primitive fill_type retained {actual:?}, requested \"TRIANGLE_FAN\""
         )));
     }
@@ -422,7 +427,7 @@ fn set_primitive_fill_type(node: &Bound<'_, PyAny>) -> PyResult<()> {
 fn set_primitive_dimension(inputs: &Bound<'_, PyAny>, name: &str, value: f64) -> PyResult<()> {
     let expected = value as f32;
     if !value.is_finite() || !expected.is_finite() || expected <= 0.0 {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+        return Err(PyValueError::new_err(format!(
             "Blender primitive dimension {name:?} must be a positive finite float32; requested {value}"
         )));
     }
@@ -430,7 +435,7 @@ fn set_primitive_dimension(inputs: &Bound<'_, PyAny>, name: &str, value: f64) ->
     socket.setattr("default_value", value)?;
     let actual = socket.getattr("default_value")?.extract::<f32>()?;
     if actual != expected {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+        return Err(PyValueError::new_err(format!(
             "Blender primitive socket {name:?} retained {actual:?}, expected float32 value {expected:?}"
         )));
     }
@@ -445,7 +450,7 @@ fn set_primitive_dimension(inputs: &Bound<'_, PyAny>, name: &str, value: f64) ->
 fn set_cone_centering(inputs: &Bound<'_, PyAny>, depth: f64) -> PyResult<()> {
     let half_depth = (depth as f32) / 2.0;
     if !half_depth.is_finite() || half_depth == 0.0 {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+        return Err(PyValueError::new_err(format!(
             "Blender cone half-depth must be a nonzero finite float32; requested depth {depth}"
         )));
     }
@@ -454,7 +459,7 @@ fn set_cone_centering(inputs: &Bound<'_, PyAny>, depth: f64) -> PyResult<()> {
     socket.setattr("default_value", [0.0, 0.0, f64::from(-half_depth)])?;
     let actual = socket.getattr("default_value")?.extract::<[f32; 3]>()?;
     if actual != expected {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+        return Err(PyValueError::new_err(format!(
             "Blender cone centering translation retained {actual:?}, expected float32 value {expected:?}"
         )));
     }
@@ -462,7 +467,7 @@ fn set_cone_centering(inputs: &Bound<'_, PyAny>, depth: f64) -> PyResult<()> {
 }
 
 fn seed_offset(seed: Seed) -> [f64; 3] {
-    std::array::from_fn(|axis| seed.unit_f64("blender-noise-coordinate", axis as u64) * 1000.0)
+    array::from_fn(|axis| seed.unit_f64("blender-noise-coordinate", axis as u64) * 1000.0)
 }
 // Keep the owned unbound socket handle alive through Blender's link creation call.
 #[allow(clippy::needless_pass_by_value)]

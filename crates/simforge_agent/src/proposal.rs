@@ -1,6 +1,7 @@
 //! Validated asset proposals and policy checks.
 
 use std::collections::BTreeMap;
+use std::error::Error as StdError;
 use std::fmt;
 use std::path::PathBuf;
 
@@ -367,12 +368,18 @@ impl fmt::Display for ProposalError {
     }
 }
 
-impl std::error::Error for ProposalError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl StdError for ProposalError {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
             Self::Json(error) => Some(error),
             Self::Recipe(error) => Some(error),
-            _ => None,
+            Self::JsonTooLarge { .. }
+            | Self::UnsupportedVersion(_)
+            | Self::DisallowedGenerator(_)
+            | Self::ImportsDenied(_)
+            | Self::ImportOutsideRoots(_)
+            | Self::ProvenanceTooLarge
+            | Self::CredentialMetadataKey(_) => None,
         }
     }
 }
@@ -380,8 +387,10 @@ impl std::error::Error for ProposalError {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::fmt;
+    #[cfg(unix)]
+    use std::os::unix::fs as unix_fs;
     use std::path::PathBuf;
+    use std::{fmt, fs};
 
     use super::{
         PROPOSAL_SCHEMA_VERSION, Proposal, ProposalError, ProposalPolicy, ProposalProvenance,
@@ -554,7 +563,7 @@ mod tests {
     fn proposal_imports_require_an_existing_file_inside_an_allowed_root() {
         let root = successful(tempfile::tempdir());
         let input = root.path().join("mesh.obj");
-        successful(std::fs::write(&input, b"mesh data"));
+        successful(fs::write(&input, b"mesh data"));
         let mut proposal = Proposal::new(recipe());
         proposal.recipe.objects[0].geometry = GeometrySource::Import {
             path: input.clone(),
@@ -572,7 +581,7 @@ mod tests {
 
         let outside = successful(tempfile::tempdir());
         let outside_input = outside.path().join("other.obj");
-        successful(std::fs::write(&outside_input, b"other mesh"));
+        successful(fs::write(&outside_input, b"other mesh"));
         proposal.recipe.objects[0].geometry = GeometrySource::Import {
             path: outside_input,
         };
@@ -589,9 +598,9 @@ mod tests {
     fn proposal_import_paths_reject_escapes_and_do_not_decode_percent_segments() {
         let dir = successful(tempfile::tempdir());
         let root = dir.path().join("root");
-        successful(std::fs::create_dir(&root));
+        successful(fs::create_dir(&root));
         let outside = dir.path().join("outside.obj");
-        successful(std::fs::write(&outside, b"outside mesh"));
+        successful(fs::write(&outside, b"outside mesh"));
         let policy = ProposalPolicy {
             allow_imports: true,
             allowed_import_roots: vec![root.clone()],
@@ -599,8 +608,8 @@ mod tests {
         };
         // A decoded URI would point to an existing allowed file. Proposal paths
         // are literal and this percent-containing path does not exist.
-        successful(std::fs::write(root.join("mesh.obj"), b"allowed mesh"));
-        successful(std::fs::create_dir(root.join("sub")));
+        successful(fs::write(root.join("mesh.obj"), b"allowed mesh"));
+        successful(fs::create_dir(root.join("sub")));
         for path in [
             root.join("../outside.obj"),
             outside,
@@ -647,9 +656,9 @@ mod tests {
         let allowed_file = root.path().join("allowed.obj");
         let outside_file = outside.path().join("outside.obj");
         let import_link = root.path().join("import.obj");
-        successful(std::fs::write(&allowed_file, b"allowed mesh"));
-        successful(std::fs::write(&outside_file, b"outside mesh"));
-        successful(std::os::unix::fs::symlink(&allowed_file, &import_link));
+        successful(fs::write(&allowed_file, b"allowed mesh"));
+        successful(fs::write(&outside_file, b"outside mesh"));
+        successful(unix_fs::symlink(&allowed_file, &import_link));
 
         let mut proposal = Proposal::new(recipe());
         proposal.recipe.objects[0].geometry = GeometrySource::Import {
@@ -673,8 +682,8 @@ mod tests {
         };
         assert_eq!(path, &successful(allowed_file.canonicalize()));
 
-        successful(std::fs::remove_file(&import_link));
-        successful(std::os::unix::fs::symlink(&outside_file, &import_link));
+        successful(fs::remove_file(&import_link));
+        successful(unix_fs::symlink(&outside_file, &import_link));
         successful(parsed.validate(&policy));
         assert!(
             matches!(

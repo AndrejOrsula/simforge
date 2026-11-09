@@ -1,6 +1,11 @@
+//! Cancellable native entry points: pre-cancelled work is rejected, results match the
+//! non-cancellable forms, and quality reports keep analysis identity and object order.
+
 use std::collections::BTreeMap;
 
-use simforge_core::{AssetRecipe, CancellationToken, GenerationLimits, GeometrySource, Seed};
+use simforge_core::{
+    AssetRecipe, CancellationToken, Error, GenerationLimits, GeometrySource, Seed,
+};
 use simforge_graph::{Graph, Operation};
 
 fn graph() -> Graph {
@@ -30,11 +35,11 @@ fn all_public_cancellable_evaluators_reject_pre_cancelled_work() {
 
     assert!(matches!(
         simforge_native::evaluate_cancellable(&recipe, Seed(0), &limits, &cancellation),
-        Err(simforge_core::Error::Cancelled)
+        Err(Error::Cancelled)
     ));
     assert!(matches!(
         simforge_native::evaluate_graph_cancellable(&graph, Seed(0), &limits, &cancellation),
-        Err(simforge_core::Error::Cancelled)
+        Err(Error::Cancelled)
     ));
     assert!(matches!(
         simforge_native::evaluate_recipe_graph_cancellable(
@@ -44,11 +49,11 @@ fn all_public_cancellable_evaluators_reject_pre_cancelled_work() {
             &limits,
             &cancellation
         ),
-        Err(simforge_core::Error::Cancelled)
+        Err(Error::Cancelled)
     ));
     assert!(matches!(
         simforge_native::analyze_quality_cancellable(&recipe, Seed(0), &limits, &cancellation),
-        Err(simforge_core::Error::Cancelled)
+        Err(Error::Cancelled)
     ));
 }
 
@@ -99,7 +104,7 @@ fn cancellation_token_is_checked_before_uninterruptible_validation() {
             &GenerationLimits::default(),
             &cancellation
         ),
-        Err(simforge_core::Error::Cancelled)
+        Err(Error::Cancelled)
     ));
 }
 

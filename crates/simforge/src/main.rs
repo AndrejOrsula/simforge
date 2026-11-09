@@ -1,3 +1,7 @@
+//! The portable `simforge` command line, with the native generator only.
+
+use simforge::cli::{self, NativeOnly};
+
 fn main() {
-    simforge::cli::main(&simforge::cli::NativeOnly);
+    cli::main(&NativeOnly);
 }

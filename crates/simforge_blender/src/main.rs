@@ -5,13 +5,14 @@ use std::error::Error;
 use std::path::Path;
 use std::time::Duration;
 
-use simforge::cli::{Backends, DEFAULT_WORKER_TIMEOUT};
+use simforge::cli::{self, Backends, DEFAULT_WORKER_TIMEOUT};
 use simforge::{Engine, Generator, GeneratorDescriptor};
-use simforge_blender::worker::{
-    DEFAULT_REQUEST_TIMEOUT, IsolatedBlenderGenerator, run_worker_session,
-};
+use simforge_blender::worker::{self, DEFAULT_REQUEST_TIMEOUT, IsolatedBlenderGenerator};
 
-const _: () = assert!(DEFAULT_REQUEST_TIMEOUT.as_secs() == DEFAULT_WORKER_TIMEOUT.as_secs());
+const _: () = assert!(
+    DEFAULT_REQUEST_TIMEOUT.as_secs() == DEFAULT_WORKER_TIMEOUT.as_secs(),
+    "the CLI's default --worker-timeout equals the worker's default request deadline"
+);
 
 #[derive(Debug)]
 struct WithBlender;
@@ -37,10 +38,10 @@ impl Backends for WithBlender {
     }
 
     fn run_worker(&self, session: &Path) -> Result<(), Box<dyn Error>> {
-        Ok(run_worker_session(session)?)
+        Ok(worker::run_worker_session(session)?)
     }
 }
 
 fn main() {
-    simforge::cli::main(&WithBlender);
+    cli::main(&WithBlender);
 }

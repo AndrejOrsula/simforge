@@ -1,6 +1,6 @@
 //! Core error and result types.
 
-use std::io;
+use std::{io, result};
 
 use thiserror::Error as ThisError;
 
@@ -36,4 +36,4 @@ pub enum Error {
 }
 
 /// Result type used by the core contracts, defaulting to [`Error`].
-pub type Result<T, E = Error> = std::result::Result<T, E>;
+pub type Result<T, E = Error> = result::Result<T, E>;

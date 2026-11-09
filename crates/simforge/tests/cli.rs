@@ -1,4 +1,9 @@
+//! The portable CLI's commands, input bounds, error contract and `clean` behavior.
+
 use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs as unix_fs;
+use std::path::Path;
 use std::process::Command;
 
 use serde_json::Value;
@@ -451,7 +456,7 @@ fn clean_lists_then_removes_only_engine_owned_entries() {
     let outside = dir.path().join("outside");
     fs::create_dir(&outside).expect("create symlink target");
     fs::write(outside.join("manifest.json"), b"{}").expect("write symlink target manifest");
-    std::os::unix::fs::symlink(&outside, root.join("b".repeat(64))).expect("create symlink");
+    unix_fs::symlink(&outside, root.join("b".repeat(64))).expect("create symlink");
 
     let listed = simforge()
         .arg("clean")
@@ -475,7 +480,7 @@ fn clean_lists_then_removes_only_engine_owned_entries() {
     expected.sort();
     assert_eq!(paths, expected);
     assert!(listed["bytes"].as_u64().expect("byte total") > 7);
-    assert!(stage.exists() && std::path::Path::new(published).exists());
+    assert!(stage.exists() && Path::new(published).exists());
 
     assert_clean_lists_through_symlinked_root(&root, &dir.path().join("linked-out"), &listed);
 
@@ -492,7 +497,7 @@ fn clean_lists_then_removes_only_engine_owned_entries() {
     let removed: Value = serde_json::from_slice(&removed.stdout).expect("parse clean result");
     assert_eq!(removed["removed"], true);
     assert_eq!(removed["entries"], listed["entries"]);
-    assert!(!stage.exists() && !std::path::Path::new(published).exists());
+    assert!(!stage.exists() && !Path::new(published).exists());
     assert!(keep_file.is_file() && keyless.is_dir());
     assert!(outside.join("manifest.json").is_file());
 
@@ -516,12 +521,8 @@ fn clean_lists_then_removes_only_engine_owned_entries() {
 
 /// Lists `root` through a new symlink at `linked` and expects the same entries under the link.
 #[cfg(unix)]
-fn assert_clean_lists_through_symlinked_root(
-    root: &std::path::Path,
-    linked: &std::path::Path,
-    listed: &Value,
-) {
-    std::os::unix::fs::symlink(root, linked).expect("create root symlink");
+fn assert_clean_lists_through_symlinked_root(root: &Path, linked: &Path, listed: &Value) {
+    unix_fs::symlink(root, linked).expect("create root symlink");
     let output = simforge()
         .arg("clean")
         .arg(linked)
@@ -547,8 +548,15 @@ fn assert_clean_lists_through_symlinked_root(
         .iter()
         .map(|path| path.replacen(&root, &linked, 1))
         .collect();
-    assert_eq!(paths(&through_link), relinked);
-    assert_eq!(through_link["bytes"], listed["bytes"]);
+    assert_eq!(
+        paths(&through_link),
+        relinked,
+        "a symlinked root lists the same entries under the link"
+    );
+    assert_eq!(
+        through_link["bytes"], listed["bytes"],
+        "a symlinked root reports the same total bytes"
+    );
 }
 
 #[test]

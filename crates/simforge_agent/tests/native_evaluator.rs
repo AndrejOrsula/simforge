@@ -1,7 +1,9 @@
+//! A graph episode driven by the native evaluator, with real geometry as the observation.
+
 use simforge_agent::{
     EnvironmentError, EpisodeStatus, Evaluation, GraphAction, GraphEnvironment, GraphEvaluator,
 };
-use simforge_core::{CancellationToken, GenerationLimits, GeometryStats, Seed};
+use simforge_core::{CancellationToken, Error, GenerationLimits, GeometryStats, Seed};
 use simforge_graph::{Graph, GraphEdit, GraphLimits, Operation};
 use std::fmt;
 
@@ -18,7 +20,7 @@ struct NativeGraphEvaluator {
 
 impl GraphEvaluator for NativeGraphEvaluator {
     type Observation = GeometryStats;
-    type Error = simforge_core::Error;
+    type Error = Error;
 
     fn evaluate(
         &mut self,
@@ -44,7 +46,7 @@ impl NativeGraphEvaluator {
         graph: &Graph,
         seed: Seed,
         cancellation: &CancellationToken,
-    ) -> Result<Evaluation<GeometryStats>, simforge_core::Error> {
+    ) -> Result<Evaluation<GeometryStats>, Error> {
         let mesh =
             simforge_native::evaluate_graph_cancellable(graph, seed, &self.limits, cancellation)?;
         let observation = GeometryStats {

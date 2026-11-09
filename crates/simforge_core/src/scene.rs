@@ -5,8 +5,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use simforge_graph::GraphLimits;
 
-use crate::recipe::validate_name;
-use crate::{Error, Material, Mesh, Result};
+use crate::{Error, Material, Mesh, Result, recipe};
 
 /// Axis-aligned bounds in right-handed Z-up coordinates, in meters.
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -90,7 +89,7 @@ impl Scene {
         let mut has_points = false;
         let mut names = BTreeSet::new();
         for object in &self.objects {
-            validate_name("object", &object.name)?;
+            recipe::validate_name("object", &object.name)?;
             if !names.insert(&object.name) {
                 return Err(Error::InvalidRecipe(format!(
                     "duplicate scene object name {:?}",

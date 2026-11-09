@@ -13,7 +13,7 @@
 //! exporter promises lossless preservation of the full scene contract.
 //!
 //! Export calls validate the scene and output stem and bound encoded bytes and
-//! cancellation. They write directly below the caller's `output_dir`; an
+//! cancellation. They write directly below the caller'state `output_dir`; an
 //! error during writing can leave directories or partial artifacts there.
 //! Callers that need failure-safe publication should export into fresh staging
 //! storage and publish only after success, as the generation engine does.
@@ -27,8 +27,8 @@ use simforge_core::{
     CancellationToken, Error, Material, MeshObject, OutputFormat, ProducedArtifact, Result, Scene,
 };
 
-const GLB_JSON_CHUNK: u32 = 0x4E4F_534A;
-const GLB_BIN_CHUNK: u32 = 0x004E_4942;
+const GLB_JSON_CHUNK: u32 = 0x4e4f_534a;
+const GLB_BIN_CHUNK: u32 = 0x004e_4942;
 const DEFAULT_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 const WRITE_CHUNK_BYTES: usize = 8 * 1024;
 
@@ -62,8 +62,8 @@ impl Default for ExportOptions {
     }
 }
 
-struct ExportState<'a> {
-    options: &'a ExportOptions,
+struct ExportState<'options> {
+    options: &'options ExportOptions,
     encoded_bytes: u64,
 }
 
@@ -97,16 +97,16 @@ impl ExportState<'_> {
     }
 }
 
-struct BudgetWriter<'s, 'options> {
+struct BudgetWriter<'state, 'options> {
     file: File,
-    state: &'s mut ExportState<'options>,
+    state: &'state mut ExportState<'options>,
     buffer: [u8; WRITE_CHUNK_BYTES],
     buffered: usize,
     error: Option<Error>,
 }
 
-impl<'s, 'options> BudgetWriter<'s, 'options> {
-    fn create(path: &Path, state: &'s mut ExportState<'options>) -> Result<Self> {
+impl<'state, 'options> BudgetWriter<'state, 'options> {
+    fn create(path: &Path, state: &'state mut ExportState<'options>) -> Result<Self> {
         state.check()?;
         Ok(Self {
             file: File::create(path)?,
@@ -311,7 +311,7 @@ pub fn encode_glb(scene: &Scene, options: &ExportOptions) -> Result<Vec<u8>> {
         output.extend_from_slice(chunk);
         state.check()
     })?;
-    debug_assert_eq!(output.len(), total_length);
+    debug_assert_eq!(output.len(), total_length, "GLB length matches its header");
     state.check()?;
     Ok(output)
 }
@@ -348,7 +348,7 @@ fn validate_export_geometry(scene: &Scene) -> Result<()> {
 
 fn checked_f32(value: f64, label: &str) -> Result<f32> {
     // glTF and STL encode f32 values. Range checks below reject overflow and
-    // nonzero underflow; precision loss within the format's f32 range is part
+    // nonzero underflow; precision loss within the format'state f32 range is part
     // of the existing wire representation.
     #[allow(clippy::cast_possible_truncation)]
     let converted = value as f32;
@@ -604,7 +604,10 @@ impl GltfData {
     }
 
     fn begin_view(&self) -> usize {
-        debug_assert!(self.binary.len().is_multiple_of(4));
+        debug_assert!(
+            self.binary.len().is_multiple_of(4),
+            "glTF buffer views start 4-byte aligned"
+        );
         self.binary.len()
     }
 
@@ -698,7 +701,7 @@ fn append_f32_vec3(
     Ok(GltfVec3Data { view, min, max })
 }
 
-// Keep each object's accessors, material, mesh and node assembly together so
+// Keep each object'state accessors, material, mesh and node assembly together so
 // their indices and references stay coordinated.
 #[allow(clippy::too_many_lines)]
 fn export_gltf(
@@ -828,7 +831,11 @@ fn assemble_gltf(
         data.nodes
             .push(json!({ "name": object.name, "mesh": object_index }));
     }
-    debug_assert_eq!(data.binary.len(), binary_size);
+    debug_assert_eq!(
+        data.binary.len(),
+        binary_size,
+        "binary buffer matches its precomputed size"
+    );
 
     let mut document = json!({
         "asset": { "version": "2.0", "generator": "simforge_format" },
@@ -1042,11 +1049,10 @@ mod tests {
     use super::*;
     use gltf::Gltf;
     use simforge_core::Mesh;
-    use std::fs;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::thread;
     use std::time::Duration;
+    use std::{fs, thread};
     use tempfile::TempDir;
 
     fn sample_scene() -> Scene {
@@ -1489,10 +1495,12 @@ mod tests {
         );
         #[cfg(unix)]
         {
+            use std::os::unix::fs as unix_fs;
+
             let outside = temp();
             fs::write(outside.path().join("target.glb"), b"glb")
                 .expect("external fixture mesh can be written");
-            std::os::unix::fs::symlink(
+            unix_fs::symlink(
                 outside.path().join("target.glb"),
                 dir.path().join("meshes/linked.glb"),
             )
@@ -1650,7 +1658,7 @@ mod tests {
         scene.objects[0].mesh.triangles = vec![[0, 1, 2]; 250_000];
         let options = ExportOptions {
             max_bytes: 32 * 1024 * 1024,
-            cancellation: token.clone(),
+            cancellation: token,
         };
         let result =
             export_scene_with_options(&scene, OutputFormat::Obj, dir.path(), "during", &options);

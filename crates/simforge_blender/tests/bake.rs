@@ -1,13 +1,18 @@
-use simforge_blender::bake;
+//! `blender:bake` schema 2: strict parsing and validation, plus live bakes in the pinned
+//! Blender runtime (ignored elsewhere).
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use std::{env, fs};
+
+use blr::pyo3::exceptions::PyValueError;
+use blr::pyo3::types::PyDict;
 use simforge_blender::bake::{BAKE_EXTENSION, BakeMap, BakeMapSpec, BakeSpec, UnbakedLinks};
-use simforge_core::AssetRecipe;
-use simforge_core::CancellationToken;
-use simforge_core::GenerationLimits;
-use simforge_core::GenerationRequest;
-use simforge_core::Generator;
-use simforge_core::Material;
-use simforge_core::OutputFormat;
-use simforge_core::Seed;
+use simforge_blender::{BlenderGenerator, bake};
+use simforge_core::{
+    AssetRecipe, CancellationToken, GenerationLimits, GenerationRequest, Generator, Material,
+    OutputFormat, Seed,
+};
 
 #[test]
 fn bake_extension_is_strict_and_validated() {
@@ -136,7 +141,7 @@ fn bake_extension_rejects_old_versions_and_invalid_maps() {
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
 fn live_bake_rejects_buffers_over_the_artifact_limit_before_baking() {
-    let generator = simforge_blender::BlenderGenerator::try_new().expect("initialize Blender");
+    let generator = BlenderGenerator::try_new().expect("initialize Blender");
     let mut recipe = AssetRecipe::cube("bake-budget", [1.0; 3]);
     recipe.generator = "blender".into();
     // One retained 16384^2 float image plus its transient bake buffer needs 8 GiB, above the
@@ -178,7 +183,7 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
     use blr::pyo3::types::{PyAnyMethods, PyDictMethods};
     use blr::types::{Image, ImageExt};
 
-    let generator = simforge_blender::BlenderGenerator::try_new().expect("initialize Blender");
+    let generator = BlenderGenerator::try_new().expect("initialize Blender");
     let mut recipe = AssetRecipe::cube("bake-fixture", [1.0; 3]);
     recipe.generator = "blender".into();
     recipe.materials.insert(
@@ -218,7 +223,7 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
         let image_path = output
             .path()
             .join(format!("textures/object_0000_{map}.png"));
-        let png = std::fs::read(&image_path).expect("read baked PNG");
+        let png = fs::read(&image_path).expect("read baked PNG");
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
         assert_eq!(
             u32::from_be_bytes(
@@ -243,10 +248,10 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
             "{map} PNG bit depth and color type"
         );
     }
-    if let Some(results_dir) = std::env::var_os("SIMFORGE_LIVE_OUTPUT") {
-        let results_dir = std::path::PathBuf::from(results_dir);
-        std::fs::create_dir_all(&results_dir).expect("create live results directory");
-        std::fs::copy(
+    if let Some(results_dir) = env::var_os("SIMFORGE_LIVE_OUTPUT") {
+        let results_dir = PathBuf::from(results_dir);
+        fs::create_dir_all(&results_dir).expect("create live results directory");
+        fs::copy(
             output.path().join("textures/object_0000_base_color.png"),
             results_dir.join("bake-base-color.png"),
         )
@@ -286,7 +291,7 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
                 .call(
                     (),
                     Some(&{
-                        let kwargs = blr::pyo3::types::PyDict::new(py);
+                        let kwargs = PyDict::new(py);
                         kwargs.set_item(
                             "filepath",
                             output
@@ -334,7 +339,7 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
             Ok(())
         })
         .expect("inspect baked pixels");
-    let glb = std::fs::read(output.path().join("bake-fixture.glb")).expect("read GLB");
+    let glb = fs::read(output.path().join("bake-fixture.glb")).expect("read GLB");
     assert!(
         glb.windows(5).any(|bytes| bytes == b"image"),
         "GLB must include baked image/material references"
@@ -347,9 +352,12 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
         "the baked material keeps its source name"
     );
     assert_eq!(document["meshes"][0]["name"], "bake-fixture_mesh");
-    assert!(generated.artifacts.iter().any(
-        |artifact| artifact.path == std::path::Path::new("textures/object_0000_base_color.png")
-    ));
+    assert!(
+        generated
+            .artifacts
+            .iter()
+            .any(|artifact| artifact.path == Path::new("textures/object_0000_base_color.png"))
+    );
 }
 
 #[test]
@@ -357,10 +365,9 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
 // Keep the scene setup, bake, and layout checks in one Blender session.
 #[allow(clippy::too_many_lines)]
 fn live_bake_unwraps_and_packs_uvs_like_the_legacy_baker() {
-    use blr::BlendProject;
-    use blr::BlenderSession;
     use blr::pyo3::Python;
     use blr::pyo3::types::{PyAnyMethods, PyDict, PyDictMethods};
+    use blr::{BlendProject, BlenderSession};
     use simforge_core::{AssetKind, GeometrySource, Mesh, ObjectSpec};
 
     Python::initialize();
@@ -495,10 +502,9 @@ for name in ('bake-uv-dome', 'bake-uv-box'):
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
 fn live_bake_error_restores_metallic_and_removes_temporary_nodes() {
-    use blr::BlendProject;
-    use blr::BlenderSession;
     use blr::pyo3::Python;
     use blr::pyo3::types::{PyAnyMethods, PyDict, PyDictMethods};
+    use blr::{BlendProject, BlenderSession};
 
     Python::initialize();
     let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
@@ -585,10 +591,9 @@ fn live_bake_error_restores_metallic_and_removes_temporary_nodes() {
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
 fn live_bake_metallic_converts_a_linked_color_like_the_metallic_socket() {
-    use blr::BlendProject;
-    use blr::BlenderSession;
     use blr::pyo3::Python;
     use blr::pyo3::types::{PyAnyMethods, PyDict, PyDictMethods};
+    use blr::{BlendProject, BlenderSession};
 
     Python::initialize();
     let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
@@ -668,10 +673,9 @@ fn live_bake_metallic_converts_a_linked_color_like_the_metallic_socket() {
 // Keep material setup, baking, and evaluated-output assertions together.
 #[allow(clippy::too_many_lines)]
 fn live_bake_replaces_surface_connected_principled_not_first_node() {
-    use blr::BlendProject;
-    use blr::BlenderSession;
     use blr::pyo3::Python;
     use blr::pyo3::types::PyAnyMethods;
+    use blr::{BlendProject, BlenderSession};
 
     Python::initialize();
     let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
@@ -773,9 +777,7 @@ fn live_bake_replaces_surface_connected_principled_not_first_node() {
                 }
             }
             let surface = output
-                .ok_or_else(|| {
-                    blr::pyo3::exceptions::PyValueError::new_err("active output missing")
-                })?
+                .ok_or_else(|| PyValueError::new_err("active output missing"))?
                 .getattr("inputs")?
                 .get_item("Surface")?;
             let output_links = surface.getattr("links")?;
@@ -809,10 +811,9 @@ fn live_bake_replaces_surface_connected_principled_not_first_node() {
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
 fn live_bake_walks_shared_mix_shader_inputs_once() {
-    use blr::BlendProject;
-    use blr::BlenderSession;
     use blr::pyo3::Python;
     use blr::pyo3::types::PyAnyMethods;
+    use blr::{BlendProject, BlenderSession};
 
     // Each Mix Shader takes both shader inputs from the previous one, so a walk that follows
     // every path visits 2^40 nodes; a walk that skips walked nodes visits each once.
@@ -883,10 +884,10 @@ fn live_bake_walks_shared_mix_shader_inputs_once() {
     let bake = bake::parse_bake(&recipe)
         .expect("valid bake extension parses")
         .expect("bake extension is present");
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     bake::apply(&session, &request, &bake).expect("bake through the Mix Shader chain");
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(120),
+        started.elapsed() < Duration::from_secs(120),
         "bake took {:?}",
         started.elapsed()
     );
@@ -903,10 +904,9 @@ fn live_bake_walks_shared_mix_shader_inputs_once() {
 // Keep evaluated material fixture setup, bake, export, and verification together.
 #[allow(clippy::too_many_lines)]
 fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
-    use blr::BlendProject;
-    use blr::BlenderSession;
     use blr::pyo3::Python;
     use blr::pyo3::types::PyAnyMethods;
+    use blr::{BlendProject, BlenderSession};
 
     Python::initialize();
     let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
@@ -953,7 +953,7 @@ fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
                 "new_socket",
                 (),
                 Some(&{
-                    let kwargs = blr::pyo3::types::PyDict::new(py);
+                    let kwargs = PyDict::new(py);
                     kwargs.set_item("name", "Geometry")?;
                     kwargs.set_item("in_out", "INPUT")?;
                     kwargs.set_item("socket_type", "NodeSocketGeometry")?;
@@ -964,7 +964,7 @@ fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
                 "new_socket",
                 (),
                 Some(&{
-                    let kwargs = blr::pyo3::types::PyDict::new(py);
+                    let kwargs = PyDict::new(py);
                     kwargs.set_item("name", "Geometry")?;
                     kwargs.set_item("in_out", "OUTPUT")?;
                     kwargs.set_item("socket_type", "NodeSocketGeometry")?;
@@ -1069,9 +1069,7 @@ fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
                 }
             }
             let surface = active_output
-                .ok_or_else(|| {
-                    blr::pyo3::exceptions::PyValueError::new_err("active output missing")
-                })?
+                .ok_or_else(|| PyValueError::new_err("active output missing"))?
                 .getattr("inputs")?
                 .get_item("Surface")?;
             let shader = surface

@@ -1,6 +1,9 @@
-use std::env;
-use std::fs;
+//! Exports the asymmetric fixture recipe in every Blender format into the given directory,
+//! for the independent export reader.
+
+use std::ffi::OsStr;
 use std::path::PathBuf;
+use std::{env, error, fs};
 
 use simforge_blender::BlenderGenerator;
 use simforge_core::{
@@ -44,7 +47,7 @@ fn primary_extension(format: OutputFormat) -> Result<&'static str, String> {
     }
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), Box<dyn error::Error>> {
     let output_dir = env::args_os()
         .nth(1)
         .map(PathBuf::from)
@@ -72,8 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for format in FORMATS {
         let extension = primary_extension(*format)?;
         let found = generated.artifacts.iter().any(|artifact| {
-            artifact.format == *format
-                && artifact.path.extension() == Some(std::ffi::OsStr::new(extension))
+            artifact.format == *format && artifact.path.extension() == Some(OsStr::new(extension))
         });
         if !found {
             return Err(format!("Blender did not report a primary {format:?} artifact").into());
@@ -100,7 +102,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "blake3": hasher.finalize().to_hex().to_string(),
             }))
         })
-        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+        .collect::<Result<Vec<_>, Box<dyn error::Error>>>()?;
     let manifest = serde_json::json!({
         "schema_version": 1,
         "recipe": recipe.name,

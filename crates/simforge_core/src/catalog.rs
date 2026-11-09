@@ -1071,6 +1071,7 @@ mod precision_tests {
     #[cfg(unix)]
     #[test]
     fn non_utf8_catalog_directory_is_rejected_for_paths() {
+        use std::ffi::OsStr;
         use std::os::unix::ffi::OsStrExt;
         let mut recipe = AssetRecipe::cube("box", [1.0; 3]);
         recipe.objects[0].geometry = crate::GeometrySource::Import {
@@ -1097,7 +1098,7 @@ mod precision_tests {
                 },
             )]),
         };
-        let base = Path::new(std::ffi::OsStr::from_bytes(b"/tmp/catalog-\xff"));
+        let base = Path::new(OsStr::from_bytes(b"/tmp/catalog-\xff"));
         let error = catalog
             .instantiate("box", &BTreeMap::new(), base)
             .expect_err("non-UTF-8 base directory must be rejected")

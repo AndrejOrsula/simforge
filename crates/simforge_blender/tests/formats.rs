@@ -1,5 +1,9 @@
-use std::fs;
+//! Live Blender exports in every format: signatures, geometry, materials, mesh names, scene
+//! restoration and USDZ timestamps, in the pinned runtime (ignored elsewhere).
+
+use std::collections::BTreeSet;
 use std::path::Path;
+use std::{fs, str};
 
 use simforge_blender::BlenderGenerator;
 use simforge_core::{
@@ -123,10 +127,10 @@ fn assert_signature(path: &Path, format: OutputFormat) {
     let bytes = fs::read(path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
     assert!(!bytes.is_empty(), "empty artifact {}", path.display());
     match format {
-        OutputFormat::Glb => assert_eq!(&bytes[..4], b"glTF"),
+        OutputFormat::Glb => assert_eq!(&bytes[..4], b"glTF", "GLB magic"),
         OutputFormat::Gltf => {
             let json: serde_json::Value = serde_json::from_slice(&bytes).expect("glTF JSON");
-            assert_eq!(json["asset"]["version"], "2.0");
+            assert_eq!(json["asset"]["version"], "2.0", "glTF asset version");
             let buffer_uri = json["buffers"][0]["uri"]
                 .as_str()
                 .expect("external buffer URI");
@@ -134,7 +138,8 @@ fn assert_signature(path: &Path, format: OutputFormat) {
                 path.parent()
                     .expect("artifact has a parent directory")
                     .join(buffer_uri)
-                    .is_file()
+                    .is_file(),
+                "the glTF buffer {buffer_uri} sits beside the artifact"
             );
         }
         OutputFormat::Blend => assert!(
@@ -144,10 +149,19 @@ fn assert_signature(path: &Path, format: OutputFormat) {
             "unrecognized .blend or compressed container signature"
         ),
         OutputFormat::Obj => {
-            let text = std::str::from_utf8(&bytes).expect("OBJ text");
-            assert!(text.lines().any(|line| line.starts_with("v ")));
-            assert!(text.lines().any(|line| line.starts_with("f ")));
-            assert!(text.lines().any(|line| line.starts_with("mtllib ")));
+            let text = str::from_utf8(&bytes).expect("OBJ text");
+            assert!(
+                text.lines().any(|line| line.starts_with("v ")),
+                "OBJ has vertices"
+            );
+            assert!(
+                text.lines().any(|line| line.starts_with("f ")),
+                "OBJ has faces"
+            );
+            assert!(
+                text.lines().any(|line| line.starts_with("mtllib ")),
+                "OBJ names a material library"
+            );
             let mtl = text
                 .lines()
                 .find_map(|line| line.strip_prefix("mtllib "))
@@ -156,10 +170,11 @@ fn assert_signature(path: &Path, format: OutputFormat) {
                 path.parent()
                     .expect("artifact has a parent directory")
                     .join(mtl)
-                    .is_file()
+                    .is_file(),
+                "the material library {mtl} sits beside the OBJ"
             );
         }
-        OutputFormat::Ply => assert!(bytes.starts_with(b"ply\n")),
+        OutputFormat::Ply => assert!(bytes.starts_with(b"ply\n"), "PLY magic"),
         OutputFormat::Stl => {
             assert!(bytes.len() >= 84, "binary STL header and triangle count");
             let triangles = u32::from_le_bytes(
@@ -169,24 +184,28 @@ fn assert_signature(path: &Path, format: OutputFormat) {
             );
             assert!(triangles >= 24, "unexpected STL triangle count {triangles}");
         }
-        OutputFormat::Abc => assert!(bytes.starts_with(b"Ogawa")),
+        OutputFormat::Abc => assert!(bytes.starts_with(b"Ogawa"), "Alembic Ogawa magic"),
         OutputFormat::Fbx => assert!(
             bytes.starts_with(b"Kaydara FBX Binary")
-                || std::str::from_utf8(&bytes).is_ok_and(|text| text.starts_with("; FBX")),
+                || str::from_utf8(&bytes).is_ok_and(|text| text.starts_with("; FBX")),
             "unrecognized FBX signature"
         ),
-        OutputFormat::Usd => assert!(bytes.starts_with(b"PXR-USDC") || bytes.starts_with(b"#usda")),
-        OutputFormat::Usda => assert!(bytes.starts_with(b"#usda")),
-        OutputFormat::Usdc => assert!(bytes.starts_with(b"PXR-USDC")),
-        OutputFormat::Usdz => assert!(bytes.starts_with(b"PK\x03\x04")),
+        OutputFormat::Usd => assert!(
+            bytes.starts_with(b"PXR-USDC") || bytes.starts_with(b"#usda"),
+            "USD crate or text signature"
+        ),
+        OutputFormat::Usda => assert!(bytes.starts_with(b"#usda"), "USD text signature"),
+        OutputFormat::Usdc => assert!(bytes.starts_with(b"PXR-USDC"), "USD crate signature"),
+        OutputFormat::Usdz => assert!(bytes.starts_with(b"PK\x03\x04"), "USDZ ZIP signature"),
         OutputFormat::Sdf => {
-            let text = std::str::from_utf8(&bytes).expect("SDF XML");
-            assert!(text.contains("<sdf"));
+            let text = str::from_utf8(&bytes).expect("SDF XML");
+            assert!(text.contains("<sdf"), "SDF root element");
             assert!(
                 path.parent()
                     .expect("artifact has a parent directory")
                     .join("meshes/model.glb")
-                    .is_file()
+                    .is_file(),
+                "the SDF bundle carries meshes/model.glb"
             );
         }
         _ => panic!("cannot verify signature for unsupported Blender output format {format:?}"),
@@ -284,11 +303,16 @@ fn reopen_blend_and_assert_scene(path: &Path, recipe: &AssetRecipe) {
                 .call_method0("evaluated_depsgraph_get")?;
             for spec in &recipe.objects {
                 let object = objects.get_item(spec.name.as_str())?;
-                assert_eq!(object.getattr("type")?.extract::<String>()?, "MESH");
+                assert_eq!(
+                    object.getattr("type")?.extract::<String>()?,
+                    "MESH",
+                    "{} is a mesh object",
+                    spec.name
+                );
                 let evaluated = object.call_method1("evaluated_get", (&depsgraph,))?;
                 let mesh = evaluated.call_method0("to_mesh")?;
-                assert_eq!(mesh.getattr("vertices")?.len()?, 8);
-                assert_eq!(mesh.getattr("polygons")?.len()?, 6);
+                assert_eq!(mesh.getattr("vertices")?.len()?, 8, "a cube has 8 vertices");
+                assert_eq!(mesh.getattr("polygons")?.len()?, 6, "a cube has 6 faces");
                 evaluated.call_method0("to_mesh_clear")?;
 
                 let material = object.getattr("active_material")?;
@@ -412,7 +436,7 @@ fn live_exports_name_meshes_after_objects_restore_the_scene_and_stamp_usdz_entri
         OutputFormat::Usdz,
         OutputFormat::Blend,
     ];
-    let expected: std::collections::BTreeSet<String> = recipe
+    let expected: BTreeSet<String> = recipe
         .objects
         .iter()
         .map(|object| format!("{}_mesh", object.name))
@@ -428,7 +452,7 @@ fn live_exports_name_meshes_after_objects_restore_the_scene_and_stamp_usdz_entri
         let document: serde_json::Value =
             serde_json::from_slice(&glb[20..20 + json_length as usize]).expect("GLB JSON");
         let meshes = document["meshes"].as_array().expect("GLB meshes");
-        let names: std::collections::BTreeSet<String> = meshes
+        let names: BTreeSet<String> = meshes
             .iter()
             .map(|mesh| mesh["name"].as_str().expect("named mesh").to_owned())
             .collect();

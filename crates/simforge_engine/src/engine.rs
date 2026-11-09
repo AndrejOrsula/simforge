@@ -6,19 +6,11 @@ use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use simforge_core::Artifact;
-use simforge_core::AssetManifest;
-use simforge_core::AssetRecipe;
-use simforge_core::CancellationToken;
-use simforge_core::Error;
-use simforge_core::GenerationLimits;
-use simforge_core::GenerationRequest;
-use simforge_core::Generator;
-use simforge_core::GeneratorDescriptor;
-use simforge_core::OutputFormat;
-use simforge_core::ProducedArtifact;
-use simforge_core::Result;
-use simforge_core::Seed;
+use simforge_core::{
+    Artifact, AssetManifest, AssetRecipe, CancellationToken, Error, GenerationLimits,
+    GenerationRequest, Generator, GeneratorDescriptor, OutputFormat, ProducedArtifact, Result,
+    Seed,
+};
 
 pub(super) const MANIFEST_FILE: &str = "manifest.json";
 pub(super) const MANIFEST_SCHEMA_VERSION: u32 = 1;
@@ -616,7 +608,10 @@ impl Engine {
                 artifacts,
                 generated.metrics,
             );
-            debug_assert_eq!(manifest.schema_version, MANIFEST_SCHEMA_VERSION);
+            debug_assert_eq!(
+                manifest.schema_version, MANIFEST_SCHEMA_VERSION,
+                "new manifests carry the current schema version"
+            );
             manifest.metadata = generated.metadata;
             write_manifest(staging.path(), &manifest, cancellation)?;
             cancellation.check()?;
@@ -684,13 +679,13 @@ impl Engine {
 }
 
 #[derive(Serialize)]
-struct CacheIdentity<'a> {
-    recipe: &'a AssetRecipe,
-    generator: &'a GeneratorDescriptor,
+struct CacheIdentity<'request> {
+    recipe: &'request AssetRecipe,
+    generator: &'request GeneratorDescriptor,
     seed: Seed,
-    formats: &'a [OutputFormat],
-    limits: &'a GenerationLimits,
-    imports: &'a [ImportIdentity],
+    formats: &'request [OutputFormat],
+    limits: &'request GenerationLimits,
+    imports: &'request [ImportIdentity],
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -958,11 +953,11 @@ pub(super) fn safe_artifact_path(root: &Path, relative: &Path) -> Result<PathBuf
     Ok(canonical_file)
 }
 
-struct CappedWriter<'a, W> {
-    inner: &'a mut W,
+struct CappedWriter<'writer, W> {
+    inner: &'writer mut W,
     written: usize,
     exceeded: bool,
-    cancellation: &'a CancellationToken,
+    cancellation: &'writer CancellationToken,
 }
 
 impl<W: Write> Write for CappedWriter<'_, W> {
@@ -1042,14 +1037,14 @@ fn write_manifest(
     Ok(())
 }
 
-struct CacheExpectation<'a> {
-    key: &'a str,
-    recipe_hash: &'a str,
-    generator: &'a GeneratorDescriptor,
+struct CacheExpectation<'request> {
+    key: &'request str,
+    recipe_hash: &'request str,
+    generator: &'request GeneratorDescriptor,
     seed: Seed,
-    formats: &'a [OutputFormat],
-    limits: &'a GenerationLimits,
-    cancellation: &'a CancellationToken,
+    formats: &'request [OutputFormat],
+    limits: &'request GenerationLimits,
+    cancellation: &'request CancellationToken,
 }
 
 fn verify_cache(directory: &Path, expected: &CacheExpectation<'_>) -> Result<AssetManifest> {
@@ -1203,10 +1198,9 @@ fn sync_published_directory(output_root: &Path, published: &Path) -> Result<()> 
 #[cfg(test)]
 mod tests {
     use crate::VerifyOptions;
-    use std::fs;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Barrier};
-    use std::thread;
+    use std::{fs, thread};
 
     use super::*;
     use simforge_core::{ExecutionModel, GenerationOutput, GeometrySource, GeometryStats};
@@ -1413,12 +1407,14 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn input_roots_reject_symlinks_to_outside_files() {
+        use std::os::unix::fs as unix_fs;
+
         let root = tempfile::tempdir().expect("allowed input root");
         let outside = tempfile::tempdir().expect("outside input root");
         let target = outside.path().join("target.bin");
         fs::write(&target, b"outside").expect("write symlink target");
         let link = root.path().join("sidecar.bin");
-        std::os::unix::fs::symlink(&target, &link).expect("create input symlink");
+        unix_fs::symlink(&target, &link).expect("create input symlink");
         let calls = Arc::new(AtomicUsize::new(0));
         let mut engine = engine(Mode::Sidecar(link), calls.clone());
         engine

@@ -1,6 +1,9 @@
+//! `blender:operations` schema 2: resource references and digests, named materials and
+//! request seeds, checked before Blender mutation.
+
 use std::fs;
 
-use blr::pyo3;
+use blr::pyo3::exceptions::PyRuntimeError;
 use blr::pyo3::prelude::*;
 use blr::pyo3::types::{PyAnyMethods, PyDict};
 use blr::{BlendProject, BlenderSession};
@@ -184,7 +187,7 @@ fn operations_schema_two_rejects_old_versions_and_invalid_named_materials() {
 fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_material() {
     Python::initialize();
     Python::attach(|py| -> PyResult<()> {
-        let session = BlenderSession::from_attached(py).map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))?;
+        let session = BlenderSession::from_attached(py).map_err(|e| PyErr::new::<PyRuntimeError, _>(e.to_string()))?;
         let fixture = tempfile::tempdir().expect("fixture tempdir");
         let blend_path = fixture.path().join("resources.blend");
         let dependency_path = fixture.path().join("texture.data");
@@ -303,7 +306,7 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
                 "material":{"kind":"shader_group","resource":"lib","group":"SimpleSurface","inputs":{}}
             },"a-material-object":{"material":{"kind":"library","resource":"lib","material":"LibrarySurface"}},"b-collision-object":{"material":{"kind":"library","resource":"lib","material":"shader:SimpleSurface"}}}
         });
-        operations["objects"]["z-asset"]["modifiers"][1]["inputs"][scale_id.clone()] = serde_json::json!({"kind":"vector","value":[2.0,2.0,2.0]});
+        operations["objects"]["z-asset"]["modifiers"][1]["inputs"][scale_id] = serde_json::json!({"kind":"vector","value":[2.0,2.0,2.0]});
         operations["objects"]["z-asset"]["modifiers"][1]["inputs"][geometry_material_id.clone()] = serde_json::json!({"kind":"material","value":"core"});
         operations["objects"]["z-asset"]["modifiers"][1]["inputs"][glass_material_id.clone()] = serde_json::json!({"kind":"material","value":"glass"});
         operations["objects"]["z-asset"]["material"]["inputs"][shader_value_id.clone()] = serde_json::json!({"kind":"float","value":0.25});
@@ -430,7 +433,7 @@ fn live_rejects_ambiguous_inputs_and_invalid_shader_output_counts() {
     Python::initialize();
     Python::attach(|py| -> PyResult<()> {
         let session = BlenderSession::from_attached(py)
-            .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))?;
+            .map_err(|e| PyErr::new::<PyRuntimeError, _>(e.to_string()))?;
         let fixture = tempfile::tempdir().expect("resource tempdir");
         let blend_path = fixture.path().join("invalid-interfaces.blend");
         let _initial_project = BlendProject::empty(&session).expect("empty project");
@@ -576,7 +579,7 @@ fn live_generator_group_takes_request_seed_and_named_materials() {
     Python::initialize();
     Python::attach(|py| -> PyResult<()> {
         let session = BlenderSession::from_attached(py)
-            .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))?;
+            .map_err(|e| PyErr::new::<PyRuntimeError, _>(e.to_string()))?;
         let fixture = tempfile::tempdir().expect("resource tempdir");
         let blend_path = fixture.path().join("generator.blend");
         let _initial_project = BlendProject::empty(&session).expect("empty project");

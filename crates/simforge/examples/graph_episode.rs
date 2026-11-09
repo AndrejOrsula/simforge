@@ -1,3 +1,6 @@
+//! Runs a graph-editing episode on a validated proposal with a native evaluator that scores
+//! triangle count and extents against a target.
+
 use simforge::agent::{
     EpisodeStatus, Evaluation, GraphAction, GraphEnvironment, GraphEvaluator, Proposal,
     ProposalPolicy, StepOutcome,
@@ -7,6 +10,7 @@ use simforge::core::{
 };
 use simforge::graph::{Graph, GraphEdit, GraphLimits, Operation};
 use simforge::native;
+use std::{array, error};
 
 const TARGET_TRIANGLES: usize = 32;
 const TARGET_EXTENTS: [f64; 3] = [2.0, 2.0, 0.0];
@@ -46,7 +50,7 @@ impl NativeEvaluator {
         #[allow(clippy::cast_precision_loss)]
         let triangle_score = 1.0 - (triangle_error / TARGET_TRIANGLES as f64).min(1.0);
         let extents = stats.bounds.map_or([0.0; 3], |bounds| {
-            std::array::from_fn::<_, 3, _>(|axis| bounds.max[axis] - bounds.min[axis])
+            array::from_fn::<_, 3, _>(|axis| bounds.max[axis] - bounds.min[axis])
         });
         let extent_error: f64 = extents
             .iter()
@@ -91,14 +95,14 @@ fn print_outcome(label: &str, outcome: &StepOutcome<GeometryStats>) {
     );
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), Box<dyn error::Error>> {
     let proposed = Proposal::new(AssetRecipe::cube("learned-grid", [2.0; 3]));
     let proposal_bytes = serde_json::to_vec(&proposed)?;
     let validated = Proposal::parse_json(&proposal_bytes, &ProposalPolicy::default())?;
-    let graph = match &validated.recipe.objects[0].geometry {
-        GeometrySource::Graph { graph } => graph.clone(),
-        _ => return Err("validated proposal did not contain a portable graph".into()),
+    let GeometrySource::Graph { graph } = &validated.recipe.objects[0].geometry else {
+        return Err("validated proposal did not contain a portable graph".into());
     };
+    let graph = graph.clone();
 
     let generation_limits = GenerationLimits::default();
     let evaluator = NativeEvaluator {

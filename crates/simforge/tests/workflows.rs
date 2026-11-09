@@ -1,3 +1,6 @@
+//! End-to-end CLI workflows: quality reports, raw meshes, batches with cache reuse, and the
+//! portable build's handling of Blender recipes.
+
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -37,8 +40,16 @@ fn write_json_at_limit(path: &Path, value: &Value, limit: usize) {
 }
 
 fn assert_cli_error(output: &Output, expected: &str) {
-    assert_eq!(output.status.code(), Some(2));
-    assert_eq!(output.stdout, [] as [u8; 0]);
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "CLI errors exit with status 2"
+    );
+    assert_eq!(
+        output.stdout,
+        [] as [u8; 0],
+        "CLI errors write nothing to stdout"
+    );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains(expected),
@@ -187,8 +198,14 @@ fn assert_explicit_batch_workflow(directory: &Path) {
                 .as_str()
                 .expect("record directory string"),
         );
-        assert!(directory.join("manifest.json").is_file());
-        assert!(directory.join("workflow-cylinder.obj").is_file());
+        assert!(
+            directory.join("manifest.json").is_file(),
+            "batch job {index} publishes a manifest"
+        );
+        assert!(
+            directory.join("workflow-cylinder.obj").is_file(),
+            "batch job {index} publishes its OBJ"
+        );
     }
 }
 

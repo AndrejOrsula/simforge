@@ -1,12 +1,12 @@
 //! Export plumbing: realized export meshes, output extensions and USDZ timestamp normalization.
 
 use std::fs;
+use std::path::Path;
 
+use super::generator::{self, BlenderGenerator};
 use blr::pyo3::prelude::*;
 use blr::pyo3::types::PyDict;
 use simforge_core::{Error, OutputFormat, Result};
-
-use super::{BlenderGenerator, backend};
 
 impl BlenderGenerator {
     /// Runs a Blender exporter on realized meshes named `<object>_mesh`.
@@ -19,12 +19,12 @@ impl BlenderGenerator {
         let prepared = self
             .session
             .with_python(|access| Ok(prepare_export_meshes(access.raw_python(), &mut state)?))
-            .map_err(backend);
+            .map_err(generator::backend);
         let result = prepared.and_then(|()| export());
         let restored = self
             .session
             .with_python(|access| Ok(restore_export_meshes(access.raw_python(), &mut state)?))
-            .map_err(backend);
+            .map_err(generator::backend);
         match (result, restored) {
             (Err(error), _) | (Ok(_), Err(error)) => Err(error),
             (Ok(value), Ok(())) => Ok(value),
@@ -152,7 +152,7 @@ const ZIP_ENTRY_LENGTH: usize = 46;
 /// fields of the local and central headers change; an archive that needs ZIP64 records is
 /// left unchanged. The exporter adds no extended-timestamp extra field (its only extra field
 /// is the 0x1986 alignment padding), so these fields are the archive's only clock bytes.
-pub(super) fn normalize_zip_timestamps(path: &std::path::Path) -> Result<()> {
+pub(super) fn normalize_zip_timestamps(path: &Path) -> Result<()> {
     use std::io::{Read, Seek, SeekFrom, Write};
 
     let layout = |reason: &str| {

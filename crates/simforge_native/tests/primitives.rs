@@ -1,4 +1,8 @@
+//! Native primitive evaluation: determinism, generation limits, and pinned cylinder and cone
+//! positions and indices.
+
 use std::collections::BTreeMap;
+use std::f64::consts::TAU;
 
 use simforge_core::{GenerationLimits, Mesh, Seed};
 use simforge_graph::{Graph, Operation};
@@ -202,7 +206,7 @@ fn index_digest(mesh: &Mesh) -> u64 {
 fn rim(radius: f64, z: f64, count: u32) -> Vec<[f64; 3]> {
     (0..count)
         .map(|segment| {
-            let angle = std::f64::consts::TAU * f64::from(segment) / f64::from(count);
+            let angle = TAU * f64::from(segment) / f64::from(count);
             let (sin, cos) = angle.sin_cos();
             [radius * cos, radius * sin, z]
         })

@@ -8,11 +8,16 @@ use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::{fmt, mem, path, str};
 
+use crate::blender_generator;
+use crate::resources::{self, MaterialSource, ModifierSpec};
 use blr::error::BlError;
+use blr::pyo3::exceptions::{PyRuntimeError, PyValueError};
 use blr::pyo3::prelude::*;
 use blr::pyo3::types::PyDict;
 use blr::{BlendProject, BlenderSession};
+use serde_json::Value;
 use simforge_core::{AssetRecipe, Error, GeometrySource, Result};
 
 const MAX_METADATA_BYTES: u64 = 16 * 1024 * 1024;
@@ -31,8 +36,8 @@ const MAX_NESTED_BLEND_BYTES: u64 = 1024 * 1024 * 1024;
 /// Sidecar formats are parsed with bounded metadata reads. Blender-resolved
 /// datablocks and `OpenUSD`'s resolver discover transitive references.
 pub(crate) fn input_files(session: &BlenderSession, recipe: &AssetRecipe) -> Result<Vec<PathBuf>> {
-    crate::blender_generator::disable_scripts_auto_execute(session)?;
-    crate::resources::validate(recipe)?;
+    blender_generator::disable_scripts_auto_execute(session)?;
+    resources::validate(recipe)?;
     let mut files = BTreeSet::new();
     let mut imports = BTreeSet::new();
 
@@ -54,7 +59,7 @@ pub(crate) fn input_files(session: &BlenderSession, recipe: &AssetRecipe) -> Res
         imports.insert(main);
     }
 
-    let operations = crate::resources::parse_operations(recipe)?;
+    let operations = resources::parse_operations(recipe)?;
     let mut declared_resource_paths = BTreeSet::new();
     let mut resource_main_paths = BTreeSet::new();
     let mut resource_groups = BTreeSet::new();
@@ -70,7 +75,7 @@ pub(crate) fn input_files(session: &BlenderSession, recipe: &AssetRecipe) -> Res
         }
         for object in operations.objects.values() {
             for modifier in &object.modifiers {
-                if let crate::resources::ModifierSpec::GeometryNodes {
+                if let ModifierSpec::GeometryNodes {
                     resource, group, ..
                 } = modifier
                 {
@@ -87,19 +92,19 @@ pub(crate) fn input_files(session: &BlenderSession, recipe: &AssetRecipe) -> Res
             .chain(operations.materials.values());
         for source in material_sources {
             match source {
-                crate::resources::MaterialSource::Library { resource, material } => {
+                MaterialSource::Library { resource, material } => {
                     resource_materials.insert((
                         operations.resources[resource].path.clone(),
                         material.clone(),
                     ));
                 }
-                crate::resources::MaterialSource::ShaderGroup {
+                MaterialSource::ShaderGroup {
                     resource, group, ..
                 } => {
                     resource_groups
                         .insert((operations.resources[resource].path.clone(), group.clone()));
                 }
-                crate::resources::MaterialSource::Named { .. } => {}
+                MaterialSource::Named { .. } => {}
             }
         }
         files.extend(declared_resource_paths.iter().cloned());
@@ -167,13 +172,13 @@ fn discover_with_blender(
     if !resource_groups.is_empty() || !resource_materials.is_empty() {
         with_empty_project(session, |project| {
             for (path, group) in resource_groups {
-                crate::blender_generator::disable_scripts_auto_execute(session)?;
+                blender_generator::disable_scripts_auto_execute(session)?;
                 project
                     .append_node_groups(path, &[group.as_str()])
                     .map_err(backend)?;
             }
             for (path, material) in resource_materials {
-                crate::blender_generator::disable_scripts_auto_execute(session)?;
+                blender_generator::disable_scripts_auto_execute(session)?;
                 project
                     .append_materials(path, &[material.as_str()])
                     .map_err(backend)?;
@@ -212,7 +217,7 @@ fn discover_with_blender(
             .collect::<Vec<_>>();
         with_empty_project(session, |project| {
             for path in imports {
-                crate::blender_generator::disable_scripts_auto_execute(session)?;
+                blender_generator::disable_scripts_auto_execute(session)?;
                 project.import_default(path).map_err(backend)?;
             }
             let mut paths = discover_blender_paths(session)?;
@@ -415,7 +420,7 @@ fn discover_nested_blend_paths(
             .map(|path| path.to_string_lossy().into_owned())
             .collect::<Vec<_>>()
     });
-    crate::blender_generator::disable_scripts_auto_execute(session)?;
+    blender_generator::disable_scripts_auto_execute(session)?;
     let discovered = session
         .with_python(|access| {
             let py = access.raw_python();
@@ -430,9 +435,7 @@ fn discover_nested_blend_paths(
             Ok(globals
                 .get_item("outputs")?
                 .ok_or_else(|| {
-                    blr::pyo3::exceptions::PyRuntimeError::new_err(
-                        "nested Blender dependency scanner returned no result",
-                    )
+                    PyRuntimeError::new_err("nested Blender dependency scanner returned no result")
                 })?
                 .extract::<Vec<String>>()?)
         })
@@ -441,7 +444,7 @@ fn discover_nested_blend_paths(
 }
 
 fn scan_usd(session: &BlenderSession, root: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
-    crate::blender_generator::disable_scripts_auto_execute(session)?;
+    blender_generator::disable_scripts_auto_execute(session)?;
     let result = session.with_python(|access| {
         let py = access.raw_python();
         let usd = py.import("pxr.Usd")?;
@@ -454,12 +457,10 @@ fn scan_usd(session: &BlenderSession, root: &Path, files: &mut BTreeSet<PathBuf>
             .getattr("Open")?
             .call1((root.to_string_lossy().as_ref(),))?;
         if stage.is_none() {
-            return Err(BlError::PyError(
-                blr::pyo3::exceptions::PyValueError::new_err(format!(
-                    "USD stage cannot be opened: {}",
-                    root.display()
-                )),
-            ));
+            return Err(BlError::PyError(PyValueError::new_err(format!(
+                "USD stage cannot be opened: {}",
+                root.display()
+            ))));
         }
         let root_identifier = stage
             .call_method0("GetRootLayer")?
@@ -470,19 +471,15 @@ fn scan_usd(session: &BlenderSession, root: &Path, files: &mut BTreeSet<PathBuf>
         let mut paths = Vec::new();
         for (index, group) in closure.try_iter()?.enumerate() {
             if index > 2 {
-                return Err(BlError::PyError(
-                    blr::pyo3::exceptions::PyValueError::new_err(
-                        "ComputeAllDependencies returned an unexpected tuple",
-                    ),
-                ));
+                return Err(BlError::PyError(PyValueError::new_err(
+                    "ComputeAllDependencies returned an unexpected tuple",
+                )));
             }
             let group = group?;
             if index == 2 && group.try_iter()?.next().is_some() {
-                return Err(BlError::PyError(
-                    blr::pyo3::exceptions::PyValueError::new_err(
-                        "USD dependency closure has unresolved assets",
-                    ),
-                ));
+                return Err(BlError::PyError(PyValueError::new_err(
+                    "USD dependency closure has unresolved assets",
+                )));
             }
             if index == 2 {
                 continue;
@@ -506,11 +503,9 @@ fn scan_usd(session: &BlenderSession, root: &Path, files: &mut BTreeSet<PathBuf>
                 let asset_result = resolver.call_method1("Resolve", (&asset_identifier,))?;
                 let resolved_path = asset_result.to_string();
                 if resolved_path.is_empty() {
-                    return Err(BlError::PyError(
-                        blr::pyo3::exceptions::PyValueError::new_err(format!(
-                            "USD dependency cannot be resolved: {asset_identifier}"
-                        )),
-                    ));
+                    return Err(BlError::PyError(PyValueError::new_err(format!(
+                        "USD dependency cannot be resolved: {asset_identifier}"
+                    ))));
                 }
                 paths.push(resolved_path);
             }
@@ -634,7 +629,7 @@ fn expand_udim(raw: &str) -> Result<Vec<PathBuf>> {
     Ok(results)
 }
 
-fn backend(error: impl std::fmt::Display) -> Error {
+fn backend(error: impl fmt::Display) -> Error {
     Error::Backend(format!("Blender dependency discovery failed: {error}"))
 }
 
@@ -691,7 +686,7 @@ fn resolve_local_uris(uri: &str, owner: &Path) -> Result<Vec<PathBuf>> {
             "external URI must be a relative local file reference: {uri:?}"
         )));
     }
-    let decoded = decoded.replace('/', std::path::MAIN_SEPARATOR_STR);
+    let decoded = decoded.replace('/', path::MAIN_SEPARATOR_STR);
     let reference = Path::new(&decoded);
     let resolved = owner
         .parent()
@@ -761,10 +756,10 @@ fn hex_digit(value: u8) -> Option<u8> {
 
 fn scan_gltf(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
     let bytes = read_metadata(path)?;
-    let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+    let value: Value = serde_json::from_slice(&bytes)?;
     let mut uris = Vec::new();
     for section in ["buffers", "images"] {
-        if let Some(entries) = value.get(section).and_then(serde_json::Value::as_array) {
+        if let Some(entries) = value.get(section).and_then(Value::as_array) {
             for entry in entries {
                 if let Some(uri) = entry.get("uri") {
                     let uri = uri.as_str().ok_or_else(|| {
@@ -821,10 +816,10 @@ fn scan_glb(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
         .map_err(|_| Error::Unsupported("GLB JSON chunk is too large for this platform".into()))?;
     let mut bytes = vec![0; chunk_len];
     file.read_exact(&mut bytes)?;
-    let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+    let value: Value = serde_json::from_slice(&bytes)?;
     let mut uris = Vec::new();
     for section in ["buffers", "images"] {
-        if let Some(entries) = value.get(section).and_then(serde_json::Value::as_array) {
+        if let Some(entries) = value.get(section).and_then(Value::as_array) {
             for entry in entries {
                 if let Some(uri) = entry.get("uri") {
                     let uri = uri.as_str().ok_or_else(|| {
@@ -835,10 +830,7 @@ fn scan_glb(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
                     })?;
                     uris.push(uri);
                 } else if section == "buffers"
-                    && entry
-                        .get("byteLength")
-                        .and_then(serde_json::Value::as_u64)
-                        .is_none()
+                    && entry.get("byteLength").and_then(Value::as_u64).is_none()
                 {
                     return unsupported("GLB buffer has no byteLength", path);
                 }
@@ -861,7 +853,7 @@ fn add_uris<'a>(
 
 fn scan_obj(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
     let bytes = read_metadata(path)?;
-    let text = std::str::from_utf8(&bytes).map_err(|_| {
+    let text = str::from_utf8(&bytes).map_err(|_| {
         Error::Unsupported(format!("OBJ metadata is not UTF-8: {}", path.display()))
     })?;
     for line in logical_lines(text) {
@@ -907,7 +899,7 @@ fn scan_mtllib(names: &[String], path: &Path, files: &mut BTreeSet<PathBuf>) -> 
 
 fn scan_mtl(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
     let bytes = read_metadata(path)?;
-    let text = std::str::from_utf8(&bytes).map_err(|_| {
+    let text = str::from_utf8(&bytes).map_err(|_| {
         Error::Unsupported(format!("MTL metadata is not UTF-8: {}", path.display()))
     })?;
     for line in logical_lines(text) {
@@ -1001,7 +993,7 @@ fn logical_lines(text: &str) -> Vec<String> {
             current.push(' ');
         } else {
             current.push_str(line);
-            result.push(std::mem::take(&mut current));
+            result.push(mem::take(&mut current));
         }
     }
     if !current.is_empty() {
@@ -1034,7 +1026,7 @@ fn tokenize(line: &str) -> Result<Vec<String>> {
             break;
         } else if character.is_whitespace() {
             if active {
-                tokens.push(std::mem::take(&mut current));
+                tokens.push(mem::take(&mut current));
                 active = false;
             }
         } else {
@@ -1076,6 +1068,8 @@ fn unsupported<T>(reason: &str, path: &Path) -> Result<T> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs as unix_fs;
+
     use super::*;
 
     #[test]
@@ -1335,8 +1329,7 @@ mod tests {
         fs::create_dir(&import_dir).expect("create import directory");
         let outside = dir.path().join("outside.png");
         fs::write(&outside, b"outside").expect("write outside texture");
-        std::os::unix::fs::symlink(&outside, import_dir.join("tex.png"))
-            .expect("create texture symlink");
+        unix_fs::symlink(&outside, import_dir.join("tex.png")).expect("create texture symlink");
         let scene = import_dir.join("scene.gltf");
         fs::write(&scene, br#"{"images":[{"uri":"tex.png"}]}"#).expect("write glTF");
         assert!(
@@ -1414,22 +1407,7 @@ mod tests {
                 py.import("builtins")?.call_method1(
                     "exec",
                     (
-                        "from pxr import Usd, Sdf, UsdUtils\n"
-                            .to_owned()
-                            + "child_stage = Usd.Stage.CreateNew(child)\n"
-                            + "child_stage.GetRootLayer().Save()\n"
-                            + "stage = Usd.Stage.CreateNew(root)\n"
-                            + "prim = stage.DefinePrim('/Root', 'Xform')\n"
-                            + "prim.CreateAttribute('externalAsset', Sdf.ValueTypeNames.Asset).Set(Sdf.AssetPath(texture))\n"
-                            + "stage.GetRootLayer().subLayerPaths.append(child)\n"
-                            + "stage.GetRootLayer().Save()\n"
-                            + "binary_stage = Usd.Stage.CreateNew(binary)\n"
-                            + "binary_stage.DefinePrim('/Binary', 'Xform')\n"
-                            + "binary_stage.GetRootLayer().Save()\n"
-                            + "package_stage = Usd.Stage.CreateNew(package_root)\n"
-                            + "package_stage.GetRootLayer().subLayerPaths.append(child)\n"
-                            + "package_stage.GetRootLayer().Save()\n"
-                            + "assert UsdUtils.CreateNewUsdzPackage(package_root, package)\n",
+                        concat!("from pxr import Usd, Sdf, UsdUtils\n", "child_stage = Usd.Stage.CreateNew(child)\n", "child_stage.GetRootLayer().Save()\n", "stage = Usd.Stage.CreateNew(root)\n", "prim = stage.DefinePrim('/Root', 'Xform')\n", "prim.CreateAttribute('externalAsset', Sdf.ValueTypeNames.Asset).Set(Sdf.AssetPath(texture))\n", "stage.GetRootLayer().subLayerPaths.append(child)\n", "stage.GetRootLayer().Save()\n", "binary_stage = Usd.Stage.CreateNew(binary)\n", "binary_stage.DefinePrim('/Binary', 'Xform')\n", "binary_stage.GetRootLayer().Save()\n", "package_stage = Usd.Stage.CreateNew(package_root)\n", "package_stage.GetRootLayer().subLayerPaths.append(child)\n", "package_stage.GetRootLayer().Save()\n", "assert UsdUtils.CreateNewUsdzPackage(package_root, package)\n"),
                         globals,
                     ),
                 )?;
@@ -1482,9 +1460,7 @@ mod tests {
                     py.import("builtins")?.call_method1(
                         "exec",
                         (
-                            "import bpy, os\n".to_owned()
-                                + "linked = any(os.path.basename(library.filepath) == 'outside.blend'\n"
-                                + "             for library in bpy.data.libraries)\n",
+                            concat!("import bpy, os\n", "linked = any(os.path.basename(library.filepath) == 'outside.blend'\n", "             for library in bpy.data.libraries)\n"),
                             globals.clone(),
                         ),
                     )?;
@@ -1505,17 +1481,19 @@ mod tests {
                 py.import("builtins")?.call_method1(
                     "exec",
                     (
-                        "import bpy\n".to_owned()
-                            + "image = bpy.data.images.load(texture)\n"
-                            + "bpy.data.libraries.write(outside, {image}, fake_user=True)\n"
-                            + "with bpy.data.libraries.load(outside, link=True) as (src, dst):\n"
-                            + "    dst.images = [src.images[0]]\n"
-                            + "material = bpy.data.materials.new('EscapingLibraryUser')\n"
-                            + "material.use_nodes = True\n"
-                            + "material.use_fake_user = True\n"
-                            + "texture_node = material.node_tree.nodes.new('ShaderNodeTexImage')\n"
-                            + "texture_node.image = dst.images[0]\n"
-                            + "bpy.ops.wm.save_as_mainfile(filepath=root)\n",
+                        concat!(
+                            "import bpy\n",
+                            "image = bpy.data.images.load(texture)\n",
+                            "bpy.data.libraries.write(outside, {image}, fake_user=True)\n",
+                            "with bpy.data.libraries.load(outside, link=True) as (src, dst):\n",
+                            "    dst.images = [src.images[0]]\n",
+                            "material = bpy.data.materials.new('EscapingLibraryUser')\n",
+                            "material.use_nodes = True\n",
+                            "material.use_fake_user = True\n",
+                            "texture_node = material.node_tree.nodes.new('ShaderNodeTexImage')\n",
+                            "texture_node.image = dst.images[0]\n",
+                            "bpy.ops.wm.save_as_mainfile(filepath=root)\n"
+                        ),
                         globals,
                     ),
                 )?;
@@ -1573,17 +1551,19 @@ mod tests {
                 py.import("builtins")?.call_method1(
                     "exec",
                     (
-                        "import bpy\n".to_owned()
-                            + "image = bpy.data.images.load(texture)\n"
-                            + "bpy.data.libraries.write(nested, {image}, fake_user=True)\n"
-                            + "with bpy.data.libraries.load(nested, link=True) as (src, dst):\n"
-                            + "    dst.images = [src.images[0]]\n"
-                            + "material = bpy.data.materials.new('NestedLibraryUser')\n"
-                            + "material.use_nodes = True\n"
-                            + "material.use_fake_user = True\n"
-                            + "texture_node = material.node_tree.nodes.new('ShaderNodeTexImage')\n"
-                            + "texture_node.image = dst.images[0]\n"
-                            + "bpy.ops.wm.save_as_mainfile(filepath=root)\n",
+                        concat!(
+                            "import bpy\n",
+                            "image = bpy.data.images.load(texture)\n",
+                            "bpy.data.libraries.write(nested, {image}, fake_user=True)\n",
+                            "with bpy.data.libraries.load(nested, link=True) as (src, dst):\n",
+                            "    dst.images = [src.images[0]]\n",
+                            "material = bpy.data.materials.new('NestedLibraryUser')\n",
+                            "material.use_nodes = True\n",
+                            "material.use_fake_user = True\n",
+                            "texture_node = material.node_tree.nodes.new('ShaderNodeTexImage')\n",
+                            "texture_node.image = dst.images[0]\n",
+                            "bpy.ops.wm.save_as_mainfile(filepath=root)\n"
+                        ),
                         globals,
                     ),
                 )?;

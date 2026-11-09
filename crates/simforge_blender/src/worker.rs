@@ -8,13 +8,14 @@
 
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{BufRead, ErrorKind, Write};
+use std::os::unix::process as unix_process;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::{env, io, process, result, thread};
 
 use crate::BlenderGenerator;
 use serde::{Deserialize, Serialize};
@@ -60,7 +61,7 @@ enum WorkerAction {
 #[serde(deny_unknown_fields)]
 struct WorkerResponse {
     protocol_version: u32,
-    result: std::result::Result<WorkerValue, String>,
+    result: result::Result<WorkerValue, String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -279,23 +280,23 @@ impl Generator for IsolatedBlenderGenerator {
 ///
 /// Returns an I/O error for a malformed control line, a failed response write, or a failure
 /// to start watching the parent process.
-pub fn run_worker_session(directory: &Path) -> std::io::Result<()> {
+pub fn run_worker_session(directory: &Path) -> io::Result<()> {
     watch_parent()?;
     let generator = BlenderGenerator::try_new().map_err(|error| error.to_string());
-    serve_requests(directory, std::io::stdin().lock(), generator.as_ref())
+    serve_requests(directory, io::stdin().lock(), generator.as_ref())
 }
 
 /// Answers each control line of `input` until it ends; see [`run_worker_session`].
 fn serve_requests(
     directory: &Path,
-    input: impl std::io::BufRead,
-    generator: std::result::Result<&BlenderGenerator, &String>,
-) -> std::io::Result<()> {
+    input: impl BufRead,
+    generator: result::Result<&BlenderGenerator, &String>,
+) -> io::Result<()> {
     for line in input.lines() {
         let line = line?;
         let sequence: u64 = line.trim().parse().map_err(|error| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
+            io::Error::new(
+                ErrorKind::InvalidData,
                 format!("invalid Blender worker control line {line:?}: {error}"),
             )
         })?;
@@ -310,11 +311,7 @@ fn serve_requests(
 }
 
 /// Writes `response-<sequence>.json` under a temporary name, syncs it, then renames it.
-fn write_response(
-    directory: &Path,
-    sequence: u64,
-    response: &WorkerResponse,
-) -> std::io::Result<()> {
+fn write_response(directory: &Path, sequence: u64, response: &WorkerResponse) -> io::Result<()> {
     let mut writer = CappedWriter::new(MAX_RESPONSE_BYTES);
     serde_json::to_writer(&mut writer, response).map_err(io_error)?;
     let partial = directory.join(format!("{}.partial", response_name(sequence)));
@@ -332,20 +329,20 @@ fn write_response(
 /// The parent is sampled before Blender starts. A parent that is already gone by then leaves
 /// the worker to the stdin end-of-file it will read before its first request.
 #[cfg(unix)]
-fn watch_parent() -> std::io::Result<()> {
-    let parent = std::os::unix::process::parent_id();
+fn watch_parent() -> io::Result<()> {
+    let parent = unix_process::parent_id();
     thread::Builder::new()
         .name("simforge-parent-watch".to_owned())
         .spawn(move || {
-            wait_for_parent_change(parent, PARENT_POLL, std::os::unix::process::parent_id);
-            kill_process(std::process::id());
-            std::process::abort();
+            wait_for_parent_change(parent, PARENT_POLL, unix_process::parent_id);
+            kill_process(process::id());
+            process::abort();
         })?;
     Ok(())
 }
 
 #[cfg(not(unix))]
-fn watch_parent() -> std::io::Result<()> {
+fn watch_parent() -> io::Result<()> {
     Ok(())
 }
 
@@ -372,7 +369,7 @@ fn kill_process(pid: u32) {
 
 fn handle_request(
     request_path: &Path,
-    generator: std::result::Result<&BlenderGenerator, &String>,
+    generator: result::Result<&BlenderGenerator, &String>,
 ) -> Result<WorkerValue> {
     let request_bytes = read_limited(request_path, MAX_REQUEST_BYTES)?;
     let request: WorkerRequest = serde_json::from_slice(&request_bytes)?;
@@ -534,11 +531,11 @@ impl WorkerSession {
 impl Drop for WorkerSession {
     fn drop(&mut self) {
         drop(self.stdin.take());
-        let deadline = std::time::Instant::now() + WORKER_EXIT_GRACE;
+        let deadline = Instant::now() + WORKER_EXIT_GRACE;
         while let Some(child) = self.child.child_mut() {
             match child.try_wait() {
                 Ok(Some(_)) => self.child.disarm(),
-                Ok(None) if std::time::Instant::now() < deadline => thread::sleep(WORKER_POLL),
+                Ok(None) if Instant::now() < deadline => thread::sleep(WORKER_POLL),
                 Ok(None) | Err(_) => break,
             }
         }
@@ -546,10 +543,10 @@ impl Drop for WorkerSession {
 }
 
 fn worker_executable() -> Result<PathBuf> {
-    if let Some(value) = std::env::var_os("SIMFORGE_WORKER_EXECUTABLE") {
-        return configured_worker_executable(&value, std::env::current_dir);
+    if let Some(value) = env::var_os("SIMFORGE_WORKER_EXECUTABLE") {
+        return configured_worker_executable(&value, env::current_dir);
     }
-    let current = std::env::current_exe()?;
+    let current = env::current_exe()?;
     if current.file_stem().is_some_and(|name| name == "simforge") {
         return Ok(current);
     }
@@ -563,7 +560,7 @@ fn worker_executable() -> Result<PathBuf> {
             return Ok(sibling);
         }
     }
-    if let Some(path) = std::env::var_os("PATH")
+    if let Some(path) = env::var_os("PATH")
         && let Some(candidate) = path_worker_executable(&path)
     {
         return Ok(candidate);
@@ -578,7 +575,7 @@ fn worker_executable() -> Result<PathBuf> {
 /// PATH search, so a replacement worker started later runs the same executable.
 fn configured_worker_executable(
     value: &OsStr,
-    current_dir: impl FnOnce() -> std::io::Result<PathBuf>,
+    current_dir: impl FnOnce() -> io::Result<PathBuf>,
 ) -> Result<PathBuf> {
     let path = Path::new(value);
     let path = if path.is_absolute() {
@@ -596,7 +593,7 @@ fn configured_worker_executable(
 }
 
 fn path_worker_executable(path: &OsStr) -> Option<PathBuf> {
-    for directory in std::env::split_paths(path) {
+    for directory in env::split_paths(path) {
         if directory.as_os_str().is_empty() || !directory.is_absolute() {
             continue;
         }
@@ -632,7 +629,7 @@ enum Wait {
     /// The awaited response is available; the worker keeps running.
     Ready,
     /// The worker exited before the response appeared.
-    Exited(std::process::ExitStatus),
+    Exited(ExitStatus),
 }
 
 fn wait_bounded(
@@ -641,7 +638,7 @@ fn wait_bounded(
     cancellation: Option<&CancellationToken>,
     mut ready: impl FnMut() -> bool,
 ) -> Result<Wait> {
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     loop {
         if ready() {
             return Ok(Wait::Ready);
@@ -714,10 +711,10 @@ impl Drop for WorkerChild {
     }
 }
 
-fn terminate_and_reap(child: &mut Child) -> std::io::Result<()> {
+fn terminate_and_reap(child: &mut Child) -> io::Result<()> {
     match child.kill() {
         Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {}
+        Err(error) if error.kind() == ErrorKind::InvalidInput => {}
         Err(error) => return Err(error),
     }
     child.wait().map(|_| ())
@@ -742,8 +739,8 @@ fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn io_error(error: serde_json::Error) -> std::io::Error {
-    std::io::Error::other(error)
+fn io_error(error: serde_json::Error) -> io::Error {
+    io::Error::other(error)
 }
 
 #[derive(Debug)]
@@ -752,8 +749,8 @@ struct WorkerTempDir {
 }
 
 impl WorkerTempDir {
-    fn create() -> std::io::Result<Self> {
-        let root = std::env::temp_dir();
+    fn create() -> io::Result<Self> {
+        let root = env::temp_dir();
         for _ in 0..32 {
             let counter = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
             let nanos = SystemTime::now()
@@ -762,7 +759,7 @@ impl WorkerTempDir {
                 .as_nanos();
             let path = root.join(format!(
                 ".simforge-worker-{}-{nanos:x}-{counter:x}",
-                std::process::id()
+                process::id()
             ));
             #[cfg(unix)]
             let create_result = {
@@ -777,12 +774,12 @@ impl WorkerTempDir {
                 Ok(()) => {
                     return Ok(Self { path });
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
             }
         }
-        Err(std::io::Error::new(
-            std::io::ErrorKind::AlreadyExists,
+        Err(io::Error::new(
+            ErrorKind::AlreadyExists,
             "could not allocate Blender worker protocol directory",
         ))
     }
@@ -807,13 +804,14 @@ impl CappedWriter {
 }
 
 impl Write for CappedWriter {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        let next_len =
-            self.bytes.len().checked_add(bytes.len()).ok_or_else(|| {
-                std::io::Error::other("Blender worker response exceeds size limit")
-            })?;
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let next_len = self
+            .bytes
+            .len()
+            .checked_add(bytes.len())
+            .ok_or_else(|| io::Error::other("Blender worker response exceeds size limit"))?;
         if next_len as u64 > self.limit {
-            return Err(std::io::Error::other(
+            return Err(io::Error::other(
                 "Blender worker response exceeds size limit",
             ));
         }
@@ -821,7 +819,7 @@ impl Write for CappedWriter {
         Ok(bytes.len())
     }
 
-    fn flush(&mut self) -> std::io::Result<()> {
+    fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
 }
@@ -834,11 +832,17 @@ impl Drop for WorkerTempDir {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::*;
+    use std::os::unix::fs as unix_fs;
     use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::AtomicU32;
+
+    use super::*;
+    use serde_json::Value;
+    use simforge_core::{AssetKind, GeometrySource, GeometryStats, ObjectSpec};
+    use simforge_graph::Graph;
 
     #[test]
-    fn cancellation_kills_and_reaps_worker_child() -> std::io::Result<()> {
+    fn cancellation_kills_and_reaps_worker_child() -> io::Result<()> {
         let child = Command::new("sh")
             .args(["-c", "exec sleep 30"])
             .stdin(Stdio::null())
@@ -852,7 +856,7 @@ mod tests {
             thread::sleep(Duration::from_millis(50));
             signal.cancel();
         });
-        let started = std::time::Instant::now();
+        let started = Instant::now();
 
         assert!(matches!(
             wait_bounded(
@@ -871,7 +875,7 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn dropping_owned_worker_kills_and_reaps_child() -> std::io::Result<()> {
+    fn dropping_owned_worker_kills_and_reaps_child() -> io::Result<()> {
         let child = Command::new("sh")
             .args(["-c", "exec sleep 30"])
             .stdin(Stdio::null())
@@ -916,13 +920,13 @@ mod tests {
         );
         let error = serve_requests(directory.path(), "x\n".as_bytes(), Err(&unavailable))
             .expect_err("a malformed control line ends the session");
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(error.kind(), ErrorKind::InvalidData);
         Ok(())
     }
 
     #[test]
     fn parent_watch_returns_only_after_the_parent_changes() {
-        let samples = std::sync::atomic::AtomicU32::new(0);
+        let samples = AtomicU32::new(0);
 
         wait_for_parent_change(7, Duration::from_millis(1), || {
             if samples.fetch_add(1, Ordering::SeqCst) < 3 {
@@ -936,7 +940,7 @@ mod tests {
     }
 
     #[test]
-    fn kill_process_ends_the_target_with_sigkill() -> std::io::Result<()> {
+    fn kill_process_ends_the_target_with_sigkill() -> io::Result<()> {
         use std::os::unix::process::ExitStatusExt;
 
         let mut child = Command::new("sh")
@@ -953,7 +957,7 @@ mod tests {
     }
 
     #[test]
-    fn normal_exit_disarms_worker_owner() -> std::io::Result<()> {
+    fn normal_exit_disarms_worker_owner() -> io::Result<()> {
         let child = Command::new("sh")
             .args(["-c", "exit 0"])
             .stdin(Stdio::null())
@@ -971,7 +975,7 @@ mod tests {
     }
 
     #[test]
-    fn timeout_kills_and_reaps_worker_child() -> std::io::Result<()> {
+    fn timeout_kills_and_reaps_worker_child() -> io::Result<()> {
         let child = Command::new("sh")
             .args(["-c", "exec sleep 30"])
             .stdin(Stdio::null())
@@ -979,7 +983,7 @@ mod tests {
             .stderr(Stdio::null())
             .spawn()?;
         let mut owner = WorkerChild::new(child);
-        let started = std::time::Instant::now();
+        let started = Instant::now();
 
         let error = wait_bounded(&mut owner, Duration::from_millis(75), None, || false)
             .expect_err("worker must exceed its short timeout");
@@ -991,7 +995,7 @@ mod tests {
     }
 
     #[test]
-    fn path_worker_skips_empty_relative_dot_and_non_executable_entries() -> std::io::Result<()> {
+    fn path_worker_skips_empty_relative_dot_and_non_executable_entries() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let non_executable_dir = root.path().join("non-executable");
         let executable_dir = root.path().join("executable");
@@ -1005,40 +1009,40 @@ mod tests {
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o700))?;
 
         let relative = OsStr::new("relative-worker-dir");
-        let path = std::env::join_paths([
+        let path = env::join_paths([
             OsStr::new(""),
             OsStr::new("."),
             relative,
             non_executable_dir.as_os_str(),
             executable_dir.as_os_str(),
         ])
-        .map_err(std::io::Error::other)?;
+        .map_err(io::Error::other)?;
         assert_eq!(path_worker_executable(&path), Some(executable));
 
-        let rejected = std::env::join_paths([
+        let rejected = env::join_paths([
             OsStr::new(""),
             OsStr::new("."),
             relative,
             non_executable_dir.as_os_str(),
         ])
-        .map_err(std::io::Error::other)?;
+        .map_err(io::Error::other)?;
         assert_eq!(path_worker_executable(&rejected), None);
 
         let dangling_dir = root.path().join("dangling");
         let linked_dir = root.path().join("linked");
         fs::create_dir(&dangling_dir)?;
         fs::create_dir(&linked_dir)?;
-        std::os::unix::fs::symlink(root.path().join("missing"), dangling_dir.join("simforge"))?;
+        unix_fs::symlink(root.path().join("missing"), dangling_dir.join("simforge"))?;
         let linked = linked_dir.join("simforge");
-        std::os::unix::fs::symlink(executable_dir.join("simforge"), &linked)?;
-        let symlinked = std::env::join_paths([dangling_dir.as_os_str(), linked_dir.as_os_str()])
-            .map_err(std::io::Error::other)?;
+        unix_fs::symlink(executable_dir.join("simforge"), &linked)?;
+        let symlinked = env::join_paths([dangling_dir.as_os_str(), linked_dir.as_os_str()])
+            .map_err(io::Error::other)?;
         assert_eq!(path_worker_executable(&symlinked), Some(linked));
         Ok(())
     }
 
     #[test]
-    fn configured_worker_resolves_once_to_a_canonical_executable() -> std::io::Result<()> {
+    fn configured_worker_resolves_once_to_a_canonical_executable() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let bin = root.path().join("bin");
         fs::create_dir(&bin)?;
@@ -1054,7 +1058,7 @@ mod tests {
         assert!(relative.is_absolute(), "{}", relative.display());
         assert_eq!(relative, canonical);
         let absolute = configured_worker_executable(executable.as_os_str(), || {
-            Err(std::io::Error::other(
+            Err(io::Error::other(
                 "an absolute value needs no working directory",
             ))
         })
@@ -1099,7 +1103,7 @@ mod tests {
                     vec![OutputFormat::Glb],
                     ExecutionModel::InProcess,
                 ),
-                output: GenerationOutput::new(Vec::new(), simforge_core::GeometryStats::default()),
+                output: GenerationOutput::new(Vec::new(), GeometryStats::default()),
             }),
         };
         let mut value = serde_json::to_value(&generated).expect("response serializes");
@@ -1107,7 +1111,7 @@ mod tests {
         value["result"]["Ok"]["value"]
             .as_object_mut()
             .expect("generated value is an object")
-            .insert("extra".into(), serde_json::Value::from(1));
+            .insert("extra".into(), Value::from(1));
         assert!(serde_json::from_value::<WorkerResponse>(value).is_err());
     }
 
@@ -1136,7 +1140,7 @@ mod tests {
     }
 
     #[test]
-    fn worker_protocol_directory_has_private_mode_at_creation() -> std::io::Result<()> {
+    fn worker_protocol_directory_has_private_mode_at_creation() -> io::Result<()> {
         let temp = WorkerTempDir::create()?;
         let mode = fs::metadata(&temp.path)?.permissions().mode() & 0o777;
         assert_eq!(mode, 0o700);
@@ -1147,14 +1151,14 @@ mod tests {
     /// with a Blender descriptor and selects other behavior by recipe name: `fail` returns a
     /// generator error, `wrong` answers with a descriptor, `exit` exits without answering,
     /// `hang` sleeps, and any other name answers its own process ID as the single dependency.
-    fn fake_worker(root: &Path) -> std::io::Result<PathBuf> {
+    fn fake_worker(root: &Path) -> io::Result<PathBuf> {
         let descriptor = serde_json::to_string(&WorkerValue::Descriptor(GeneratorDescriptor::new(
             "blender",
             "test",
             vec![OutputFormat::Glb],
             ExecutionModel::InProcess,
         )))
-        .map_err(std::io::Error::other)?;
+        .map_err(io::Error::other)?;
         let script = root.join("fake-simforge");
         fs::write(
             &script,
@@ -1195,7 +1199,7 @@ done
         loop {
             match IsolatedBlenderGenerator::start(script.to_path_buf(), timeout) {
                 Err(Error::Io(error))
-                    if error.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 100 =>
+                    if error.kind() == ErrorKind::ExecutableFileBusy && attempts < 100 =>
                 {
                     attempts += 1;
                     thread::sleep(Duration::from_millis(10));
@@ -1208,12 +1212,12 @@ done
     fn recipe(name: &str) -> AssetRecipe {
         AssetRecipe::new(
             name,
-            simforge_core::AssetKind::Model,
+            AssetKind::Model,
             "blender",
-            vec![simforge_core::ObjectSpec::new(
+            vec![ObjectSpec::new(
                 "body",
-                simforge_core::GeometrySource::Graph {
-                    graph: simforge_graph::Graph::cube([1.0; 3]),
+                GeometrySource::Graph {
+                    graph: Graph::cube([1.0; 3]),
                 },
             )],
         )
@@ -1221,7 +1225,11 @@ done
 
     fn worker_pid(generator: &IsolatedBlenderGenerator) -> Result<PathBuf> {
         let files = generator.input_files(&recipe("pid"))?;
-        assert_eq!(files.len(), 1);
+        assert_eq!(
+            files.len(),
+            1,
+            "the fake worker reports its process ID as one input"
+        );
         Ok(files[0].clone())
     }
 
@@ -1279,7 +1287,7 @@ done
             thread::sleep(Duration::from_millis(50));
             signal.cancel();
         });
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let error = generator
             .input_files_cancellable(&recipe("hang"), &cancellation)
             .expect_err("cancellation stops a hung worker");
@@ -1297,7 +1305,7 @@ done
         let silent = root.path().join("silent-simforge");
         fs::write(&silent, "#!/bin/sh\nexec sleep 30\n")?;
         fs::set_permissions(&silent, fs::Permissions::from_mode(0o700))?;
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let error = start_fake_with_timeout(&silent, Duration::from_millis(300))
             .expect_err("a silent worker exceeds the configured construction deadline");
         assert!(
@@ -1311,7 +1319,7 @@ done
             start_fake_with_timeout(&fake_worker(root.path())?, Duration::from_secs(2))?;
         assert_eq!(generator.request_timeout, Duration::from_secs(2));
         let pid = worker_pid(&generator)?;
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let error = generator
             .input_files(&recipe("hang"))
             .expect_err("a hung request exceeds the configured timeout");

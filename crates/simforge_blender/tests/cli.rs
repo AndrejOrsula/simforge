@@ -28,8 +28,12 @@ fn write_json(path: &Path, value: &Value) {
 }
 
 fn assert_cli_error(output: &Output, expected: &str) {
-    assert_eq!(output.status.code(), Some(2));
-    assert_eq!(output.stdout, [] as [u8; 0]);
+    assert_eq!(output.status.code(), Some(2), "a rejected command exits 2");
+    assert_eq!(
+        output.stdout,
+        [] as [u8; 0],
+        "a rejected command prints nothing on stdout"
+    );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains(expected),

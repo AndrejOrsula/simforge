@@ -10,6 +10,7 @@ pub use simforge_format as format;
 pub use simforge_graph as graph;
 pub use simforge_native as native;
 
+/// The `simforge` command line as a library, so other builds can add generators.
 pub mod cli;
 
 pub use simforge_core::{

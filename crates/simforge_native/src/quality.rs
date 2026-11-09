@@ -1,5 +1,7 @@
 //! Bounded, index-based topology and surface diagnostics for native meshes.
 
+use std::array;
+use std::cmp::{Ordering, Reverse};
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -370,11 +372,7 @@ impl Scaled {
         // Keep the exponent split until output. Overflow or rounding all the
         // way to zero means the public metric is not representable.
         let value = scale_pow2(self.fraction + self.residual, self.exponent);
-        if value.is_finite() && value != 0.0 {
-            Some(value)
-        } else {
-            None
-        }
+        (value.is_finite() && value != 0.0).then_some(value)
     }
 }
 
@@ -454,7 +452,7 @@ impl Expansion {
 
     fn collapse(&self) -> Scaled {
         let mut terms = self.terms.clone();
-        terms.sort_by_key(|term| std::cmp::Reverse(term.exponent));
+        terms.sort_by_key(|term| Reverse(term.exponent));
         terms
             .iter()
             .fold(Scaled::default(), |sum, term| sum.add(*term))
@@ -526,7 +524,7 @@ fn scale_pow2(mut value: f64, mut exponent: i32) -> f64 {
 }
 
 fn vector_difference(a: [f64; 3], b: [f64; 3]) -> [Expansion; 3] {
-    std::array::from_fn(|axis| Expansion::from_f64(a[axis]).sub(&Expansion::from_f64(b[axis])))
+    array::from_fn(|axis| Expansion::from_f64(a[axis]).sub(&Expansion::from_f64(b[axis])))
 }
 
 fn vector_difference_axis(a: [f64; 3], b: [f64; 3], axis: usize) -> Expansion {
@@ -665,9 +663,9 @@ fn union(parents: &mut [usize], ranks: &mut [u8], left: usize, right: usize) {
         return;
     }
     match ranks[left_root].cmp(&ranks[right_root]) {
-        std::cmp::Ordering::Less => parents[left_root] = right_root,
-        std::cmp::Ordering::Greater => parents[right_root] = left_root,
-        std::cmp::Ordering::Equal => {
+        Ordering::Less => parents[left_root] = right_root,
+        Ordering::Greater => parents[right_root] = left_root,
+        Ordering::Equal => {
             parents[right_root] = left_root;
             ranks[left_root] += 1;
         }

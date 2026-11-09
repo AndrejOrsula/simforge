@@ -55,7 +55,7 @@ pub(super) fn validate_blender_recipe(recipe: &AssetRecipe) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use simforge_core::AssetKind;
+    use simforge_core::{AssetKind, ObjectSpec};
     use simforge_graph::Graph;
 
     #[test]
@@ -65,7 +65,7 @@ mod tests {
                 "names",
                 AssetKind::Model,
                 "blender",
-                vec![simforge_core::ObjectSpec::new(
+                vec![ObjectSpec::new(
                     name,
                     GeometrySource::Graph {
                         graph: Graph::cube([1.0; 3]),
@@ -74,11 +74,11 @@ mod tests {
             )
         };
         // Two-byte characters: Blender would cut a longer name inside one.
-        let longest = "\u{e9}".repeat(127) + "a";
+        let longest = format!("{}a", "\u{e9}".repeat(127));
         assert_eq!(longest.len(), 255);
         validate_blender_recipe(&recipe(&longest)).expect("a 255-byte name fits");
 
-        let error = validate_blender_recipe(&recipe(&(longest + "a")))
+        let error = validate_blender_recipe(&recipe(&format!("{longest}a")))
             .expect_err("a 256-byte name does not fit");
         assert!(
             matches!(&error, Error::InvalidRecipe(message) if message.contains("256 bytes")),

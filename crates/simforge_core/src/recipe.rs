@@ -9,8 +9,7 @@ use serde::{Deserialize, Serialize};
 use simforge_graph::{Graph, GraphLimits, Operation};
 use thiserror::Error as ThisError;
 
-use crate::seed::versioned_hash;
-use crate::{CancellationToken, Error, GenerationLimits, Result};
+use crate::{CancellationToken, Error, GenerationLimits, Result, seed};
 
 /// Stable asset categories used in recipes and manifests.
 #[non_exhaustive]
@@ -664,7 +663,7 @@ impl AssetRecipe {
     /// Returns [`Error::Json`] if serializing the recipe fails.
     pub fn canonical_hash(&self) -> Result<String> {
         let bytes = serde_json::to_vec(self)?;
-        Ok(versioned_hash(
+        Ok(seed::versioned_hash(
             b"simforge.asset-recipe",
             self.schema_version,
             &bytes,

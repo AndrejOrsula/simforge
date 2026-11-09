@@ -10,9 +10,10 @@
 
 use serde::Serialize;
 use simforge_core::{AssetRecipe, GenerationLimits, GeometryStats, Scene, Seed};
-use simforge_format::{ExportOptions, encode_glb};
-use simforge_native::{MeshQuality, evaluate, mesh_quality};
-use wasm_bindgen::prelude::*;
+use simforge_format::{self, ExportOptions};
+use simforge_native::{self, MeshQuality};
+use wasm_bindgen::JsValue;
+use wasm_bindgen::prelude::wasm_bindgen;
 
 const MAX_RECIPE_BYTES: usize = 256 * 1024;
 const MAX_GLB_BYTES: u64 = 16 * 1024 * 1024;
@@ -40,6 +41,7 @@ struct ObjectQualityReport {
 /// Generated report and encoded GLB held by the host or transferred to JS.
 #[wasm_bindgen]
 #[derive(Debug)]
+#[must_use]
 pub struct GeneratedAsset {
     report_json: String,
     glb_bytes: Vec<u8>,
@@ -102,13 +104,15 @@ pub fn generate_asset(recipe_json: &str, seed: &str) -> Result<GeneratedAsset, S
 
     // Native evaluation validates backend, extensions, imports, graph and all
     // recipe/scene limits. Evaluate exactly once so report and GLB share a scene.
-    let scene = evaluate(&recipe, Seed(seed), &limits).map_err(|error| error.to_string())?;
+    let scene = simforge_native::evaluate(&recipe, Seed(seed), &limits)
+        .map_err(|error| error.to_string())?;
     let stats = scene.validate().map_err(|error| error.to_string())?;
     let mut quality = Vec::with_capacity(scene.objects.len());
     for object in &scene.objects {
         quality.push(ObjectQualityReport {
             object_name: object.name.clone(),
-            metrics: mesh_quality(&object.mesh, &limits).map_err(|error| error.to_string())?,
+            metrics: simforge_native::mesh_quality(&object.mesh, &limits)
+                .map_err(|error| error.to_string())?,
         });
     }
     let recipe_hash = recipe.canonical_hash().map_err(|error| error.to_string())?;
@@ -120,7 +124,7 @@ pub fn generate_asset(recipe_json: &str, seed: &str) -> Result<GeneratedAsset, S
         stats,
         quality,
     };
-    let glb_bytes = encode_glb(
+    let glb_bytes = simforge_format::encode_glb(
         &report.scene,
         &ExportOptions {
             max_bytes: MAX_GLB_BYTES,
@@ -177,6 +181,8 @@ fn demo_limits() -> GenerationLimits {
 
 #[cfg(test)]
 mod tests {
+    use std::{env, fs};
+
     use serde_json::Value;
 
     use super::generate_asset;
@@ -209,10 +215,10 @@ mod tests {
 
     /// Fails unless `path` holds `expected`, after rewriting it when `SIMFORGE_WEB_UPDATE_TS` is set.
     fn assert_generated(path: &str, expected: &str) {
-        if std::env::var_os("SIMFORGE_WEB_UPDATE_TS").is_some() {
-            std::fs::write(path, expected).expect("generated TypeScript is writable");
+        if env::var_os("SIMFORGE_WEB_UPDATE_TS").is_some() {
+            fs::write(path, expected).expect("generated TypeScript is writable");
         }
-        let actual = std::fs::read_to_string(path).unwrap_or_default();
+        let actual = fs::read_to_string(path).unwrap_or_default();
         assert!(
             actual == expected,
             "{path} differs from the adapter; regenerate it with {REGENERATE}"
@@ -360,7 +366,7 @@ mod tests {
         let mut recipe: Value = serde_json::from_str(CUBE).expect("fixture parses");
         let graph = &mut recipe["objects"][0]["geometry"]["graph"];
         let nodes = graph["nodes"].as_object_mut().expect("nodes are an object");
-        let previous = "n000".to_string();
+        let previous = "n000".to_owned();
         nodes.clear();
         nodes.insert(
             previous.clone(),

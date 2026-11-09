@@ -1,13 +1,16 @@
+//! Batch generation: preflight before output or backend work, caller-thread order and seeds,
+//! cache reuse for duplicate jobs, and earlier publications kept after a later failure.
+
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::ThreadId;
+use std::thread::{self, ThreadId};
 
 use simforge_core::{
     AssetRecipe, CancellationToken, Error, ExecutionModel, GenerationLimits, GenerationOutput,
     GenerationRequest, Generator, GeneratorDescriptor, GeometryStats, OutputFormat,
-    ProducedArtifact, Seed,
+    ProducedArtifact, Result, Seed,
 };
 use simforge_engine::{BatchOptions, Engine, GenerationBatch, GenerationJob};
 
@@ -29,9 +32,9 @@ impl Generator for MockGenerator {
         )
     }
 
-    fn generate(&self, request: &GenerationRequest<'_>) -> simforge_core::Result<GenerationOutput> {
+    fn generate(&self, request: &GenerationRequest<'_>) -> Result<GenerationOutput> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        *self.caller.lock().expect("test mutex") = Some(std::thread::current().id());
+        *self.caller.lock().expect("test mutex") = Some(thread::current().id());
         self.seeds.lock().expect("test mutex").push(request.seed.0);
         fs::write(request.output_dir.join("asset.obj"), b"mesh")?;
         if self.fail_seed == Some(request.seed.0) {
@@ -47,7 +50,7 @@ impl Generator for MockGenerator {
         &self,
         recipe: &AssetRecipe,
         cancellation: &CancellationToken,
-    ) -> simforge_core::Result<Vec<PathBuf>> {
+    ) -> Result<Vec<PathBuf>> {
         if self.cancel_on_recipe.as_deref() == Some(recipe.name.as_str()) {
             cancellation.cancel();
         }
@@ -144,7 +147,7 @@ fn explicit_seeds_and_input_order_are_preserved_on_caller_thread() {
         seeds,
         caller,
     } = fixture(None, None);
-    let caller_thread = std::thread::current().id();
+    let caller_thread = thread::current().id();
     let results = engine
         .generate_batch(&batch(vec![job(41), job(7)]), &options(temp.path().into()))
         .expect("generate batch");

@@ -1,3 +1,9 @@
+//! Live check that discovery and generation keep Blender's script auto-execution disabled
+//! (ignored outside the pinned runtime).
+
+use std::collections::BTreeMap;
+use std::fs;
+
 use blr::BlenderSession;
 use blr::pyo3::prelude::*;
 use blr::pyo3::types::PyDict;
@@ -9,7 +15,6 @@ use simforge_core::{
     AssetRecipe, CancellationToken, GenerationLimits, GenerationRequest, Generator, OutputFormat,
     Seed,
 };
-use std::collections::BTreeMap;
 
 #[test]
 #[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
@@ -35,34 +40,35 @@ fn live_operations_discovery_and_generation_disable_script_auto_execute() {
             py.import("builtins")?.call_method1(
                 "exec",
                 (
-                    "import bpy\n"
-                        .to_owned()
-                        + "tree = bpy.data.node_groups.new('AutoExecGroup', 'GeometryNodeTree')\n"
-                        + "tree.use_fake_user = True\n"
-                        + "tree.interface.new_socket(name='Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')\n"
-                        + "tree.interface.new_socket(name='Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')\n"
-                        + "nodes = tree.nodes\n"
-                        + "group_in = nodes.new('NodeGroupInput')\n"
-                        + "group_out = nodes.new('NodeGroupOutput')\n"
-                        + "transform = nodes.new('GeometryNodeTransform')\n"
-                        + "tree.links.new(group_in.outputs['Geometry'], transform.inputs['Geometry'])\n"
-                        + "tree.links.new(transform.outputs['Geometry'], group_out.inputs['Geometry'])\n"
-                        + "translation = transform.inputs['Translation']\n"
-                        + "driver = tree.driver_add(translation.path_from_id('default_value'), 0).driver\n"
-                        + "driver.expression = \"__import__('builtins').open(\" + repr(marker) + \", 'w').write('executed') or 0.25\"\n"
+                    concat!(
+                        "import bpy\n",
+                        "tree = bpy.data.node_groups.new('AutoExecGroup', 'GeometryNodeTree')\n",
+                        "tree.use_fake_user = True\n",
+                        "tree.interface.new_socket(name='Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')\n",
+                        "tree.interface.new_socket(name='Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')\n",
+                        "nodes = tree.nodes\n",
+                        "group_in = nodes.new('NodeGroupInput')\n",
+                        "group_out = nodes.new('NodeGroupOutput')\n",
+                        "transform = nodes.new('GeometryNodeTransform')\n",
+                        "tree.links.new(group_in.outputs['Geometry'], transform.inputs['Geometry'])\n",
+                        "tree.links.new(transform.outputs['Geometry'], group_out.inputs['Geometry'])\n",
+                        "translation = transform.inputs['Translation']\n",
+                        "driver = tree.driver_add(translation.path_from_id('default_value'), 0).driver\n",
+                        "driver.expression = \"__import__('builtins').open(\" + repr(marker) + \", 'w').write('executed') or 0.25\"\n",
                         // Positive control: with auto-execution enabled, evaluating the
                         // group in this process runs the driver, so the final absence
                         // check cannot pass merely because the driver never evaluates.
-                        + "import os\n"
-                        + "bpy.ops.mesh.primitive_cube_add()\n"
-                        + "probe = bpy.context.object\n"
-                        + "probe.modifiers.new('probe', 'NODES').node_group = tree\n"
-                        + "bpy.context.view_layer.update()\n"
-                        + "probe.evaluated_get(bpy.context.evaluated_depsgraph_get())\n"
-                        + "assert os.path.exists(marker), 'control: driver did not run with auto-execution enabled'\n"
-                        + "os.remove(marker)\n"
-                        + "bpy.data.objects.remove(probe)\n"
-                        + "bpy.ops.wm.save_as_mainfile(filepath=resource_path)\n",
+                        "import os\n",
+                        "bpy.ops.mesh.primitive_cube_add()\n",
+                        "probe = bpy.context.object\n",
+                        "probe.modifiers.new('probe', 'NODES').node_group = tree\n",
+                        "bpy.context.view_layer.update()\n",
+                        "probe.evaluated_get(bpy.context.evaluated_depsgraph_get())\n",
+                        "assert os.path.exists(marker), 'control: driver did not run with auto-execution enabled'\n",
+                        "os.remove(marker)\n",
+                        "bpy.data.objects.remove(probe)\n",
+                        "bpy.ops.wm.save_as_mainfile(filepath=resource_path)\n",
+                    ),
                     globals,
                 ),
             )?;
@@ -70,7 +76,7 @@ fn live_operations_discovery_and_generation_disable_script_auto_execute() {
         })
         .expect("author driver-bearing Geometry Nodes resource");
 
-    let resource_bytes = std::fs::read(&resource_path).expect("read resource for digest");
+    let resource_bytes = fs::read(&resource_path).expect("read resource for digest");
     let resource = BlendResource::new(
         &resource_path,
         blake3::hash(&resource_bytes).to_hex().to_string(),

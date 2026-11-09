@@ -1,21 +1,22 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fs::{self, File};
-use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use std::{env, io, process};
 
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use simforge_core::GeneratorDescriptor;
+use serde_json::Value;
+use simforge_core::{
+    AssetCatalog, GeneratorDescriptor, MAX_BATCH_JSON_BYTES, MAX_CATALOG_JSON_BYTES,
+    MAX_RECIPE_JSON_BYTES,
+};
 
 use crate::{
     AssetManifest, AssetRecipe, BatchOptions, Engine, GenerateOptions, GenerationBatch,
     GenerationLimits, Generator, MAX_MANIFEST_BYTES, Mesh, NativeGenerator, OutputFormat, Seed,
-    VerifyOptions,
-};
-use simforge_core::{
-    AssetCatalog, MAX_BATCH_JSON_BYTES, MAX_CATALOG_JSON_BYTES, MAX_RECIPE_JSON_BYTES,
+    VerifyOptions, engine, native,
 };
 
 const MAX_RECIPE_BYTES: u64 = MAX_RECIPE_JSON_BYTES as u64;
@@ -29,7 +30,7 @@ const DEFAULT_WORKER_TIMEOUT_SECONDS: u64 = 1200;
 /// Generators a `simforge` build provides beyond the built-in native generator.
 ///
 /// The portable CLI passes [`NativeOnly`]; an add-on build, such as the Blender backend's
-/// `simforge` binary, passes its own implementation to [`run`] and keeps every other command.
+/// `simforge` binary, passes its own implementation to [`main`] and keeps every other command.
 pub trait Backends {
     /// Registers generator `id` with `engine` and returns `true`, or returns `false` when this
     /// build does not provide it. `worker_timeout` bounds each request of an isolated worker.
@@ -246,7 +247,7 @@ enum ExampleName {
 pub fn main(backends: &dyn Backends) {
     if let Err(error) = run(backends) {
         eprintln!("simforge: {error}");
-        std::process::exit(2);
+        process::exit(2);
     }
 }
 
@@ -275,7 +276,7 @@ fn run(backends: &dyn Backends) -> Result<(), Box<dyn Error>> {
                         })
                     })
                     .collect::<Vec<_>>();
-                write_json(&serde_json::Value::Array(assets))?;
+                write_json(&Value::Array(assets))?;
             }
             CatalogCommand::Show { catalog, asset } => {
                 let (catalog, _) = read_catalog(&catalog)?;
@@ -287,7 +288,7 @@ fn run(backends: &dyn Backends) -> Result<(), Box<dyn Error>> {
                 value
                     .as_object_mut()
                     .expect("catalog asset is an object")
-                    .insert("name".into(), serde_json::Value::String(asset));
+                    .insert("name".into(), Value::String(asset));
                 write_json(&value)?;
             }
             CatalogCommand::Recipe {
@@ -318,7 +319,7 @@ fn run(backends: &dyn Backends) -> Result<(), Box<dyn Error>> {
             for path in files {
                 results.push(hash_file(&path)?);
             }
-            write_json(&serde_json::Value::Array(results))?;
+            write_json(&Value::Array(results))?;
         }
         Command::Clean { out, yes } => write_json(&clean_output_root(&out, yes)?)?,
         Command::Validate { recipe } => {
@@ -347,7 +348,7 @@ fn run(backends: &dyn Backends) -> Result<(), Box<dyn Error>> {
                 })?;
                 write_json(&serde_json::json!({"type": "manifest", "manifest": manifest}))?;
             } else {
-                let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+                let value: Value = serde_json::from_slice(&bytes)?;
                 if value.get("recipe_hash").is_some() && value.get("artifacts").is_some() {
                     let manifest: AssetManifest = serde_json::from_value(value)?;
                     write_json(&serde_json::json!({"type": "manifest", "manifest": manifest}))?;
@@ -372,25 +373,24 @@ fn run(backends: &dyn Backends) -> Result<(), Box<dyn Error>> {
                 limits,
                 expected_formats: (!format.is_empty()).then_some(format),
             };
-            let report = crate::engine::verify_artifacts(path, &options)?;
+            let report = engine::verify_artifacts(path, &options)?;
             write_json(&serde_json::to_value(report)?)?;
         }
         Command::Analyze { recipe, seed } => {
             let recipe = read_recipe(&recipe)?;
-            let analysis =
-                crate::native::analyze(&recipe, Seed(seed), &GenerationLimits::default())?;
+            let analysis = native::analyze(&recipe, Seed(seed), &GenerationLimits::default())?;
             write_json(&serde_json::to_value(analysis)?)?;
         }
         Command::Quality { recipe, seed } => {
             let recipe = read_recipe(&recipe)?;
             let analysis =
-                crate::native::analyze_quality(&recipe, Seed(seed), &GenerationLimits::default())?;
+                native::analyze_quality(&recipe, Seed(seed), &GenerationLimits::default())?;
             write_json(&serde_json::to_value(analysis)?)?;
         }
         Command::MeshQuality { mesh } => {
             let bytes = read_bounded(&mesh, MAX_RECIPE_BYTES)?;
             let mesh: Mesh = serde_json::from_slice(&bytes)?;
-            let report = crate::native::mesh_quality(&mesh, &GenerationLimits::default())?;
+            let report = native::mesh_quality(&mesh, &GenerationLimits::default())?;
             write_json(&serde_json::to_value(report)?)?;
         }
         Command::Batch {
@@ -436,7 +436,7 @@ fn run(backends: &dyn Backends) -> Result<(), Box<dyn Error>> {
                 ExampleName::Cube => include_str!("../examples/cube.json"),
                 ExampleName::Terrain => include_str!("../examples/terrain.json"),
             };
-            let value: serde_json::Value = serde_json::from_str(template)?;
+            let value: Value = serde_json::from_str(template)?;
             write_json(&value)?;
         }
         Command::Worker { session } => backends.run_worker(&session)?,
@@ -490,7 +490,7 @@ fn generate_recipe(
             })
         })
         .collect();
-    write_json(&serde_json::Value::Array(output))?;
+    write_json(&Value::Array(output))?;
     Ok(())
 }
 
@@ -543,8 +543,8 @@ fn instantiate_catalog_recipe(
     let (catalog, base_dir) = read_catalog(catalog_path)?;
     let mut params = if let Some(path) = params_path {
         let bytes = read_bounded(path, MAX_RECIPE_BYTES)?;
-        let value: serde_json::Value = serde_json::from_slice(&bytes)?;
-        serde_json::from_value::<BTreeMap<String, serde_json::Value>>(value)?
+        let value: Value = serde_json::from_slice(&bytes)?;
+        serde_json::from_value::<BTreeMap<String, Value>>(value)?
     } else {
         BTreeMap::new()
     };
@@ -559,14 +559,14 @@ fn instantiate_catalog_recipe(
         if !seen.insert(name) {
             return Err(format!("parameter set more than once: {name}").into());
         }
-        let value: serde_json::Value = serde_json::from_str(raw_value)
+        let value: Value = serde_json::from_str(raw_value)
             .map_err(|error| format!("invalid JSON for parameter {name}: {error}"))?;
         params.insert(name.to_owned(), value);
     }
     Ok(catalog.instantiate(asset_name, &params, &base_dir)?)
 }
 
-fn hash_file(path: &Path) -> Result<serde_json::Value, Box<dyn Error>> {
+fn hash_file(path: &Path) -> Result<Value, Box<dyn Error>> {
     use std::io::Read;
 
     ensure_regular_path(path)?;
@@ -605,7 +605,7 @@ fn hash_file(path: &Path) -> Result<serde_json::Value, Box<dyn Error>> {
 /// uses a single-component name relative to it, so replacing the root path afterwards (for
 /// example with a symlink) cannot redirect a removal. This changes the process working
 /// directory, which the CLI no longer needs once cleaning starts.
-fn clean_output_root(root: &Path, remove: bool) -> Result<serde_json::Value, Box<dyn Error>> {
+fn clean_output_root(root: &Path, remove: bool) -> Result<Value, Box<dyn Error>> {
     let mut owned = Vec::new();
     match fs::metadata(root) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -614,7 +614,7 @@ fn clean_output_root(root: &Path, remove: bool) -> Result<serde_json::Value, Box
             return Err(format!("output root is not a directory: {}", root.display()).into());
         }
         Ok(_) => {
-            std::env::set_current_dir(root)?;
+            env::set_current_dir(root)?;
             for entry in fs::read_dir(".")? {
                 let entry = entry?;
                 let name = PathBuf::from(entry.file_name());
@@ -736,7 +736,7 @@ fn ensure_regular_handle(file: &File, path: &Path) -> Result<(), Box<dyn Error>>
     Ok(())
 }
 
-fn write_json(value: &serde_json::Value) -> Result<(), Box<dyn Error>> {
+fn write_json(value: &Value) -> Result<(), Box<dyn Error>> {
     use std::io::Write;
 
     let stdout = io::stdout();

@@ -1,3 +1,5 @@
+//! Proposal import roots applied to the engine confine the complete declared input closure.
+
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;

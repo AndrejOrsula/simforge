@@ -1,4 +1,7 @@
+//! Catalog commands of the CLI (`catalog`, `hash`) and the foundry pack's pinned resources.
+
 use std::fs;
+use std::path::Path;
 use std::process::Command;
 
 use serde_json::Value;
@@ -242,7 +245,7 @@ fn catalog_and_parameter_inputs_are_bounded_regular_files() {
     assert!(String::from_utf8_lossy(&oversized_params.stderr).contains("byte limit"));
 }
 
-fn instantiate(catalog: &std::path::Path, asset: &str, sets: &[&str]) -> Value {
+fn instantiate(catalog: &Path, asset: &str, sets: &[&str]) -> Value {
     let mut command = simforge();
     command.args(["catalog", "recipe"]).arg(catalog).arg(asset);
     for set in sets {
@@ -259,11 +262,11 @@ fn instantiate(catalog: &std::path::Path, asset: &str, sets: &[&str]) -> Value {
 
 /// Checks one instantiated foundry recipe: Blender generator, object named after the asset,
 /// BLAKE3-pinned resources, and the legacy bake settings on models only.
-fn check_foundry_recipe(catalog: &std::path::Path, asset: &str, model: bool) {
+fn check_foundry_recipe(catalog: &Path, asset: &str, model: bool) {
     let recipe = instantiate(catalog, asset, &[]);
     assert_eq!(recipe["generator"], "blender", "{asset}");
     // Consumers address the object prim by the asset name.
-    assert_eq!(recipe["objects"][0]["name"], asset);
+    assert_eq!(recipe["objects"][0]["name"], asset, "{asset}");
     let operations = &recipe["extensions"]["blender:operations"];
     assert_eq!(operations["schema_version"], 2, "{asset}");
     assert!(operations["objects"].get(asset).is_some(), "{asset}");
@@ -292,7 +295,7 @@ fn check_foundry_recipe(catalog: &std::path::Path, asset: &str, model: bool) {
 
 #[test]
 fn foundry_catalog_pins_resources_and_matches_legacy_asset_names() {
-    let catalog = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    let catalog = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../catalogs/foundry/catalog.json")
         .canonicalize()
         .expect("foundry catalog exists");

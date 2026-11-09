@@ -1,3 +1,7 @@
+//! Core contracts through the public API: recipe validation and hashing, canonical output
+//! format names, and rejection of invalid mesh, scene, transform and material values.
+
+use std::error::Error as _;
 use std::path::PathBuf;
 
 use simforge_core::{
@@ -65,7 +69,7 @@ fn output_format_parser_rejects_noncanonical_names_with_owned_input() {
                 .parse::<OutputFormat>()
                 .expect_err("noncanonical spelling is rejected")
         );
-        assert!(std::error::Error::source(&error).is_none());
+        assert!(error.source().is_none());
     }
 
     let input = String::from(" OBJ ");

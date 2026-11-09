@@ -1,6 +1,7 @@
 //! Portable graph evaluation and deterministic primitive construction.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::f64::consts::{PI, TAU};
 
 use simforge_core::{
     AssetRecipe, CancellationToken, Error, GenerationLimits, GeometrySource, Mesh, Result, Seed,
@@ -335,7 +336,7 @@ fn push_rim(
 ) -> Result<()> {
     for segment in 0..count {
         super::native_generator::check_every(segment, 256, cancellation)?;
-        let angle = std::f64::consts::TAU * segment as f64 / count as f64;
+        let angle = TAU * segment as f64 / count as f64;
         let (sin, cos) = angle.sin_cos();
         positions.push([radius * cos, radius * sin, z]);
     }
@@ -484,10 +485,10 @@ fn sphere(
     rings: u32,
     cancellation: Option<&CancellationToken>,
 ) -> Result<Mesh> {
-    let seg = segments as usize;
+    let columns = segments as usize;
     let intervals = rings as usize;
     let body_rows = intervals - 1;
-    let body_count = seg
+    let body_count = columns
         .checked_mul(body_rows)
         .ok_or_else(|| Error::InvalidRecipe("sphere vertex count overflow".into()))?;
     let count = body_count
@@ -497,11 +498,11 @@ fn sphere(
     let mut positions = Vec::with_capacity(count);
     positions.push([0.0, 0.0, radius]);
     for row in 1..intervals {
-        let theta = std::f64::consts::PI * row as f64 / intervals as f64;
+        let theta = PI * row as f64 / intervals as f64;
         let (sin_t, cos_t) = theta.sin_cos();
-        for col in 0..seg {
-            super::native_generator::check_every(col, 4096, cancellation)?;
-            let phi = std::f64::consts::TAU * col as f64 / seg as f64;
+        for column in 0..columns {
+            super::native_generator::check_every(column, 4096, cancellation)?;
+            let phi = TAU * column as f64 / columns as f64;
             let (sin_p, cos_p) = phi.sin_cos();
             positions.push([
                 radius * sin_t * cos_p,
@@ -512,35 +513,39 @@ fn sphere(
     }
     let bottom = super::native_generator::u32_index(positions.len())?;
     positions.push([0.0, 0.0, -radius]);
-    let triangle_count = seg
+    let triangle_count = columns
         .checked_mul(body_rows)
         .and_then(|n| n.checked_mul(2))
         .ok_or_else(|| Error::InvalidRecipe("sphere triangle count overflow".into()))?;
     let mut triangles = Vec::with_capacity(triangle_count);
-    let row = |r: usize, c: usize| -> Result<u32> {
-        super::native_generator::u32_index(1 + r * seg + c % seg)
+    let vertex = |ring: usize, column: usize| -> Result<u32> {
+        super::native_generator::u32_index(1 + ring * columns + column % columns)
     };
-    for col in 0..seg {
-        super::native_generator::check_every(col, 4096, cancellation)?;
-        let next = (col + 1) % seg;
-        triangles.push([0, row(0, col)?, row(0, next)?]);
+    for column in 0..columns {
+        super::native_generator::check_every(column, 4096, cancellation)?;
+        let next = (column + 1) % columns;
+        triangles.push([0, vertex(0, column)?, vertex(0, next)?]);
     }
-    for r in 0..body_rows.saturating_sub(1) {
-        for col in 0..seg {
-            super::native_generator::check_every(col, 4096, cancellation)?;
-            let next = (col + 1) % seg;
-            let a = row(r, col)?;
-            let b = row(r, next)?;
-            let c = row(r + 1, next)?;
-            let d = row(r + 1, col)?;
+    for ring in 0..body_rows.saturating_sub(1) {
+        for column in 0..columns {
+            super::native_generator::check_every(column, 4096, cancellation)?;
+            let next = (column + 1) % columns;
+            let a = vertex(ring, column)?;
+            let b = vertex(ring, next)?;
+            let c = vertex(ring + 1, next)?;
+            let d = vertex(ring + 1, column)?;
             triangles.push([a, d, c]);
             triangles.push([a, c, b]);
         }
     }
-    for col in 0..seg {
-        super::native_generator::check_every(col, 4096, cancellation)?;
-        let next = (col + 1) % seg;
-        triangles.push([row(body_rows - 1, col)?, bottom, row(body_rows - 1, next)?]);
+    for column in 0..columns {
+        super::native_generator::check_every(column, 4096, cancellation)?;
+        let next = (column + 1) % columns;
+        triangles.push([
+            vertex(body_rows - 1, column)?,
+            bottom,
+            vertex(body_rows - 1, next)?,
+        ]);
     }
     let mut normals = Vec::with_capacity(positions.len());
     for (index, position) in positions.iter().enumerate() {

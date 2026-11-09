@@ -5,12 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use simforge_core::AssetManifest;
-use simforge_core::CancellationToken;
-use simforge_core::Error;
-use simforge_core::GenerationLimits;
-use simforge_core::OutputFormat;
-use simforge_core::Result;
+use simforge_core::{
+    AssetManifest, CancellationToken, Error, GenerationLimits, OutputFormat, Result,
+};
 
 use super::engine::{self, MANIFEST_FILE, MANIFEST_SCHEMA_VERSION};
 

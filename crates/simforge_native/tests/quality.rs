@@ -1,4 +1,8 @@
+//! Mesh quality reports: index topology, orientation, signed volume and exact arithmetic
+//! across extreme scales.
+
 use simforge_core::{CancellationToken, GenerationLimits, Mesh};
+use simforge_native::quality::{self, MeshQuality};
 
 fn mesh(positions: &[[f64; 3]], triangles: &[[u32; 3]]) -> Mesh {
     Mesh::new(positions.to_vec(), triangles.to_vec())
@@ -22,7 +26,7 @@ fn tetrahedron() -> Mesh {
 
 #[test]
 fn closed_tetrahedron_has_oriented_volume_and_expected_counts() {
-    let report = simforge_native::quality::mesh_quality(&tetrahedron(), &limits())
+    let report = quality::mesh_quality(&tetrahedron(), &limits())
         .expect("valid tetrahedron should produce a quality report");
     assert_eq!(report.schema_version, 1);
     assert_eq!(
@@ -61,7 +65,7 @@ fn open_nonmanifold_and_same_direction_edges_are_diagnosed() {
         &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
         &[[0, 1, 2]],
     );
-    let report = simforge_native::quality::mesh_quality(&open, &limits())
+    let report = quality::mesh_quality(&open, &limits())
         .expect("valid open triangle should produce a quality report");
     assert_eq!(report.boundary_edges, 3);
     assert_eq!(report.signed_volume, None);
@@ -76,7 +80,7 @@ fn open_nonmanifold_and_same_direction_edges_are_diagnosed() {
         ],
         &[[0, 1, 2], [1, 0, 3], [0, 1, 4]],
     );
-    let report = simforge_native::quality::mesh_quality(&nonmanifold, &limits())
+    let report = quality::mesh_quality(&nonmanifold, &limits())
         .expect("valid nonmanifold mesh should produce a quality report");
     assert_eq!(report.nonmanifold_edges, 1);
     assert_eq!(report.connected_components, 1);
@@ -90,7 +94,7 @@ fn open_nonmanifold_and_same_direction_edges_are_diagnosed() {
         ],
         &[[0, 1, 2], [0, 1, 3]],
     );
-    let report = simforge_native::quality::mesh_quality(&same_direction, &limits())
+    let report = quality::mesh_quality(&same_direction, &limits())
         .expect("valid same-direction faces should produce a quality report");
     assert_eq!(report.inconsistent_winding_edges, 1);
     assert_eq!(report.signed_volume, None);
@@ -116,7 +120,7 @@ fn degenerate_disconnected_seamed_and_unused_vertices_follow_index_topology() {
         ],
         &[[0, 1, 2], [3, 4, 5], [6, 7, 8], [9, 10, 11], [0, 0, 1]],
     );
-    let report = simforge_native::quality::mesh_quality(&input, &limits())
+    let report = quality::mesh_quality(&input, &limits())
         .expect("valid disconnected mesh should produce a quality report");
     assert_eq!(report.degenerate_triangles, 2);
     assert_eq!(report.connected_components, 3);
@@ -137,7 +141,7 @@ fn scaled_metrics_survive_large_translation_and_unrepresentable_ranges_are_null(
         ],
         &[[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]],
     );
-    let report = simforge_native::quality::mesh_quality(&translated, &limits())
+    let report = quality::mesh_quality(&translated, &limits())
         .expect("translated tetrahedron should produce a quality report");
     assert!(
         (report
@@ -164,7 +168,7 @@ fn scaled_metrics_survive_large_translation_and_unrepresentable_ranges_are_null(
         &[[0.0, 0.0, 0.0], [1.0e-200, 0.0, 0.0], [0.0, 1.0e-200, 0.0]],
         &[[0, 1, 2]],
     );
-    let report = simforge_native::quality::mesh_quality(&tiny, &limits())
+    let report = quality::mesh_quality(&tiny, &limits())
         .expect("valid tiny triangle should produce a quality report");
     assert_eq!(report.surface_area, None);
 
@@ -172,7 +176,7 @@ fn scaled_metrics_survive_large_translation_and_unrepresentable_ranges_are_null(
         &[[0.0, 0.0, 0.0], [1.0e200, 0.0, 0.0], [0.0, 1.0e200, 0.0]],
         &[[0, 1, 2]],
     );
-    let report = simforge_native::quality::mesh_quality(&huge, &limits())
+    let report = quality::mesh_quality(&huge, &limits())
         .expect("valid huge triangle should produce a quality report");
     assert_eq!(report.surface_area, None);
 }
@@ -183,7 +187,7 @@ fn exponent_carrying_geometry_preserves_mixed_scales_and_overflowed_differences(
         &[[0.0, 0.0, 0.0], [1.0e200, 0.0, 0.0], [0.0, 1.0e-200, 0.0]],
         &[[0, 1, 2]],
     );
-    let report = simforge_native::quality::mesh_quality(&mixed_area, &limits())
+    let report = quality::mesh_quality(&mixed_area, &limits())
         .expect("valid mixed-scale triangle should produce a quality report");
     assert_eq!(report.degenerate_triangles, 0);
     assert_eq!(report.surface_area, Some(0.5));
@@ -196,7 +200,7 @@ fn exponent_carrying_geometry_preserves_mixed_scales_and_overflowed_differences(
         ],
         &[[0, 1, 2]],
     );
-    let report = simforge_native::quality::mesh_quality(&translated_mixed_area, &limits())
+    let report = quality::mesh_quality(&translated_mixed_area, &limits())
         .expect("translated mixed-scale triangle should produce a quality report");
     assert_eq!(report.degenerate_triangles, 0);
     assert_eq!(report.surface_area, Some(0.5));
@@ -210,7 +214,7 @@ fn exponent_carrying_geometry_preserves_mixed_scales_and_overflowed_differences(
         ],
         &[[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]],
     );
-    let report = simforge_native::quality::mesh_quality(&overflowed_difference, &limits())
+    let report = quality::mesh_quality(&overflowed_difference, &limits())
         .expect("closed mesh with overflowed coordinate differences should produce a report");
     assert_eq!(report.degenerate_triangles, 0);
     assert_eq!(report.boundary_edges, 0);
@@ -231,7 +235,7 @@ fn distinct_collinear_faces_are_degenerate_and_duplicate_faces_remain_index_topo
         &[[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0]],
         &[[0, 1, 2]],
     );
-    let report = simforge_native::quality::mesh_quality(&collinear, &limits())
+    let report = quality::mesh_quality(&collinear, &limits())
         .expect("valid collinear face should produce a quality report");
     assert_eq!(report.degenerate_triangles, 1);
     assert_eq!(report.unique_edges, 0);
@@ -241,7 +245,7 @@ fn distinct_collinear_faces_are_degenerate_and_duplicate_faces_remain_index_topo
         &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
         &[[0, 1, 2], [0, 1, 2]],
     );
-    let report = simforge_native::quality::mesh_quality(&duplicate, &limits())
+    let report = quality::mesh_quality(&duplicate, &limits())
         .expect("valid duplicate faces should produce a quality report");
     assert_eq!(report.unique_edges, 3);
     assert_eq!(report.boundary_edges, 0);
@@ -262,7 +266,7 @@ fn product_residual_preserves_nearly_cancelling_cross_products_and_volume() {
         ],
         &[[0, 1, 2]],
     );
-    let report = simforge_native::quality::mesh_quality(&face, &limits())
+    let report = quality::mesh_quality(&face, &limits())
         .expect("valid near-cancelling face should produce a quality report");
     assert_eq!(report.degenerate_triangles, 0);
     assert_eq!(
@@ -280,7 +284,7 @@ fn product_residual_preserves_nearly_cancelling_cross_products_and_volume() {
         ],
         &[[0, 1, 2], [0, 3, 1], [1, 3, 2], [2, 3, 0]],
     );
-    let report = simforge_native::quality::mesh_quality(&tetrahedron, &limits())
+    let report = quality::mesh_quality(&tetrahedron, &limits())
         .expect("closed near-cancelling tetrahedron should produce a quality report");
     assert_eq!(report.degenerate_triangles, 0);
     assert_eq!(report.boundary_edges, 0);
@@ -304,7 +308,7 @@ fn product_residual_preserves_nearly_cancelling_cross_products_and_volume() {
         ],
         &[[0, 1, 2], [0, 3, 1], [1, 3, 2], [2, 3, 0]],
     );
-    let report = simforge_native::quality::mesh_quality(&translated, &limits())
+    let report = quality::mesh_quality(&translated, &limits())
         .expect("translated near-cancelling tetrahedron should produce a quality report");
     assert_eq!(report.degenerate_triangles, 0);
     let actual = report
@@ -322,7 +326,7 @@ fn widely_separated_difference_exponents_preserve_area_and_closed_volume() {
     let h = 1.0e308;
     let e = 1.0e-300;
     let triangle = mesh(&[[e, 0.0, 0.0], [h, h, 0.0], [-h, -h, 0.0]], &[[0, 1, 2]]);
-    let report = simforge_native::quality::mesh_quality(&triangle, &limits())
+    let report = quality::mesh_quality(&triangle, &limits())
         .expect("wide-exponent triangle should produce a quality report");
     assert_eq!(report.degenerate_triangles, 0);
     assert!(
@@ -342,7 +346,7 @@ fn widely_separated_difference_exponents_preserve_area_and_closed_volume() {
         &[[e, 0.0, 0.0], [h, h, 0.0], [-h, -h, 0.0], [e, 0.0, 1.0]],
         &[[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]],
     );
-    let report = simforge_native::quality::mesh_quality(&tetrahedron, &limits())
+    let report = quality::mesh_quality(&tetrahedron, &limits())
         .expect("wide-exponent tetrahedron should produce a quality report");
     assert_eq!(report.degenerate_triangles, 0);
     assert_eq!(report.boundary_edges, 0);
@@ -366,15 +370,15 @@ fn validation_limits_and_cancellation_are_preserved() {
     let valid = tetrahedron();
     let mut small = limits();
     small.max_vertices = 3;
-    assert!(simforge_native::quality::mesh_quality(&valid, &small).is_err());
+    assert!(quality::mesh_quality(&valid, &small).is_err());
 
     let malformed = mesh(&[[0.0; 3]; 3], &[[0, 1, 3]]);
-    assert!(simforge_native::quality::mesh_quality(&malformed, &limits()).is_err());
+    assert!(quality::mesh_quality(&malformed, &limits()).is_err());
 
     let cancelled = CancellationToken::new();
     cancelled.cancel();
     assert!(matches!(
-        simforge_native::quality::mesh_quality_cancellable(&valid, &limits(), &cancelled),
+        quality::mesh_quality_cancellable(&valid, &limits(), &cancelled),
         Err(simforge_core::Error::Cancelled)
     ));
 }
@@ -387,7 +391,7 @@ fn edge_and_face_work_remain_bounded_by_generation_limits() {
     );
     let mut small = limits();
     small.max_triangles = 1;
-    assert!(simforge_native::quality::mesh_quality(&input, &small).is_err());
+    assert!(quality::mesh_quality(&input, &small).is_err());
 }
 
 /// Closed, jittered two-sided grid ("pillow") with dyadic coordinates, so every
@@ -440,9 +444,8 @@ fn pillow(cells: u32) -> Mesh {
 
 #[test]
 fn jittered_pillow_metrics_are_exact() {
-    let closed =
-        simforge_native::quality::mesh_quality(&pillow(24), &limits()).expect("valid closed mesh");
-    let summary = |report: &simforge_native::quality::MeshQuality| {
+    let closed = quality::mesh_quality(&pillow(24), &limits()).expect("valid closed mesh");
+    let summary = |report: &MeshQuality| {
         (
             report.vertices,
             report.triangles,
@@ -479,8 +482,7 @@ fn jittered_pillow_metrics_are_exact() {
     for triangle in flipped.triangles.iter_mut().step_by(7) {
         triangle.swap(1, 2);
     }
-    let flipped =
-        simforge_native::quality::mesh_quality(&flipped, &limits()).expect("valid flipped mesh");
+    let flipped = quality::mesh_quality(&flipped, &limits()).expect("valid flipped mesh");
     assert_eq!(
         summary(&flipped),
         (

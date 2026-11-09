@@ -5,10 +5,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::seed::versioned_hash;
 use crate::{
     AssetRecipe, CancellationToken, GenerationLimits, GeometrySource, GeometryStats, OutputFormat,
-    Result, Seed,
+    Result, Seed, seed,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -124,34 +123,34 @@ impl GenerationOutput {
 /// work; the engine also checks it between its own stages.
 #[derive(Debug)]
 #[non_exhaustive]
-pub struct GenerationRequest<'a> {
+pub struct GenerationRequest<'request> {
     /// Validated recipe for this variant.
-    pub recipe: &'a AssetRecipe,
+    pub recipe: &'request AssetRecipe,
     /// Fresh engine-owned directory in which to write artifacts.
-    pub output_dir: &'a Path,
+    pub output_dir: &'request Path,
     /// Requested output formats, sorted by the engine.
-    pub formats: &'a [OutputFormat],
+    pub formats: &'request [OutputFormat],
     /// Seed for this variant.
     pub seed: Seed,
     /// Limits applied to this generation.
-    pub limits: &'a GenerationLimits,
+    pub limits: &'request GenerationLimits,
     /// Shared cooperative cancellation signal.
-    pub cancellation: &'a CancellationToken,
+    pub cancellation: &'request CancellationToken,
 }
 
-impl<'a> GenerationRequest<'a> {
+impl<'request> GenerationRequest<'request> {
     /// Borrow the inputs and limits for one generator invocation.
     ///
     /// This constructor only groups borrowed values. The engine validates the
     /// recipe and limits before invoking a generator.
     #[must_use]
     pub fn new(
-        recipe: &'a AssetRecipe,
-        output_dir: &'a Path,
-        formats: &'a [OutputFormat],
+        recipe: &'request AssetRecipe,
+        output_dir: &'request Path,
+        formats: &'request [OutputFormat],
         seed: Seed,
-        limits: &'a GenerationLimits,
-        cancellation: &'a CancellationToken,
+        limits: &'request GenerationLimits,
+        cancellation: &'request CancellationToken,
     ) -> Self {
         Self {
             recipe,
@@ -334,5 +333,5 @@ impl AssetManifest {
 /// Returns [`crate::Error::Json`] if serializing `value` fails.
 pub fn canonical_hash(domain: &str, version: u32, value: &impl Serialize) -> Result<String> {
     let bytes = serde_json::to_vec(value)?;
-    Ok(versioned_hash(domain.as_bytes(), version, &bytes))
+    Ok(seed::versioned_hash(domain.as_bytes(), version, &bytes))
 }

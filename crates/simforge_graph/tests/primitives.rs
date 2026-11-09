@@ -1,3 +1,6 @@
+//! Graph v1 primitives: serde tags, parameter validation and the conservative geometry
+//! estimates that limits check, including repeated inputs.
+
 use simforge_graph::{Graph, GraphError, GraphLimits, Operation};
 use std::collections::BTreeMap;
 
