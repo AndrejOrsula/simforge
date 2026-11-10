@@ -55,9 +55,9 @@ todo = "warn"
 unimplemented = "warn"
 unwrap_used = "warn"
 use_self = "warn"
-# Google Rust Style Guide rules that Clippy can enforce: import types
-# and modules instead of spelling long paths, prefer format!/write! to concatenation, give
-# assertions context, and avoid deep copies.
+# Google Rust Style Guide rules that Clippy can enforce: import types and modules instead of
+# spelling long paths, prefer format!/write! to concatenation, give assertions context, and
+# avoid deep copies.
 absolute_paths = "warn"
 format_push_string = "warn"
 missing_assert_message = "warn"
