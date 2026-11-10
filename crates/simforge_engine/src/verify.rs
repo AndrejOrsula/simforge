@@ -1,7 +1,7 @@
 //! Delivered-artifact integrity verification.
 
 use std::collections::BTreeSet;
-use std::fs;
+use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -9,7 +9,7 @@ use simforge_core::{
     AssetManifest, CancellationToken, Error, GenerationLimits, OutputFormat, Result,
 };
 
-use super::engine::{self, MANIFEST_FILE, MANIFEST_SCHEMA_VERSION};
+use super::engine::{self, ByteBudget, MANIFEST_FILE, MANIFEST_SCHEMA_VERSION};
 
 /// Bounds and optional exact format coverage for delivered-artifact verification.
 ///
@@ -69,69 +69,8 @@ pub fn verify_artifacts_cancellable(
 ) -> Result<VerificationReport> {
     validate_expected_formats(options.expected_formats.as_deref())?;
     cancellation.check()?;
-
-    let supplied = path.as_ref();
-    // `lstat` follows a symlink named with a trailing separator or `.` (`link/`), so
-    // inspect the path rebuilt from its components, which drops both.
-    let inspected = supplied.components().collect::<PathBuf>();
-    let metadata = fs::symlink_metadata(&inspected).map_err(|error| {
-        Error::Cache(format!(
-            "cannot inspect delivered asset path {}: {error}",
-            supplied.display()
-        ))
-    })?;
-    let (directory, manifest_path) = if metadata.file_type().is_symlink() {
-        return Err(Error::Cache(format!(
-            "delivered asset path is a symlink: {}",
-            supplied.display()
-        )));
-    } else if metadata.is_dir() {
-        (supplied.to_path_buf(), supplied.join(MANIFEST_FILE))
-    } else if metadata.is_file() {
-        let directory = supplied
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        (directory.to_path_buf(), supplied.to_path_buf())
-    } else {
-        return Err(Error::Cache(format!(
-            "delivered asset path is neither a directory nor a regular manifest: {}",
-            supplied.display()
-        )));
-    };
-    let directory_meta = fs::symlink_metadata(&directory).map_err(|error| {
-        Error::Cache(format!(
-            "cannot inspect delivered directory {}: {error}",
-            directory.display()
-        ))
-    })?;
-    if directory_meta.file_type().is_symlink() || !directory_meta.is_dir() {
-        return Err(Error::Cache(format!(
-            "delivered asset directory is not a regular directory: {}",
-            directory.display()
-        )));
-    }
-    let manifest_meta = fs::symlink_metadata(&manifest_path).map_err(|error| {
-        Error::Cache(format!(
-            "cannot inspect delivered manifest {}: {error}",
-            manifest_path.display()
-        ))
-    })?;
-    if manifest_meta.file_type().is_symlink() || !manifest_meta.is_file() {
-        return Err(Error::Cache(format!(
-            "delivered manifest is not a regular file: {}",
-            manifest_path.display()
-        )));
-    }
-    let encoded =
-        engine::read_manifest(&manifest_path, cancellation).map_err(|error| match error {
-            Error::Cancelled => Error::Cancelled,
-            other => Error::Cache(format!("cannot read delivered manifest: {other}")),
-        })?;
-    let manifest: AssetManifest = serde_json::from_slice(&encoded)
-        .map_err(|error| Error::Cache(format!("invalid delivered manifest: {error}")))?;
-    validate_delivered_manifest(&manifest, &options.limits)?;
-
+    let (directory, manifest_path) = locate_delivery(path.as_ref())?;
+    let manifest = load_delivered_manifest(&manifest_path, &options.limits, cancellation)?;
     let total_bytes = verify_delivered_artifacts(&directory, &manifest, options, cancellation)?;
     cancellation.check()?;
     let directory = fs::canonicalize(directory)
@@ -144,28 +83,132 @@ pub fn verify_artifacts_cancellable(
     })
 }
 
+/// Metadata of `path` itself, never of a symlink's target. Errors name `shown`.
+fn inspect(path: &Path, shown: &Path, what: &str) -> Result<Metadata> {
+    fs::symlink_metadata(path).map_err(|error| {
+        Error::Cache(format!(
+            "cannot inspect {what} {}: {error}",
+            shown.display()
+        ))
+    })
+}
+
+/// Split a supplied directory or manifest file into the delivered directory and its
+/// manifest path.
+fn split_delivery(supplied: &Path) -> Result<(PathBuf, PathBuf)> {
+    // `lstat` follows a symlink named with a trailing separator or `.` (`link/`), so
+    // inspect the path rebuilt from its components, which drops both.
+    let inspected = supplied.components().collect::<PathBuf>();
+    let metadata = inspect(&inspected, supplied, "delivered asset path")?;
+    if metadata.file_type().is_symlink() {
+        Err(Error::Cache(format!(
+            "delivered asset path is a symlink: {}",
+            supplied.display()
+        )))
+    } else if metadata.is_dir() {
+        Ok((supplied.to_path_buf(), supplied.join(MANIFEST_FILE)))
+    } else if metadata.is_file() {
+        let directory = supplied
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        Ok((directory.to_path_buf(), supplied.to_path_buf()))
+    } else {
+        Err(Error::Cache(format!(
+            "delivered asset path is neither a directory nor a regular manifest: {}",
+            supplied.display()
+        )))
+    }
+}
+
+/// The delivered directory and its manifest path, each checked to be the real thing
+/// rather than a symlink to it.
+fn locate_delivery(supplied: &Path) -> Result<(PathBuf, PathBuf)> {
+    let (directory, manifest_path) = split_delivery(supplied)?;
+    if !engine::is_real_dir(&inspect(&directory, &directory, "delivered directory")?) {
+        return Err(Error::Cache(format!(
+            "delivered asset directory is not a regular directory: {}",
+            directory.display()
+        )));
+    }
+    if !engine::is_real_file(&inspect(
+        &manifest_path,
+        &manifest_path,
+        "delivered manifest",
+    )?) {
+        return Err(Error::Cache(format!(
+            "delivered manifest is not a regular file: {}",
+            manifest_path.display()
+        )));
+    }
+    Ok((directory, manifest_path))
+}
+
+/// Read, parse and validate a delivered manifest.
+fn load_delivered_manifest(
+    manifest_path: &Path,
+    limits: &GenerationLimits,
+    cancellation: &CancellationToken,
+) -> Result<AssetManifest> {
+    let encoded = engine::read_manifest(manifest_path, cancellation).map_err(|error| {
+        engine::keep_cancelled(error, |other| {
+            Error::Cache(format!("cannot read delivered manifest: {other}"))
+        })
+    })?;
+    let manifest: AssetManifest = serde_json::from_slice(&encoded)
+        .map_err(|error| Error::Cache(format!("invalid delivered manifest: {error}")))?;
+    validate_delivered_manifest(&manifest, limits)?;
+    Ok(manifest)
+}
+
+/// Verify every declared artifact and the format coverage; returns the total bytes.
 fn verify_delivered_artifacts(
     directory: &Path,
     manifest: &AssetManifest,
     options: &VerifyOptions,
     cancellation: &CancellationToken,
 ) -> Result<u64> {
-    let allowed: BTreeSet<_> = options.expected_formats.as_ref().map_or_else(
-        || manifest.generator.formats.iter().copied().collect(),
-        |formats| formats.iter().copied().collect(),
-    );
-    if options.expected_formats.as_ref().is_some_and(|formats| {
-        formats
-            .iter()
-            .any(|format| !manifest.generator.formats.contains(format))
-    }) {
+    let expected = options.expected_formats.as_deref();
+    let allowed = allowed_formats(&manifest.generator.formats, expected)?;
+    let mut budget = ByteBudget::new(options.limits.max_artifact_bytes);
+    let covered =
+        digest_delivered_artifacts(directory, manifest, &allowed, &mut budget, cancellation)?;
+    if covered.is_empty() || (expected.is_some() && covered != allowed) {
+        return Err(Error::Cache(
+            "manifest does not cover every expected format".into(),
+        ));
+    }
+    Ok(budget.used())
+}
+
+/// The formats an artifact may have: the expected ones, which the generator must
+/// advertise, or every advertised format when none is expected.
+fn allowed_formats(
+    advertised: &[OutputFormat],
+    expected: Option<&[OutputFormat]>,
+) -> Result<BTreeSet<OutputFormat>> {
+    let Some(expected) = expected else {
+        return Ok(advertised.iter().copied().collect());
+    };
+    if expected.iter().any(|format| !advertised.contains(format)) {
         return Err(Error::InvalidRecipe(
             "expected format is not advertised by the manifest generator".into(),
         ));
     }
+    Ok(expected.iter().copied().collect())
+}
+
+/// Recheck every declared artifact's path, length and digest within the byte budget,
+/// and return the formats they cover.
+fn digest_delivered_artifacts(
+    directory: &Path,
+    manifest: &AssetManifest,
+    allowed: &BTreeSet<OutputFormat>,
+    budget: &mut ByteBudget,
+    cancellation: &CancellationToken,
+) -> Result<BTreeSet<OutputFormat>> {
     let mut covered = BTreeSet::new();
     let mut seen_paths = BTreeSet::new();
-    let mut total_bytes = 0_u64;
     for artifact in &manifest.artifacts {
         cancellation.check()?;
         if !allowed.contains(&artifact.format) || !seen_paths.insert(artifact.path.as_path()) {
@@ -175,43 +218,25 @@ fn verify_delivered_artifacts(
         }
         let artifact_path = engine::safe_artifact_path(directory, &artifact.path)
             .map_err(|error| Error::Cache(format!("invalid artifact path: {error}")))?;
-        let remaining = options
-            .limits
-            .max_artifact_bytes
-            .checked_sub(total_bytes)
-            .ok_or_else(|| Error::Cache("artifacts exceed current byte limit".into()))?;
-        let digest =
-            engine::digest_file(&artifact_path, cancellation, remaining).map_err(|error| {
-                match error {
-                    Error::Cancelled => Error::Cancelled,
-                    other => Error::Cache(format!(
+        let digest = budget
+            .digest(&artifact_path, cancellation)
+            .map_err(|error| {
+                engine::keep_cancelled(error, |other| {
+                    Error::Cache(format!(
                         "cannot verify artifact {}: {other}",
                         artifact.path.display()
-                    )),
-                }
+                    ))
+                })
             })?;
-        if digest.bytes == 0 || digest.bytes != artifact.bytes || digest.blake3 != artifact.blake3 {
+        if !digest.matches(artifact) {
             return Err(Error::Cache(format!(
                 "artifact {} length or digest mismatch",
                 artifact.path.display()
             )));
         }
-        total_bytes = total_bytes
-            .checked_add(digest.bytes)
-            .ok_or_else(|| Error::Cache("artifact byte count overflow".into()))?;
         covered.insert(artifact.format);
     }
-    if covered.is_empty()
-        || options
-            .expected_formats
-            .as_ref()
-            .is_some_and(|_| covered != allowed)
-    {
-        return Err(Error::Cache(
-            "manifest does not cover every expected format".into(),
-        ));
-    }
-    Ok(total_bytes)
+    Ok(covered)
 }
 
 fn validate_expected_formats(formats: Option<&[OutputFormat]>) -> Result<()> {
@@ -221,33 +246,41 @@ fn validate_expected_formats(formats: Option<&[OutputFormat]>) -> Result<()> {
     Ok(())
 }
 
+/// Check a delivered manifest's own claims, reporting the first rule it breaks.
 fn validate_delivered_manifest(manifest: &AssetManifest, limits: &GenerationLimits) -> Result<()> {
-    let invalid = |message: &str| Error::Cache(format!("invalid delivered manifest: {message}"));
-    if manifest.schema_version != MANIFEST_SCHEMA_VERSION {
-        return Err(invalid("unsupported schema version"));
-    }
-    if !is_digest(&manifest.key) || !is_digest(&manifest.recipe_hash) {
-        return Err(invalid(
+    let generator = &manifest.generator;
+    let advertised: BTreeSet<_> = generator.formats.iter().copied().collect();
+    let rules = [
+        (
+            manifest.schema_version == MANIFEST_SCHEMA_VERSION,
+            "unsupported schema version",
+        ),
+        (
+            is_digest(&manifest.key) && is_digest(&manifest.recipe_hash),
             "key or recipe hash is not a lowercase BLAKE3 digest",
-        ));
-    }
-    if manifest.generator.id.trim().is_empty()
-        || manifest.generator.version.trim().is_empty()
-        || manifest.generator.formats.is_empty()
-    {
-        return Err(invalid("generator identity or capabilities are empty"));
-    }
-    let generator_formats: BTreeSet<_> = manifest.generator.formats.iter().copied().collect();
-    if generator_formats.len() != manifest.generator.formats.len() {
-        return Err(invalid("generator capabilities contain duplicate formats"));
-    }
-    if manifest.artifacts.is_empty() {
-        return Err(invalid("manifest has no artifacts"));
-    }
-    for artifact in &manifest.artifacts {
-        if !generator_formats.contains(&artifact.format) || !is_digest(&artifact.blake3) {
-            return Err(invalid("artifact format or digest is invalid"));
-        }
+        ),
+        (
+            !(generator.id.trim().is_empty()
+                || generator.version.trim().is_empty()
+                || generator.formats.is_empty()),
+            "generator identity or capabilities are empty",
+        ),
+        (
+            advertised.len() == generator.formats.len(),
+            "generator capabilities contain duplicate formats",
+        ),
+        (!manifest.artifacts.is_empty(), "manifest has no artifacts"),
+        (
+            manifest.artifacts.iter().all(|artifact| {
+                advertised.contains(&artifact.format) && is_digest(&artifact.blake3)
+            }),
+            "artifact format or digest is invalid",
+        ),
+    ];
+    if let Some((_, message)) = rules.iter().find(|(holds, _)| !holds) {
+        return Err(Error::Cache(format!(
+            "invalid delivered manifest: {message}"
+        )));
     }
     engine::validate_metrics(manifest.metrics, limits)
         .map_err(|error| Error::Cache(format!("invalid delivered metrics: {error}")))?;

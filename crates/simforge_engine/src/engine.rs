@@ -1,9 +1,9 @@
 // Engine implementation and its tests.
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
-use std::fs::{self, File};
+use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::{fmt, result};
 
 use serde::{Deserialize, Serialize};
 use simforge_core::{
@@ -395,26 +395,7 @@ impl Engine {
         options: &BatchOptions,
         cancellation: &CancellationToken,
     ) -> Result<Vec<GenerationJobResult>> {
-        batch.validate(&options.limits)?;
-        validate_formats(&options.formats)?;
-
-        // Validate the complete batch before generate() can create the output
-        // root, discover imports, or invoke a backend for the first job.
-        for job in &batch.jobs {
-            cancellation.check()?;
-            let generator = self.generators.get(&job.recipe.generator).ok_or_else(|| {
-                Error::Unsupported(format!(
-                    "generator {:?} is not registered",
-                    job.recipe.generator
-                ))
-            })?;
-            let _descriptor = validate_generator_capabilities(
-                generator.descriptor(),
-                &job.recipe.generator,
-                &options.formats,
-            )?;
-        }
-
+        self.admit_batch(batch, options, cancellation)?;
         cancellation.check()?;
         let mut results = Vec::new();
         results.try_reserve(batch.jobs.len()).map_err(|_| {
@@ -422,22 +403,62 @@ impl Engine {
         })?;
         for (job_index, job) in batch.jobs.iter().enumerate() {
             cancellation.check()?;
-            let single_options = GenerateOptions {
-                output_dir: options.output_dir.clone(),
-                formats: options.formats.clone(),
-                seed: job.seed,
-                count: 1,
-                use_cache: options.use_cache,
-                limits: options.limits.clone(),
-            };
-            let mut records =
-                self.generate_cancellable(&job.recipe, &single_options, cancellation)?;
-            let record = records.pop().ok_or_else(|| {
-                Error::Backend("single-variant generation returned no record".into())
-            })?;
+            let record = self.generate_job(job, options, cancellation)?;
             results.push(GenerationJobResult { job_index, record });
         }
         Ok(results)
+    }
+
+    /// Validate the complete batch and every job's generator before `generate` can
+    /// create the output root, discover imports, or invoke a backend for the first job.
+    fn admit_batch(
+        &self,
+        batch: &GenerationBatch,
+        options: &BatchOptions,
+        cancellation: &CancellationToken,
+    ) -> Result<()> {
+        batch.validate(&options.limits)?;
+        validate_formats(&options.formats)?;
+        for job in &batch.jobs {
+            cancellation.check()?;
+            self.resolve(&job.recipe.generator, &options.formats)?;
+        }
+        Ok(())
+    }
+
+    /// Generate one batch job as a single-variant request.
+    fn generate_job(
+        &self,
+        job: &GenerationJob,
+        options: &BatchOptions,
+        cancellation: &CancellationToken,
+    ) -> Result<GenerationRecord> {
+        let single_options = GenerateOptions {
+            output_dir: options.output_dir.clone(),
+            formats: options.formats.clone(),
+            seed: job.seed,
+            count: 1,
+            use_cache: options.use_cache,
+            limits: options.limits.clone(),
+        };
+        self.generate_cancellable(&job.recipe, &single_options, cancellation)?
+            .pop()
+            .ok_or_else(|| Error::Backend("single-variant generation returned no record".into()))
+    }
+
+    /// The registered generator `id` and its normalized descriptor, which must
+    /// advertise every requested format.
+    fn resolve(
+        &self,
+        id: &str,
+        formats: &[OutputFormat],
+    ) -> Result<(&dyn Generator, GeneratorDescriptor)> {
+        let generator = self
+            .generators
+            .get(id)
+            .ok_or_else(|| Error::Unsupported(format!("generator {id:?} is not registered")))?;
+        let descriptor = validate_generator_capabilities(generator.descriptor(), id, formats)?;
+        Ok((generator.as_ref(), descriptor))
     }
 
     /// Generate a batch with cooperative cancellation.
@@ -471,7 +492,6 @@ impl Engine {
     ///
     /// Returns validation, unsupported-generator/format, I/O, backend, cache,
     /// or cancellation errors encountered while generating the variants.
-    #[allow(clippy::too_many_lines)] // Keep cancellation and per-variant publication order explicit.
     pub fn generate_cancellable(
         &self,
         recipe: &AssetRecipe,
@@ -480,34 +500,14 @@ impl Engine {
     ) -> Result<Vec<GenerationRecord>> {
         recipe.validate(&options.limits)?;
         validate_formats(&options.formats)?;
-        let generator = self.generators.get(&recipe.generator).ok_or_else(|| {
-            Error::Unsupported(format!(
-                "generator {:?} is not registered",
-                recipe.generator
-            ))
-        })?;
-        let descriptor = validate_generator_capabilities(
-            generator.descriptor(),
-            &recipe.generator,
-            &options.formats,
-        )?;
+        let (generator, descriptor) = self.resolve(&recipe.generator, &options.formats)?;
         if options.count == 0 {
             return Ok(Vec::new());
         }
-        if options.count > options.limits.max_variants {
-            return Err(Error::InvalidRecipe(format!(
-                "requested variant count {} exceeds limit {}",
-                options.count, options.limits.max_variants
-            )));
-        }
-        let last_offset = u64::from(options.count - 1);
-        options.seed.checked_add(last_offset)?;
-
-        cancellation.check()?;
-        fs::create_dir_all(&options.output_dir)?;
-        let output_root = fs::canonicalize(&options.output_dir)?;
+        validate_variant_range(options)?;
+        let output_root = prepare_output_root(&options.output_dir, cancellation)?;
         let imports = collect_imports(
-            generator.as_ref(),
+            generator,
             recipe,
             options.limits.max_input_bytes,
             self.allowed_input_roots(),
@@ -516,165 +516,247 @@ impl Engine {
         let recipe_hash = recipe.canonical_hash()?;
         let mut formats = options.formats.clone();
         formats.sort_unstable();
+        VariantRun {
+            generator,
+            recipe,
+            descriptor: &descriptor,
+            recipe_hash: &recipe_hash,
+            formats: &formats,
+            options,
+            imports: &imports,
+            allowed_roots: self.allowed_input_roots(),
+            output_root: &output_root,
+            cancellation,
+        }
+        .variants()
+    }
+}
+
+/// Reject a variant count above the limit or a seed range that overflows.
+fn validate_variant_range(options: &GenerateOptions) -> Result<()> {
+    if options.count > options.limits.max_variants {
+        return Err(Error::InvalidRecipe(format!(
+            "requested variant count {} exceeds limit {}",
+            options.count, options.limits.max_variants
+        )));
+    }
+    let last_offset = u64::from(options.count.saturating_sub(1));
+    options.seed.checked_add(last_offset)?;
+    Ok(())
+}
+
+/// Create the output root when missing and resolve it.
+fn prepare_output_root(output_dir: &Path, cancellation: &CancellationToken) -> Result<PathBuf> {
+    cancellation.check()?;
+    fs::create_dir_all(output_dir)?;
+    Ok(fs::canonicalize(output_dir)?)
+}
+
+/// What every variant of one admitted `generate` call shares.
+struct VariantRun<'run> {
+    generator: &'run dyn Generator,
+    recipe: &'run AssetRecipe,
+    descriptor: &'run GeneratorDescriptor,
+    recipe_hash: &'run str,
+    /// Requested formats, sorted.
+    formats: &'run [OutputFormat],
+    options: &'run GenerateOptions,
+    /// Declared inputs as hashed before the first variant.
+    imports: &'run [ImportIdentity],
+    allowed_roots: Option<&'run [PathBuf]>,
+    /// Canonical output root.
+    output_root: &'run Path,
+    cancellation: &'run CancellationToken,
+}
+
+impl VariantRun<'_> {
+    /// Generate or reuse every requested variant in seed order. A published variant
+    /// stays published when a later one fails.
+    fn variants(&self) -> Result<Vec<GenerationRecord>> {
         let mut records = Vec::new();
-        records.try_reserve(options.count as usize).map_err(|_| {
-            Error::InvalidRecipe("generation count exceeds available memory".into())
-        })?;
-
-        for offset in 0..options.count {
-            cancellation.check()?;
-            let seed = options.seed.checked_add(u64::from(offset))?;
-            let identity = CacheIdentity {
-                recipe,
-                generator: &descriptor,
-                seed,
-                formats: &formats,
-                limits: &options.limits,
-                imports: &imports,
-            };
-            let key = simforge_core::canonical_hash("simforge.engine.cache", 1, &identity)?;
-            let target = output_root.join(&key);
-            if options.use_cache {
-                match fs::symlink_metadata(&target) {
-                    Ok(_) => {
-                        let expectation = CacheExpectation {
-                            key: &key,
-                            recipe_hash: &recipe_hash,
-                            generator: &descriptor,
-                            seed,
-                            formats: &formats,
-                            limits: &options.limits,
-                            cancellation,
-                        };
-                        let manifest = verify_cache(&target, &expectation)?;
-                        ensure_inputs_unchanged(
-                            generator.as_ref(),
-                            recipe,
-                            &imports,
-                            options.limits.max_input_bytes,
-                            self.allowed_input_roots(),
-                            cancellation,
-                        )?;
-                        records.push(GenerationRecord {
-                            directory: target,
-                            manifest,
-                            cache_hit: true,
-                        });
-                        continue;
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                    Err(error) => {
-                        return Err(Error::Cache(format!(
-                            "could not inspect cache path {}: {error}",
-                            target.display()
-                        )));
-                    }
-                }
-            }
-
-            let staging = tempfile::Builder::new()
-                .prefix(".simforge-stage-")
-                .tempdir_in(&output_root)?;
-            let generated = generator.generate(&GenerationRequest::new(
-                recipe,
-                staging.path(),
-                &formats,
-                seed,
-                &options.limits,
-                cancellation,
-            ))?;
-            cancellation.check()?;
-            ensure_inputs_unchanged(
-                generator.as_ref(),
-                recipe,
-                &imports,
-                options.limits.max_input_bytes,
-                self.allowed_input_roots(),
-                cancellation,
-            )?;
-            validate_metrics(generated.metrics, &options.limits)?;
-            let artifacts = collect_artifacts(
-                staging.path(),
-                &generated.artifacts,
-                &formats,
-                options.limits.max_artifact_bytes,
-                cancellation,
-            )?;
-            let mut manifest = AssetManifest::new(
-                key.clone(),
-                recipe_hash.clone(),
-                descriptor.clone(),
-                seed,
-                artifacts,
-                generated.metrics,
-            );
-            debug_assert_eq!(
-                manifest.schema_version, MANIFEST_SCHEMA_VERSION,
-                "new manifests carry the current schema version"
-            );
-            manifest.metadata = generated.metadata;
-            write_manifest(staging.path(), &manifest, cancellation)?;
-            cancellation.check()?;
-            ensure_inputs_unchanged(
-                generator.as_ref(),
-                recipe,
-                &imports,
-                options.limits.max_input_bytes,
-                self.allowed_input_roots(),
-                cancellation,
-            )?;
-
-            if options.use_cache {
-                match fs::rename(staging.path(), &target) {
-                    Ok(()) => {
-                        // Prevent TempDir cleanup from touching the renamed directory.
-                        let _ = staging.keep();
-                        sync_published_directory(&output_root, &target)?;
-                        records.push(GenerationRecord {
-                            directory: target,
-                            manifest,
-                            cache_hit: false,
-                        });
-                    }
-                    Err(_error) if target.exists() => {
-                        drop(staging);
-                        let expectation = CacheExpectation {
-                            key: &key,
-                            recipe_hash: &recipe_hash,
-                            generator: &descriptor,
-                            seed,
-                            formats: &formats,
-                            limits: &options.limits,
-                            cancellation,
-                        };
-                        let winner = verify_cache(&target, &expectation)?;
-                        ensure_inputs_unchanged(
-                            generator.as_ref(),
-                            recipe,
-                            &imports,
-                            options.limits.max_input_bytes,
-                            self.allowed_input_roots(),
-                            cancellation,
-                        )?;
-                        records.push(GenerationRecord {
-                            directory: target,
-                            manifest: winner,
-                            cache_hit: true,
-                        });
-                    }
-                    Err(error) => return Err(Error::Io(error)),
-                }
-            } else {
-                let published = publish_unique(staging, &output_root, &key)?;
-                sync_published_directory(&output_root, &published)?;
-                records.push(GenerationRecord {
-                    directory: published,
-                    manifest,
-                    cache_hit: false,
-                });
-            }
+        records
+            .try_reserve(self.options.count as usize)
+            .map_err(|_| {
+                Error::InvalidRecipe("generation count exceeds available memory".into())
+            })?;
+        for offset in 0..self.options.count {
+            records.push(self.variant(offset)?);
         }
         Ok(records)
+    }
+
+    /// One variant: a verified cache entry when allowed and present, else a new
+    /// generation staged, checked and published.
+    fn variant(&self, offset: u32) -> Result<GenerationRecord> {
+        self.cancellation.check()?;
+        let seed = self.options.seed.checked_add(u64::from(offset))?;
+        let identity = CacheIdentity {
+            recipe: self.recipe,
+            generator: self.descriptor,
+            seed,
+            formats: self.formats,
+            limits: &self.options.limits,
+            imports: self.imports,
+        };
+        let key = simforge_core::canonical_hash("simforge.engine.cache", 1, &identity)?;
+        let target = self.output_root.join(&key);
+        if let Some(manifest) = self.cached(&target, &key, seed)? {
+            return Ok(GenerationRecord {
+                directory: target,
+                manifest,
+                cache_hit: true,
+            });
+        }
+        let (staging, manifest) = self.stage(&key, seed)?;
+        if self.options.use_cache {
+            self.publish_cached(staging, manifest, target, &key, seed)
+        } else {
+            self.publish_unique(staging, manifest, &key)
+        }
+    }
+
+    /// The verified manifest of the cache entry at `target`, or `None` when the
+    /// cache is off or holds no entry. Any other entry state is an error.
+    fn cached(&self, target: &Path, key: &str, seed: Seed) -> Result<Option<AssetManifest>> {
+        if !self.options.use_cache {
+            return Ok(None);
+        }
+        match fs::symlink_metadata(target) {
+            Ok(_) => self.cache_hit(target, key, seed).map(Some),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(Error::Cache(format!(
+                "could not inspect cache path {}: {error}",
+                target.display()
+            ))),
+        }
+    }
+
+    /// Verify the entry at `target` against this request, then recheck the inputs.
+    fn cache_hit(&self, target: &Path, key: &str, seed: Seed) -> Result<AssetManifest> {
+        let expectation = CacheExpectation {
+            key,
+            recipe_hash: self.recipe_hash,
+            generator: self.descriptor,
+            seed,
+            formats: self.formats,
+            limits: &self.options.limits,
+            cancellation: self.cancellation,
+        };
+        let manifest = verify_cache(target, &expectation)?;
+        self.recheck_inputs()?;
+        Ok(manifest)
+    }
+
+    /// Fail when a declared input differs from what was hashed for the cache key.
+    fn recheck_inputs(&self) -> Result<()> {
+        ensure_inputs_unchanged(
+            self.generator,
+            self.recipe,
+            self.imports,
+            self.options.limits.max_input_bytes,
+            self.allowed_roots,
+            self.cancellation,
+        )
+    }
+
+    /// Generate one variant into a fresh staging directory and write its manifest
+    /// there. Dropping the directory on an error removes the partial output.
+    fn stage(&self, key: &str, seed: Seed) -> Result<(tempfile::TempDir, AssetManifest)> {
+        let staging = tempfile::Builder::new()
+            .prefix(".simforge-stage-")
+            .tempdir_in(self.output_root)?;
+        let manifest = self.generate_into(staging.path(), key, seed)?;
+        write_manifest(staging.path(), &manifest, self.cancellation)?;
+        self.cancellation.check()?;
+        self.recheck_inputs()?;
+        Ok((staging, manifest))
+    }
+
+    /// Run the generator in `staging` and describe its checked output.
+    fn generate_into(&self, staging: &Path, key: &str, seed: Seed) -> Result<AssetManifest> {
+        let limits = &self.options.limits;
+        let generated = self.generator.generate(&GenerationRequest::new(
+            self.recipe,
+            staging,
+            self.formats,
+            seed,
+            limits,
+            self.cancellation,
+        ))?;
+        self.cancellation.check()?;
+        self.recheck_inputs()?;
+        validate_metrics(generated.metrics, limits)?;
+        let artifacts = collect_artifacts(
+            staging,
+            &generated.artifacts,
+            self.formats,
+            limits.max_artifact_bytes,
+            self.cancellation,
+        )?;
+        let mut manifest = AssetManifest::new(
+            key.to_owned(),
+            self.recipe_hash.to_owned(),
+            self.descriptor.clone(),
+            seed,
+            artifacts,
+            generated.metrics,
+        );
+        debug_assert_eq!(
+            manifest.schema_version, MANIFEST_SCHEMA_VERSION,
+            "new manifests carry the current schema version"
+        );
+        manifest.metadata = generated.metadata;
+        Ok(manifest)
+    }
+
+    /// Publish staged output at its cache key. When another writer published the
+    /// key first, the staged output is dropped and the winner is verified and returned.
+    fn publish_cached(
+        &self,
+        staging: tempfile::TempDir,
+        manifest: AssetManifest,
+        target: PathBuf,
+        key: &str,
+        seed: Seed,
+    ) -> Result<GenerationRecord> {
+        match fs::rename(staging.path(), &target) {
+            Ok(()) => {
+                // Prevent TempDir cleanup from touching the renamed directory.
+                let _ = staging.keep();
+                sync_published_directory(self.output_root, &target)?;
+                Ok(GenerationRecord {
+                    directory: target,
+                    manifest,
+                    cache_hit: false,
+                })
+            }
+            Err(_error) if target.exists() => {
+                drop(staging);
+                let winner = self.cache_hit(&target, key, seed)?;
+                Ok(GenerationRecord {
+                    directory: target,
+                    manifest: winner,
+                    cache_hit: true,
+                })
+            }
+            Err(error) => Err(Error::Io(error)),
+        }
+    }
+
+    /// Publish staged output in a directory of its own, never reusing an entry.
+    fn publish_unique(
+        &self,
+        staging: tempfile::TempDir,
+        manifest: AssetManifest,
+        key: &str,
+    ) -> Result<GenerationRecord> {
+        let published = publish_unique(staging, self.output_root, key)?;
+        sync_published_directory(self.output_root, &published)?;
+        Ok(GenerationRecord {
+            directory: published,
+            manifest,
+            cache_hit: false,
+        })
     }
 }
 
@@ -703,37 +785,17 @@ fn collect_imports(
     allowed_roots: Option<&[PathBuf]>,
     cancellation: &CancellationToken,
 ) -> Result<Vec<ImportIdentity>> {
-    let mut imports = Vec::new();
     let mut paths = generator.input_files_cancellable(recipe, cancellation)?;
     cancellation.check()?;
     paths.sort();
     paths.dedup();
-    let mut total = 0_u64;
+    let mut imports = Vec::new();
+    let mut budget = ByteBudget::new(max_bytes);
     for path in paths {
         cancellation.check()?;
         let canonical_path = fs::canonicalize(&path)?;
-        if allowed_roots
-            .is_some_and(|roots| !roots.iter().any(|root| canonical_path.starts_with(root)))
-        {
-            return Err(Error::InvalidRecipe(format!(
-                "declared input is outside allowed input roots: {}",
-                canonical_path.display()
-            )));
-        }
-        let remaining = max_bytes.checked_sub(total).ok_or_else(|| {
-            Error::InvalidRecipe(format!(
-                "declared input files exceed byte limit {max_bytes}"
-            ))
-        })?;
-        let digest = digest_file(&canonical_path, cancellation, remaining)?;
-        total = total
-            .checked_add(digest.bytes)
-            .ok_or_else(|| Error::InvalidRecipe("declared input byte count overflow".into()))?;
-        if total > max_bytes {
-            return Err(Error::InvalidRecipe(format!(
-                "declared input files exceed byte limit {max_bytes}"
-            )));
-        }
+        require_allowed_root(&canonical_path, allowed_roots)?;
+        let digest = budget.digest(&canonical_path, cancellation)?;
         imports.push(ImportIdentity {
             path,
             canonical_path,
@@ -742,6 +804,18 @@ fn collect_imports(
         });
     }
     Ok(imports)
+}
+
+/// Reject a canonical declared input outside every allowed root; `None` allows all.
+fn require_allowed_root(canonical_path: &Path, allowed_roots: Option<&[PathBuf]>) -> Result<()> {
+    if allowed_roots.is_some_and(|roots| !roots.iter().any(|root| canonical_path.starts_with(root)))
+    {
+        return Err(Error::InvalidRecipe(format!(
+            "declared input is outside allowed input roots: {}",
+            canonical_path.display()
+        )));
+    }
+    Ok(())
 }
 
 fn ensure_inputs_unchanged(
@@ -766,12 +840,78 @@ pub(super) struct FileDigest {
     pub(super) blake3: String,
 }
 
-pub(super) fn digest_file(
-    path: &Path,
+impl FileDigest {
+    /// Whether a nonempty file has the length and digest its manifest entry records.
+    pub(super) fn matches(&self, artifact: &Artifact) -> bool {
+        self.bytes != 0 && self.bytes == artifact.bytes && self.blake3 == artifact.blake3
+    }
+}
+
+/// Bytes of the files digested so far under one cap.
+pub(super) struct ByteBudget {
+    max: u64,
+    used: u64,
+}
+
+impl ByteBudget {
+    pub(super) const fn new(max: u64) -> Self {
+        Self { max, used: 0 }
+    }
+
+    /// Digest a file that must fit the bytes left. [`digest_file`] rejects a file
+    /// longer than it is allowed, so `used` never passes `max`.
+    pub(super) fn digest(
+        &mut self,
+        path: &Path,
+        cancellation: &CancellationToken,
+    ) -> Result<FileDigest> {
+        let digest = digest_file(path, cancellation, self.max.saturating_sub(self.used))?;
+        self.used = self.used.saturating_add(digest.bytes);
+        Ok(digest)
+    }
+
+    pub(super) const fn used(&self) -> u64 {
+        self.used
+    }
+}
+
+/// Keep cancellation as it is and wrap every other error.
+pub(super) fn keep_cancelled(error: Error, wrap: impl FnOnce(Error) -> Error) -> Error {
+    match error {
+        Error::Cancelled => Error::Cancelled,
+        other => wrap(other),
+    }
+}
+
+/// Whether `lstat` metadata describes a directory itself, not a symlink to one.
+pub(super) fn is_real_dir(metadata: &Metadata) -> bool {
+    !metadata.file_type().is_symlink() && metadata.is_dir()
+}
+
+/// Whether `lstat` metadata describes a regular file itself, not a symlink to one.
+pub(super) fn is_real_file(metadata: &Metadata) -> bool {
+    !metadata.file_type().is_symlink() && metadata.is_file()
+}
+
+/// Read the next chunk, checking for cancellation first; zero means end of file.
+fn read_chunk(
+    file: &mut impl Read,
+    buffer: &mut [u8],
     cancellation: &CancellationToken,
-    max_bytes: u64,
-) -> Result<FileDigest> {
+) -> Result<usize> {
     cancellation.check()?;
+    Ok(file.read(buffer)?)
+}
+
+fn exceeds_byte_limit(path: &Path, max_bytes: u64) -> Error {
+    Error::InvalidRecipe(format!(
+        "file {} exceeds byte limit {max_bytes}",
+        path.display()
+    ))
+}
+
+/// Open a regular file whose recorded length fits `max_bytes`.
+fn open_regular_within(path: &Path, max_bytes: u64) -> Result<File> {
     let metadata = fs::metadata(path)?;
     if !metadata.is_file() {
         return Err(Error::Io(io::Error::new(
@@ -780,30 +920,32 @@ pub(super) fn digest_file(
         )));
     }
     if metadata.len() > max_bytes {
-        return Err(Error::InvalidRecipe(format!(
-            "file {} exceeds byte limit {max_bytes}",
-            path.display()
-        )));
+        return Err(exceeds_byte_limit(path, max_bytes));
     }
-    let mut file = File::open(path)?;
+    Ok(File::open(path)?)
+}
+
+/// Length and BLAKE3 digest of a regular file of at most `max_bytes`, counting the
+/// bytes actually read, so a file that grows past the cap while read is rejected.
+pub(super) fn digest_file(
+    path: &Path,
+    cancellation: &CancellationToken,
+    max_bytes: u64,
+) -> Result<FileDigest> {
+    cancellation.check()?;
+    let mut file = open_regular_within(path, max_bytes)?;
     let mut hasher = blake3::Hasher::new();
     let mut bytes = 0_u64;
     let mut buffer = vec![0_u8; 64 * 1024];
     loop {
-        cancellation.check()?;
-        let read = file.read(&mut buffer)?;
+        let read = read_chunk(&mut file, &mut buffer, cancellation)?;
         if read == 0 {
             break;
         }
         bytes = bytes
             .checked_add(read as u64)
-            .ok_or_else(|| Error::InvalidRecipe("import resource size overflow".into()))?;
-        if bytes > max_bytes {
-            return Err(Error::InvalidRecipe(format!(
-                "file {} exceeds byte limit {max_bytes}",
-                path.display()
-            )));
-        }
+            .filter(|total| *total <= max_bytes)
+            .ok_or_else(|| exceeds_byte_limit(path, max_bytes))?;
         hasher.update(&buffer[..read]);
     }
     Ok(FileDigest {
@@ -877,7 +1019,7 @@ fn collect_artifacts(
     let expected: BTreeSet<_> = formats.iter().copied().collect();
     let mut covered = BTreeSet::new();
     let mut artifacts = Vec::with_capacity(produced.len());
-    let mut total_bytes = 0_u64;
+    let mut budget = ByteBudget::new(max_bytes);
     let mut seen_paths = BTreeSet::new();
     for item in produced {
         cancellation.check()?;
@@ -894,31 +1036,8 @@ fn collect_artifacts(
                 item.path.display()
             )));
         }
-        let remaining = max_bytes
-            .checked_sub(total_bytes)
-            .ok_or_else(|| Error::Backend(format!("artifacts exceed byte limit {max_bytes}")))?;
-        let digest = digest_file(&path, cancellation, remaining)?;
-        if digest.bytes == 0 {
-            return Err(Error::Backend(format!(
-                "generator produced empty artifact {}",
-                item.path.display()
-            )));
-        }
-        total_bytes = total_bytes
-            .checked_add(digest.bytes)
-            .ok_or_else(|| Error::Backend("artifact byte count overflow".into()))?;
-        if total_bytes > max_bytes {
-            return Err(Error::Backend(format!(
-                "artifacts exceed byte limit {max_bytes}"
-            )));
-        }
+        artifacts.push(describe_artifact(&path, item, &mut budget, cancellation)?);
         covered.insert(item.format);
-        artifacts.push(Artifact::new(
-            item.path.clone(),
-            item.format,
-            digest.bytes,
-            digest.blake3,
-        ));
     }
     if covered != expected {
         return Err(Error::Backend(format!(
@@ -929,34 +1048,61 @@ fn collect_artifacts(
     Ok(artifacts)
 }
 
-pub(super) fn safe_artifact_path(root: &Path, relative: &Path) -> Result<PathBuf> {
-    if relative.as_os_str().is_empty()
-        || relative.is_absolute()
-        || relative
-            .components()
-            .any(|part| !matches!(part, Component::Normal(_)))
-    {
+/// The manifest entry of one produced file, which must be nonempty and fit the budget.
+fn describe_artifact(
+    path: &Path,
+    item: &ProducedArtifact,
+    budget: &mut ByteBudget,
+    cancellation: &CancellationToken,
+) -> Result<Artifact> {
+    let digest = budget.digest(path, cancellation)?;
+    if digest.bytes == 0 {
         return Err(Error::Backend(format!(
-            "artifact path is not a confined relative path: {}",
-            relative.display()
+            "generator produced empty artifact {}",
+            item.path.display()
         )));
     }
+    Ok(Artifact::new(
+        item.path.clone(),
+        item.format,
+        digest.bytes,
+        digest.blake3,
+    ))
+}
+
+/// Whether a path is nonempty, relative and made of plain names only.
+fn is_confined_relative(path: &Path) -> bool {
+    !path.as_os_str().is_empty()
+        && path
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+}
+
+/// Join a confined relative path to `root`, refusing a symlink at any component.
+fn join_without_symlinks(root: &Path, relative: &Path) -> Result<PathBuf> {
     let mut current = root.to_path_buf();
     for component in relative.components() {
-        let Component::Normal(name) = component else {
-            unreachable!()
-        };
-        current.push(name);
-        let metadata = fs::symlink_metadata(&current)?;
-        if metadata.file_type().is_symlink() {
+        current.push(component);
+        if fs::symlink_metadata(&current)?.file_type().is_symlink() {
             return Err(Error::Backend(format!(
                 "artifact path contains a symlink: {}",
                 relative.display()
             )));
         }
     }
+    Ok(current)
+}
+
+pub(super) fn safe_artifact_path(root: &Path, relative: &Path) -> Result<PathBuf> {
+    if !is_confined_relative(relative) {
+        return Err(Error::Backend(format!(
+            "artifact path is not a confined relative path: {}",
+            relative.display()
+        )));
+    }
+    let joined = join_without_symlinks(root, relative)?;
     let canonical_root = fs::canonicalize(root)?;
-    let canonical_file = fs::canonicalize(&current)?;
+    let canonical_file = fs::canonicalize(&joined)?;
     if !canonical_file.starts_with(&canonical_root) || !fs::metadata(&canonical_file)?.is_file() {
         return Err(Error::Backend(format!(
             "artifact is not a regular file under staging root: {}",
@@ -1004,6 +1150,24 @@ impl<W: Write> Write for CappedWriter<'_, W> {
     }
 }
 
+/// The outcome of one manifest write step. Cancellation and the size cap outrank the
+/// I/O error by which the capped writer reported them.
+fn settle<T, E: Into<Error>>(
+    step: result::Result<T, E>,
+    exceeded: bool,
+    cancellation: &CancellationToken,
+) -> Result<T> {
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancelled);
+    }
+    if exceeded {
+        return Err(Error::Backend(
+            "encoded manifest exceeds the 8 MiB size limit".into(),
+        ));
+    }
+    step.map_err(Into::into)
+}
+
 fn write_manifest(
     directory: &Path,
     manifest: &AssetManifest,
@@ -1020,30 +1184,11 @@ fn write_manifest(
             cancellation,
         };
         let serialization = serde_json::to_writer(&mut writer, manifest);
-        if cancellation.is_cancelled() {
-            return Err(Error::Cancelled);
-        }
-        if writer.exceeded {
-            return Err(Error::Backend(
-                "encoded manifest exceeds the 8 MiB size limit".into(),
-            ));
-        }
-        serialization?;
+        settle(serialization, writer.exceeded, cancellation)?;
         let newline = writer.write_all(b"\n");
-        if cancellation.is_cancelled() {
-            return Err(Error::Cancelled);
-        }
-        if writer.exceeded {
-            return Err(Error::Backend(
-                "encoded manifest exceeds the 8 MiB size limit".into(),
-            ));
-        }
-        newline?;
+        settle(newline, writer.exceeded, cancellation)?;
         let flush = writer.flush();
-        if cancellation.is_cancelled() {
-            return Err(Error::Cancelled);
-        }
-        flush?;
+        settle(flush, writer.exceeded, cancellation)?;
     }
     cancellation.check()?;
     file.sync_all()?;
@@ -1067,74 +1212,17 @@ fn verify_cache(directory: &Path, expected: &CacheExpectation<'_>) -> Result<Ass
             directory.display()
         ))
     };
-    let directory_meta = fs::symlink_metadata(directory).map_err(|e| invalid(e.to_string()))?;
-    if directory_meta.file_type().is_symlink() || !directory_meta.is_dir() {
-        return Err(invalid("cache path is not a directory".into()));
-    }
-    let manifest_path = directory.join(MANIFEST_FILE);
-    let metadata = fs::symlink_metadata(&manifest_path).map_err(|e| invalid(e.to_string()))?;
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err(invalid("manifest is not a regular file".into()));
-    }
-    let encoded =
-        read_manifest(&manifest_path, expected.cancellation).map_err(|error| match error {
-            Error::Cancelled => Error::Cancelled,
-            other => invalid(other.to_string()),
-        })?;
-    let manifest: AssetManifest =
-        serde_json::from_slice(&encoded).map_err(|e| invalid(e.to_string()))?;
-    if manifest.schema_version != MANIFEST_SCHEMA_VERSION
-        || manifest.key != expected.key
-        || manifest.recipe_hash != expected.recipe_hash
-        || manifest.generator != *expected.generator
-        || manifest.seed != expected.seed
-    {
+    let manifest = read_cache_manifest(directory, expected.cancellation, &invalid)?;
+    if !cache_identity_matches(&manifest, expected) {
         return Err(invalid(
             "manifest identity does not match requested generation".into(),
         ));
     }
     validate_metrics(manifest.metrics, expected.limits)
         .map_err(|error| invalid(error.to_string()))?;
-    let expected_formats: BTreeSet<_> = expected.formats.iter().copied().collect();
-    let mut covered = BTreeSet::new();
-    let mut seen_paths = BTreeSet::new();
-    let mut total = 0_u64;
-    for artifact in &manifest.artifacts {
-        expected.cancellation.check()?;
-        if !expected_formats.contains(&artifact.format)
-            || !seen_paths.insert(artifact.path.as_path())
-        {
-            return Err(invalid(
-                "artifact format or path is unexpected or duplicated".into(),
-            ));
-        }
-        let path =
-            safe_artifact_path(directory, &artifact.path).map_err(|e| invalid(e.to_string()))?;
-        let remaining = expected
-            .limits
-            .max_artifact_bytes
-            .checked_sub(total)
-            .ok_or_else(|| invalid("artifacts exceed current byte limit".into()))?;
-        let digest =
-            digest_file(&path, expected.cancellation, remaining).map_err(|error| match error {
-                Error::Cancelled => Error::Cancelled,
-                other => invalid(other.to_string()),
-            })?;
-        if digest.bytes == 0 || digest.bytes != artifact.bytes || digest.blake3 != artifact.blake3 {
-            return Err(invalid(format!(
-                "artifact {} length or digest mismatch",
-                artifact.path.display()
-            )));
-        }
-        total = total
-            .checked_add(digest.bytes)
-            .ok_or_else(|| invalid("artifact byte count overflow".into()))?;
-        if total > expected.limits.max_artifact_bytes {
-            return Err(invalid("artifacts exceed current byte limit".into()));
-        }
-        covered.insert(artifact.format);
-    }
-    if covered != expected_formats {
+    let requested: BTreeSet<_> = expected.formats.iter().copied().collect();
+    let covered = verify_cached_artifacts(directory, &manifest, &requested, expected, &invalid)?;
+    if covered != requested {
         return Err(invalid(
             "manifest does not cover every requested format".into(),
         ));
@@ -1142,8 +1230,72 @@ fn verify_cache(directory: &Path, expected: &CacheExpectation<'_>) -> Result<Ass
     Ok(manifest)
 }
 
-pub(super) fn read_manifest(path: &Path, cancellation: &CancellationToken) -> Result<Vec<u8>> {
-    cancellation.check()?;
+/// Parse the manifest of a cache entry that must be a real directory holding a
+/// regular `manifest.json`.
+fn read_cache_manifest(
+    directory: &Path,
+    cancellation: &CancellationToken,
+    invalid: &dyn Fn(String) -> Error,
+) -> Result<AssetManifest> {
+    let inspect = |path: &Path| fs::symlink_metadata(path).map_err(|e| invalid(e.to_string()));
+    if !is_real_dir(&inspect(directory)?) {
+        return Err(invalid("cache path is not a directory".into()));
+    }
+    let manifest_path = directory.join(MANIFEST_FILE);
+    if !is_real_file(&inspect(&manifest_path)?) {
+        return Err(invalid("manifest is not a regular file".into()));
+    }
+    let encoded = read_manifest(&manifest_path, cancellation)
+        .map_err(|error| keep_cancelled(error, |other| invalid(other.to_string())))?;
+    serde_json::from_slice(&encoded).map_err(|e| invalid(e.to_string()))
+}
+
+/// Whether a cached manifest was written for exactly this request.
+fn cache_identity_matches(manifest: &AssetManifest, expected: &CacheExpectation<'_>) -> bool {
+    manifest.schema_version == MANIFEST_SCHEMA_VERSION
+        && manifest.key == expected.key
+        && manifest.recipe_hash == expected.recipe_hash
+        && manifest.generator == *expected.generator
+        && manifest.seed == expected.seed
+}
+
+/// Recheck every cached artifact's path, length and digest under the current byte
+/// limit, and return the formats they cover.
+fn verify_cached_artifacts(
+    directory: &Path,
+    manifest: &AssetManifest,
+    requested: &BTreeSet<OutputFormat>,
+    expected: &CacheExpectation<'_>,
+    invalid: &dyn Fn(String) -> Error,
+) -> Result<BTreeSet<OutputFormat>> {
+    let mut covered = BTreeSet::new();
+    let mut seen_paths = BTreeSet::new();
+    let mut budget = ByteBudget::new(expected.limits.max_artifact_bytes);
+    for artifact in &manifest.artifacts {
+        expected.cancellation.check()?;
+        if !requested.contains(&artifact.format) || !seen_paths.insert(artifact.path.as_path()) {
+            return Err(invalid(
+                "artifact format or path is unexpected or duplicated".into(),
+            ));
+        }
+        let path =
+            safe_artifact_path(directory, &artifact.path).map_err(|e| invalid(e.to_string()))?;
+        let digest = budget
+            .digest(&path, expected.cancellation)
+            .map_err(|error| keep_cancelled(error, |other| invalid(other.to_string())))?;
+        if !digest.matches(artifact) {
+            return Err(invalid(format!(
+                "artifact {} length or digest mismatch",
+                artifact.path.display()
+            )));
+        }
+        covered.insert(artifact.format);
+    }
+    Ok(covered)
+}
+
+/// Open a regular manifest file within the size cap, with its recorded length.
+fn open_manifest(path: &Path) -> Result<(File, usize)> {
     let metadata = fs::metadata(path)?;
     if !metadata.is_file() {
         return Err(Error::Cache("manifest is not a regular file".into()));
@@ -1153,16 +1305,32 @@ pub(super) fn read_manifest(path: &Path, cancellation: &CancellationToken) -> Re
             "encoded manifest exceeds the 8 MiB size limit".into(),
         ));
     }
-    let mut file = File::open(path)?;
-    let initial_capacity = usize::try_from(metadata.len())
+    let length = usize::try_from(metadata.len())
         .map_err(|_| Error::Cache("manifest size exceeds addressable memory".into()))?;
-    let mut contents = Vec::with_capacity(initial_capacity);
+    Ok((File::open(path)?, length))
+}
+
+pub(super) fn read_manifest(path: &Path, cancellation: &CancellationToken) -> Result<Vec<u8>> {
+    cancellation.check()?;
+    let (mut file, recorded_length) = open_manifest(path)?;
+    let contents = read_capped(&mut file, recorded_length, cancellation)?;
+    cancellation.check()?;
+    Ok(contents)
+}
+
+/// Read to the end, rejecting more than [`MAX_MANIFEST_BYTES`] whatever length was
+/// recorded when the file was opened.
+fn read_capped(
+    reader: &mut impl Read,
+    recorded_length: usize,
+    cancellation: &CancellationToken,
+) -> Result<Vec<u8>> {
+    let mut contents = Vec::with_capacity(recorded_length);
     let mut buffer = vec![0_u8; 64 * 1024];
     loop {
-        cancellation.check()?;
-        let read = file.read(&mut buffer)?;
+        let read = read_chunk(reader, &mut buffer, cancellation)?;
         if read == 0 {
-            break;
+            return Ok(contents);
         }
         if contents.len() > MAX_MANIFEST_BYTES - read {
             return Err(Error::Cache(
@@ -1171,8 +1339,6 @@ pub(super) fn read_manifest(path: &Path, cancellation: &CancellationToken) -> Re
         }
         contents.extend_from_slice(&buffer[..read]);
     }
-    cancellation.check()?;
-    Ok(contents)
 }
 
 fn publish_unique(staging: tempfile::TempDir, root: &Path, key: &str) -> Result<PathBuf> {
@@ -2066,6 +2232,122 @@ mod tests {
         fs::create_dir(&manifest_path).expect("put a directory at the manifest path");
         let message = rejection(&matching);
         assert!(message.contains("not a regular file"), "{message}");
+    }
+
+    #[test]
+    fn manifest_reads_stop_at_exactly_the_size_cap() {
+        let token = CancellationToken::new();
+        let cap = MAX_MANIFEST_BYTES as u64;
+        let exact = read_capped(&mut io::repeat(b' ').take(cap), 0, &token)
+            .expect("a manifest of exactly the cap is read");
+        assert_eq!(exact.len(), MAX_MANIFEST_BYTES, "every byte is kept");
+        assert!(
+            matches!(
+                read_capped(&mut io::repeat(b' ').take(cap + 1), 0, &token),
+                Err(Error::Cache(_))
+            ),
+            "a file that grew past the cap after it was opened is rejected"
+        );
+
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join(MANIFEST_FILE);
+        fs::write(&path, vec![b' '; MAX_MANIFEST_BYTES]).expect("write manifest at the cap");
+        assert_eq!(
+            read_manifest(&path, &token)
+                .expect("a file of exactly the cap is read")
+                .len(),
+            MAX_MANIFEST_BYTES,
+            "the recorded length may equal the cap"
+        );
+        fs::write(&path, vec![b' '; MAX_MANIFEST_BYTES + 1]).expect("write manifest over the cap");
+        assert!(
+            matches!(read_manifest(&path, &token), Err(Error::Cache(_))),
+            "a recorded length over the cap is rejected before reading"
+        );
+    }
+
+    #[test]
+    fn written_manifest_may_fill_the_size_cap_exactly() {
+        let token = CancellationToken::new();
+        let manifest_of = |padding: usize| {
+            let descriptor = GeneratorDescriptor::new(
+                "mock",
+                "1",
+                vec![OutputFormat::Obj],
+                ExecutionModel::InProcess,
+            );
+            let mut manifest = AssetManifest::new(
+                "key",
+                "hash",
+                descriptor,
+                Seed(0),
+                Vec::new(),
+                GeometryStats::default(),
+            );
+            manifest.metadata.insert("pad".into(), "x".repeat(padding));
+            manifest
+        };
+        // The file is the encoding plus one newline.
+        let unpadded = serde_json::to_vec(&manifest_of(0))
+            .expect("encode the unpadded manifest")
+            .len()
+            + 1;
+        let fill = MAX_MANIFEST_BYTES - unpadded;
+
+        let exact = tempfile::tempdir().expect("temporary directory for the exact manifest");
+        write_manifest(exact.path(), &manifest_of(fill), &token)
+            .expect("a manifest of exactly the cap is written");
+        assert_eq!(
+            fs::metadata(exact.path().join(MANIFEST_FILE))
+                .expect("inspect the written manifest")
+                .len(),
+            MAX_MANIFEST_BYTES as u64,
+            "the written file fills the cap"
+        );
+        let over = tempfile::tempdir().expect("temporary directory for the oversized manifest");
+        assert!(
+            matches!(
+                write_manifest(over.path(), &manifest_of(fill + 1), &token),
+                Err(Error::Backend(_))
+            ),
+            "one byte over the cap is rejected"
+        );
+    }
+
+    #[test]
+    fn produced_artifacts_must_be_nonempty_regular_files_at_confined_paths() {
+        let token = CancellationToken::new();
+        let tmp = tempfile::tempdir().expect("temporary directory");
+        let staging = tmp.path().join("stage");
+        fs::create_dir_all(staging.join("nested")).expect("create staging directories");
+        fs::write(staging.join("empty.obj"), b"").expect("write an empty artifact");
+        fs::write(tmp.path().join("outside.obj"), b"mesh").expect("write a file outside staging");
+
+        let empty = [ProducedArtifact::new(
+            PathBuf::from("empty.obj"),
+            OutputFormat::Obj,
+        )];
+        let error = collect_artifacts(&staging, &empty, &[OutputFormat::Obj], 1024, &token)
+            .expect_err("an empty artifact is rejected");
+        assert!(
+            matches!(&error, Error::Backend(message) if message.contains("empty artifact")),
+            "{error}"
+        );
+
+        for unconfined in ["", "../outside.obj"] {
+            let error = safe_artifact_path(&staging, Path::new(unconfined))
+                .expect_err("an unconfined path is rejected");
+            assert!(
+                matches!(&error, Error::Backend(message) if message.contains("not a confined relative path")),
+                "{unconfined:?}: {error}"
+            );
+        }
+        let error = safe_artifact_path(&staging, Path::new("nested"))
+            .expect_err("a directory is not an artifact");
+        assert!(
+            matches!(&error, Error::Backend(message) if message.contains("not a regular file")),
+            "{error}"
+        );
     }
 
     #[test]
