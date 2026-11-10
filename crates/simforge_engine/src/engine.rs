@@ -851,15 +851,20 @@ pub(super) fn validate_metrics(
             "generator returned invalid geometry bounds".into(),
         ));
     }
-    if (metrics.vertices > 0) != metrics.bounds.is_some()
-        || (metrics.vertices > 0 && metrics.objects == 0)
-        || (metrics.triangles > 0 && metrics.vertices == 0)
-    {
+    if !metrics_are_consistent(metrics) {
         return Err(Error::Backend(
             "generator returned inconsistent geometry counts and bounds".into(),
         ));
     }
     Ok(())
+}
+
+/// Whether the counts and bounds describe one geometry: bounds exactly when there are
+/// vertices, an object for any vertex and a vertex for any triangle.
+fn metrics_are_consistent(metrics: simforge_core::GeometryStats) -> bool {
+    (metrics.vertices > 0) == metrics.bounds.is_some()
+        && (metrics.vertices == 0 || metrics.objects > 0)
+        && (metrics.triangles == 0 || metrics.vertices > 0)
 }
 
 fn collect_artifacts(
@@ -1980,6 +1985,140 @@ mod tests {
         );
         crate::verify_artifacts(&record.directory, &verification_options())
             .expect("what generation publishes, verification accepts");
+    }
+
+    #[test]
+    fn cache_entry_must_match_every_identity_field_and_hold_a_regular_manifest() {
+        let tmp = tempfile::tempdir().expect("create temporary directory");
+        let record = engine(Mode::Good, Arc::new(AtomicUsize::new(0)))
+            .generate(&recipe(), &options(tmp.path()))
+            .expect("generate a cache entry")
+            .remove(0);
+        let manifest = &record.manifest;
+        let limits = GenerationLimits::default();
+        let token = CancellationToken::new();
+        let mut other_generator = manifest.generator.clone();
+        other_generator.version.push_str("-other");
+        let expectation = |key, recipe_hash, generator, seed| CacheExpectation {
+            key,
+            recipe_hash,
+            generator,
+            seed,
+            formats: &[OutputFormat::Obj],
+            limits: &limits,
+            cancellation: &token,
+        };
+        let rejection =
+            |expected: &CacheExpectation<'_>| match verify_cache(&record.directory, expected) {
+                Err(Error::Cache(message)) => message,
+                other => panic!("expected a cache error, got {other:?}"),
+            };
+        let matching = expectation(
+            &manifest.key,
+            &manifest.recipe_hash,
+            &manifest.generator,
+            manifest.seed,
+        );
+        verify_cache(&record.directory, &matching).expect("the matching request is a cache hit");
+
+        for mismatched in [
+            expectation(
+                "other-key",
+                &manifest.recipe_hash,
+                &manifest.generator,
+                manifest.seed,
+            ),
+            expectation(
+                &manifest.key,
+                "other-hash",
+                &manifest.generator,
+                manifest.seed,
+            ),
+            expectation(
+                &manifest.key,
+                &manifest.recipe_hash,
+                &other_generator,
+                manifest.seed,
+            ),
+            expectation(
+                &manifest.key,
+                &manifest.recipe_hash,
+                &manifest.generator,
+                Seed(manifest.seed.0 + 1),
+            ),
+        ] {
+            let message = rejection(&mismatched);
+            assert!(message.contains("identity does not match"), "{message}");
+        }
+
+        let manifest_path = record.directory.join(MANIFEST_FILE);
+        let mut newer = manifest.clone();
+        newer.schema_version += 1;
+        fs::write(
+            &manifest_path,
+            serde_json::to_vec(&newer).expect("serialize manifest"),
+        )
+        .expect("write manifest");
+        let message = rejection(&matching);
+        assert!(message.contains("identity does not match"), "{message}");
+
+        fs::remove_file(&manifest_path).expect("remove manifest");
+        fs::create_dir(&manifest_path).expect("put a directory at the manifest path");
+        let message = rejection(&matching);
+        assert!(message.contains("not a regular file"), "{message}");
+    }
+
+    #[test]
+    fn metrics_validation_draws_every_boundary() {
+        let limits = GenerationLimits {
+            max_objects: 2,
+            max_vertices: 8,
+            max_triangles: 4,
+            ..GenerationLimits::default()
+        };
+        let bounds = |min, max| Some(simforge_core::Bounds { min, max });
+        let unit = bounds([0.0; 3], [1.0; 3]);
+        let stats = |objects, vertices, triangles, bounds| GeometryStats {
+            objects,
+            vertices,
+            triangles,
+            bounds,
+        };
+        for accepted in [
+            GeometryStats::default(),
+            stats(1, 0, 0, None),
+            stats(1, 1, 0, bounds([0.5; 3], [0.5; 3])),
+            stats(2, 8, 4, unit),
+        ] {
+            validate_metrics(accepted, &limits)
+                .unwrap_or_else(|error| panic!("{accepted:?} is valid: {error}"));
+        }
+        for (rejected, reason) in [
+            (stats(3, 8, 4, unit), "exceed"),
+            (stats(2, 9, 4, unit), "exceed"),
+            (stats(2, 8, 5, unit), "exceed"),
+            (
+                stats(1, 3, 1, bounds([f64::NAN, 0.0, 0.0], [1.0; 3])),
+                "invalid",
+            ),
+            (
+                stats(1, 3, 1, bounds([0.0; 3], [1.0, 1.0, f64::INFINITY])),
+                "invalid",
+            ),
+            (stats(1, 3, 1, bounds([2.0, 0.0, 0.0], [1.0; 3])), "invalid"),
+            (stats(1, 3, 1, bounds([0.0, 0.0, 2.0], [1.0; 3])), "invalid"),
+            (stats(1, 3, 1, None), "inconsistent"),
+            (stats(1, 0, 0, unit), "inconsistent"),
+            (stats(0, 3, 0, unit), "inconsistent"),
+            (stats(1, 0, 1, None), "inconsistent"),
+        ] {
+            let error = validate_metrics(rejected, &limits)
+                .expect_err("metrics outside the contract are rejected");
+            assert!(
+                matches!(&error, Error::Backend(message) if message.contains(reason)),
+                "{rejected:?}: {error}"
+            );
+        }
     }
 
     #[test]
