@@ -286,21 +286,8 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
         &mut self,
         cancellation: &CancellationToken,
     ) -> Result<StepOutcome<E::Observation>, EnvironmentError<E::Error>> {
-        if cancellation.is_cancelled() {
-            return Err(EnvironmentError::Cancelled);
-        }
         let seed = self.seed.derive("simforge_agent.reset", 0);
-        if cancellation.is_cancelled() {
-            return Err(EnvironmentError::Cancelled);
-        }
-        let result = self
-            .evaluator
-            .evaluate_cancellable(&self.initial_graph, seed, cancellation);
-        if cancellation.is_cancelled() {
-            return Err(EnvironmentError::Cancelled);
-        }
-        let evaluation = result.map_err(EnvironmentError::Evaluation)?;
-        validate_reward(evaluation.reward)?;
+        let evaluation = evaluate(&mut self.evaluator, &self.initial_graph, seed, cancellation)?;
         let status = if evaluation.terminated {
             EpisodeStatus::Terminated
         } else {
@@ -358,19 +345,7 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
         action: &GraphAction,
         cancellation: &CancellationToken,
     ) -> Result<StepOutcome<E::Observation>, EnvironmentError<E::Error>> {
-        if cancellation.is_cancelled() {
-            return Err(EnvironmentError::Cancelled);
-        }
-        if self.status != EpisodeStatus::Running {
-            return Err(EnvironmentError::EpisodeFinished(self.status));
-        }
-        if action.edits.len() > self.max_edits_per_step {
-            return Err(EnvironmentError::TooManyEdits {
-                actual: action.edits.len(),
-                limit: self.max_edits_per_step,
-            });
-        }
-        let candidate = self.graph.apply(&action.edits, &self.graph_limits)?;
+        let candidate = self.candidate(action, cancellation)?;
         let next_step = self
             .step
             .checked_add(1)
@@ -379,17 +354,7 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
             "simforge_agent.step",
             u64::try_from(self.step).unwrap_or(u64::MAX),
         );
-        if cancellation.is_cancelled() {
-            return Err(EnvironmentError::Cancelled);
-        }
-        let result = self
-            .evaluator
-            .evaluate_cancellable(&candidate, seed, cancellation);
-        if cancellation.is_cancelled() {
-            return Err(EnvironmentError::Cancelled);
-        }
-        let evaluation = result.map_err(EnvironmentError::Evaluation)?;
-        validate_reward(evaluation.reward)?;
+        let evaluation = evaluate(&mut self.evaluator, &candidate, seed, cancellation)?;
         let status = if evaluation.terminated {
             EpisodeStatus::Terminated
         } else if next_step >= self.max_steps {
@@ -407,6 +372,50 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
             step: next_step,
         })
     }
+}
+
+impl<E: GraphEvaluator> GraphEnvironment<E> {
+    /// The graph an action would produce, if the episode still runs and the action is
+    /// within its edit bound. Nothing is committed.
+    fn candidate(
+        &self,
+        action: &GraphAction,
+        cancellation: &CancellationToken,
+    ) -> Result<Graph, EnvironmentError<E::Error>> {
+        if cancellation.is_cancelled() {
+            return Err(EnvironmentError::Cancelled);
+        }
+        if self.status != EpisodeStatus::Running {
+            return Err(EnvironmentError::EpisodeFinished(self.status));
+        }
+        if action.edits.len() > self.max_edits_per_step {
+            return Err(EnvironmentError::TooManyEdits {
+                actual: action.edits.len(),
+                limit: self.max_edits_per_step,
+            });
+        }
+        Ok(self.graph.apply(&action.edits, &self.graph_limits)?)
+    }
+}
+
+/// Evaluate a graph, reporting cancellation seen before the call or once it returns
+/// ahead of the evaluator's own result, and rejecting a non-finite reward.
+fn evaluate<E: GraphEvaluator>(
+    evaluator: &mut E,
+    graph: &Graph,
+    seed: Seed,
+    cancellation: &CancellationToken,
+) -> Result<Evaluation<E::Observation>, EnvironmentError<E::Error>> {
+    if cancellation.is_cancelled() {
+        return Err(EnvironmentError::Cancelled);
+    }
+    let result = evaluator.evaluate_cancellable(graph, seed, cancellation);
+    if cancellation.is_cancelled() {
+        return Err(EnvironmentError::Cancelled);
+    }
+    let evaluation = result.map_err(EnvironmentError::Evaluation)?;
+    validate_reward(evaluation.reward)?;
+    Ok(evaluation)
 }
 
 fn validate_reward<E>(reward: f64) -> Result<(), EnvironmentError<E>> {
@@ -647,6 +656,18 @@ mod tests {
     }
 
     #[test]
+    fn reset_evaluates_with_the_first_seed_of_its_own_stream() {
+        let mut environment = environment(4);
+        let outcome = successful(environment.reset());
+        let seed = Seed(42).derive("simforge_agent.reset", 0);
+        assert_eq!(
+            outcome.observation,
+            1 ^ usize::try_from(seed.0).unwrap_or(usize::MAX),
+            "the reset seed is part of episode reproducibility"
+        );
+    }
+
+    #[test]
     fn precancelled_reset_and_step_do_not_invoke_evaluator() {
         let mut env = cancellable_environment(2);
         let cancellation = CancellationToken::new();
@@ -815,5 +836,46 @@ mod tests {
 
         let evaluator_error = EnvironmentError::Evaluation(DisplayOnly);
         assert!(evaluator_error.source().is_none());
+    }
+
+    #[test]
+    fn every_error_states_what_failed() {
+        let cases: [(EnvironmentError<String>, &str); 8] = [
+            (EnvironmentError::Cancelled, "operation cancelled"),
+            (
+                EnvironmentError::InvalidLimit("max_steps"),
+                "invalid environment limit: max_steps",
+            ),
+            (
+                EnvironmentError::TooManyEdits {
+                    actual: 3,
+                    limit: 2,
+                },
+                "action has 3 edits; limit is 2",
+            ),
+            (
+                EnvironmentError::EpisodeFinished(EpisodeStatus::Truncated),
+                "episode has finished with status Truncated",
+            ),
+            (
+                EnvironmentError::StepOverflow,
+                "episode step counter overflow",
+            ),
+            (
+                EnvironmentError::NonFiniteReward,
+                "evaluator returned a non-finite reward",
+            ),
+            (
+                EnvironmentError::Graph(GraphError::Cycle),
+                "graph edit failed: graph contains a cycle",
+            ),
+            (
+                EnvironmentError::Evaluation("solver diverged".to_owned()),
+                "evaluation failed: solver diverged",
+            ),
+        ];
+        for (error, message) in cases {
+            assert_eq!(error.to_string(), message, "message of {error:?}");
+        }
     }
 }

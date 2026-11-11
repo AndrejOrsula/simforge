@@ -450,6 +450,48 @@ mod tests {
     }
 
     #[test]
+    fn json_and_provenance_limits_are_inclusive() {
+        let mut proposal = Proposal::new(recipe());
+        proposal.provenance = Some(ProposalProvenance {
+            metadata: BTreeMap::from([("a".into(), "bcd".into())]),
+            ..ProposalProvenance::default()
+        });
+        let json = successful(serde_json::to_vec(&proposal));
+        let exact = ProposalPolicy {
+            max_json_bytes: json.len(),
+            max_provenance_bytes: 4,
+            ..ProposalPolicy::default()
+        };
+        assert_eq!(
+            successful(Proposal::parse_json(&json, &exact)),
+            proposal,
+            "a proposal exactly at both limits is accepted"
+        );
+        let short_provenance = ProposalPolicy {
+            max_provenance_bytes: 3,
+            ..exact.clone()
+        };
+        assert!(
+            matches!(
+                Proposal::parse_json(&json, &short_provenance),
+                Err(ProposalError::ProvenanceTooLarge)
+            ),
+            "one provenance byte over the limit is rejected"
+        );
+        let short_json = ProposalPolicy {
+            max_json_bytes: json.len() - 1,
+            ..exact
+        };
+        assert!(
+            matches!(
+                Proposal::parse_json(&json, &short_json),
+                Err(ProposalError::JsonTooLarge { .. })
+            ),
+            "one JSON byte over the limit is rejected"
+        );
+    }
+
+    #[test]
     fn proposal_error_exposes_only_json_and_recipe_errors_as_sources() {
         use std::error::Error as _;
 
@@ -691,6 +733,57 @@ mod tests {
                 Err(ProposalError::ImportOutsideRoots(_))
             ),
             "parsing must reject a symlink retargeted outside allowed roots"
+        );
+    }
+
+    #[test]
+    fn every_error_states_what_failed() {
+        let json = serde_json::from_slice::<serde_json::Value>(b"{")
+            .expect_err("truncated JSON must fail to decode");
+        let json_message = format!("invalid proposal JSON: {json}");
+        let cases = [
+            (
+                ProposalError::JsonTooLarge {
+                    actual: 9,
+                    limit: 8,
+                },
+                "proposal JSON is 9 bytes; limit is 8",
+            ),
+            (ProposalError::Json(json), json_message.as_str()),
+            (
+                ProposalError::UnsupportedVersion(2),
+                "unsupported proposal schema version 2",
+            ),
+            (
+                ProposalError::DisallowedGenerator("blender".into()),
+                "generator `blender` is not allowed by proposal policy",
+            ),
+            (
+                ProposalError::ImportsDenied(PathBuf::from("mesh.obj")),
+                "external imports are denied: mesh.obj",
+            ),
+            (
+                ProposalError::ImportOutsideRoots(PathBuf::from("/tmp/mesh.obj")),
+                "import path is missing, not a file, or outside allowed roots: /tmp/mesh.obj",
+            ),
+            (
+                ProposalError::ProvenanceTooLarge,
+                "proposal provenance exceeds its byte limit",
+            ),
+            (
+                ProposalError::CredentialMetadataKey("api_key".into()),
+                "provenance metadata key may contain credentials: api_key",
+            ),
+        ];
+        for (error, message) in cases {
+            assert_eq!(error.to_string(), message, "message of {error:?}");
+        }
+        let core = simforge_core::Error::InvalidRecipe("bad".into());
+        let expected = core.to_string();
+        assert_eq!(
+            ProposalError::from(core).to_string(),
+            expected,
+            "a recipe error keeps its own message"
         );
     }
 }
