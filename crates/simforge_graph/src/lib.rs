@@ -193,36 +193,14 @@ impl Operation {
     }
 
     fn validate_parameters(&self, node: &str) -> Result<(), GraphError> {
-        let finite = |v: f64| v.is_finite();
         match self {
-            Self::Cube { size } => {
-                if !size.iter().copied().all(finite) {
-                    return Err(GraphError::NonFinite { node: node.into() });
-                }
-                if size.iter().any(|v| *v <= 0.0) {
-                    return Err(GraphError::InvalidSize { node: node.into() });
-                }
-            }
-            Self::Grid { size, subdivisions } => {
-                if !size.iter().copied().all(finite) {
-                    return Err(GraphError::NonFinite { node: node.into() });
-                }
-                if size.iter().any(|v| *v <= 0.0) || subdivisions.contains(&0) {
-                    return Err(GraphError::InvalidSize { node: node.into() });
-                }
-            }
+            Self::Cube { size } => positive_sizes(node, size, &[]),
+            Self::Grid { size, subdivisions } => positive_sizes(node, size, subdivisions),
             Self::UvSphere {
                 radius,
                 segments,
                 rings,
-            } => {
-                if !finite(*radius) {
-                    return Err(GraphError::NonFinite { node: node.into() });
-                }
-                if *radius <= 0.0 || *segments < 3 || *rings < 2 {
-                    return Err(GraphError::InvalidPrimitive { node: node.into() });
-                }
-            }
+            } => round_primitive(node, [radius], &[(*segments, 3), (*rings, 2)]),
             Self::Cylinder {
                 radius,
                 depth,
@@ -232,50 +210,71 @@ impl Operation {
                 radius,
                 depth,
                 segments,
-            } => {
-                if !finite(*radius) || !finite(*depth) {
-                    return Err(GraphError::NonFinite { node: node.into() });
-                }
-                if *radius <= 0.0 || *depth <= 0.0 || *segments < 3 {
-                    return Err(GraphError::InvalidPrimitive { node: node.into() });
-                }
-            }
+            } => round_primitive(node, [radius, depth], &[(*segments, 3)]),
             Self::Transform {
                 translation,
                 rotation_xyz,
                 scale,
                 ..
-            } => {
-                if !translation
-                    .iter()
-                    .chain(rotation_xyz)
-                    .chain(scale)
-                    .copied()
-                    .all(finite)
-                {
-                    return Err(GraphError::NonFinite { node: node.into() });
-                }
-                if scale.contains(&0.0) {
-                    return Err(GraphError::ZeroScale { node: node.into() });
-                }
+            } => transform(node, translation, rotation_xyz, scale),
+            Self::Join { inputs } if inputs.is_empty() => {
+                Err(GraphError::EmptyJoin { node: node.into() })
             }
-            Self::Join { inputs } => {
-                if inputs.is_empty() {
-                    return Err(GraphError::EmptyJoin { node: node.into() });
-                }
-            }
+            Self::Join { .. } => Ok(()),
             Self::NoiseDisplace {
                 amplitude,
                 frequency,
                 ..
-            } => {
-                if !finite(*amplitude) || !finite(*frequency) {
-                    return Err(GraphError::NonFinite { node: node.into() });
-                }
-            }
+            } => all_finite(node, [amplitude, frequency]),
         }
-        Ok(())
     }
+}
+
+/// Reject a NaN or infinite parameter of `node`.
+fn all_finite<'a>(node: &str, values: impl IntoIterator<Item = &'a f64>) -> Result<(), GraphError> {
+    if values.into_iter().all(|value| value.is_finite()) {
+        Ok(())
+    } else {
+        Err(GraphError::NonFinite { node: node.into() })
+    }
+}
+
+/// Finite transform components with a nonzero scale.
+fn transform(
+    node: &str,
+    translation: &[f64; 3],
+    rotation_xyz: &[f64; 3],
+    scale: &[f64; 3],
+) -> Result<(), GraphError> {
+    all_finite(node, translation.iter().chain(rotation_xyz).chain(scale))?;
+    if scale.contains(&0.0) {
+        return Err(GraphError::ZeroScale { node: node.into() });
+    }
+    Ok(())
+}
+
+/// Finite positive sizes and nonzero cell counts.
+fn positive_sizes(node: &str, size: &[f64], cells: &[u32]) -> Result<(), GraphError> {
+    all_finite(node, size)?;
+    if size.iter().any(|value| *value <= 0.0) || cells.contains(&0) {
+        return Err(GraphError::InvalidSize { node: node.into() });
+    }
+    Ok(())
+}
+
+/// Finite positive dimensions and tessellation counts, each given with its minimum.
+fn round_primitive<const N: usize>(
+    node: &str,
+    dimensions: [&f64; N],
+    counts: &[(u32, u32)],
+) -> Result<(), GraphError> {
+    all_finite(node, dimensions)?;
+    if dimensions.iter().any(|value| **value <= 0.0)
+        || counts.iter().any(|(count, minimum)| count < minimum)
+    {
+        return Err(GraphError::InvalidPrimitive { node: node.into() });
+    }
+    Ok(())
 }
 
 /// Validation results in deterministic node order.
@@ -304,93 +303,79 @@ struct GeometryEstimate {
     triangles: usize,
 }
 
+impl GeometryEstimate {
+    /// A grid of `x` by `y` cells, two triangles each.
+    fn grid(x: u32, y: u32) -> Option<Self> {
+        let x = usize::try_from(x).ok()?;
+        let y = usize::try_from(y).ok()?;
+        Some(Self {
+            vertices: x.checked_add(1)?.checked_mul(y.checked_add(1)?)?,
+            triangles: x.checked_mul(y)?.checked_mul(2)?,
+        })
+    }
+
+    /// A sphere of `rings` latitude intervals (at least two) with two pole vertices.
+    fn uv_sphere(segments: u32, rings: u32) -> Option<Self> {
+        let segments = usize::try_from(segments).ok()?;
+        let rings = usize::try_from(rings).ok()?;
+        let body = segments.checked_mul(rings - 1)?;
+        Some(Self {
+            vertices: body.checked_add(2)?,
+            triangles: body.checked_mul(2)?,
+        })
+    }
+
+    /// A closed cylinder or cone: two rims' worth of vertices plus two centers.
+    fn capped(segments: u32) -> Option<Self> {
+        let segments = usize::try_from(segments).ok()?;
+        Some(Self {
+            vertices: segments.checked_mul(2)?.checked_add(2)?,
+            triangles: segments.checked_mul(4)?,
+        })
+    }
+
+    /// The sum of every input reference, repeated inputs included.
+    fn joined(inputs: &[String], sizes: &BTreeMap<&str, Self>) -> Option<Self> {
+        let empty = Self {
+            vertices: 0,
+            triangles: 0,
+        };
+        inputs.iter().try_fold(empty, |sum, input| {
+            let item = sizes[input.as_str()];
+            Some(Self {
+                vertices: sum.vertices.checked_add(item.vertices)?,
+                triangles: sum.triangles.checked_add(item.triangles)?,
+            })
+        })
+    }
+}
+
 fn estimate_operation(
     id: &str,
     operation: &Operation,
     sizes: &BTreeMap<&str, GeometryEstimate>,
 ) -> Result<GeometryEstimate, GraphError> {
-    Ok(match operation {
-        Operation::Cube { .. } => GeometryEstimate {
+    let estimate = match operation {
+        Operation::Cube { .. } => Some(GeometryEstimate {
             vertices: 8,
             triangles: 12,
-        },
+        }),
         Operation::Grid {
             subdivisions: [x, y],
             ..
-        } => {
-            let x = usize::try_from(*x).map_err(|_| GraphError::Overflow(id.to_owned()))?;
-            let y = usize::try_from(*y).map_err(|_| GraphError::Overflow(id.to_owned()))?;
-            let vertices = x
-                .checked_add(1)
-                .and_then(|a| y.checked_add(1).and_then(|b| a.checked_mul(b)))
-                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
-            let triangles = x
-                .checked_mul(y)
-                .and_then(|v| v.checked_mul(2))
-                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
-            GeometryEstimate {
-                vertices,
-                triangles,
-            }
-        }
+        } => GeometryEstimate::grid(*x, *y),
         Operation::UvSphere {
             segments, rings, ..
-        } => {
-            let segments =
-                usize::try_from(*segments).map_err(|_| GraphError::Overflow(id.to_owned()))?;
-            let rings = usize::try_from(*rings).map_err(|_| GraphError::Overflow(id.to_owned()))?;
-            let body = segments
-                .checked_mul(rings - 1)
-                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
-            let vertices = body
-                .checked_add(2)
-                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
-            let triangles = body
-                .checked_mul(2)
-                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
-            GeometryEstimate {
-                vertices,
-                triangles,
-            }
-        }
+        } => GeometryEstimate::uv_sphere(*segments, *rings),
         Operation::Cylinder { segments, .. } | Operation::Cone { segments, .. } => {
-            let segments =
-                usize::try_from(*segments).map_err(|_| GraphError::Overflow(id.to_owned()))?;
-            let vertices = segments
-                .checked_mul(2)
-                .and_then(|count| count.checked_add(2))
-                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
-            let triangles = segments
-                .checked_mul(4)
-                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
-            GeometryEstimate {
-                vertices,
-                triangles,
-            }
+            GeometryEstimate::capped(*segments)
         }
         Operation::Transform { input, .. } | Operation::NoiseDisplace { input, .. } => {
-            sizes[input.as_str()]
+            Some(sizes[input.as_str()])
         }
-        Operation::Join { inputs } => inputs.iter().try_fold(
-            GeometryEstimate {
-                vertices: 0,
-                triangles: 0,
-            },
-            |acc, input| {
-                let item = sizes[input.as_str()];
-                Ok::<_, GraphError>(GeometryEstimate {
-                    vertices: acc
-                        .vertices
-                        .checked_add(item.vertices)
-                        .ok_or_else(|| GraphError::Overflow(id.to_owned()))?,
-                    triangles: acc
-                        .triangles
-                        .checked_add(item.triangles)
-                        .ok_or_else(|| GraphError::Overflow(id.to_owned()))?,
-                })
-            },
-        )?,
-    })
+        Operation::Join { inputs } => GeometryEstimate::joined(inputs, sizes),
+    };
+    estimate.ok_or_else(|| GraphError::Overflow(id.to_owned()))
 }
 
 /// A transactional graph mutation.
@@ -613,6 +598,17 @@ impl Graph {
         if self.nodes.is_empty() {
             return Err(GraphError::EmptyGraph);
         }
+        self.check_counts(limits)?;
+        if !self.nodes.contains_key(&self.output) {
+            return Err(GraphError::MissingOutput(self.output.clone()));
+        }
+        self.nodes
+            .iter()
+            .try_for_each(|(id, op)| self.check_node(id, op))
+    }
+
+    /// Node and edge counts against their limits; every input reference is an edge.
+    fn check_counts(&self, limits: &GraphLimits) -> Result<(), GraphError> {
         if self.nodes.len() > limits.max_nodes {
             return Err(GraphError::TooManyNodes {
                 actual: self.nodes.len(),
@@ -631,28 +627,30 @@ impl Graph {
                 });
             }
         }
-        if !self.nodes.contains_key(&self.output) {
-            return Err(GraphError::MissingOutput(self.output.clone()));
-        }
-        for (id, op) in &self.nodes {
-            if id.is_empty() {
-                return Err(GraphError::EmptyIdentifier);
-            }
-            op.validate_parameters(id)?;
-            for input in op.inputs() {
-                if !self.nodes.contains_key(input) {
-                    return Err(GraphError::MissingInput {
-                        node: id.clone(),
-                        input: input.clone(),
-                    });
-                }
-            }
-        }
         Ok(())
     }
 
-    fn topological_order(&self, limits: &GraphLimits) -> Result<(Vec<&str>, usize), GraphError> {
-        // Kahn's algorithm gives stable order and detects cycles without recursion.
+    /// One node's identifier, parameters and input references.
+    fn check_node(&self, id: &str, op: &Operation) -> Result<(), GraphError> {
+        if id.is_empty() {
+            return Err(GraphError::EmptyIdentifier);
+        }
+        op.validate_parameters(id)?;
+        match op
+            .inputs()
+            .iter()
+            .find(|input| !self.nodes.contains_key(*input))
+        {
+            Some(input) => Err(GraphError::MissingInput {
+                node: id.to_owned(),
+                input: input.clone(),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// How many inputs each node still waits for, and which nodes consume each node.
+    fn dependencies(&self) -> (BTreeMap<&str, usize>, BTreeMap<&str, Vec<&str>>) {
         let mut remaining = BTreeMap::<&str, usize>::new();
         let mut consumers = BTreeMap::<&str, Vec<&str>>::new();
         for (id, op) in &self.nodes {
@@ -664,6 +662,24 @@ impl Graph {
                     .push(id.as_str());
             }
         }
+        (remaining, consumers)
+    }
+
+    /// One more than the deepest input of `id`, whose inputs all have depths already.
+    fn node_depth(&self, id: &str, depths: &BTreeMap<&str, usize>) -> Result<usize, GraphError> {
+        self.nodes[id]
+            .inputs()
+            .iter()
+            .map(|input| depths[input.as_str()])
+            .max()
+            .unwrap_or_default()
+            .checked_add(1)
+            .ok_or_else(|| GraphError::Overflow(id.to_owned()))
+    }
+
+    fn topological_order(&self, limits: &GraphLimits) -> Result<(Vec<&str>, usize), GraphError> {
+        // Kahn's algorithm gives stable order and detects cycles without recursion.
+        let (mut remaining, consumers) = self.dependencies();
         let mut ready: BTreeSet<&str> = remaining
             .iter()
             .filter_map(|(id, n)| (*n == 0).then_some(*id))
@@ -671,33 +687,22 @@ impl Graph {
         let mut order = Vec::with_capacity(self.nodes.len());
         let mut depths = BTreeMap::<&str, usize>::new();
         while let Some(id) = ready.pop_first() {
-            let op = &self.nodes[id];
-            let depth = op
-                .inputs()
-                .iter()
-                .map(|input| depths[input.as_str()])
-                .max()
-                .unwrap_or(0)
-                .checked_add(1)
-                .ok_or_else(|| GraphError::Overflow(id.to_owned()))?;
-            depths.insert(id, depth);
+            depths.insert(id, self.node_depth(id, &depths)?);
             order.push(id);
-            if let Some(nodes) = consumers.get(id) {
-                for consumer in nodes {
-                    let count = remaining
-                        .get_mut(*consumer)
-                        .expect("consumer originates in graph");
-                    *count -= 1;
-                    if *count == 0 {
-                        ready.insert(*consumer);
-                    }
+            for consumer in consumers.get(id).into_iter().flatten() {
+                let count = remaining
+                    .get_mut(*consumer)
+                    .expect("consumer originates in graph");
+                *count -= 1;
+                if *count == 0 {
+                    ready.insert(*consumer);
                 }
             }
         }
         if order.len() != self.nodes.len() {
             return Err(GraphError::Cycle);
         }
-        let depth = depths.values().copied().max().unwrap_or(0);
+        let depth = depths.values().copied().max().unwrap_or_default();
         if depth > limits.max_depth {
             return Err(GraphError::TooDeep {
                 actual: depth,
@@ -766,34 +771,52 @@ impl Graph {
     pub fn apply(&self, edits: &[GraphEdit], limits: &GraphLimits) -> Result<Self, GraphError> {
         let mut candidate = self.clone();
         for edit in edits {
-            match edit {
-                GraphEdit::Add { id, operation } => {
-                    if id.is_empty() {
-                        return Err(GraphError::EmptyIdentifier);
-                    }
-                    match candidate.nodes.entry(id.clone()) {
-                        Entry::Vacant(entry) => {
-                            entry.insert(operation.clone());
-                        }
-                        Entry::Occupied(_) => return Err(GraphError::DuplicateNode(id.clone())),
-                    }
-                }
-                GraphEdit::Replace { id, operation } => match candidate.nodes.entry(id.clone()) {
-                    Entry::Occupied(mut entry) => {
-                        entry.insert(operation.clone());
-                    }
-                    Entry::Vacant(_) => return Err(GraphError::MissingNode(id.clone())),
-                },
-                GraphEdit::Remove { id } => {
-                    if candidate.nodes.remove(id).is_none() {
-                        return Err(GraphError::MissingNode(id.clone()));
-                    }
-                }
-                GraphEdit::SetOutput { output } => candidate.output.clone_from(output),
-            }
+            candidate.apply_edit(edit)?;
         }
         candidate.validate(limits)?;
         Ok(candidate)
+    }
+
+    /// Apply one edit in place, without validating the resulting graph.
+    fn apply_edit(&mut self, edit: &GraphEdit) -> Result<(), GraphError> {
+        match edit {
+            GraphEdit::Add { id, operation } => self.add_node(id, operation),
+            GraphEdit::Replace { id, operation } => self.replace_node(id, operation),
+            GraphEdit::Remove { id } => self.remove_node(id),
+            GraphEdit::SetOutput { output } => {
+                self.output.clone_from(output);
+                Ok(())
+            }
+        }
+    }
+
+    fn add_node(&mut self, id: &str, operation: &Operation) -> Result<(), GraphError> {
+        if id.is_empty() {
+            return Err(GraphError::EmptyIdentifier);
+        }
+        match self.nodes.entry(id.to_owned()) {
+            Entry::Vacant(entry) => {
+                entry.insert(operation.clone());
+                Ok(())
+            }
+            Entry::Occupied(_) => Err(GraphError::DuplicateNode(id.to_owned())),
+        }
+    }
+
+    fn replace_node(&mut self, id: &str, operation: &Operation) -> Result<(), GraphError> {
+        let node = self
+            .nodes
+            .get_mut(id)
+            .ok_or_else(|| GraphError::MissingNode(id.to_owned()))?;
+        node.clone_from(operation);
+        Ok(())
+    }
+
+    fn remove_node(&mut self, id: &str) -> Result<(), GraphError> {
+        self.nodes
+            .remove(id)
+            .map(drop)
+            .ok_or_else(|| GraphError::MissingNode(id.to_owned()))
     }
 }
 
@@ -1066,5 +1089,214 @@ mod tests {
         )
         .expect("legacy graph limits should deserialize with default edges");
         assert_eq!(old_limits.max_edges, 1_000_000);
+    }
+
+    fn node(id: &str, operation: Operation) -> (String, Operation) {
+        (id.to_owned(), operation)
+    }
+
+    fn moved(input: &str) -> Operation {
+        Operation::Transform {
+            input: input.into(),
+            translation: [0.0; 3],
+            rotation_xyz: [0.0; 3],
+            scale: [1.0; 3],
+        }
+    }
+
+    /// A cube, a 2 by 3 grid, a join of both with the grid twice, and that join moved.
+    fn joined() -> Graph {
+        Graph::new(
+            BTreeMap::from([
+                node("cube", Operation::Cube { size: [1.0; 3] }),
+                node(
+                    "grid",
+                    Operation::Grid {
+                        size: [1.0; 2],
+                        subdivisions: [2, 3],
+                    },
+                ),
+                node(
+                    "join",
+                    Operation::Join {
+                        inputs: vec!["cube".into(), "grid".into(), "grid".into()],
+                    },
+                ),
+                node("moved", moved("join")),
+            ]),
+            "moved",
+        )
+    }
+
+    #[test]
+    fn estimates_sum_every_join_reference_and_depth_counts_levels() {
+        let analysis = joined()
+            .validate(&limits())
+            .expect("the joined graph is valid");
+        // Grid: 3 x 4 vertices and 2 x 3 cells of two triangles; the join counts it twice.
+        assert_eq!(
+            (analysis.estimated_vertices, analysis.estimated_triangles),
+            (8 + 12 + 12, 12 + 12 + 12)
+        );
+        assert_eq!(analysis.depth, 3, "primitive, join, transform");
+        assert_eq!(analysis.order, ["cube", "grid", "join", "moved"]);
+    }
+
+    #[test]
+    fn each_limit_admits_its_exact_value_and_rejects_one_less() {
+        let graph = joined();
+        let exact = GraphLimits {
+            max_nodes: 4,
+            max_edges: 4,
+            max_depth: 3,
+            max_vertices: 32,
+            max_triangles: 36,
+        };
+        graph
+            .validate(&exact)
+            .expect("limits equal to the graph's own counts admit it");
+        let rejected = |limits: GraphLimits| graph.validate(&limits).expect_err("one less rejects");
+        assert_eq!(
+            rejected(GraphLimits {
+                max_nodes: 3,
+                ..exact
+            }),
+            GraphError::TooManyNodes {
+                actual: 4,
+                limit: 3
+            }
+        );
+        assert_eq!(
+            rejected(GraphLimits {
+                max_edges: 3,
+                ..exact
+            }),
+            GraphError::TooManyEdges {
+                actual: 4,
+                limit: 3
+            }
+        );
+        assert_eq!(
+            rejected(GraphLimits {
+                max_depth: 2,
+                ..exact
+            }),
+            GraphError::TooDeep {
+                actual: 3,
+                limit: 2
+            }
+        );
+        assert_eq!(
+            rejected(GraphLimits {
+                max_vertices: 31,
+                ..exact
+            }),
+            GraphError::TooManyVertices {
+                actual: 32,
+                limit: 31
+            }
+        );
+        assert_eq!(
+            rejected(GraphLimits {
+                max_triangles: 35,
+                ..exact
+            }),
+            GraphError::TooManyTriangles {
+                actual: 36,
+                limit: 35
+            }
+        );
+    }
+
+    #[test]
+    fn primitive_parameters_are_checked_at_their_boundaries() {
+        let check = |operation: Operation| {
+            Graph::new(BTreeMap::from([node("n", operation)]), "n")
+                .validate(&limits())
+                .map(|_| ())
+        };
+        let invalid_size = Err(GraphError::InvalidSize { node: "n".into() });
+        let invalid_primitive = Err(GraphError::InvalidPrimitive { node: "n".into() });
+        assert_eq!(
+            check(Operation::Cube {
+                size: [1.0, 0.0, 1.0]
+            }),
+            invalid_size,
+            "a zero size is not positive"
+        );
+        assert_eq!(
+            check(Operation::Grid {
+                size: [1.0; 2],
+                subdivisions: [1, 0]
+            }),
+            invalid_size,
+            "zero cells with a positive size"
+        );
+        assert_eq!(
+            check(Operation::Grid {
+                size: [1.0; 2],
+                subdivisions: [1, 1]
+            }),
+            Ok(()),
+            "one cell each way is the smallest grid"
+        );
+        let sphere = |segments, rings| Operation::UvSphere {
+            radius: 1.0,
+            segments,
+            rings,
+        };
+        assert_eq!(check(sphere(3, 2)), Ok(()), "the smallest sphere");
+        assert_eq!(check(sphere(2, 2)), invalid_primitive);
+        assert_eq!(check(sphere(3, 1)), invalid_primitive);
+        let cone = |radius, depth, segments| Operation::Cone {
+            radius,
+            depth,
+            segments,
+        };
+        assert_eq!(check(cone(1.0, 1.0, 3)), Ok(()), "the smallest cone");
+        assert_eq!(check(cone(1.0, 1.0, 2)), invalid_primitive);
+        assert_eq!(check(cone(0.0, 1.0, 3)), invalid_primitive);
+        assert_eq!(check(cone(1.0, 0.0, 3)), invalid_primitive);
+    }
+
+    #[test]
+    fn edits_name_the_node_they_cannot_apply_to() {
+        let graph = Graph::cube([1.0; 3]);
+        let cube = Operation::Cube { size: [2.0; 3] };
+        let apply = |edit: GraphEdit| graph.apply(&[edit], &limits());
+        assert_eq!(
+            apply(GraphEdit::Add {
+                id: String::new(),
+                operation: cube.clone()
+            }),
+            Err(GraphError::EmptyIdentifier)
+        );
+        assert_eq!(
+            apply(GraphEdit::Add {
+                id: "cube".into(),
+                operation: cube.clone()
+            }),
+            Err(GraphError::DuplicateNode("cube".into()))
+        );
+        assert_eq!(
+            apply(GraphEdit::Replace {
+                id: "absent".into(),
+                operation: cube.clone()
+            }),
+            Err(GraphError::MissingNode("absent".into()))
+        );
+        assert_eq!(
+            apply(GraphEdit::Remove {
+                id: "absent".into()
+            }),
+            Err(GraphError::MissingNode("absent".into()))
+        );
+        let replaced = apply(GraphEdit::Replace {
+            id: "cube".into(),
+            operation: cube.clone(),
+        })
+        .expect("replacing an existing node succeeds");
+        assert_eq!(replaced.nodes["cube"], cube);
+        assert_eq!(graph.nodes["cube"], Operation::Cube { size: [1.0; 3] });
     }
 }
