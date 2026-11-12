@@ -129,72 +129,9 @@ impl AssetCatalog {
     /// Returns [`Error::InvalidRecipe`] when the schema, declarations, placeholders,
     /// or any default recipe is invalid.
     pub fn validate(&self) -> Result<()> {
-        if self.schema_version != Self::SCHEMA_VERSION {
-            return invalid(format!(
-                "unsupported catalog schema version {}",
-                self.schema_version
-            ));
-        }
-        if !valid_catalog_name(&self.name) {
-            return invalid(
-                "catalog name must use lowercase ASCII letters, digits, `_`, `-`, or `.`",
-            );
-        }
-        if self.version.is_empty() {
-            return invalid("catalog version must not be empty");
-        }
-        if self.assets.is_empty() {
-            return invalid("catalog must contain at least one asset");
-        }
+        validate_catalog_header(self)?;
         for (asset_id, asset) in &self.assets {
-            if !valid_id(asset_id, false) {
-                return invalid(format!("invalid catalog asset ID {asset_id:?}"));
-            }
-            let mut tags = BTreeSet::new();
-            for tag in &asset.tags {
-                if tag.is_empty() || !tags.insert(tag) {
-                    return invalid(format!(
-                        "asset {asset_id:?} tags must be nonempty and unique"
-                    ));
-                }
-            }
-            for (name, parameter) in &asset.parameters {
-                if !valid_id(name, false) {
-                    return invalid(format!(
-                        "invalid parameter ID {name:?} in asset {asset_id:?}"
-                    ));
-                }
-                parameter.validate(name)?;
-            }
-            let defaults = asset
-                .parameters
-                .iter()
-                .map(|(name, parameter)| (name.clone(), parameter.default.clone()))
-                .collect();
-            let mut recipe = asset.recipe.clone();
-            let mut referenced = BTreeSet::new();
-            resolve_template(
-                &mut recipe,
-                &defaults,
-                Path::new("."),
-                &asset.parameters,
-                &mut referenced,
-            )?;
-            for declared in asset.parameters.keys() {
-                if !referenced.contains(declared) {
-                    return invalid(format!(
-                        "parameter {declared:?} is never referenced in asset {asset_id:?}"
-                    ));
-                }
-            }
-            let recipe: AssetRecipe = serde_json::from_value(recipe).map_err(|error| {
-                Error::InvalidRecipe(format!("invalid default recipe: {error}"))
-            })?;
-            check_reserved_metadata(&recipe, asset_id)?;
-            recipe.validate(&GenerationLimits::default())?;
-            if recipe.kind != asset.kind {
-                return invalid(format!("asset {asset_id:?} kind does not match its recipe"));
-            }
+            validate_catalog_asset(asset_id, asset)?;
         }
         Ok(())
     }
@@ -216,17 +153,8 @@ impl AssetCatalog {
             .assets
             .get(asset)
             .ok_or_else(|| Error::InvalidRecipe(format!("unknown catalog asset {asset:?}")))?;
-        for name in params.keys() {
-            if !definition.parameters.contains_key(name) {
-                return invalid(format!("unknown parameter {name:?} for asset {asset:?}"));
-            }
-        }
-        let mut values = BTreeMap::new();
-        for (name, declaration) in &definition.parameters {
-            let value = params.get(name).unwrap_or(&declaration.default);
-            declaration.validate_value(name, value)?;
-            values.insert(name.clone(), value.clone());
-        }
+        validate_supplied_parameter_names(asset, definition, params)?;
+        let values = resolve_parameter_values(definition, params)?;
         let mut recipe = definition.recipe.clone();
         let mut referenced = BTreeSet::new();
         resolve_template(
@@ -236,29 +164,168 @@ impl AssetCatalog {
             &definition.parameters,
             &mut referenced,
         )?;
-        let mut recipe: AssetRecipe = serde_json::from_value(recipe).map_err(|error| {
-            Error::InvalidRecipe(format!("invalid instantiated recipe: {error}"))
-        })?;
+        let mut recipe = parse_instantiated_recipe(recipe)?;
         check_reserved_metadata(&recipe, asset)?;
-        recipe
-            .metadata
-            .insert("simforge_catalog".into(), self.name.clone());
-        recipe
-            .metadata
-            .insert("simforge_catalog_version".into(), self.version.clone());
-        recipe
-            .metadata
-            .insert("simforge_catalog_asset".into(), asset.into());
-        recipe.validate(&GenerationLimits::default())?;
-        if recipe.kind != definition.kind {
-            return invalid(format!("asset {asset:?} kind does not match its recipe"));
-        }
+        add_catalog_metadata(&mut recipe, self, asset);
+        validate_instantiated_recipe(&recipe, definition, asset)?;
         Ok(recipe)
     }
 }
 
+fn validate_catalog_header(catalog: &AssetCatalog) -> Result<()> {
+    if catalog.schema_version != AssetCatalog::SCHEMA_VERSION {
+        return invalid(format!(
+            "unsupported catalog schema version {}",
+            catalog.schema_version
+        ));
+    }
+    if !valid_catalog_name(&catalog.name) {
+        return invalid("catalog name must use lowercase ASCII letters, digits, `_`, `-`, or `.`");
+    }
+    if catalog.version.is_empty() {
+        return invalid("catalog version must not be empty");
+    }
+    if catalog.assets.is_empty() {
+        return invalid("catalog must contain at least one asset");
+    }
+    Ok(())
+}
+
+fn validate_catalog_asset(asset_id: &str, asset: &CatalogAsset) -> Result<()> {
+    validate_asset_id(asset_id)?;
+    validate_asset_tags(asset_id, asset)?;
+    validate_asset_parameters(asset_id, asset)?;
+    validate_asset_template(asset_id, asset)
+}
+
+fn validate_asset_id(asset_id: &str) -> Result<()> {
+    if !valid_id(asset_id, false) {
+        return invalid(format!("invalid catalog asset ID {asset_id:?}"));
+    }
+    Ok(())
+}
+
+fn validate_asset_tags(asset_id: &str, asset: &CatalogAsset) -> Result<()> {
+    let mut tags = BTreeSet::new();
+    for tag in &asset.tags {
+        if tag.is_empty() || !tags.insert(tag) {
+            return invalid(format!(
+                "asset {asset_id:?} tags must be nonempty and unique"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_asset_parameters(asset_id: &str, asset: &CatalogAsset) -> Result<()> {
+    for (name, parameter) in &asset.parameters {
+        if !valid_id(name, false) {
+            return invalid(format!(
+                "invalid parameter ID {name:?} in asset {asset_id:?}"
+            ));
+        }
+        parameter.validate(name)?;
+    }
+    Ok(())
+}
+
+fn validate_asset_template(asset_id: &str, asset: &CatalogAsset) -> Result<()> {
+    let defaults = asset
+        .parameters
+        .iter()
+        .map(|(name, parameter)| (name.clone(), parameter.default.clone()))
+        .collect();
+    let mut recipe = asset.recipe.clone();
+    let mut referenced = BTreeSet::new();
+    resolve_template(
+        &mut recipe,
+        &defaults,
+        Path::new("."),
+        &asset.parameters,
+        &mut referenced,
+    )?;
+    for declared in asset.parameters.keys() {
+        if !referenced.contains(declared) {
+            return invalid(format!(
+                "parameter {declared:?} is never referenced in asset {asset_id:?}"
+            ));
+        }
+    }
+    let recipe: AssetRecipe = serde_json::from_value(recipe)
+        .map_err(|error| Error::InvalidRecipe(format!("invalid default recipe: {error}")))?;
+    check_reserved_metadata(&recipe, asset_id)?;
+    recipe.validate(&GenerationLimits::default())?;
+    if recipe.kind != asset.kind {
+        return invalid(format!("asset {asset_id:?} kind does not match its recipe"));
+    }
+    Ok(())
+}
+
+fn validate_supplied_parameter_names(
+    asset: &str,
+    definition: &CatalogAsset,
+    params: &BTreeMap<String, Value>,
+) -> Result<()> {
+    for name in params.keys() {
+        if !definition.parameters.contains_key(name) {
+            return invalid(format!("unknown parameter {name:?} for asset {asset:?}"));
+        }
+    }
+    Ok(())
+}
+
+fn resolve_parameter_values(
+    definition: &CatalogAsset,
+    params: &BTreeMap<String, Value>,
+) -> Result<BTreeMap<String, Value>> {
+    let mut values = BTreeMap::new();
+    for (name, declaration) in &definition.parameters {
+        let value = params.get(name).unwrap_or(&declaration.default);
+        declaration.validate_value(name, value)?;
+        values.insert(name.clone(), value.clone());
+    }
+    Ok(values)
+}
+
+fn parse_instantiated_recipe(value: Value) -> Result<AssetRecipe> {
+    serde_json::from_value(value)
+        .map_err(|error| Error::InvalidRecipe(format!("invalid instantiated recipe: {error}")))
+}
+
+fn add_catalog_metadata(recipe: &mut AssetRecipe, catalog: &AssetCatalog, asset: &str) {
+    recipe
+        .metadata
+        .insert("simforge_catalog".into(), catalog.name.clone());
+    recipe
+        .metadata
+        .insert("simforge_catalog_version".into(), catalog.version.clone());
+    recipe
+        .metadata
+        .insert("simforge_catalog_asset".into(), asset.into());
+}
+
+fn validate_instantiated_recipe(
+    recipe: &AssetRecipe,
+    definition: &CatalogAsset,
+    asset: &str,
+) -> Result<()> {
+    recipe.validate(&GenerationLimits::default())?;
+    if recipe.kind != definition.kind {
+        return invalid(format!("asset {asset:?} kind does not match its recipe"));
+    }
+    Ok(())
+}
+
 impl CatalogParameter {
     fn validate(&self, name: &str) -> Result<()> {
+        self.validate_supported_bounds(name)?;
+        self.validate_finite_bounds(name)?;
+        self.validate_consistent_bounds(name)?;
+        self.validate_allowed_values(name)?;
+        self.validate_value(name, &self.default)
+    }
+
+    fn validate_supported_bounds(&self, name: &str) -> Result<()> {
         let bounded = matches!(
             self.r#type,
             ParameterType::Integer
@@ -277,6 +344,10 @@ impl CatalogParameter {
                 self.r#type
             ));
         }
+        Ok(())
+    }
+
+    fn validate_finite_bounds(&self, name: &str) -> Result<()> {
         if let Some(minimum) = self.minimum
             && !minimum.is_finite()
         {
@@ -297,6 +368,10 @@ impl CatalogParameter {
         {
             return invalid(format!("exclusive maximum for {name:?} must be finite"));
         }
+        Ok(())
+    }
+
+    fn validate_consistent_bounds(&self, name: &str) -> Result<()> {
         let lower = match (self.minimum, self.exclusive_minimum) {
             (Some(inclusive), Some(exclusive)) => Some(inclusive.max(exclusive)),
             (inclusive, exclusive) => inclusive.or(exclusive),
@@ -313,6 +388,10 @@ impl CatalogParameter {
         {
             return invalid(format!("inconsistent bounds for {name:?}"));
         }
+        Ok(())
+    }
+
+    fn validate_allowed_values(&self, name: &str) -> Result<()> {
         if let Some(values) = &self.values {
             if values.is_empty() {
                 return invalid(format!("values for {name:?} must not be empty"));
@@ -327,7 +406,7 @@ impl CatalogParameter {
                 return invalid(format!("default for {name:?} is not in its values"));
             }
         }
-        self.validate_value(name, &self.default)
+        Ok(())
     }
 
     fn validate_value(&self, name: &str, value: &Value) -> Result<()> {
@@ -343,71 +422,94 @@ impl CatalogParameter {
     }
 
     fn validate_type_and_bounds(&self, name: &str, value: &Value) -> Result<()> {
-        let components: Vec<Bounded> = match self.r#type {
-            ParameterType::Boolean if value.is_boolean() => Vec::new(),
-            ParameterType::Integer => vec![Bounded::Integer(value.as_i64().ok_or_else(|| {
-                Error::InvalidRecipe(format!("{name:?} must be an i64 integer"))
-            })?)],
-            ParameterType::Number => vec![Bounded::Number(
-                value
-                    .as_f64()
-                    .filter(|number| number.is_finite())
-                    .ok_or_else(|| {
-                        Error::InvalidRecipe(format!("{name:?} must be a finite number"))
-                    })?,
-            )],
-            ParameterType::Vector3 => numeric_array(name, value, 3)?
-                .into_iter()
-                .map(Bounded::Number)
-                .collect(),
-            ParameterType::Color => {
-                let values = numeric_array(name, value, 4)?;
-                if values
-                    .iter()
-                    .any(|component| !(0.0..=1.0).contains(component))
-                {
-                    return invalid(format!(
-                        "color parameter {name:?} components must be in [0, 1]"
-                    ));
-                }
-                values.into_iter().map(Bounded::Number).collect()
-            }
-            ParameterType::String if value.is_string() => Vec::new(),
-            _ => {
-                return invalid(format!(
-                    "value for {name:?} does not match {:?}",
-                    self.r#type
-                ));
-            }
-        };
+        let components = self.value_components(name, value)?;
         for component in components {
-            if let Some(minimum) = self.minimum
-                && component.cmp_bound(minimum) == Ordering::Less
-            {
-                return invalid(format!("value for {name:?} is below its minimum"));
-            }
-            if let Some(minimum) = self.exclusive_minimum
-                && component.cmp_bound(minimum) != Ordering::Greater
-            {
-                return invalid(format!(
-                    "value for {name:?} is not above its exclusive minimum"
-                ));
-            }
-            if let Some(maximum) = self.maximum
-                && component.cmp_bound(maximum) == Ordering::Greater
-            {
-                return invalid(format!("value for {name:?} is above its maximum"));
-            }
-            if let Some(maximum) = self.exclusive_maximum
-                && component.cmp_bound(maximum) != Ordering::Less
-            {
-                return invalid(format!(
-                    "value for {name:?} is not below its exclusive maximum"
-                ));
+            self.validate_component_bounds(name, component)?;
+        }
+        Ok(())
+    }
+
+    fn value_components(&self, name: &str, value: &Value) -> Result<Vec<Bounded>> {
+        match self.r#type {
+            ParameterType::Boolean if value.is_boolean() => Ok(Vec::new()),
+            ParameterType::Integer => integer_component(name, value),
+            ParameterType::Number => number_component(name, value),
+            ParameterType::Vector3 => numeric_components(name, value, 3),
+            ParameterType::Color => color_components(name, value),
+            ParameterType::String if value.is_string() => Ok(Vec::new()),
+            _ => invalid(format!(
+                "value for {name:?} does not match {:?}",
+                self.r#type
+            )),
+        }
+    }
+
+    fn validate_component_bounds(&self, name: &str, component: Bounded) -> Result<()> {
+        // Each bound, the orderings of value against bound that satisfy it, and its error.
+        let bounds = [
+            (
+                self.minimum,
+                [Ordering::Equal, Ordering::Greater].as_slice(),
+                "is below its minimum",
+            ),
+            (
+                self.exclusive_minimum,
+                [Ordering::Greater].as_slice(),
+                "is not above its exclusive minimum",
+            ),
+            (
+                self.maximum,
+                [Ordering::Less, Ordering::Equal].as_slice(),
+                "is above its maximum",
+            ),
+            (
+                self.exclusive_maximum,
+                [Ordering::Less].as_slice(),
+                "is not below its exclusive maximum",
+            ),
+        ];
+        for (bound, satisfied, problem) in bounds {
+            if bound.is_some_and(|bound| !satisfied.contains(&component.cmp_bound(bound))) {
+                return invalid(format!("value for {name:?} {problem}"));
             }
         }
         Ok(())
     }
+}
+
+fn integer_component(name: &str, value: &Value) -> Result<Vec<Bounded>> {
+    let integer = value
+        .as_i64()
+        .ok_or_else(|| Error::InvalidRecipe(format!("{name:?} must be an i64 integer")))?;
+    Ok(vec![Bounded::Integer(integer)])
+}
+
+fn number_component(name: &str, value: &Value) -> Result<Vec<Bounded>> {
+    let number = value
+        .as_f64()
+        .filter(|number| number.is_finite())
+        .ok_or_else(|| Error::InvalidRecipe(format!("{name:?} must be a finite number")))?;
+    Ok(vec![Bounded::Number(number)])
+}
+
+fn numeric_components(name: &str, value: &Value, length: usize) -> Result<Vec<Bounded>> {
+    Ok(numeric_array(name, value, length)?
+        .into_iter()
+        .map(Bounded::Number)
+        .collect())
+}
+
+fn color_components(name: &str, value: &Value) -> Result<Vec<Bounded>> {
+    let values = numeric_array(name, value, 4)?;
+    if values
+        .iter()
+        .any(|component| !(0.0..=1.0).contains(component))
+    {
+        return invalid(format!(
+            "color parameter {name:?} components must be in [0, 1]"
+        ));
+    }
+    Ok(values.into_iter().map(Bounded::Number).collect())
 }
 
 /// A numeric parameter component compared against finite `f64` bounds without rounding.
@@ -446,36 +548,38 @@ impl Bounded {
 
 /// Compare two JSON numbers exactly, including integers beyond `f64` precision.
 fn same_json_number(left: &Value, right: &Value) -> bool {
-    fn exact(value: &Value) -> Option<i128> {
-        value
-            .as_i64()
-            .map(i128::from)
-            .or_else(|| value.as_u64().map(i128::from))
-    }
-    fn float_is_integer(float: f64, integer: i128) -> bool {
-        // Below 2^127 an integral f64 converts to i128 exactly.
-        float.is_finite()
-            && float.trunc().partial_cmp(&float) == Some(Ordering::Equal)
-            && float.abs() < 1.7e38
-            && {
-                #[allow(clippy::cast_possible_truncation)]
-                let converted = float as i128;
-                converted == integer
-            }
-    }
-    match (exact(left), exact(right)) {
+    match (exact_json_integer(left), exact_json_integer(right)) {
         (Some(a), Some(b)) => a == b,
         (Some(integer), None) => right
             .as_f64()
-            .is_some_and(|float| float_is_integer(float, integer)),
+            .is_some_and(|float| float_matches_integer(float, integer)),
         (None, Some(integer)) => left
             .as_f64()
-            .is_some_and(|float| float_is_integer(float, integer)),
+            .is_some_and(|float| float_matches_integer(float, integer)),
         (None, None) => match (left.as_f64(), right.as_f64()) {
             (Some(a), Some(b)) => a.partial_cmp(&b) == Some(Ordering::Equal),
             _ => false,
         },
     }
+}
+
+fn exact_json_integer(value: &Value) -> Option<i128> {
+    value
+        .as_i64()
+        .map(i128::from)
+        .or_else(|| value.as_u64().map(i128::from))
+}
+
+fn float_matches_integer(float: f64, integer: i128) -> bool {
+    // Below 2^127 an integral f64 converts to i128 exactly.
+    float.is_finite()
+        && float.trunc().partial_cmp(&float) == Some(Ordering::Equal)
+        && float.abs() < 1.7e38
+        && {
+            #[allow(clippy::cast_possible_truncation)]
+            let converted = float as i128;
+            converted == integer
+        }
 }
 
 fn numeric_array(name: &str, value: &Value, length: usize) -> Result<Vec<f64>> {
@@ -522,55 +626,106 @@ fn resolve_template(
 ) -> Result<()> {
     match value {
         Value::Array(items) => {
-            for item in items {
-                resolve_template(item, params, base_dir, declarations, referenced)?;
-            }
+            resolve_template_array(items, params, base_dir, declarations, referenced)?;
         }
-        Value::Object(object) => {
-            if object.keys().any(|key| key.starts_with('$')) {
-                if object.len() != 1 {
-                    return invalid("placeholder object cannot contain sibling keys");
-                }
-                if let Some(marker) = object.get("$param") {
-                    let name = marker.as_str().ok_or_else(|| {
-                        Error::InvalidRecipe("$param must name a string parameter".into())
-                    })?;
-                    if !declarations.contains_key(name) {
-                        return invalid(format!("reference to undeclared parameter {name:?}"));
-                    }
-                    referenced.insert(name.into());
-                    *value = params
-                        .get(name)
-                        .ok_or_else(|| Error::InvalidRecipe(format!("missing parameter {name:?}")))?
-                        .clone();
-                    return Ok(());
-                }
-                if let Some(marker) = object.get("$path") {
-                    let relative = marker
-                        .as_str()
-                        .ok_or_else(|| Error::InvalidRecipe("$path must be a string".into()))?;
-                    let relative_path = validate_relative_path(relative)?;
-                    let resolved = base_dir.join(relative_path);
-                    let resolved = resolved.to_str().ok_or_else(|| {
-                        Error::InvalidRecipe(format!(
-                            "catalog-relative path {relative:?} resolves to a non-UTF-8 path"
-                        ))
-                    })?;
-                    *value = Value::String(resolved.to_owned());
-                    return Ok(());
-                }
-                return invalid("unknown reserved placeholder key");
-            }
-            for (key, child) in object.iter_mut() {
-                if key.starts_with('$') {
-                    return invalid(format!("unknown reserved key {key:?}"));
-                }
-                resolve_template(child, params, base_dir, declarations, referenced)?;
+        Value::Object(_) => {
+            if let Some(resolved) =
+                resolve_template_object(value, params, base_dir, declarations, referenced)?
+            {
+                *value = resolved;
             }
         }
         _ => {}
     }
     Ok(())
+}
+
+fn resolve_template_array(
+    items: &mut [Value],
+    params: &BTreeMap<String, Value>,
+    base_dir: &Path,
+    declarations: &BTreeMap<String, CatalogParameter>,
+    referenced: &mut BTreeSet<String>,
+) -> Result<()> {
+    for item in items {
+        resolve_template(item, params, base_dir, declarations, referenced)?;
+    }
+    Ok(())
+}
+
+fn resolve_template_object(
+    value: &mut Value,
+    params: &BTreeMap<String, Value>,
+    base_dir: &Path,
+    declarations: &BTreeMap<String, CatalogParameter>,
+    referenced: &mut BTreeSet<String>,
+) -> Result<Option<Value>> {
+    let Value::Object(object) = value else {
+        unreachable!("resolve_template_object receives an object")
+    };
+    if object.keys().any(|key| key.starts_with('$')) {
+        if object.len() != 1 {
+            return invalid("placeholder object cannot contain sibling keys");
+        }
+        return resolve_placeholder(object, params, base_dir, declarations, referenced).map(Some);
+    }
+    for (key, child) in object.iter_mut() {
+        if key.starts_with('$') {
+            return invalid(format!("unknown reserved key {key:?}"));
+        }
+        resolve_template(child, params, base_dir, declarations, referenced)?;
+    }
+    Ok(None)
+}
+
+fn resolve_placeholder(
+    object: &mut serde_json::Map<String, Value>,
+    params: &BTreeMap<String, Value>,
+    base_dir: &Path,
+    declarations: &BTreeMap<String, CatalogParameter>,
+    referenced: &mut BTreeSet<String>,
+) -> Result<Value> {
+    if let Some(marker) = object.get("$param") {
+        return resolve_parameter_placeholder(marker, params, declarations, referenced);
+    }
+    if let Some(marker) = object.get("$path") {
+        return resolve_path_placeholder(marker, base_dir);
+    }
+    invalid("unknown reserved placeholder key")
+}
+
+fn resolve_parameter_placeholder(
+    marker: &Value,
+    params: &BTreeMap<String, Value>,
+    declarations: &BTreeMap<String, CatalogParameter>,
+    referenced: &mut BTreeSet<String>,
+) -> Result<Value> {
+    let name = marker
+        .as_str()
+        .ok_or_else(|| Error::InvalidRecipe("$param must name a string parameter".into()))?;
+    if !declarations.contains_key(name) {
+        return invalid(format!("reference to undeclared parameter {name:?}"));
+    }
+    referenced.insert(name.into());
+    let value = params
+        .get(name)
+        .ok_or_else(|| Error::InvalidRecipe(format!("missing parameter {name:?}")))?
+        .clone();
+    Ok(value)
+}
+
+fn resolve_path_placeholder(marker: &Value, base_dir: &Path) -> Result<Value> {
+    let relative = marker
+        .as_str()
+        .ok_or_else(|| Error::InvalidRecipe("$path must be a string".into()))?;
+    let relative_path = validate_relative_path(relative)?;
+    let resolved = base_dir.join(relative_path);
+    let resolved = resolved.to_str().ok_or_else(|| {
+        Error::InvalidRecipe(format!(
+            "catalog-relative path {relative:?} resolves to a non-UTF-8 path"
+        ))
+    })?;
+    Ok(Value::String(resolved.to_owned()))
 }
 
 fn validate_relative_path(value: &str) -> Result<PathBuf> {
@@ -1066,6 +1221,55 @@ mod precision_tests {
         ));
         assert!(same_json_number(&json!(u64::MAX), &json!(u64::MAX)));
         assert!(!same_json_number(&json!(0.5), &json!(0)));
+    }
+
+    #[test]
+    fn parameter_enumerations_use_type_specific_equality() {
+        assert!(same_parameter_value(
+            ParameterType::Integer,
+            &json!(42),
+            &json!(42)
+        ));
+        assert!(!same_parameter_value(
+            ParameterType::Integer,
+            &json!(42),
+            &json!(42.0)
+        ));
+        assert!(same_parameter_value(
+            ParameterType::Number,
+            &json!(42),
+            &json!(42.0)
+        ));
+        assert!(same_parameter_value(
+            ParameterType::Vector3,
+            &json!([1, 2, 3]),
+            &json!([1.0, 2.0, 3.0])
+        ));
+        assert!(!same_parameter_value(
+            ParameterType::Vector3,
+            &json!([1, 2, 3]),
+            &json!([1, 2])
+        ));
+        assert!(same_parameter_value(
+            ParameterType::Color,
+            &json!([0, 0.5, 1, 1]),
+            &json!([0.0, 0.5, 1.0, 1.0])
+        ));
+        assert!(same_parameter_value(
+            ParameterType::Boolean,
+            &json!(true),
+            &json!(true)
+        ));
+        assert!(!same_parameter_value(
+            ParameterType::Boolean,
+            &json!(true),
+            &json!(1)
+        ));
+        assert!(same_parameter_value(
+            ParameterType::String,
+            &json!("value"),
+            &json!("value")
+        ));
     }
 
     #[cfg(unix)]

@@ -235,6 +235,11 @@ impl Mesh {
         validate_finite_values(self.positions.iter().flatten(), cancellation)?;
         validate_finite_values(self.normals.iter().flatten(), cancellation)?;
         validate_finite_values(self.uvs.iter().flatten(), cancellation)?;
+        self.validate_attribute_lengths()?;
+        self.validate_triangle_indices(cancellation)
+    }
+
+    fn validate_attribute_lengths(&self) -> Result<()> {
         if !self.normals.is_empty() && self.normals.len() != self.positions.len() {
             return Err(Error::InvalidRecipe(
                 "mesh normals must be empty or match positions".into(),
@@ -245,6 +250,10 @@ impl Mesh {
                 "mesh UVs must be empty or match positions".into(),
             ));
         }
+        Ok(())
+    }
+
+    fn validate_triangle_indices(&self, cancellation: &CancellationToken) -> Result<()> {
         let vertex_count = u32::try_from(self.positions.len()).map_err(|_| {
             Error::InvalidRecipe("mesh has more positions than u32 indices can address".into())
         })?;
@@ -534,104 +543,162 @@ impl AssetRecipe {
     /// references, geometry, extensions, or configured limits are invalid, or
     /// [`Error::Graph`] when an embedded graph fails validation.
     pub fn validate(&self, limits: &GenerationLimits) -> Result<()> {
-        if self.schema_version != Self::SCHEMA_VERSION {
+        validate_recipe_header(self, limits)?;
+        let graph_limits = recipe_graph_limits(limits);
+        validate_recipe_objects(self, limits, &graph_limits)?;
+        validate_recipe_materials(self)?;
+        validate_recipe_extensions(self)
+    }
+}
+
+fn validate_recipe_header(recipe: &AssetRecipe, limits: &GenerationLimits) -> Result<()> {
+    if recipe.schema_version != AssetRecipe::SCHEMA_VERSION {
+        return Err(Error::InvalidRecipe(format!(
+            "unsupported recipe schema version {}",
+            recipe.schema_version
+        )));
+    }
+    validate_name("recipe", &recipe.name)?;
+    if recipe.generator.trim().is_empty() {
+        return Err(Error::InvalidRecipe(
+            "generator ID must not be empty".into(),
+        ));
+    }
+    if recipe.objects.len() > limits.max_objects {
+        return Err(Error::InvalidRecipe(
+            "object count exceeds generation limit".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn recipe_graph_limits(limits: &GenerationLimits) -> GraphLimits {
+    GraphLimits {
+        max_nodes: limits.graph.max_nodes,
+        max_edges: limits.graph.max_edges,
+        max_depth: limits.graph.max_depth,
+        max_vertices: limits.graph.max_vertices.min(limits.max_vertices),
+        max_triangles: limits.graph.max_triangles.min(limits.max_triangles),
+    }
+}
+
+fn validate_recipe_objects(
+    recipe: &AssetRecipe,
+    limits: &GenerationLimits,
+    graph_limits: &GraphLimits,
+) -> Result<()> {
+    let mut object_names = BTreeSet::new();
+    let (mut total_vertices, mut total_triangles) = (0usize, 0usize);
+    for object in &recipe.objects {
+        let counts = validate_recipe_object(recipe, object, &mut object_names, graph_limits)?;
+        add_recipe_geometry_counts(&mut total_vertices, &mut total_triangles, counts, limits)?;
+    }
+    Ok(())
+}
+
+fn validate_recipe_object<'a>(
+    recipe: &AssetRecipe,
+    object: &'a ObjectSpec,
+    object_names: &mut BTreeSet<&'a str>,
+    graph_limits: &GraphLimits,
+) -> Result<(usize, usize)> {
+    validate_name("object", &object.name)?;
+    if !object_names.insert(&object.name) {
+        return Err(Error::InvalidRecipe(format!(
+            "duplicate object name {:?}",
+            object.name
+        )));
+    }
+    object.transform.validate()?;
+    validate_recipe_object_material(recipe, object)?;
+    validate_recipe_object_geometry(object, graph_limits)
+}
+
+fn validate_recipe_object_geometry(
+    object: &ObjectSpec,
+    graph_limits: &GraphLimits,
+) -> Result<(usize, usize)> {
+    match &object.geometry {
+        GeometrySource::Graph { graph } => {
+            let analysis = graph.validate(graph_limits)?;
+            Ok((analysis.estimated_vertices, analysis.estimated_triangles))
+        }
+        GeometrySource::Mesh { mesh } => {
+            mesh.validate()?;
+            Ok((mesh.positions.len(), mesh.triangles.len()))
+        }
+        GeometrySource::Import { path } if path.as_os_str().is_empty() => {
+            Err(Error::InvalidRecipe("import path must not be empty".into()))
+        }
+        GeometrySource::Import { .. } => Ok((0, 0)),
+    }
+}
+
+fn add_recipe_geometry_counts(
+    total_vertices: &mut usize,
+    total_triangles: &mut usize,
+    (vertices, triangles): (usize, usize),
+    limits: &GenerationLimits,
+) -> Result<()> {
+    *total_vertices = total_vertices
+        .checked_add(vertices)
+        .ok_or_else(|| Error::InvalidRecipe("recipe vertex count overflow".into()))?;
+    *total_triangles = total_triangles
+        .checked_add(triangles)
+        .ok_or_else(|| Error::InvalidRecipe("recipe triangle count overflow".into()))?;
+    if *total_vertices > limits.max_vertices {
+        return Err(Error::InvalidRecipe(
+            "recipe vertex count exceeds generation limit".into(),
+        ));
+    }
+    if *total_triangles > limits.max_triangles {
+        return Err(Error::InvalidRecipe(
+            "recipe triangle count exceeds generation limit".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_recipe_object_material(recipe: &AssetRecipe, object: &ObjectSpec) -> Result<()> {
+    if let Some(material) = &object.material
+        && !recipe.materials.contains_key(material)
+    {
+        return Err(Error::InvalidRecipe(format!(
+            "object {:?} references missing material {material:?}",
+            object.name
+        )));
+    }
+    Ok(())
+}
+
+fn validate_recipe_materials(recipe: &AssetRecipe) -> Result<()> {
+    for material in recipe.materials.values() {
+        material.validate()?;
+    }
+    Ok(())
+}
+
+fn validate_recipe_extensions(recipe: &AssetRecipe) -> Result<()> {
+    for key in recipe.extensions.keys() {
+        let valid = key.split_once(':').is_some_and(|(namespace, name)| {
+            !namespace.is_empty()
+                && !name.is_empty()
+                && namespace.bytes().chain(name.bytes()).all(|byte| {
+                    byte.is_ascii_lowercase()
+                        || byte.is_ascii_digit()
+                        || matches!(byte, b'_' | b'-' | b'.')
+                })
+        });
+        if !valid {
             return Err(Error::InvalidRecipe(format!(
-                "unsupported recipe schema version {}",
-                self.schema_version
+                "invalid extension key {key:?}"
             )));
         }
-        validate_name("recipe", &self.name)?;
-        if self.generator.trim().is_empty() {
-            return Err(Error::InvalidRecipe(
-                "generator ID must not be empty".into(),
-            ));
-        }
-        if self.objects.len() > limits.max_objects {
-            return Err(Error::InvalidRecipe(
-                "object count exceeds generation limit".into(),
-            ));
-        }
-        let graph_limits = GraphLimits {
-            max_nodes: limits.graph.max_nodes,
-            max_edges: limits.graph.max_edges,
-            max_depth: limits.graph.max_depth,
-            max_vertices: limits.graph.max_vertices.min(limits.max_vertices),
-            max_triangles: limits.graph.max_triangles.min(limits.max_triangles),
-        };
-        let mut object_names = BTreeSet::new();
-        let (mut total_vertices, mut total_triangles) = (0usize, 0usize);
-        for object in &self.objects {
-            validate_name("object", &object.name)?;
-            if !object_names.insert(&object.name) {
-                return Err(Error::InvalidRecipe(format!(
-                    "duplicate object name {:?}",
-                    object.name
-                )));
-            }
-            object.transform.validate()?;
-            if let Some(material) = &object.material
-                && !self.materials.contains_key(material)
-            {
-                return Err(Error::InvalidRecipe(format!(
-                    "object {:?} references missing material {material:?}",
-                    object.name
-                )));
-            }
-            let (vertices, triangles) = match &object.geometry {
-                GeometrySource::Graph { graph } => {
-                    let analysis = graph.validate(&graph_limits)?;
-                    (analysis.estimated_vertices, analysis.estimated_triangles)
-                }
-                GeometrySource::Mesh { mesh } => {
-                    mesh.validate()?;
-                    (mesh.positions.len(), mesh.triangles.len())
-                }
-                GeometrySource::Import { path } => {
-                    if path.as_os_str().is_empty() {
-                        return Err(Error::InvalidRecipe("import path must not be empty".into()));
-                    }
-                    (0, 0)
-                }
-            };
-            total_vertices = total_vertices
-                .checked_add(vertices)
-                .ok_or_else(|| Error::InvalidRecipe("recipe vertex count overflow".into()))?;
-            total_triangles = total_triangles
-                .checked_add(triangles)
-                .ok_or_else(|| Error::InvalidRecipe("recipe triangle count overflow".into()))?;
-            if total_vertices > limits.max_vertices {
-                return Err(Error::InvalidRecipe(
-                    "recipe vertex count exceeds generation limit".into(),
-                ));
-            }
-            if total_triangles > limits.max_triangles {
-                return Err(Error::InvalidRecipe(
-                    "recipe triangle count exceeds generation limit".into(),
-                ));
-            }
-        }
-        for material in self.materials.values() {
-            material.validate()?;
-        }
-        for key in self.extensions.keys() {
-            let valid = key.split_once(':').is_some_and(|(namespace, name)| {
-                !namespace.is_empty()
-                    && !name.is_empty()
-                    && namespace.bytes().chain(name.bytes()).all(|byte| {
-                        byte.is_ascii_lowercase()
-                            || byte.is_ascii_digit()
-                            || matches!(byte, b'_' | b'-' | b'.')
-                    })
-            });
-            if !valid {
-                return Err(Error::InvalidRecipe(format!(
-                    "invalid extension key {key:?}"
-                )));
-            }
-        }
-        Ok(())
     }
+    Ok(())
+}
 
+impl AssetRecipe {
     /// Reject extension entries not explicitly claimed by the selected generator.
     ///
     /// # Errors

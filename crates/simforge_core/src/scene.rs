@@ -89,36 +89,14 @@ impl Scene {
         let mut has_points = false;
         let mut names = BTreeSet::new();
         for object in &self.objects {
-            recipe::validate_name("object", &object.name)?;
-            if !names.insert(&object.name) {
-                return Err(Error::InvalidRecipe(format!(
-                    "duplicate scene object name {:?}",
-                    object.name
-                )));
-            }
-            object.mesh.validate()?;
-            if let Some(m) = &object.material {
-                m.validate()?;
-            }
-            stats.objects = stats
-                .objects
-                .checked_add(1)
-                .ok_or_else(|| Error::InvalidRecipe("scene object count overflow".into()))?;
-            stats.vertices = stats
-                .vertices
-                .checked_add(object.mesh.positions.len())
-                .ok_or_else(|| Error::InvalidRecipe("scene vertex count overflow".into()))?;
-            stats.triangles = stats
-                .triangles
-                .checked_add(object.mesh.triangles.len())
-                .ok_or_else(|| Error::InvalidRecipe("scene triangle count overflow".into()))?;
-            for p in &object.mesh.positions {
-                has_points = true;
-                for axis in 0..3 {
-                    min[axis] = min[axis].min(p[axis]);
-                    max[axis] = max[axis].max(p[axis]);
-                }
-            }
+            validate_scene_object(
+                object,
+                &mut names,
+                &mut stats,
+                &mut min,
+                &mut max,
+                &mut has_points,
+            )?;
         }
         stats.bounds = has_points.then_some(Bounds { min, max });
         Ok(stats)
@@ -129,6 +107,61 @@ impl Scene {
     /// Returns the same validation errors as [`Scene::validate`].
     pub fn metrics(&self) -> Result<GeometryStats> {
         self.validate()
+    }
+}
+
+fn validate_scene_object<'a>(
+    object: &'a MeshObject,
+    names: &mut BTreeSet<&'a str>,
+    stats: &mut GeometryStats,
+    min: &mut [f64; 3],
+    max: &mut [f64; 3],
+    has_points: &mut bool,
+) -> Result<()> {
+    recipe::validate_name("object", &object.name)?;
+    if !names.insert(&object.name) {
+        return Err(Error::InvalidRecipe(format!(
+            "duplicate scene object name {:?}",
+            object.name
+        )));
+    }
+    object.mesh.validate()?;
+    if let Some(material) = &object.material {
+        material.validate()?;
+    }
+    accumulate_scene_counts(object, stats)?;
+    include_scene_positions(object, min, max, has_points);
+    Ok(())
+}
+
+fn accumulate_scene_counts(object: &MeshObject, stats: &mut GeometryStats) -> Result<()> {
+    stats.objects = stats
+        .objects
+        .checked_add(1)
+        .ok_or_else(|| Error::InvalidRecipe("scene object count overflow".into()))?;
+    stats.vertices = stats
+        .vertices
+        .checked_add(object.mesh.positions.len())
+        .ok_or_else(|| Error::InvalidRecipe("scene vertex count overflow".into()))?;
+    stats.triangles = stats
+        .triangles
+        .checked_add(object.mesh.triangles.len())
+        .ok_or_else(|| Error::InvalidRecipe("scene triangle count overflow".into()))?;
+    Ok(())
+}
+
+fn include_scene_positions(
+    object: &MeshObject,
+    min: &mut [f64; 3],
+    max: &mut [f64; 3],
+    has_points: &mut bool,
+) {
+    for point in &object.mesh.positions {
+        *has_points = true;
+        for axis in 0..3 {
+            min[axis] = min[axis].min(point[axis]);
+            max[axis] = max[axis].max(point[axis]);
+        }
     }
 }
 
