@@ -252,21 +252,29 @@ pub fn export_scene_with_options(
     state.check()?;
     fs::create_dir_all(output_dir)?;
 
-    let artifacts = match format {
-        OutputFormat::Obj => export_obj(scene, output_dir, stem, &mut state),
-        OutputFormat::Stl => export_stl(scene, output_dir, stem, &mut state),
-        OutputFormat::Ply => export_ply(scene, output_dir, stem, &mut state),
-        OutputFormat::Gltf => export_gltf(scene, output_dir, stem, GltfContainer::Json, &mut state),
-        OutputFormat::Glb => {
-            export_gltf(scene, output_dir, stem, GltfContainer::Binary, &mut state)
-        }
-        OutputFormat::Sdf => export_sdf(scene, output_dir, stem, &mut state),
+    let artifacts = export_format(scene, format, output_dir, stem, &mut state)?;
+    state.check()?;
+    Ok(artifacts)
+}
+
+fn export_format(
+    scene: &Scene,
+    format: OutputFormat,
+    output_dir: &Path,
+    stem: &str,
+    state: &mut ExportState<'_>,
+) -> Result<Vec<ProducedArtifact>> {
+    match format {
+        OutputFormat::Obj => export_obj(scene, output_dir, stem, state),
+        OutputFormat::Stl => export_stl(scene, output_dir, stem, state),
+        OutputFormat::Ply => export_ply(scene, output_dir, stem, state),
+        OutputFormat::Gltf => export_gltf(scene, output_dir, stem, GltfContainer::Json, state),
+        OutputFormat::Glb => export_gltf(scene, output_dir, stem, GltfContainer::Binary, state),
+        OutputFormat::Sdf => export_sdf(scene, output_dir, stem, state),
         unsupported => Err(Error::Unsupported(format!(
             "native exporter does not support {unsupported:?}"
         ))),
-    }?;
-    state.check()?;
-    Ok(artifacts)
+    }
 }
 
 /// Encode a scene as a binary glTF (GLB) document in memory.
@@ -292,7 +300,37 @@ pub fn encode_glb(scene: &Scene, options: &ExportOptions) -> Result<Vec<u8>> {
     state.check()?;
     let (data, json_bytes) = assemble_gltf(scene, &mut state, GltfContainer::Binary, "buffer.bin")?;
     state.check()?;
-    let total_length_u32 = glb_total_length(json_bytes.len(), data.binary.len())?;
+    encode_glb_output(&json_bytes, &data.binary, options, &mut state)
+}
+
+fn encode_glb_output(
+    json_bytes: &[u8],
+    binary: &[u8],
+    options: &ExportOptions,
+    state: &mut ExportState<'_>,
+) -> Result<Vec<u8>> {
+    let total_length = validate_memory_glb_size(json_bytes, binary, options)?;
+    state.charge(28)?;
+    state.check()?;
+    let mut output = Vec::new();
+    output
+        .try_reserve_exact(total_length)
+        .map_err(|error| Error::Backend(format!("cannot reserve in-memory GLB output: {error}")))?;
+    encode_glb_chunks(json_bytes, binary, state, |chunk, state| {
+        output.extend_from_slice(chunk);
+        state.check()
+    })?;
+    debug_assert_eq!(output.len(), total_length, "GLB length matches its header");
+    state.check()?;
+    Ok(output)
+}
+
+fn validate_memory_glb_size(
+    json_bytes: &[u8],
+    binary: &[u8],
+    options: &ExportOptions,
+) -> Result<usize> {
+    let total_length_u32 = glb_total_length(json_bytes.len(), binary.len())?;
     let total_length = usize::try_from(total_length_u32)
         .map_err(|_| Error::InvalidRecipe("GLB byte size exceeds usize".into()))?;
     if u64::from(total_length_u32) > options.max_bytes {
@@ -301,19 +339,7 @@ pub fn encode_glb(scene: &Scene, options: &ExportOptions) -> Result<Vec<u8>> {
             options.max_bytes
         )));
     }
-    state.charge(28)?;
-    state.check()?;
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(total_length)
-        .map_err(|error| Error::Backend(format!("cannot reserve in-memory GLB output: {error}")))?;
-    encode_glb_chunks(&json_bytes, &data.binary, &state, |chunk, state| {
-        output.extend_from_slice(chunk);
-        state.check()
-    })?;
-    debug_assert_eq!(output.len(), total_length, "GLB length matches its header");
-    state.check()?;
-    Ok(output)
+    Ok(total_length)
 }
 
 fn validate_stem(stem: &str) -> Result<()> {
@@ -380,94 +406,167 @@ fn export_obj(
     let mtl_name = format!("{stem}.mtl");
     let mut obj = BudgetWriter::create(&output_dir.join(&obj_name), state)?;
     obj.emit(format_args!("mtllib {stem}.mtl\n"))?;
-    let mut vertex_offset = 1_usize;
-    let mut normal_offset = 1_usize;
-    let mut uv_offset = 1_usize;
-    for (object_index, object) in scene.objects.iter().enumerate() {
-        let material_name = format!("material_{object_index}");
-        obj.emit(format_args!("\no "))?;
-        for character in object.name.chars() {
-            let token_character =
-                if character.is_ascii_alphanumeric() || character == '_' || character == '-' {
-                    character
-                } else {
-                    '_'
-                };
-            obj.emit(format_args!("{token_character}"))?;
-        }
-        obj.emit(format_args!("\nusemtl {material_name}\n"))?;
-        for position in &object.mesh.positions {
-            obj.emit(format_args!(
-                "v {} {} {}\n",
-                position[0], position[1], position[2]
-            ))?;
-        }
-        let normals = (!object.mesh.normals.is_empty()).then_some(&object.mesh.normals);
-        let uvs = (!object.mesh.uvs.is_empty()).then_some(&object.mesh.uvs);
-        if let Some(uvs) = uvs {
-            for uv in uvs {
-                obj.emit(format_args!("vt {} {}\n", uv[0], uv[1]))?;
-            }
-        }
-        if let Some(normals) = normals {
-            for normal in normals {
-                obj.emit(format_args!(
-                    "vn {} {} {}\n",
-                    normal[0], normal[1], normal[2]
-                ))?;
-            }
-        }
-        for triangle in &object.mesh.triangles {
-            obj.emit(format_args!("f"))?;
-            for &index in triangle {
-                let vertex = vertex_offset + index as usize;
-                if uvs.is_some() && normals.is_some() {
-                    obj.emit(format_args!(
-                        " {vertex}/{}/{}",
-                        uv_offset + index as usize,
-                        normal_offset + index as usize
-                    ))?;
-                } else if uvs.is_some() {
-                    obj.emit(format_args!(" {vertex}/{}", uv_offset + index as usize))?;
-                } else if normals.is_some() {
-                    obj.emit(format_args!(
-                        " {vertex}//{}",
-                        normal_offset + index as usize
-                    ))?;
-                } else {
-                    obj.emit(format_args!(" {vertex}"))?;
-                }
-            }
-            obj.emit(format_args!("\n"))?;
-        }
-        vertex_offset += object.mesh.positions.len();
-        if normals.is_some() {
-            normal_offset += object.mesh.normals.len();
-        }
-        if uvs.is_some() {
-            uv_offset += object.mesh.uvs.len();
-        }
-    }
+    write_obj_objects(&mut obj, scene)?;
     obj.finish()?;
 
     let mut mtl = BudgetWriter::create(&output_dir.join(&mtl_name), state)?;
-    for (object_index, object) in scene.objects.iter().enumerate() {
-        let material_name = format!("material_{object_index}");
-        let material = material_for(object);
-        mtl.emit(format_args!(
-            "newmtl {material_name}\nKd {} {} {}\nd {}\nNs {}\n\n",
-            material.base_color[0],
-            material.base_color[1],
-            material.base_color[2],
-            material.base_color[3],
-            (1.0 - material.roughness) * 1000.0
-        ))?;
-    }
+    write_mtl_materials(&mut mtl, scene)?;
     mtl.finish()?;
     Ok(vec![
         artifact(obj_name, OutputFormat::Obj),
         artifact(mtl_name, OutputFormat::Obj),
     ])
+}
+
+fn write_obj_objects(writer: &mut BudgetWriter<'_, '_>, scene: &Scene) -> Result<()> {
+    let mut offsets = ObjOffsets::default();
+    for (object_index, object) in scene.objects.iter().enumerate() {
+        write_obj_object(writer, object, object_index, &mut offsets)?;
+    }
+    Ok(())
+}
+
+fn write_mtl_materials(writer: &mut BudgetWriter<'_, '_>, scene: &Scene) -> Result<()> {
+    for (object_index, object) in scene.objects.iter().enumerate() {
+        write_mtl_material(writer, object, object_index)?;
+    }
+    Ok(())
+}
+
+struct ObjOffsets {
+    vertex: usize,
+    normal: usize,
+    uv: usize,
+}
+
+impl Default for ObjOffsets {
+    fn default() -> Self {
+        Self {
+            vertex: 1,
+            normal: 1,
+            uv: 1,
+        }
+    }
+}
+
+fn write_obj_object(
+    writer: &mut BudgetWriter<'_, '_>,
+    object: &MeshObject,
+    object_index: usize,
+    offsets: &mut ObjOffsets,
+) -> Result<()> {
+    let material_name = format!("material_{object_index}");
+    writer.emit(format_args!("\no "))?;
+    for character in object.name.chars() {
+        writer.emit(format_args!("{}", obj_name_character(character)))?;
+    }
+    writer.emit(format_args!("\nusemtl {material_name}\n"))?;
+    write_obj_attributes(writer, object)?;
+    write_obj_faces(
+        writer,
+        object,
+        offsets,
+        !object.mesh.uvs.is_empty(),
+        !object.mesh.normals.is_empty(),
+    )?;
+    offsets.vertex += object.mesh.positions.len();
+    if !object.mesh.normals.is_empty() {
+        offsets.normal += object.mesh.normals.len();
+    }
+    if !object.mesh.uvs.is_empty() {
+        offsets.uv += object.mesh.uvs.len();
+    }
+    Ok(())
+}
+
+fn write_obj_attributes(writer: &mut BudgetWriter<'_, '_>, object: &MeshObject) -> Result<()> {
+    for position in &object.mesh.positions {
+        writer.emit(format_args!(
+            "v {} {} {}\n",
+            position[0], position[1], position[2]
+        ))?;
+    }
+    let normals = (!object.mesh.normals.is_empty()).then_some(&object.mesh.normals);
+    let uvs = (!object.mesh.uvs.is_empty()).then_some(&object.mesh.uvs);
+    if let Some(uvs) = uvs {
+        for uv in uvs {
+            writer.emit(format_args!("vt {} {}\n", uv[0], uv[1]))?;
+        }
+    }
+    if let Some(normals) = normals {
+        for normal in normals {
+            writer.emit(format_args!(
+                "vn {} {} {}\n",
+                normal[0], normal[1], normal[2]
+            ))?;
+        }
+    }
+    Ok(())
+}
+
+fn write_obj_faces(
+    writer: &mut BudgetWriter<'_, '_>,
+    object: &MeshObject,
+    offsets: &ObjOffsets,
+    has_uvs: bool,
+    has_normals: bool,
+) -> Result<()> {
+    for triangle in &object.mesh.triangles {
+        writer.emit(format_args!("f"))?;
+        for &index in triangle {
+            write_obj_face_index(writer, index, offsets, has_uvs, has_normals)?;
+        }
+        writer.emit(format_args!("\n"))?;
+    }
+    Ok(())
+}
+
+fn obj_name_character(character: char) -> char {
+    if character.is_ascii_alphanumeric() || character == '_' || character == '-' {
+        character
+    } else {
+        '_'
+    }
+}
+
+fn write_obj_face_index(
+    writer: &mut BudgetWriter<'_, '_>,
+    index: u32,
+    offsets: &ObjOffsets,
+    has_uvs: bool,
+    has_normals: bool,
+) -> Result<()> {
+    let vertex = offsets.vertex + index as usize;
+    match (has_uvs, has_normals) {
+        (true, true) => writer.emit(format_args!(
+            " {vertex}/{}/{}",
+            offsets.uv + index as usize,
+            offsets.normal + index as usize
+        )),
+        (true, false) => writer.emit(format_args!(" {vertex}/{}", offsets.uv + index as usize)),
+        (false, true) => writer.emit(format_args!(
+            " {vertex}//{}",
+            offsets.normal + index as usize
+        )),
+        (false, false) => writer.emit(format_args!(" {vertex}")),
+    }
+}
+
+fn write_mtl_material(
+    writer: &mut BudgetWriter<'_, '_>,
+    object: &MeshObject,
+    object_index: usize,
+) -> Result<()> {
+    let material_name = format!("material_{object_index}");
+    let material = material_for(object);
+    writer.emit(format_args!(
+        "newmtl {material_name}\nKd {} {} {}\nd {}\nNs {}\n\n",
+        material.base_color[0],
+        material.base_color[1],
+        material.base_color[2],
+        material.base_color[3],
+        (1.0 - material.roughness) * 1000.0
+    ))
 }
 
 fn export_stl(
@@ -476,6 +575,18 @@ fn export_stl(
     stem: &str,
     state: &mut ExportState<'_>,
 ) -> Result<Vec<ProducedArtifact>> {
+    let (triangle_count, byte_count) = stl_sizes(scene)?;
+    state.check_capacity(byte_count)?;
+    let mut writer = BudgetWriter::create(&output_dir.join(format!("{stem}.stl")), state)?;
+    write_stl_header(&mut writer, stem)?;
+    writer.write_bytes(&triangle_count.to_le_bytes())?;
+    write_stl_triangles(&mut writer, scene)?;
+    writer.finish()?;
+    let name = format!("{stem}.stl");
+    Ok(vec![artifact(name, OutputFormat::Stl)])
+}
+
+fn stl_sizes(scene: &Scene) -> Result<(u32, usize)> {
     let triangle_count = scene.objects.iter().try_fold(0_usize, |count, object| {
         count
             .checked_add(object.mesh.triangles.len())
@@ -490,33 +601,43 @@ fn export_stl(
                 .ok_or_else(|| Error::InvalidRecipe("STL byte size overflow".into()))?,
         )
         .ok_or_else(|| Error::InvalidRecipe("STL byte size overflow".into()))?;
-    state.check_capacity(byte_count)?;
-    let mut writer = BudgetWriter::create(&output_dir.join(format!("{stem}.stl")), state)?;
-    let mut header = [0_u8; 80];
-    let label = format!("SimForge {stem}");
-    header[..label.len().min(80)].copy_from_slice(&label.as_bytes()[..label.len().min(80)]);
-    writer.write_bytes(&header)?;
-    writer.write_bytes(&triangle_count.to_le_bytes())?;
+    Ok((triangle_count, byte_count))
+}
+
+fn write_stl_triangles(writer: &mut BudgetWriter<'_, '_>, scene: &Scene) -> Result<()> {
     for object in &scene.objects {
         for triangle in &object.mesh.triangles {
             let a = object.mesh.positions[triangle[0] as usize];
             let b = object.mesh.positions[triangle[1] as usize];
             let c = object.mesh.positions[triangle[2] as usize];
-            let normal = face_normal(a, b, c);
-            for component in normal {
-                writer.write_bytes(&checked_f32(component, "STL normal")?.to_le_bytes())?;
-            }
-            for point in [a, b, c] {
-                for component in point {
-                    writer.write_bytes(&checked_f32(component, "STL position")?.to_le_bytes())?;
-                }
-            }
-            writer.write_bytes(&0_u16.to_le_bytes())?;
+            write_stl_triangle(writer, a, b, c)?;
         }
     }
-    writer.finish()?;
-    let name = format!("{stem}.stl");
-    Ok(vec![artifact(name, OutputFormat::Stl)])
+    Ok(())
+}
+
+fn write_stl_header(writer: &mut BudgetWriter<'_, '_>, stem: &str) -> Result<()> {
+    let mut header = [0_u8; 80];
+    let label = format!("SimForge {stem}");
+    header[..label.len().min(80)].copy_from_slice(&label.as_bytes()[..label.len().min(80)]);
+    writer.write_bytes(&header)
+}
+
+fn write_stl_triangle(
+    writer: &mut BudgetWriter<'_, '_>,
+    a: [f64; 3],
+    b: [f64; 3],
+    c: [f64; 3],
+) -> Result<()> {
+    for component in face_normal(a, b, c) {
+        writer.write_bytes(&checked_f32(component, "STL normal")?.to_le_bytes())?;
+    }
+    for point in [a, b, c] {
+        for component in point {
+            writer.write_bytes(&checked_f32(component, "STL position")?.to_le_bytes())?;
+        }
+    }
+    writer.write_bytes(&0_u16.to_le_bytes())
 }
 
 #[allow(clippy::many_single_char_names)] // a, b, c and u, v are standard triangle-vector notation.
@@ -549,6 +670,13 @@ fn export_ply(
         "ply\nformat ascii 1.0\nelement vertex {}\nproperty double x\nproperty double y\nproperty double z\nelement face {}\nproperty list uchar uint vertex_indices\nend_header\n",
         metrics.vertices, metrics.triangles
     ))?;
+    write_ply_positions(&mut writer, scene)?;
+    write_ply_faces(&mut writer, scene)?;
+    writer.finish()?;
+    Ok(vec![artifact(name, OutputFormat::Ply)])
+}
+
+fn write_ply_positions(writer: &mut BudgetWriter<'_, '_>, scene: &Scene) -> Result<()> {
     for object in &scene.objects {
         for position in &object.mesh.positions {
             writer.emit(format_args!(
@@ -557,18 +685,14 @@ fn export_ply(
             ))?;
         }
     }
+    Ok(())
+}
+
+fn write_ply_faces(writer: &mut BudgetWriter<'_, '_>, scene: &Scene) -> Result<()> {
     let mut offset = 0_u32;
     for object in &scene.objects {
         for [a, b, c] in &object.mesh.triangles {
-            let indices = [
-                offset.checked_add(*a),
-                offset.checked_add(*b),
-                offset.checked_add(*c),
-            ];
-            let [Some(a), Some(b), Some(c)] = indices else {
-                return Err(Error::InvalidRecipe("PLY vertex index overflow".into()));
-            };
-            writer.emit(format_args!("3 {a} {b} {c}\n"))?;
+            write_ply_face(writer, [a, b, c], offset)?;
         }
         offset = offset
             .checked_add(
@@ -577,8 +701,23 @@ fn export_ply(
             )
             .ok_or_else(|| Error::InvalidRecipe("PLY vertex index overflow".into()))?;
     }
-    writer.finish()?;
-    Ok(vec![artifact(name, OutputFormat::Ply)])
+    Ok(())
+}
+
+fn write_ply_face(
+    writer: &mut BudgetWriter<'_, '_>,
+    [a, b, c]: [&u32; 3],
+    offset: u32,
+) -> Result<()> {
+    let indices = [
+        offset.checked_add(*a),
+        offset.checked_add(*b),
+        offset.checked_add(*c),
+    ];
+    let [Some(a), Some(b), Some(c)] = indices else {
+        return Err(Error::InvalidRecipe("PLY vertex index overflow".into()));
+    };
+    writer.emit(format_args!("3 {a} {b} {c}\n"))
 }
 
 #[derive(Default)]
@@ -714,129 +853,91 @@ fn export_gltf(
     let buffer_name = format!("{stem}.bin");
     let json_name = format!("{stem}.gltf");
     let (data, json_bytes) = assemble_gltf(scene, state, container, &buffer_name)?;
-    let mut artifacts = Vec::new();
     if container == GltfContainer::Binary {
-        state.charge(28)?;
-        glb_total_length(json_bytes.len(), data.binary.len())?;
-        let name = format!("{stem}.glb");
-        let mut file = File::create(output_dir.join(&name))?;
-        encode_glb_chunks(&json_bytes, &data.binary, state, |chunk, state| {
-            write_checked(&mut file, chunk, state)
-        })?;
-        file.sync_all()?;
-        artifacts.push(artifact(name, OutputFormat::Glb));
+        write_glb_file(output_dir, stem, &data.binary, &json_bytes, state)
     } else {
-        let mut bin = File::create(output_dir.join(&buffer_name))?;
-        write_checked(&mut bin, &data.binary, state)?;
-        bin.sync_all()?;
-        let mut json_file = File::create(output_dir.join(&json_name))?;
-        write_checked(&mut json_file, &json_bytes, state)?;
-        json_file.sync_all()?;
-        artifacts.push(artifact(json_name, OutputFormat::Gltf));
-        artifacts.push(artifact(buffer_name, OutputFormat::Gltf));
+        write_gltf_files(
+            output_dir,
+            &json_name,
+            &buffer_name,
+            &data.binary,
+            &json_bytes,
+            state,
+        )
     }
-    Ok(artifacts)
 }
 
-#[allow(clippy::too_many_lines)]
+fn write_glb_file(
+    output_dir: &Path,
+    stem: &str,
+    binary: &[u8],
+    json_bytes: &[u8],
+    state: &mut ExportState<'_>,
+) -> Result<Vec<ProducedArtifact>> {
+    state.charge(28)?;
+    glb_total_length(json_bytes.len(), binary.len())?;
+    let name = format!("{stem}.glb");
+    let mut file = File::create(output_dir.join(&name))?;
+    encode_glb_chunks(json_bytes, binary, state, |chunk, state| {
+        write_checked(&mut file, chunk, state)
+    })?;
+    file.sync_all()?;
+    Ok(vec![artifact(name, OutputFormat::Glb)])
+}
+
+fn write_gltf_files(
+    output_dir: &Path,
+    json_name: &str,
+    buffer_name: &str,
+    binary: &[u8],
+    json_bytes: &[u8],
+    state: &ExportState<'_>,
+) -> Result<Vec<ProducedArtifact>> {
+    let mut bin = File::create(output_dir.join(buffer_name))?;
+    write_checked(&mut bin, binary, state)?;
+    bin.sync_all()?;
+    let mut json_file = File::create(output_dir.join(json_name))?;
+    write_checked(&mut json_file, json_bytes, state)?;
+    json_file.sync_all()?;
+    Ok(vec![
+        artifact(json_name, OutputFormat::Gltf),
+        artifact(buffer_name, OutputFormat::Gltf),
+    ])
+}
+
 fn assemble_gltf(
     scene: &Scene,
     state: &mut ExportState<'_>,
     container: GltfContainer,
     buffer_name: &str,
 ) -> Result<(GltfData, Vec<u8>)> {
+    let data = assemble_gltf_binary(scene, state)?;
+    let json_bytes = serialize_gltf_document(scene, &data, state, container, buffer_name)?;
+    Ok((data, json_bytes))
+}
+
+fn assemble_gltf_binary(scene: &Scene, state: &mut ExportState<'_>) -> Result<GltfData> {
     let binary_size = gltf_binary_size(scene)?;
     state.charge(binary_size)?;
     let mut data = GltfData::with_binary_capacity(binary_size)?;
     for (object_index, object) in scene.objects.iter().enumerate() {
-        let mut attrs = Map::new();
-        let positions = append_f32_vec3(&mut data, &object.mesh.positions, state)?;
-        let position_accessor = data.append_accessor(
-            positions.view,
-            5126,
-            object.mesh.positions.len(),
-            "VEC3",
-            Some(json!(positions.min)),
-            Some(json!(positions.max)),
-        );
-        attrs.insert("POSITION".into(), json!(position_accessor));
-        if !object.mesh.normals.is_empty() {
-            let normals = append_f32_vec3(&mut data, &object.mesh.normals, state)?;
-            let accessor = data.append_accessor(
-                normals.view,
-                5126,
-                object.mesh.normals.len(),
-                "VEC3",
-                None,
-                None,
-            );
-            attrs.insert("NORMAL".into(), json!(accessor));
-        }
-        if !object.mesh.uvs.is_empty() {
-            let offset = data.begin_view();
-            for uv in &object.mesh.uvs {
-                for component in uv {
-                    data.append_le_bytes(checked_f32(*component, "glTF UV")?.to_le_bytes(), state)?;
-                }
-            }
-            let view = data.finish_view(offset, 34962);
-            let accessor =
-                data.append_accessor(view, 5126, object.mesh.uvs.len(), "VEC2", None, None);
-            attrs.insert("TEXCOORD_0".into(), json!(accessor));
-        }
-        let offset = data.begin_view();
-        for triangle in &object.mesh.triangles {
-            for &index in triangle {
-                data.append_le_bytes(index.to_le_bytes(), state)?;
-            }
-        }
-        let view = data.finish_view(offset, 34963);
-        let index_accessor = data.append_accessor(
-            view,
-            5125,
-            object.mesh.triangles.len() * 3,
-            "SCALAR",
-            None,
-            None,
-        );
-
-        let material = material_for(object);
-        let material_index = data.materials.len();
-        let base = material
-            .base_color
-            .map(|v| checked_f32(v, "material"))
-            .into_iter()
-            .collect::<Result<Vec<_>>>()?;
-        let mut gltf_material = json!({
-            "pbrMetallicRoughness": {
-                "baseColorFactor": base,
-                "metallicFactor": checked_f32(material.metallic, "metallic")?,
-                "roughnessFactor": checked_f32(material.roughness, "roughness")?
-            },
-            "name": object.name,
-            "doubleSided": false
-        });
-        if material.base_color[3] < 1.0 {
-            gltf_material["alphaMode"] = json!("BLEND");
-        }
-        data.materials.push(gltf_material);
-        let primitive = json!({
-            "attributes": attrs,
-            "indices": index_accessor,
-            "material": material_index,
-            "mode": 4
-        });
-        data.meshes
-            .push(json!({ "name": object.name, "primitives": [primitive] }));
-        data.nodes
-            .push(json!({ "name": object.name, "mesh": object_index }));
+        append_gltf_object(&mut data, object, object_index, state)?;
     }
     debug_assert_eq!(
         data.binary.len(),
         binary_size,
         "binary buffer matches its precomputed size"
     );
+    Ok(data)
+}
 
+fn serialize_gltf_document(
+    scene: &Scene,
+    data: &GltfData,
+    state: &mut ExportState<'_>,
+    container: GltfContainer,
+    buffer_name: &str,
+) -> Result<Vec<u8>> {
     let mut document = json!({
         "asset": { "version": "2.0", "generator": "simforge_format" },
         "scene": 0,
@@ -860,7 +961,112 @@ fn assemble_gltf(
             json_bytes.push(b' ');
         }
     }
-    Ok((data, json_bytes))
+    Ok(json_bytes)
+}
+
+fn append_gltf_object(
+    data: &mut GltfData,
+    object: &MeshObject,
+    object_index: usize,
+    state: &ExportState<'_>,
+) -> Result<()> {
+    let attrs = append_gltf_attributes(data, object, state)?;
+    let index_accessor = append_gltf_indices(data, object, state)?;
+    let material_index = append_gltf_material(data, object)?;
+    let primitive = json!({ "attributes": attrs, "indices": index_accessor, "material": material_index, "mode": 4 });
+    data.meshes
+        .push(json!({ "name": object.name, "primitives": [primitive] }));
+    data.nodes
+        .push(json!({ "name": object.name, "mesh": object_index }));
+    Ok(())
+}
+
+fn append_gltf_attributes(
+    data: &mut GltfData,
+    object: &MeshObject,
+    state: &ExportState<'_>,
+) -> Result<Map<String, Value>> {
+    let mut attrs = Map::new();
+    let positions = append_f32_vec3(data, &object.mesh.positions, state)?;
+    let position_accessor = data.append_accessor(
+        positions.view,
+        5126,
+        object.mesh.positions.len(),
+        "VEC3",
+        Some(json!(positions.min)),
+        Some(json!(positions.max)),
+    );
+    attrs.insert("POSITION".into(), json!(position_accessor));
+    if !object.mesh.normals.is_empty() {
+        let normals = append_f32_vec3(data, &object.mesh.normals, state)?;
+        let accessor = data.append_accessor(
+            normals.view,
+            5126,
+            object.mesh.normals.len(),
+            "VEC3",
+            None,
+            None,
+        );
+        attrs.insert("NORMAL".into(), json!(accessor));
+    }
+    if !object.mesh.uvs.is_empty() {
+        let offset = data.begin_view();
+        for uv in &object.mesh.uvs {
+            for component in uv {
+                data.append_le_bytes(checked_f32(*component, "glTF UV")?.to_le_bytes(), state)?;
+            }
+        }
+        let view = data.finish_view(offset, 34962);
+        let accessor = data.append_accessor(view, 5126, object.mesh.uvs.len(), "VEC2", None, None);
+        attrs.insert("TEXCOORD_0".into(), json!(accessor));
+    }
+    Ok(attrs)
+}
+
+fn append_gltf_indices(
+    data: &mut GltfData,
+    object: &MeshObject,
+    state: &ExportState<'_>,
+) -> Result<usize> {
+    let offset = data.begin_view();
+    for triangle in &object.mesh.triangles {
+        for &index in triangle {
+            data.append_le_bytes(index.to_le_bytes(), state)?;
+        }
+    }
+    let view = data.finish_view(offset, 34963);
+    Ok(data.append_accessor(
+        view,
+        5125,
+        object.mesh.triangles.len() * 3,
+        "SCALAR",
+        None,
+        None,
+    ))
+}
+
+fn append_gltf_material(data: &mut GltfData, object: &MeshObject) -> Result<usize> {
+    let material = material_for(object);
+    let material_index = data.materials.len();
+    let base = material
+        .base_color
+        .map(|v| checked_f32(v, "material"))
+        .into_iter()
+        .collect::<Result<Vec<_>>>()?;
+    let mut gltf_material = json!({
+        "pbrMetallicRoughness": {
+            "baseColorFactor": base,
+            "metallicFactor": checked_f32(material.metallic, "metallic")?,
+            "roughnessFactor": checked_f32(material.roughness, "roughness")?
+        },
+        "name": object.name,
+        "doubleSided": false
+    });
+    if material.base_color[3] < 1.0 {
+        gltf_material["alphaMode"] = json!("BLEND");
+    }
+    data.materials.push(gltf_material);
+    Ok(material_index)
 }
 
 fn glb_total_length(json_len: usize, binary_len: usize) -> Result<u32> {
@@ -958,39 +1164,56 @@ fn validate_mesh_uri(output_dir: &Path, mesh_uri: &str, state: &ExportState<'_>)
     let mut path = output_dir.to_path_buf();
     let mut components = mesh_uri.split('/').peekable();
     while let Some(component) = components.next() {
-        state.check()?;
-        validate_stem(component)?;
-        path.push(component);
-        let metadata = fs::symlink_metadata(&path)?;
-        if metadata.file_type().is_symlink() {
-            return Err(Error::InvalidRecipe(
-                "SDF mesh URI must not traverse symlinks".into(),
-            ));
-        }
-        let is_last = components.peek().is_none();
-        if (is_last && !metadata.file_type().is_file())
-            || (!is_last && !metadata.file_type().is_dir())
-        {
-            return Err(Error::InvalidRecipe(
-                "SDF mesh URI must reference a regular file".into(),
-            ));
-        }
+        validate_mesh_uri_component(&mut path, component, components.peek().is_none(), state)?;
+    }
+    Ok(())
+}
+
+fn validate_mesh_uri_component(
+    path: &mut PathBuf,
+    component: &str,
+    is_last: bool,
+    state: &ExportState<'_>,
+) -> Result<()> {
+    state.check()?;
+    validate_stem(component)?;
+    path.push(component);
+    let metadata = fs::symlink_metadata(path)?;
+    if metadata.file_type().is_symlink() {
+        return Err(Error::InvalidRecipe(
+            "SDF mesh URI must not traverse symlinks".into(),
+        ));
+    }
+    let is_expected_type = if is_last {
+        metadata.file_type().is_file()
+    } else {
+        metadata.file_type().is_dir()
+    };
+    if !is_expected_type {
+        return Err(Error::InvalidRecipe(
+            "SDF mesh URI must reference a regular file".into(),
+        ));
     }
     Ok(())
 }
 
 fn write_xml_escaped(writer: &mut BudgetWriter<'_, '_>, value: &str) -> Result<()> {
     for character in value.chars() {
-        match character {
-            '&' => writer.emit(format_args!("&amp;"))?,
-            '<' => writer.emit(format_args!("&lt;"))?,
-            '>' => writer.emit(format_args!("&gt;"))?,
-            '"' => writer.emit(format_args!("&quot;"))?,
-            '\'' => writer.emit(format_args!("&apos;"))?,
-            character => writer.emit(format_args!("{character}"))?,
-        }
+        write_xml_character(writer, character)?;
     }
     Ok(())
+}
+
+fn write_xml_character(writer: &mut BudgetWriter<'_, '_>, character: char) -> Result<()> {
+    let escaped = match character {
+        '&' => "&amp;",
+        '<' => "&lt;",
+        '>' => "&gt;",
+        '"' => "&quot;",
+        '\'' => "&apos;",
+        _ => return writer.emit(format_args!("{character}")),
+    };
+    writer.emit(format_args!("{escaped}"))
 }
 
 fn write_sdf_metadata_with_state(
@@ -999,35 +1222,62 @@ fn write_sdf_metadata_with_state(
     mesh_uri: &str,
     state: &mut ExportState<'_>,
 ) -> Result<Vec<ProducedArtifact>> {
-    let mut sdf = BudgetWriter::create(&output_dir.join("model.sdf"), state)?;
-    sdf.emit(format_args!(
-        "<?xml version=\"1.0\"?>\n<sdf version=\"1.9\"><model name=\""
-    ))?;
-    write_xml_escaped(&mut sdf, model_name)?;
-    sdf.emit(format_args!("\">\n    <link name=\""))?;
-    write_xml_escaped(&mut sdf, model_name)?;
-    sdf.emit(format_args!(
-        "\"><visual name=\"visual\"><geometry><mesh><uri>"
-    ))?;
-    write_xml_escaped(&mut sdf, mesh_uri)?;
-    sdf.emit(format_args!(
-        "</uri></mesh></geometry></visual><collision name=\"collision\"><geometry><mesh><uri>"
-    ))?;
-    write_xml_escaped(&mut sdf, mesh_uri)?;
-    sdf.emit(format_args!(
-        "</uri></mesh></geometry></collision></link>\n    <static>true</static>\n</model></sdf>\n"
-    ))?;
-    sdf.finish()?;
-
-    let mut config = BudgetWriter::create(&output_dir.join("model.config"), state)?;
-    config.emit(format_args!("<?xml version=\"1.0\"?>\n<model><name>"))?;
-    write_xml_escaped(&mut config, model_name)?;
-    config.emit(format_args!("</name><version>1.0</version><sdf version=\"1.9\">model.sdf</sdf><author><name>SimForge</name></author><description>Generated SimForge model</description></model>\n"))?;
-    config.finish()?;
+    write_sdf_file(output_dir, model_name, mesh_uri, state)?;
+    write_model_config(output_dir, model_name, state)?;
     Ok(vec![
         artifact("model.sdf", OutputFormat::Sdf),
         artifact("model.config", OutputFormat::Sdf),
     ])
+}
+
+fn write_sdf_file(
+    output_dir: &Path,
+    model_name: &str,
+    mesh_uri: &str,
+    state: &mut ExportState<'_>,
+) -> Result<()> {
+    let mut sdf = BudgetWriter::create(&output_dir.join("model.sdf"), state)?;
+    // Markup, then the text escaped into it; written in this order, one write per part.
+    let parts = [
+        (
+            "<?xml version=\"1.0\"?>\n<sdf version=\"1.9\"><model name=\"",
+            Some(model_name),
+        ),
+        ("\">\n    <link name=\"", Some(model_name)),
+        (
+            "\"><visual name=\"visual\"><geometry><mesh><uri>",
+            Some(mesh_uri),
+        ),
+        ("</uri></mesh></geometry></visual>", None),
+        (
+            "<collision name=\"collision\"><geometry><mesh><uri>",
+            Some(mesh_uri),
+        ),
+        (
+            "</uri></mesh></geometry></collision></link>\n    <static>true</static>\n</model></sdf>\n",
+            None,
+        ),
+    ];
+    for (markup, text) in parts {
+        sdf.emit(format_args!("{markup}"))?;
+        if let Some(text) = text {
+            write_xml_escaped(&mut sdf, text)?;
+        }
+    }
+    sdf.finish()?;
+    Ok(())
+}
+
+fn write_model_config(
+    output_dir: &Path,
+    model_name: &str,
+    state: &mut ExportState<'_>,
+) -> Result<()> {
+    let mut config = BudgetWriter::create(&output_dir.join("model.config"), state)?;
+    config.emit(format_args!("<?xml version=\"1.0\"?>\n<model><name>"))?;
+    write_xml_escaped(&mut config, model_name)?;
+    config.emit(format_args!("</name><version>1.0</version><sdf version=\"1.9\">model.sdf</sdf><author><name>SimForge</name></author><description>Generated SimForge model</description></model>\n"))?;
+    config.finish()
 }
 
 fn export_sdf(
