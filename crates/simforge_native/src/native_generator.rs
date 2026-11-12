@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use simforge_core::{
     AssetRecipe, CancellationToken, Error, ExecutionModel, GenerationLimits, GenerationOutput,
     GenerationRequest, Generator, GeneratorDescriptor, GeometrySource, GeometryStats, Mesh,
-    MeshObject, OutputFormat, Result, Scene, Seed, Transform,
+    MeshObject, ObjectSpec, OutputFormat, ProducedArtifact, Result, Scene, Seed, Transform,
 };
 use simforge_format::ExportOptions;
 #[cfg(test)]
@@ -66,18 +66,8 @@ impl Generator for NativeGenerator {
 
     #[allow(clippy::unnecessary_debug_formatting)] // Preserve quoted paths in backend errors.
     fn generate(&self, request: &GenerationRequest<'_>) -> Result<GenerationOutput> {
-        request.cancellation.check()?;
+        validate_generation_request(request)?;
         let recipe = request.recipe;
-        validate_native_recipe(recipe, request.limits)?;
-        let supported = self.descriptor().formats;
-        for format in request.formats {
-            if !supported.contains(format) {
-                return Err(Error::Unsupported(format!(
-                    "native generator does not export {format:?}"
-                )));
-            }
-        }
-
         let (scene, metrics) = evaluate_native_scene(
             recipe,
             request.seed,
@@ -87,41 +77,71 @@ impl Generator for NativeGenerator {
         let mut artifacts = Vec::new();
         let mut remaining_bytes = request.limits.max_artifact_bytes;
         for format in request.formats {
-            request.cancellation.check()?;
-            let options = ExportOptions {
-                max_bytes: remaining_bytes,
-                cancellation: request.cancellation.clone(),
-            };
-            let produced = simforge_format::export_scene_with_options(
-                &scene,
-                *format,
-                request.output_dir,
-                &recipe.name,
-                &options,
-            )?;
-            let mut used_bytes = 0_u64;
-            for artifact in &produced {
-                request.cancellation.check()?;
-                let metadata = fs::symlink_metadata(request.output_dir.join(&artifact.path))?;
-                if !metadata.file_type().is_file() {
-                    return Err(Error::Backend(format!(
-                        "exporter returned non-file artifact {:?}",
-                        artifact.path
-                    )));
-                }
-                used_bytes = used_bytes
-                    .checked_add(metadata.len())
-                    .ok_or_else(|| Error::InvalidRecipe("artifact byte count overflow".into()))?;
-            }
-            remaining_bytes = remaining_bytes.checked_sub(used_bytes).ok_or_else(|| {
-                Error::InvalidRecipe("generated artifacts exceed byte limit".into())
-            })?;
+            let produced = export_format(request, &scene, &recipe.name, *format, remaining_bytes)?;
+            remaining_bytes =
+                subtract_artifact_bytes(remaining_bytes, artifact_bytes(request, &produced)?)?;
             artifacts.extend(produced);
         }
         let mut output = GenerationOutput::new(artifacts, metrics);
         output.metadata = recipe.metadata.clone();
         Ok(output)
     }
+}
+
+#[allow(clippy::unnecessary_debug_formatting)] // Preserve quoted paths in backend errors.
+fn validate_generation_request(request: &GenerationRequest<'_>) -> Result<()> {
+    request.cancellation.check()?;
+    let recipe = request.recipe;
+    validate_native_recipe(recipe, request.limits)?;
+    let supported = NativeGenerator.descriptor().formats;
+    for format in request.formats {
+        if !supported.contains(format) {
+            return Err(Error::Unsupported(format!(
+                "native generator does not export {format:?}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn export_format(
+    request: &GenerationRequest<'_>,
+    scene: &Scene,
+    name: &str,
+    format: OutputFormat,
+    max_bytes: u64,
+) -> Result<Vec<ProducedArtifact>> {
+    request.cancellation.check()?;
+    let options = ExportOptions {
+        max_bytes,
+        cancellation: request.cancellation.clone(),
+    };
+    simforge_format::export_scene_with_options(scene, format, request.output_dir, name, &options)
+}
+
+#[allow(clippy::unnecessary_debug_formatting)] // Preserve quoted paths in backend errors.
+fn artifact_bytes(request: &GenerationRequest<'_>, artifacts: &[ProducedArtifact]) -> Result<u64> {
+    let mut used_bytes = 0_u64;
+    for artifact in artifacts {
+        request.cancellation.check()?;
+        let metadata = fs::symlink_metadata(request.output_dir.join(&artifact.path))?;
+        if !metadata.file_type().is_file() {
+            return Err(Error::Backend(format!(
+                "exporter returned non-file artifact {:?}",
+                artifact.path
+            )));
+        }
+        used_bytes = used_bytes
+            .checked_add(metadata.len())
+            .ok_or_else(|| Error::InvalidRecipe("artifact byte count overflow".into()))?;
+    }
+    Ok(used_bytes)
+}
+
+fn subtract_artifact_bytes(remaining: u64, used: u64) -> Result<u64> {
+    remaining
+        .checked_sub(used)
+        .ok_or_else(|| Error::InvalidRecipe("generated artifacts exceed byte limit".into()))
 }
 
 /// Evaluate a recipe into a scene using deterministic streams derived from `seed`.
@@ -241,14 +261,7 @@ pub fn analyze_quality_cancellable(
     cancellation.check()?;
     let recipe_hash = recipe.canonical_hash()?;
     cancellation.check()?;
-    let mut objects = Vec::with_capacity(scene.objects.len());
-    for object in &scene.objects {
-        cancellation.check()?;
-        objects.push(ObjectQuality {
-            name: object.name.clone(),
-            quality: quality::mesh_quality_cancellable(&object.mesh, limits, cancellation)?,
-        });
-    }
+    let objects = analyze_scene_objects(&scene, limits, cancellation)?;
     cancellation.check()?;
     Ok(NativeQualityAnalysis {
         schema_version: 1,
@@ -258,6 +271,23 @@ pub fn analyze_quality_cancellable(
         metrics,
         objects,
     })
+}
+
+fn analyze_scene_objects(
+    scene: &Scene,
+    limits: &GenerationLimits,
+    cancellation: &CancellationToken,
+) -> Result<Vec<ObjectQuality>> {
+    let mut objects = Vec::with_capacity(scene.objects.len());
+    for object in &scene.objects {
+        cancellation.check()?;
+        objects.push(ObjectQuality {
+            name: object.name.clone(),
+            quality: quality::mesh_quality_cancellable(&object.mesh, limits, cancellation)?,
+        });
+    }
+    cancellation.check()?;
+    Ok(objects)
 }
 
 fn validate_native_recipe(recipe: &AssetRecipe, limits: &GenerationLimits) -> Result<()> {
@@ -280,60 +310,118 @@ fn evaluate_native_scene(
     cancellation: Option<&CancellationToken>,
 ) -> Result<(Scene, GeometryStats)> {
     let mut scene = Scene::default();
-    let mut total_vertices = 0_usize;
-    let mut total_triangles = 0_usize;
+    let mut totals = SceneTotals::default();
+    let context = SceneEvaluation {
+        recipe,
+        seed,
+        limits,
+        cancellation,
+    };
     for (index, object) in recipe.objects.iter().enumerate() {
-        if let Some(token) = cancellation {
-            token.check()?;
-        }
-        let geometry = match &object.geometry {
-            GeometrySource::Graph { graph } => graph_eval::evaluate_graph_inner(
-                graph,
-                seed.derive("object", index as u64),
-                limits,
-                cancellation,
-            )?,
-            GeometrySource::Mesh { mesh } => checked_mesh_clone(mesh, limits, cancellation)?,
-            GeometrySource::Import { path } => {
-                return Err(Error::Unsupported(format!(
-                    "native generator does not import {path:?}"
-                )));
-            }
-            _ => {
-                return Err(Error::Unsupported(
-                    "native generator does not support this geometry source".into(),
-                ));
-            }
-        };
-        let mesh = transform_mesh(geometry, &object.transform, cancellation)?;
-        enforce_mesh_limits(&mesh, limits)?;
-        total_vertices = total_vertices
-            .checked_add(mesh.positions.len())
-            .ok_or_else(|| Error::InvalidRecipe("scene vertex count overflow".into()))?;
-        total_triangles = total_triangles
-            .checked_add(mesh.triangles.len())
-            .ok_or_else(|| Error::InvalidRecipe("scene triangle count overflow".into()))?;
-        if total_vertices > limits.max_vertices || total_triangles > limits.max_triangles {
-            return Err(Error::InvalidRecipe(
-                "scene geometry exceeds generation limits".into(),
-            ));
-        }
-        let material = object
-            .material
-            .as_ref()
-            .and_then(|name| recipe.materials.get(name))
-            .copied();
-        let mut mesh_object = MeshObject::new(object.name.clone(), mesh);
-        mesh_object.material = material;
-        scene.objects.push(mesh_object);
+        append_scene_object(&mut scene, &mut totals, &context, object, index)?;
     }
     let metrics = scene.validate()?;
+    validate_scene_metrics(&metrics, limits)?;
+    Ok((scene, metrics))
+}
+
+#[derive(Default)]
+struct SceneTotals {
+    vertices: usize,
+    triangles: usize,
+}
+
+struct SceneEvaluation<'a> {
+    recipe: &'a AssetRecipe,
+    seed: Seed,
+    limits: &'a GenerationLimits,
+    cancellation: Option<&'a CancellationToken>,
+}
+
+fn append_scene_object(
+    scene: &mut Scene,
+    totals: &mut SceneTotals,
+    context: &SceneEvaluation<'_>,
+    object: &ObjectSpec,
+    index: usize,
+) -> Result<()> {
+    if let Some(token) = context.cancellation {
+        token.check()?;
+    }
+    let mesh_object = evaluate_scene_object(context, object, index)?;
+    totals.vertices = add_scene_count(
+        totals.vertices,
+        mesh_object.mesh.positions.len(),
+        "scene vertex count overflow",
+    )?;
+    totals.triangles = add_scene_count(
+        totals.triangles,
+        mesh_object.mesh.triangles.len(),
+        "scene triangle count overflow",
+    )?;
+    if totals.vertices > context.limits.max_vertices
+        || totals.triangles > context.limits.max_triangles
+    {
+        return Err(Error::InvalidRecipe(
+            "scene geometry exceeds generation limits".into(),
+        ));
+    }
+    scene.objects.push(mesh_object);
+    Ok(())
+}
+
+fn validate_scene_metrics(metrics: &GeometryStats, limits: &GenerationLimits) -> Result<()> {
     if metrics.vertices > limits.max_vertices || metrics.triangles > limits.max_triangles {
         return Err(Error::InvalidRecipe(
             "scene geometry exceeds generation limits".into(),
         ));
     }
-    Ok((scene, metrics))
+    Ok(())
+}
+
+#[allow(clippy::unnecessary_debug_formatting)] // Preserve quoted import paths in backend errors.
+fn evaluate_scene_object(
+    context: &SceneEvaluation<'_>,
+    object: &ObjectSpec,
+    index: usize,
+) -> Result<MeshObject> {
+    let geometry = match &object.geometry {
+        GeometrySource::Graph { graph } => graph_eval::evaluate_graph_inner(
+            graph,
+            context.seed.derive("object", index as u64),
+            context.limits,
+            context.cancellation,
+        )?,
+        GeometrySource::Mesh { mesh } => {
+            checked_mesh_clone(mesh, context.limits, context.cancellation)?
+        }
+        GeometrySource::Import { path } => {
+            return Err(Error::Unsupported(format!(
+                "native generator does not import {path:?}"
+            )));
+        }
+        _ => {
+            return Err(Error::Unsupported(
+                "native generator does not support this geometry source".into(),
+            ));
+        }
+    };
+    let mesh = transform_mesh(geometry, &object.transform, context.cancellation)?;
+    enforce_mesh_limits(&mesh, context.limits)?;
+    let material = object
+        .material
+        .as_ref()
+        .and_then(|name| context.recipe.materials.get(name))
+        .copied();
+    let mut mesh_object = MeshObject::new(object.name.clone(), mesh);
+    mesh_object.material = material;
+    Ok(mesh_object)
+}
+
+fn add_scene_count(total: usize, count: usize, message: &str) -> Result<usize> {
+    total
+        .checked_add(count)
+        .ok_or_else(|| Error::InvalidRecipe(message.into()))
 }
 
 pub(super) fn transform_mesh(
@@ -361,31 +449,72 @@ pub(super) fn transform_mesh(
         ],
         [-sin_y, cos_y * sin_x, cos_y * cos_x],
     ];
+    transform_positions(
+        &mut mesh,
+        matrix,
+        [sx, sy, sz],
+        transform.translation,
+        cancellation,
+    )?;
+    transform_normals(&mut mesh, matrix, [sx, sy, sz], cancellation)?;
+    reverse_reflected_triangles(&mut mesh, [sx, sy, sz], cancellation)?;
+    Ok(mesh)
+}
+
+fn transform_positions(
+    mesh: &mut Mesh,
+    matrix: [[f64; 3]; 3],
+    scale: [f64; 3],
+    translation: [f64; 3],
+    cancellation: Option<&CancellationToken>,
+) -> Result<()> {
     for (index, point) in mesh.positions.iter_mut().enumerate() {
         check_every(index, 4096, cancellation)?;
-        let p = [point[0] * sx, point[1] * sy, point[2] * sz];
-        *point = add(mul_mat_vec(matrix, p), transform.translation);
+        let p = [
+            point[0] * scale[0],
+            point[1] * scale[1],
+            point[2] * scale[2],
+        ];
+        *point = add(mul_mat_vec(matrix, p), translation);
         if point.iter().any(|v| !v.is_finite()) {
             return Err(Error::InvalidRecipe(
                 "transform produced nonfinite position".into(),
             ));
         }
     }
+    Ok(())
+}
+
+fn transform_normals(
+    mesh: &mut Mesh,
+    matrix: [[f64; 3]; 3],
+    scale: [f64; 3],
+    cancellation: Option<&CancellationToken>,
+) -> Result<()> {
     if mesh.normals.len() == mesh.positions.len() && !mesh.normals.is_empty() {
         for (index, normal) in mesh.normals.iter_mut().enumerate() {
             check_every(index, 4096, cancellation)?;
-            let n = inverse_scale_normal(*normal, [sx, sy, sz])?;
+            let n = inverse_scale_normal(*normal, scale)?;
             *normal = normalize(mul_mat_vec(matrix, n))?;
         }
     }
-    let reflected = sx.is_sign_negative() ^ sy.is_sign_negative() ^ sz.is_sign_negative();
+    Ok(())
+}
+
+fn reverse_reflected_triangles(
+    mesh: &mut Mesh,
+    scale: [f64; 3],
+    cancellation: Option<&CancellationToken>,
+) -> Result<()> {
+    let reflected =
+        scale[0].is_sign_negative() ^ scale[1].is_sign_negative() ^ scale[2].is_sign_negative();
     if reflected {
         for (index, tri) in mesh.triangles.iter_mut().enumerate() {
             check_every(index, 4096, cancellation)?;
             tri.swap(1, 2);
         }
     }
-    Ok(mesh)
+    Ok(())
 }
 
 pub(super) fn mesh_with_normals(
@@ -413,25 +542,42 @@ pub(super) fn vertex_normals(
     let mut normal_scales = vec![f64::NEG_INFINITY; positions.len()];
     for (index, tri) in triangles.iter().enumerate() {
         check_every(index, 4096, cancellation)?;
-        let a = *positions
-            .get(tri[0] as usize)
-            .ok_or_else(|| Error::InvalidRecipe("triangle index out of bounds".into()))?;
-        let b = *positions
-            .get(tri[1] as usize)
-            .ok_or_else(|| Error::InvalidRecipe("triangle index out of bounds".into()))?;
-        let c = *positions
-            .get(tri[2] as usize)
-            .ok_or_else(|| Error::InvalidRecipe("triangle index out of bounds".into()))?;
-        let (n, log_area) = triangle_normal_and_log_area(a, b, c)?;
-        for index in tri {
-            accumulate_weighted_normal(
-                &mut normals[*index as usize],
-                &mut normal_scales[*index as usize],
-                n,
-                log_area,
-            );
-        }
+        accumulate_triangle_normals(positions, tri, &mut normals, &mut normal_scales)?;
     }
+    normalize_vertex_normals(normals, cancellation)
+}
+
+fn accumulate_triangle_normals(
+    positions: &[[f64; 3]],
+    tri: &[u32; 3],
+    normals: &mut [[f64; 3]],
+    normal_scales: &mut [f64],
+) -> Result<()> {
+    let a = *positions
+        .get(tri[0] as usize)
+        .ok_or_else(|| Error::InvalidRecipe("triangle index out of bounds".into()))?;
+    let b = *positions
+        .get(tri[1] as usize)
+        .ok_or_else(|| Error::InvalidRecipe("triangle index out of bounds".into()))?;
+    let c = *positions
+        .get(tri[2] as usize)
+        .ok_or_else(|| Error::InvalidRecipe("triangle index out of bounds".into()))?;
+    let (n, log_area) = triangle_normal_and_log_area(a, b, c)?;
+    for index in tri {
+        accumulate_weighted_normal(
+            &mut normals[*index as usize],
+            &mut normal_scales[*index as usize],
+            n,
+            log_area,
+        );
+    }
+    Ok(())
+}
+
+fn normalize_vertex_normals(
+    normals: Vec<[f64; 3]>,
+    cancellation: Option<&CancellationToken>,
+) -> Result<Vec<[f64; 3]>> {
     let mut normalized = Vec::with_capacity(normals.len());
     for (index, normal) in normals.into_iter().enumerate() {
         check_every(index, 4096, cancellation)?;
@@ -537,6 +683,17 @@ fn inverse_scale_normal(normal: [f64; 3], scale: [f64; 3]) -> Result<[f64; 3]> {
 }
 
 fn triangle_normal_and_log_area(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Result<([f64; 3], f64)> {
+    if let Some(result) = raw_triangle_normal_and_log_area(a, b, c)? {
+        return Ok(result);
+    }
+    scaled_triangle_normal_and_log_area(a, b, c)
+}
+
+fn raw_triangle_normal_and_log_area(
+    a: [f64; 3],
+    b: [f64; 3],
+    c: [f64; 3],
+) -> Result<Option<([f64; 3], f64)>> {
     let first_raw_edge = sub(b, a);
     let second_raw_edge = sub(c, a);
     if first_raw_edge
@@ -548,11 +705,18 @@ fn triangle_normal_and_log_area(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Result
         if raw_cross.iter().all(|component| component.is_finite()) {
             let area_scale = norm(raw_cross);
             if area_scale.is_finite() && area_scale > 0.0 {
-                return Ok((normalize(raw_cross)?, area_scale.ln()));
+                return Ok(Some((normalize(raw_cross)?, area_scale.ln())));
             }
         }
     }
+    Ok(None)
+}
 
+fn scaled_triangle_normal_and_log_area(
+    a: [f64; 3],
+    b: [f64; 3],
+    c: [f64; 3],
+) -> Result<([f64; 3], f64)> {
     let (first_edge_direction, first_log_length) = edge_direction(a, b)?;
     let (second_edge_direction, second_log_length) = edge_direction(a, c)?;
     let cross_edges = cross(first_edge_direction, second_edge_direction);

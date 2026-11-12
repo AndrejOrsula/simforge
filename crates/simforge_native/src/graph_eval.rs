@@ -148,7 +148,24 @@ pub(super) fn evaluate_graph_inner(
         max_triangles: limits.graph.max_triangles.min(limits.max_triangles),
     };
     let analysis = graph.validate(&graph_limits)?;
-    let mut reachable = BTreeSet::new();
+    let reachable = reachable_graph_nodes(graph, cancellation)?;
+    let remaining_users = graph_input_users(graph, &reachable, cancellation)?;
+    evaluate_graph_order(
+        graph,
+        &analysis.order,
+        &reachable,
+        remaining_users,
+        seed,
+        limits,
+        cancellation,
+    )
+}
+
+fn reachable_graph_nodes<'a>(
+    graph: &'a Graph,
+    cancellation: Option<&CancellationToken>,
+) -> Result<BTreeSet<&'a str>> {
+    let mut reachable = BTreeSet::<&str>::new();
     let mut pending = vec![graph.output.as_str()];
     let mut visited = 0_usize;
     while let Some(id) = pending.pop() {
@@ -174,6 +191,14 @@ pub(super) fn evaluate_graph_inner(
             _ => return Err(unsupported_operation(operation)),
         }
     }
+    Ok(reachable)
+}
+
+fn graph_input_users<'a>(
+    graph: &'a Graph,
+    reachable: &BTreeSet<&'a str>,
+    cancellation: Option<&CancellationToken>,
+) -> Result<BTreeMap<&'a str, usize>> {
     let mut remaining_users = BTreeMap::<&str, usize>::new();
     for (index, id) in reachable.iter().enumerate() {
         super::native_generator::check_every(index, 256, cancellation)?;
@@ -189,8 +214,26 @@ pub(super) fn evaluate_graph_inner(
             Ok(())
         })?;
     }
+    Ok(remaining_users)
+}
+
+fn evaluate_graph_order(
+    graph: &Graph,
+    order: &[String],
+    reachable: &BTreeSet<&str>,
+    mut remaining_users: BTreeMap<&str, usize>,
+    seed: Seed,
+    limits: &GenerationLimits,
+    cancellation: Option<&CancellationToken>,
+) -> Result<Mesh> {
+    let context = EvaluationContext {
+        graph,
+        seed,
+        limits,
+        cancellation,
+    };
     let mut outputs = BTreeMap::<&str, Mesh>::new();
-    for id in &analysis.order {
+    for id in order {
         if !reachable.contains(id.as_str()) {
             continue;
         }
@@ -201,96 +244,214 @@ pub(super) fn evaluate_graph_inner(
             .nodes
             .get(id)
             .ok_or_else(|| Error::InvalidRecipe(format!("validated graph lost node {id:?}")))?;
-        let mesh = match operation {
-            Operation::Cube { size } => cube(*size, cancellation)?,
-            Operation::Grid { size, subdivisions } => grid(*size, *subdivisions, cancellation)?,
-            Operation::UvSphere {
-                radius,
-                segments,
-                rings,
-            } => sphere(*radius, *segments, *rings, cancellation)?,
-            Operation::Cylinder {
-                radius,
-                depth,
-                segments,
-            } => cylinder(*radius, *depth, *segments, cancellation)?,
-            Operation::Cone {
-                radius,
-                depth,
-                segments,
-            } => cone(*radius, *depth, *segments, cancellation)?,
-            Operation::Transform {
-                input,
-                translation,
-                rotation_xyz,
-                scale,
-            } => {
-                let source = take_input_mesh(
-                    input,
-                    id,
-                    &mut outputs,
-                    &graph.output,
-                    remaining_users.get(input.as_str()) == Some(&1),
-                )?;
-                super::native_generator::transform_mesh(
-                    source,
-                    &Transform {
-                        translation: *translation,
-                        rotation_xyz: *rotation_xyz,
-                        scale: *scale,
-                    },
-                    cancellation,
-                )?
-            }
-            Operation::Join { inputs } => join(
-                inputs,
-                &mut outputs,
-                id,
-                &graph.output,
-                &remaining_users,
-                limits,
-                cancellation,
-            )?,
-            Operation::NoiseDisplace {
-                input,
-                amplitude,
-                frequency,
-                seed: operation_seed,
-            } => {
-                let source = take_input_mesh(
-                    input,
-                    id,
-                    &mut outputs,
-                    &graph.output,
-                    remaining_users.get(input.as_str()) == Some(&1),
-                )?;
-                noise_displace(
-                    source,
-                    *amplitude,
-                    *frequency,
-                    seed.derive(id, *operation_seed),
-                    cancellation,
-                )?
-            }
-            _ => return Err(unsupported_operation(operation)),
-        };
-        super::native_generator::enforce_mesh_limits(&mesh, limits)?;
+        let mesh =
+            evaluate_graph_operation(&context, id, operation, &mut outputs, &remaining_users)?;
+        super::native_generator::enforce_mesh_limits(&mesh, context.limits)?;
         outputs.insert(id.as_str(), mesh);
-        for_each_input(operation, |input| {
-            let remaining = remaining_users.get_mut(input).ok_or_else(|| {
-                Error::InvalidRecipe(format!("missing graph input accounting for {input:?}"))
-            })?;
-            *remaining = remaining.checked_sub(1).ok_or_else(|| {
-                Error::InvalidRecipe(format!("graph input accounting underflow for {input:?}"))
-            })?;
-            if *remaining == 0 && input != graph.output {
-                outputs.remove(input);
-            }
-            Ok(())
-        })?;
+        release_graph_inputs(operation, context.graph, &mut outputs, &mut remaining_users)?;
     }
-    outputs.remove(graph.output.as_str()).ok_or_else(|| {
-        Error::InvalidRecipe(format!("missing evaluated graph output {:?}", graph.output))
+    outputs
+        .remove(context.graph.output.as_str())
+        .ok_or_else(|| {
+            Error::InvalidRecipe(format!(
+                "missing evaluated graph output {:?}",
+                context.graph.output
+            ))
+        })
+}
+
+struct EvaluationContext<'a> {
+    graph: &'a Graph,
+    seed: Seed,
+    limits: &'a GenerationLimits,
+    cancellation: Option<&'a CancellationToken>,
+}
+
+fn evaluate_graph_operation<'a>(
+    context: &EvaluationContext<'_>,
+    id: &'a str,
+    operation: &Operation,
+    outputs: &mut BTreeMap<&'a str, Mesh>,
+    remaining_users: &BTreeMap<&'a str, usize>,
+) -> Result<Mesh> {
+    if let Some(mesh) = evaluate_primitive(operation, context.cancellation)? {
+        return Ok(mesh);
+    }
+    evaluate_modifier(context, id, operation, outputs, remaining_users)
+}
+
+fn evaluate_primitive(
+    operation: &Operation,
+    cancellation: Option<&CancellationToken>,
+) -> Result<Option<Mesh>> {
+    if let Some(mesh) = evaluate_box_primitive(operation, cancellation)? {
+        return Ok(Some(mesh));
+    }
+    evaluate_round_primitive(operation, cancellation)
+}
+
+fn evaluate_box_primitive(
+    operation: &Operation,
+    cancellation: Option<&CancellationToken>,
+) -> Result<Option<Mesh>> {
+    let mesh = match operation {
+        Operation::Cube { size } => cube(*size, cancellation)?,
+        Operation::Grid { size, subdivisions } => grid(*size, *subdivisions, cancellation)?,
+        _ => return Ok(None),
+    };
+    Ok(Some(mesh))
+}
+
+fn evaluate_round_primitive(
+    operation: &Operation,
+    cancellation: Option<&CancellationToken>,
+) -> Result<Option<Mesh>> {
+    let mesh = match operation {
+        Operation::UvSphere {
+            radius,
+            segments,
+            rings,
+        } => sphere(*radius, *segments, *rings, cancellation)?,
+        Operation::Cylinder {
+            radius,
+            depth,
+            segments,
+        } => cylinder(*radius, *depth, *segments, cancellation)?,
+        Operation::Cone {
+            radius,
+            depth,
+            segments,
+        } => cone(*radius, *depth, *segments, cancellation)?,
+        _ => return Ok(None),
+    };
+    Ok(Some(mesh))
+}
+
+fn evaluate_modifier<'a>(
+    context: &EvaluationContext<'_>,
+    id: &'a str,
+    operation: &Operation,
+    outputs: &mut BTreeMap<&'a str, Mesh>,
+    remaining_users: &BTreeMap<&'a str, usize>,
+) -> Result<Mesh> {
+    let mut state = GraphNodeState {
+        id,
+        outputs,
+        remaining_users,
+    };
+    match operation {
+        Operation::Transform {
+            input,
+            translation,
+            rotation_xyz,
+            scale,
+        } => evaluate_graph_transform(
+            context,
+            input,
+            *translation,
+            *rotation_xyz,
+            *scale,
+            &mut state,
+        ),
+        Operation::Join { inputs } => join(
+            inputs,
+            state.outputs,
+            state.id,
+            &context.graph.output,
+            state.remaining_users,
+            context.limits,
+            context.cancellation,
+        ),
+        Operation::NoiseDisplace {
+            input,
+            amplitude,
+            frequency,
+            seed: operation_seed,
+        } => evaluate_graph_noise(
+            context,
+            input,
+            *amplitude,
+            *frequency,
+            *operation_seed,
+            &mut state,
+        ),
+        _ => Err(unsupported_operation(operation)),
+    }
+}
+
+struct GraphNodeState<'a, 'b> {
+    id: &'a str,
+    outputs: &'b mut BTreeMap<&'a str, Mesh>,
+    remaining_users: &'b BTreeMap<&'a str, usize>,
+}
+
+fn evaluate_graph_transform(
+    context: &EvaluationContext<'_>,
+    input: &str,
+    translation: [f64; 3],
+    rotation_xyz: [f64; 3],
+    scale: [f64; 3],
+    state: &mut GraphNodeState<'_, '_>,
+) -> Result<Mesh> {
+    let source = take_input_mesh(
+        input,
+        state.id,
+        state.outputs,
+        &context.graph.output,
+        state.remaining_users.get(input) == Some(&1),
+    )?;
+    super::native_generator::transform_mesh(
+        source,
+        &Transform {
+            translation,
+            rotation_xyz,
+            scale,
+        },
+        context.cancellation,
+    )
+}
+
+fn evaluate_graph_noise(
+    context: &EvaluationContext<'_>,
+    input: &str,
+    amplitude: f64,
+    frequency: f64,
+    operation_seed: u64,
+    state: &mut GraphNodeState<'_, '_>,
+) -> Result<Mesh> {
+    let source = take_input_mesh(
+        input,
+        state.id,
+        state.outputs,
+        &context.graph.output,
+        state.remaining_users.get(input) == Some(&1),
+    )?;
+    noise_displace(
+        source,
+        amplitude,
+        frequency,
+        context.seed.derive(state.id, operation_seed),
+        context.cancellation,
+    )
+}
+
+fn release_graph_inputs(
+    operation: &Operation,
+    graph: &Graph,
+    outputs: &mut BTreeMap<&str, Mesh>,
+    remaining_users: &mut BTreeMap<&str, usize>,
+) -> Result<()> {
+    for_each_input(operation, |input| {
+        let remaining = remaining_users.get_mut(input).ok_or_else(|| {
+            Error::InvalidRecipe(format!("missing graph input accounting for {input:?}"))
+        })?;
+        *remaining = remaining.checked_sub(1).ok_or_else(|| {
+            Error::InvalidRecipe(format!("graph input accounting underflow for {input:?}"))
+        })?;
+        if *remaining == 0 && input != graph.output {
+            outputs.remove(input);
+        }
+        Ok(())
     })
 }
 
@@ -449,6 +610,22 @@ fn grid(size: [f64; 2], cells: [u32; 2], cancellation: Option<&CancellationToken
         .checked_mul(cy)
         .and_then(|v| v.checked_mul(2))
         .ok_or_else(|| Error::InvalidRecipe("grid triangle count overflow".into()))?;
+    let positions = grid_positions(size, [cx, cy], [nx, ny], count, cancellation)?;
+    let triangles = grid_triangles([cx, cy], nx, tri_count, cancellation)?;
+    let uvs = grid_uvs(&positions, size);
+    super::native_generator::mesh_with_normals(positions, triangles, vec![], uvs, cancellation)
+}
+
+#[allow(clippy::cast_precision_loss)] // Validated cell counts fit exact f64 integer range.
+fn grid_positions(
+    size: [f64; 2],
+    cells: [usize; 2],
+    dimensions: [usize; 2],
+    count: usize,
+    cancellation: Option<&CancellationToken>,
+) -> Result<Vec<[f64; 3]>> {
+    let [cx, cy] = cells;
+    let [nx, ny] = dimensions;
     let mut positions = Vec::with_capacity(count);
     for iy in 0..ny {
         let y = (iy as f64 / cy as f64 - 0.5) * size[1];
@@ -458,23 +635,36 @@ fn grid(size: [f64; 2], cells: [u32; 2], cancellation: Option<&CancellationToken
             positions.push([x, y, 0.0]);
         }
     }
-    let mut triangles = Vec::with_capacity(tri_count);
+    Ok(positions)
+}
+
+fn grid_triangles(
+    cells: [usize; 2],
+    row_width: usize,
+    triangle_count: usize,
+    cancellation: Option<&CancellationToken>,
+) -> Result<Vec<[u32; 3]>> {
+    let [cx, cy] = cells;
+    let mut triangles = Vec::with_capacity(triangle_count);
     for iy in 0..cy {
         for ix in 0..cx {
             super::native_generator::check_every(ix, 4096, cancellation)?;
-            let a = super::native_generator::u32_index(iy * nx + ix)?;
+            let a = super::native_generator::u32_index(iy * row_width + ix)?;
             let b = a + 1;
-            let d = super::native_generator::u32_index((iy + 1) * nx + ix)?;
+            let d = super::native_generator::u32_index((iy + 1) * row_width + ix)?;
             let c = d + 1;
             triangles.push([a, b, c]);
             triangles.push([a, c, d]);
         }
     }
-    let uvs = positions
+    Ok(triangles)
+}
+
+fn grid_uvs(positions: &[[f64; 3]], size: [f64; 2]) -> Vec<[f64; 2]> {
+    positions
         .iter()
         .map(|p| [p[0] / size[0] + 0.5, p[1] / size[1] + 0.5])
-        .collect();
-    super::native_generator::mesh_with_normals(positions, triangles, vec![], uvs, cancellation)
+        .collect()
 }
 
 // u32 geometry limits keep the integer-to-f64 conversions within exact integer range.
@@ -495,6 +685,38 @@ fn sphere(
         .checked_add(2)
         .ok_or_else(|| Error::InvalidRecipe("sphere vertex count overflow".into()))?;
     super::native_generator::u32_index(count)?;
+    let (positions, bottom) = sphere_positions(radius, columns, intervals, count, cancellation)?;
+    let triangle_count = columns
+        .checked_mul(body_rows)
+        .and_then(|n| n.checked_mul(2))
+        .ok_or_else(|| Error::InvalidRecipe("sphere triangle count overflow".into()))?;
+    let triangles = sphere_triangles(columns, body_rows, bottom, triangle_count, cancellation)?;
+    let normals = sphere_normals(&positions, cancellation)?;
+    let mut mesh = Mesh::new(positions, triangles);
+    mesh.normals = normals;
+    Ok(mesh)
+}
+
+fn sphere_normals(
+    positions: &[[f64; 3]],
+    cancellation: Option<&CancellationToken>,
+) -> Result<Vec<[f64; 3]>> {
+    let mut normals = Vec::with_capacity(positions.len());
+    for (index, position) in positions.iter().enumerate() {
+        super::native_generator::check_every(index, 4096, cancellation)?;
+        normals.push(super::native_generator::normalize(*position)?);
+    }
+    Ok(normals)
+}
+
+#[allow(clippy::cast_precision_loss)] // Validated segment counts fit exact f64 integer range.
+fn sphere_positions(
+    radius: f64,
+    columns: usize,
+    intervals: usize,
+    count: usize,
+    cancellation: Option<&CancellationToken>,
+) -> Result<(Vec<[f64; 3]>, u32)> {
     let mut positions = Vec::with_capacity(count);
     positions.push([0.0, 0.0, radius]);
     for row in 1..intervals {
@@ -513,48 +735,82 @@ fn sphere(
     }
     let bottom = super::native_generator::u32_index(positions.len())?;
     positions.push([0.0, 0.0, -radius]);
-    let triangle_count = columns
-        .checked_mul(body_rows)
-        .and_then(|n| n.checked_mul(2))
-        .ok_or_else(|| Error::InvalidRecipe("sphere triangle count overflow".into()))?;
+    Ok((positions, bottom))
+}
+
+fn sphere_triangles(
+    columns: usize,
+    body_rows: usize,
+    bottom: u32,
+    triangle_count: usize,
+    cancellation: Option<&CancellationToken>,
+) -> Result<Vec<[u32; 3]>> {
     let mut triangles = Vec::with_capacity(triangle_count);
-    let vertex = |ring: usize, column: usize| -> Result<u32> {
-        super::native_generator::u32_index(1 + ring * columns + column % columns)
-    };
-    for column in 0..columns {
-        super::native_generator::check_every(column, 4096, cancellation)?;
-        let next = (column + 1) % columns;
-        triangles.push([0, vertex(0, column)?, vertex(0, next)?]);
-    }
-    for ring in 0..body_rows.saturating_sub(1) {
-        for column in 0..columns {
-            super::native_generator::check_every(column, 4096, cancellation)?;
-            let next = (column + 1) % columns;
-            let a = vertex(ring, column)?;
-            let b = vertex(ring, next)?;
-            let c = vertex(ring + 1, next)?;
-            let d = vertex(ring + 1, column)?;
-            triangles.push([a, d, c]);
-            triangles.push([a, c, b]);
-        }
-    }
+    append_sphere_top(&mut triangles, columns, cancellation)?;
+    append_sphere_body(&mut triangles, columns, body_rows, cancellation)?;
+    append_sphere_bottom(&mut triangles, columns, body_rows, bottom, cancellation)?;
+    Ok(triangles)
+}
+
+fn append_sphere_top(
+    triangles: &mut Vec<[u32; 3]>,
+    columns: usize,
+    cancellation: Option<&CancellationToken>,
+) -> Result<()> {
     for column in 0..columns {
         super::native_generator::check_every(column, 4096, cancellation)?;
         let next = (column + 1) % columns;
         triangles.push([
-            vertex(body_rows - 1, column)?,
-            bottom,
-            vertex(body_rows - 1, next)?,
+            0,
+            sphere_vertex(0, column, columns)?,
+            sphere_vertex(0, next, columns)?,
         ]);
     }
-    let mut normals = Vec::with_capacity(positions.len());
-    for (index, position) in positions.iter().enumerate() {
-        super::native_generator::check_every(index, 4096, cancellation)?;
-        normals.push(super::native_generator::normalize(*position)?);
+    Ok(())
+}
+
+fn append_sphere_body(
+    triangles: &mut Vec<[u32; 3]>,
+    columns: usize,
+    body_rows: usize,
+    cancellation: Option<&CancellationToken>,
+) -> Result<()> {
+    for ring in 0..body_rows.saturating_sub(1) {
+        for column in 0..columns {
+            super::native_generator::check_every(column, 4096, cancellation)?;
+            let next = (column + 1) % columns;
+            let a = sphere_vertex(ring, column, columns)?;
+            let b = sphere_vertex(ring, next, columns)?;
+            let c = sphere_vertex(ring + 1, next, columns)?;
+            let d = sphere_vertex(ring + 1, column, columns)?;
+            triangles.push([a, d, c]);
+            triangles.push([a, c, b]);
+        }
     }
-    let mut mesh = Mesh::new(positions, triangles);
-    mesh.normals = normals;
-    Ok(mesh)
+    Ok(())
+}
+
+fn append_sphere_bottom(
+    triangles: &mut Vec<[u32; 3]>,
+    columns: usize,
+    body_rows: usize,
+    bottom: u32,
+    cancellation: Option<&CancellationToken>,
+) -> Result<()> {
+    for column in 0..columns {
+        super::native_generator::check_every(column, 4096, cancellation)?;
+        let next = (column + 1) % columns;
+        triangles.push([
+            sphere_vertex(body_rows - 1, column, columns)?,
+            bottom,
+            sphere_vertex(body_rows - 1, next, columns)?,
+        ]);
+    }
+    Ok(())
+}
+
+fn sphere_vertex(ring: usize, column: usize, columns: usize) -> Result<u32> {
+    super::native_generator::u32_index(1 + ring * columns + column % columns)
 }
 
 fn join(
@@ -620,16 +876,7 @@ fn join_owned(
     limits: &GenerationLimits,
     cancellation: Option<&CancellationToken>,
 ) -> Result<Mesh> {
-    let (vertices, triangles) = meshes.iter().try_fold((0usize, 0usize), |acc, mesh| {
-        Ok::<_, Error>((
-            acc.0
-                .checked_add(mesh.positions.len())
-                .ok_or_else(|| Error::InvalidRecipe("join vertex count overflow".into()))?,
-            acc.1
-                .checked_add(mesh.triangles.len())
-                .ok_or_else(|| Error::InvalidRecipe("join triangle count overflow".into()))?,
-        ))
-    })?;
+    let (vertices, triangles) = joined_counts(&meshes)?;
     if vertices > limits.max_vertices || triangles > limits.max_triangles {
         return Err(Error::InvalidRecipe(
             "join exceeds generation limits".into(),
@@ -642,38 +889,53 @@ fn join_owned(
         .ok_or_else(|| Error::InvalidRecipe("cannot join no meshes".into()))?;
     let mut all_normals = result.normals.len() == result.positions.len();
     let mut all_uvs = result.uvs.len() == result.positions.len();
+    append_join_meshes(
+        &mut result,
+        meshes,
+        &mut all_normals,
+        &mut all_uvs,
+        cancellation,
+    )?;
+    finish_join(
+        result,
+        all_normals,
+        all_uvs,
+        vertices,
+        triangles,
+        cancellation,
+    )
+}
+
+fn append_join_meshes(
+    result: &mut Mesh,
+    meshes: impl Iterator<Item = Mesh>,
+    all_normals: &mut bool,
+    all_uvs: &mut bool,
+    cancellation: Option<&CancellationToken>,
+) -> Result<()> {
     for mesh in meshes {
         if let Some(token) = cancellation {
             token.check()?;
         }
-        let offset = super::native_generator::u32_index(result.positions.len())?;
-        let source_vertex_count = mesh.positions.len();
-        result.positions.extend(mesh.positions);
-        if mesh.normals.len() == source_vertex_count {
-            result.normals.extend(mesh.normals);
-        } else {
-            all_normals = false;
-        }
-        if mesh.uvs.len() == source_vertex_count {
-            result.uvs.extend(mesh.uvs);
-        } else {
-            all_uvs = false;
-        }
-        for (index, tri) in mesh.triangles.into_iter().enumerate() {
-            super::native_generator::check_every(index, 4096, cancellation)?;
-            result.triangles.push([
-                tri[0]
-                    .checked_add(offset)
-                    .ok_or_else(|| Error::InvalidRecipe("join index overflow".into()))?,
-                tri[1]
-                    .checked_add(offset)
-                    .ok_or_else(|| Error::InvalidRecipe("join index overflow".into()))?,
-                tri[2]
-                    .checked_add(offset)
-                    .ok_or_else(|| Error::InvalidRecipe("join index overflow".into()))?,
-            ]);
-        }
+        append_join_mesh(
+            &mut *result,
+            mesh,
+            &mut *all_normals,
+            &mut *all_uvs,
+            cancellation,
+        )?;
     }
+    Ok(())
+}
+
+fn finish_join(
+    mut result: Mesh,
+    all_normals: bool,
+    all_uvs: bool,
+    vertices: usize,
+    triangles: usize,
+    cancellation: Option<&CancellationToken>,
+) -> Result<Mesh> {
     if !all_normals {
         result.normals.clear();
     }
@@ -693,6 +955,56 @@ fn join_owned(
     Ok(result)
 }
 
+fn joined_counts(meshes: &[Mesh]) -> Result<(usize, usize)> {
+    meshes.iter().try_fold((0usize, 0usize), |acc, mesh| {
+        Ok::<_, Error>((
+            acc.0
+                .checked_add(mesh.positions.len())
+                .ok_or_else(|| Error::InvalidRecipe("join vertex count overflow".into()))?,
+            acc.1
+                .checked_add(mesh.triangles.len())
+                .ok_or_else(|| Error::InvalidRecipe("join triangle count overflow".into()))?,
+        ))
+    })
+}
+
+fn append_join_mesh(
+    result: &mut Mesh,
+    mesh: Mesh,
+    all_normals: &mut bool,
+    all_uvs: &mut bool,
+    cancellation: Option<&CancellationToken>,
+) -> Result<()> {
+    let offset = super::native_generator::u32_index(result.positions.len())?;
+    let source_vertex_count = mesh.positions.len();
+    result.positions.extend(mesh.positions);
+    if mesh.normals.len() == source_vertex_count {
+        result.normals.extend(mesh.normals);
+    } else {
+        *all_normals = false;
+    }
+    if mesh.uvs.len() == source_vertex_count {
+        result.uvs.extend(mesh.uvs);
+    } else {
+        *all_uvs = false;
+    }
+    for (index, tri) in mesh.triangles.into_iter().enumerate() {
+        super::native_generator::check_every(index, 4096, cancellation)?;
+        result.triangles.push([
+            tri[0]
+                .checked_add(offset)
+                .ok_or_else(|| Error::InvalidRecipe("join index overflow".into()))?,
+            tri[1]
+                .checked_add(offset)
+                .ok_or_else(|| Error::InvalidRecipe("join index overflow".into()))?,
+            tri[2]
+                .checked_add(offset)
+                .ok_or_else(|| Error::InvalidRecipe("join index overflow".into()))?,
+        ]);
+    }
+    Ok(())
+}
+
 fn noise_displace(
     mut mesh: Mesh,
     amplitude: f64,
@@ -707,6 +1019,19 @@ fn noise_displace(
             cancellation,
         )?;
     }
+    displace_positions(&mut mesh, amplitude, frequency, seed, cancellation)?;
+    mesh.normals =
+        super::native_generator::vertex_normals(&mesh.positions, &mesh.triangles, cancellation)?;
+    Ok(mesh)
+}
+
+fn displace_positions(
+    mesh: &mut Mesh,
+    amplitude: f64,
+    frequency: f64,
+    seed: Seed,
+    cancellation: Option<&CancellationToken>,
+) -> Result<()> {
     for i in 0..mesh.positions.len() {
         super::native_generator::check_every(i, 4096, cancellation)?;
         let p = mesh.positions[i];
@@ -727,9 +1052,7 @@ fn noise_displace(
             ));
         }
     }
-    mesh.normals =
-        super::native_generator::vertex_normals(&mesh.positions, &mesh.triangles, cancellation)?;
-    Ok(mesh)
+    Ok(())
 }
 
 // Explicitly bounded lattice conversions preserve the existing noise coordinates.
@@ -799,8 +1122,9 @@ fn lattice_value(x: i64, y: i64, z: i64, seed: Seed) -> f64 {
 #[cfg(test)]
 mod tests {
     use simforge_core::{CancellationToken, Error};
+    use simforge_graph::Operation;
 
-    use super::{for_each_rim_edge, push_rim};
+    use super::{for_each_input, for_each_rim_edge, push_rim};
 
     fn cancelled() -> CancellationToken {
         let token = CancellationToken::new();
@@ -824,5 +1148,58 @@ mod tests {
             Err(Error::Cancelled)
         ));
         assert_eq!(edges, Vec::<(u32, u32)>::new());
+    }
+
+    #[test]
+    fn input_visitor_preserves_order_and_ignores_primitive_inputs() {
+        let operations = [
+            Operation::Transform {
+                input: "transform_input".into(),
+                translation: [0.0; 3],
+                rotation_xyz: [0.0; 3],
+                scale: [1.0; 3],
+            },
+            Operation::NoiseDisplace {
+                input: "noise_input".into(),
+                amplitude: 0.0,
+                frequency: 1.0,
+                seed: 0,
+            },
+            Operation::Join {
+                inputs: vec!["first".into(), "second".into(), "first".into()],
+            },
+            Operation::Cube { size: [1.0; 3] },
+            Operation::Grid {
+                size: [1.0; 2],
+                subdivisions: [1; 2],
+            },
+            Operation::UvSphere {
+                radius: 1.0,
+                segments: 3,
+                rings: 2,
+            },
+            Operation::Cylinder {
+                radius: 1.0,
+                depth: 1.0,
+                segments: 3,
+            },
+            Operation::Cone {
+                radius: 1.0,
+                depth: 1.0,
+                segments: 3,
+            },
+        ];
+        let mut visited = Vec::new();
+        for operation in &operations {
+            for_each_input(operation, |input| {
+                visited.push(input);
+                Ok(())
+            })
+            .expect("known graph operations should have supported input visitation");
+        }
+        assert_eq!(
+            visited,
+            ["transform_input", "noise_input", "first", "second", "first"]
+        );
     }
 }

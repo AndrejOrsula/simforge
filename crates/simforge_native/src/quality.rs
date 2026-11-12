@@ -130,6 +130,72 @@ fn mesh_quality_inner(
     limits: &GenerationLimits,
     cancellation: Option<&CancellationToken>,
 ) -> Result<MeshQuality> {
+    validate_quality_mesh(mesh, limits, cancellation)?;
+    // One `(edge, face, forward)` entry per side of each nondegenerate face;
+    // sorting groups the incidences of an edge in face order.
+    let mut faces = collect_face_data(mesh, cancellation)?;
+
+    // The sort is one uninterruptible step; (edge, face) pairs are unique, so
+    // the unstable sort is deterministic.
+    check(cancellation)?;
+    faces.edges.sort_unstable();
+    check(cancellation)?;
+    let edge_counts = count_edges(
+        &faces.edges,
+        &mut faces.parents,
+        &mut faces.ranks,
+        cancellation,
+    )?;
+    let summary = summarize_quality(&mut faces, edge_counts, cancellation)?;
+
+    check(cancellation)?;
+    Ok(MeshQuality {
+        schema_version: SCHEMA_VERSION,
+        vertices: mesh.positions.len(),
+        triangles: mesh.triangles.len(),
+        unique_edges: edge_counts.unique,
+        boundary_edges: edge_counts.boundary,
+        nonmanifold_edges: edge_counts.nonmanifold,
+        inconsistent_winding_edges: edge_counts.inconsistent_winding,
+        connected_components: summary.connected_components,
+        isolated_vertices: summary.isolated_vertices,
+        degenerate_triangles: faces.degenerate_triangles,
+        surface_area: summary.surface_area,
+        signed_volume: summary.signed_volume,
+    })
+}
+
+struct QualitySummary {
+    connected_components: usize,
+    isolated_vertices: usize,
+    surface_area: Option<f64>,
+    signed_volume: Option<f64>,
+}
+
+fn summarize_quality(
+    faces: &mut FaceData,
+    edge_counts: EdgeCounts,
+    cancellation: Option<&CancellationToken>,
+) -> Result<QualitySummary> {
+    let connected_components =
+        count_components(&faces.active_faces, &mut faces.parents, cancellation)?;
+    let isolated_vertices = faces.used.iter().filter(|&&is_used| !is_used).count();
+
+    let surface_area = faces.area_sum.finish(false, cancellation)?;
+    let signed_volume = signed_volume(faces, edge_counts, cancellation)?;
+    Ok(QualitySummary {
+        connected_components,
+        isolated_vertices,
+        surface_area,
+        signed_volume,
+    })
+}
+
+fn validate_quality_mesh(
+    mesh: &Mesh,
+    limits: &GenerationLimits,
+    cancellation: Option<&CancellationToken>,
+) -> Result<()> {
     check(cancellation)?;
     if mesh.positions.len() > limits.max_vertices {
         return Err(Error::InvalidRecipe(format!(
@@ -160,117 +226,143 @@ fn mesh_quality_inner(
             u32::MAX
         )));
     }
-    // One `(edge, face, forward)` entry per side of each nondegenerate face;
-    // sorting groups the incidences of an edge in face order.
-    let mut edges = Vec::<(u64, u32, bool)>::with_capacity(mesh.triangles.len().saturating_mul(3));
-    let mut used = vec![false; mesh.positions.len()];
-    let mut parents: Vec<usize> = (0..mesh.triangles.len()).collect();
-    let mut ranks = vec![0_u8; mesh.triangles.len()];
-    let mut active_faces = vec![false; mesh.triangles.len()];
-    let mut degenerate_triangles = 0;
-    let mut area_sum = ScaledSum::default();
-    let mut volume_sum = ScaledSum::default();
-    let mut volume_origin = None;
+    Ok(())
+}
 
+struct FaceData {
+    edges: Vec<(u64, u32, bool)>,
+    used: Vec<bool>,
+    parents: Vec<usize>,
+    ranks: Vec<u8>,
+    active_faces: Vec<bool>,
+    degenerate_triangles: usize,
+    area_sum: ScaledSum,
+    volume_sum: ScaledSum,
+}
+
+fn collect_face_data(mesh: &Mesh, cancellation: Option<&CancellationToken>) -> Result<FaceData> {
+    let mut data = FaceData {
+        edges: Vec::with_capacity(mesh.triangles.len().saturating_mul(3)),
+        used: vec![false; mesh.positions.len()],
+        parents: (0..mesh.triangles.len()).collect(),
+        ranks: vec![0_u8; mesh.triangles.len()],
+        active_faces: vec![false; mesh.triangles.len()],
+        degenerate_triangles: 0,
+        area_sum: ScaledSum::default(),
+        volume_sum: ScaledSum::default(),
+    };
+    let mut volume_origin = None;
     for (face, triangle) in mesh.triangles.iter().enumerate() {
         periodic_check(cancellation, face)?;
         let [a, b, c] = *triangle;
-        used[a as usize] = true;
-        used[b as usize] = true;
-        used[c as usize] = true;
+        data.used[a as usize] = true;
+        data.used[b as usize] = true;
+        data.used[c as usize] = true;
         if a == b || b == c || c == a {
-            degenerate_triangles += 1;
+            data.degenerate_triangles += 1;
             continue;
         }
         let pa = mesh.positions[a as usize];
         let pb = mesh.positions[b as usize];
         let pc = mesh.positions[c as usize];
         let Some(area_term) = triangle_area_term(pa, pb, pc) else {
-            degenerate_triangles += 1;
+            data.degenerate_triangles += 1;
             continue;
         };
-        active_faces[face] = true;
-        area_sum.add(area_term);
+        data.active_faces[face] = true;
+        data.area_sum.add(area_term);
         volume_origin.get_or_insert(pa);
         if let Some(origin) = volume_origin {
-            volume_sum.add_expansion(&tetra_volume_term(origin, pa, pb, pc));
+            data.volume_sum
+                .add_expansion(&tetra_volume_term(origin, pa, pb, pc));
         }
-
-        let face_id = u32::try_from(face).expect("triangle count checked above");
-        for (from, to) in [(a, b), (b, c), (c, a)] {
-            let forward = from < to;
-            let (low, high) = if forward { (from, to) } else { (to, from) };
-            edges.push(((u64::from(low) << 32) | u64::from(high), face_id, forward));
-        }
+        append_face_edges(&mut data.edges, face, [a, b, c]);
     }
+    Ok(data)
+}
 
-    // The sort is one uninterruptible step; (edge, face) pairs are unique, so
-    // the unstable sort is deterministic.
-    check(cancellation)?;
-    edges.sort_unstable();
-    check(cancellation)?;
-    let mut unique_edges = 0;
-    let mut boundary_edges = 0;
-    let mut nonmanifold_edges = 0;
-    let mut inconsistent_winding_edges = 0;
+fn append_face_edges(edges: &mut Vec<(u64, u32, bool)>, face: usize, [a, b, c]: [u32; 3]) {
+    let face_id = u32::try_from(face).expect("triangle count checked above");
+    for (from, to) in [(a, b), (b, c), (c, a)] {
+        let forward = from < to;
+        let (low, high) = if forward { (from, to) } else { (to, from) };
+        edges.push(((u64::from(low) << 32) | u64::from(high), face_id, forward));
+    }
+}
+
+#[derive(Clone, Copy)]
+struct EdgeCounts {
+    unique: usize,
+    boundary: usize,
+    nonmanifold: usize,
+    inconsistent_winding: usize,
+}
+
+fn count_edges(
+    edges: &[(u64, u32, bool)],
+    parents: &mut [usize],
+    ranks: &mut [u8],
+    cancellation: Option<&CancellationToken>,
+) -> Result<EdgeCounts> {
+    let mut counts = EdgeCounts {
+        unique: 0,
+        boundary: 0,
+        nonmanifold: 0,
+        inconsistent_winding: 0,
+    };
     for (index, incidences) in edges.chunk_by(|left, right| left.0 == right.0).enumerate() {
         periodic_check(cancellation, index)?;
-        unique_edges += 1;
+        counts.unique += 1;
         let (_, first_face, first_forward) = incidences[0];
         match incidences {
-            [_] => boundary_edges += 1,
+            [_] => counts.boundary += 1,
             [_, (_, _, second_forward)] => {
                 if *second_forward == first_forward {
-                    inconsistent_winding_edges += 1;
+                    counts.inconsistent_winding += 1;
                 }
             }
-            _ => nonmanifold_edges += 1,
+            _ => counts.nonmanifold += 1,
         }
         for &(_, face, _) in &incidences[1..] {
-            union(&mut parents, &mut ranks, first_face as usize, face as usize);
+            union(parents, ranks, first_face as usize, face as usize);
         }
     }
+    Ok(counts)
+}
 
-    // Every edge-connected set of active faces has exactly one root, itself active.
-    let mut connected_components = 0;
+fn count_components(
+    active_faces: &[bool],
+    parents: &mut [usize],
+    cancellation: Option<&CancellationToken>,
+) -> Result<usize> {
+    let mut components = 0;
     for (face, active) in active_faces.iter().enumerate() {
         periodic_check(cancellation, face)?;
-        if *active && find(&mut parents, face) == face {
-            connected_components += 1;
+        if *active && find(parents, face) == face {
+            components += 1;
         }
     }
-    let isolated_vertices = used.iter().filter(|&&is_used| !is_used).count();
+    Ok(components)
+}
 
-    let surface_area = area_sum.finish(false, cancellation)?;
-    let signed_volume = if degenerate_triangles != 0
-        || area_sum.is_empty()
-        || boundary_edges != 0
-        || nonmanifold_edges != 0
-        || inconsistent_winding_edges != 0
+fn signed_volume(
+    faces: &FaceData,
+    edges: EdgeCounts,
+    cancellation: Option<&CancellationToken>,
+) -> Result<Option<f64>> {
+    if faces.degenerate_triangles != 0
+        || faces.area_sum.is_empty()
+        || edges.boundary != 0
+        || edges.nonmanifold != 0
+        || edges.inconsistent_winding != 0
     {
-        None
-    } else {
-        volume_sum
-            .finish_scaled(true, cancellation)?
-            .mul(Scaled::from_f64(1.0 / 6.0))
-            .to_f64()
-    };
-
-    check(cancellation)?;
-    Ok(MeshQuality {
-        schema_version: SCHEMA_VERSION,
-        vertices: mesh.positions.len(),
-        triangles: mesh.triangles.len(),
-        unique_edges,
-        boundary_edges,
-        nonmanifold_edges,
-        inconsistent_winding_edges,
-        connected_components,
-        isolated_vertices,
-        degenerate_triangles,
-        surface_area,
-        signed_volume,
-    })
+        return Ok(None);
+    }
+    Ok(faces
+        .volume_sum
+        .finish_scaled(true, cancellation)?
+        .mul(Scaled::from_f64(1.0 / 6.0))
+        .to_f64())
 }
 
 fn check(cancellation: Option<&CancellationToken>) -> Result<()> {
