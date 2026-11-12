@@ -7,6 +7,8 @@ use std::path::Path;
 use std::process::Command;
 
 use serde_json::Value;
+use simforge::Engine;
+use simforge::cli::{Backends, DEFAULT_WORKER_TIMEOUT, NativeOnly};
 use tempfile::tempdir;
 
 fn simforge() -> Command {
@@ -954,4 +956,150 @@ fn inspect_uses_manifest_cap_without_raising_recipe_cap() {
     assert_eq!(oversized_recipe.status.code(), Some(2));
     assert_eq!(oversized_recipe.stdout, Vec::<u8>::new());
     assert!(String::from_utf8_lossy(&oversized_recipe.stderr).contains("not a valid manifest"));
+}
+
+fn run_cli(args: &[&str]) -> (bool, Value, String) {
+    let output = simforge().args(args).output().expect("run simforge");
+    (
+        output.status.success(),
+        serde_json::from_slice(&output.stdout).unwrap_or(Value::Null),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn inspect_reads_a_recipe_that_fills_the_recipe_cap_exactly() {
+    let dir = tempdir().expect("create temporary directory for CLI test");
+    let path = dir.path().join("padded.json");
+    let recipe = include_str!("../examples/cube.json").trim_end();
+    // Leading padding: a reader that drops the last byte loses the closing brace.
+    let mut padded = " ".repeat(1024 * 1024 - recipe.len());
+    padded.push_str(recipe);
+    assert_eq!(padded.len(), 1024 * 1024, "fixture fills the 1 MiB cap");
+    fs::write(&path, &padded).expect("write padded recipe");
+    let path = path.to_str().expect("temporary CLI path is valid UTF-8");
+
+    let (ok, value, stderr) = run_cli(&["inspect", path]);
+    assert!(ok, "{stderr}");
+    assert_eq!(value["type"], "recipe", "a recipe at the cap is a recipe");
+    let (ok, value, stderr) = run_cli(&["validate", path]);
+    assert!(ok, "{stderr}");
+    assert_eq!(value["valid"], true, "a recipe at the cap validates");
+}
+
+#[test]
+fn inspect_reads_a_document_with_only_a_recipe_hash_as_a_recipe() {
+    let dir = tempdir().expect("create temporary directory for CLI test");
+    let path = dir.path().join("half.json");
+    let mut recipe: Value =
+        serde_json::from_str(include_str!("../examples/cube.json")).expect("parse example");
+    recipe["recipe_hash"] = Value::String("0".repeat(64));
+    fs::write(&path, recipe.to_string()).expect("write fixture");
+
+    let (ok, _, stderr) = run_cli(&[
+        "inspect",
+        path.to_str().expect("temporary CLI path is valid UTF-8"),
+    ]);
+    assert!(!ok, "a recipe has no recipe_hash field");
+    assert!(
+        stderr.contains("unknown field `recipe_hash`"),
+        "rejected as a recipe, not as a manifest: {stderr}"
+    );
+}
+
+#[test]
+fn the_variant_limit_itself_is_an_accepted_count() {
+    let dir = tempdir().expect("create temporary directory for CLI test");
+    let path = dir.path().join("unknown.json");
+    let mut recipe: Value =
+        serde_json::from_str(include_str!("../examples/cube.json")).expect("parse example");
+    recipe["generator"] = Value::String("absent".into());
+    fs::write(&path, recipe.to_string()).expect("write fixture");
+    let path = path.to_str().expect("temporary CLI path is valid UTF-8");
+    let out = dir.path().join("out");
+    let out = out.to_str().expect("temporary CLI path is valid UTF-8");
+
+    // An unknown generator fails before any variant is generated, so the count is only
+    // checked against the limit.
+    let (ok, _, at_limit) = run_cli(&["generate", path, "--out", out, "--count", "10000"]);
+    assert!(!ok, "the generator does not exist");
+    assert!(
+        at_limit.contains("absent") && !at_limit.contains("count exceeds"),
+        "10000 variants pass the count check: {at_limit}"
+    );
+    let (ok, _, over_limit) = run_cli(&["generate", path, "--out", out, "--count", "10001"]);
+    assert!(!ok, "one more than the limit is rejected");
+    assert!(
+        over_limit.contains("count exceeds CLI limit of 10000"),
+        "{over_limit}"
+    );
+}
+
+#[test]
+fn generators_lists_the_native_generator_and_its_formats() {
+    let (ok, value, stderr) = run_cli(&["generators"]);
+    assert!(ok, "{stderr}");
+    let generators = value.as_array().expect("generators is an array");
+    assert_eq!(generators.len(), 1, "the portable build has one generator");
+    assert_eq!(generators[0]["id"], "native");
+    assert_eq!(
+        generators[0]["formats"],
+        serde_json::json!(["obj", "stl", "ply", "glb", "gltf", "sdf"])
+    );
+}
+
+#[test]
+fn the_portable_build_provides_no_generator_beyond_native() {
+    let mut engine = Engine::new();
+    let provided = NativeOnly
+        .register(&mut engine, "absent", DEFAULT_WORKER_TIMEOUT)
+        .expect("an unknown generator is not an error for the backend hook");
+    assert!(!provided, "the portable build registers nothing itself");
+    let blender = NativeOnly
+        .register(&mut engine, "blender", DEFAULT_WORKER_TIMEOUT)
+        .expect_err("the Blender generator is named in the error");
+    assert!(
+        blender.to_string().contains("crates/simforge_blender"),
+        "{blender}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn clean_never_touches_directories_the_engine_did_not_name() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = tempdir().expect("create temporary directory for CLI test");
+    let root = dir.path().join("out");
+    let foreign = [
+        root.join("notes"),
+        root.join("z".repeat(64)),
+        root.join(OsStr::from_bytes(b"\xff\xfe-not-utf8")),
+    ];
+    for path in &foreign {
+        fs::create_dir_all(path).expect("create foreign directory");
+        // A manifest makes each look like a publication in every way but its name.
+        fs::write(path.join("manifest.json"), "{}").expect("write foreign manifest");
+    }
+
+    let (ok, value, stderr) = run_cli(&[
+        "clean",
+        root.to_str().expect("temporary CLI path is valid UTF-8"),
+        "--yes",
+    ]);
+    assert!(ok, "{stderr}");
+    assert_eq!(
+        value["entries"],
+        serde_json::json!([]),
+        "nothing is engine-owned"
+    );
+    assert_eq!(value["bytes"], 0, "nothing is counted");
+    for path in &foreign {
+        assert!(
+            path.join("manifest.json").is_file(),
+            "{} survives clean --yes",
+            path.display()
+        );
+    }
 }

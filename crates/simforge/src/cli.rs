@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
-use std::fs::{self, File};
+use std::fs::{self, DirEntry, File};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{env, io, process};
 
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use serde::Serialize;
 use serde_json::Value;
 use simforge_core::{
     AssetCatalog, GeneratorDescriptor, MAX_BATCH_JSON_BYTES, MAX_CATALOG_JSON_BYTES,
@@ -140,21 +141,7 @@ enum Command {
     /// Analyze topology and surface quality of a raw mesh JSON file.
     MeshQuality { mesh: PathBuf },
     /// Generate an ordered batch of explicit recipe/seed jobs.
-    Batch {
-        batch: PathBuf,
-        #[arg(long)]
-        out: PathBuf,
-        /// Output format. Repeat to request multiple formats.
-        #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
-        format: Vec<OutputFormat>,
-        #[arg(long)]
-        no_cache: bool,
-        /// Maximum aggregate artifact bytes; also bounds the Blender bake buffer estimate.
-        #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
-        max_artifact_bytes: u64,
-        #[command(flatten)]
-        worker: WorkerArgs,
-    },
+    Batch(BatchArgs),
     /// List generators and their advertised formats.
     Generators,
     /// Print a built-in recipe template as JSON.
@@ -193,6 +180,24 @@ enum CatalogCommand {
         #[command(flatten)]
         generation: GenerationArgs,
     },
+}
+
+/// Arguments of `batch`.
+#[derive(Debug, Args)]
+struct BatchArgs {
+    batch: PathBuf,
+    #[arg(long)]
+    out: PathBuf,
+    /// Output format. Repeat to request multiple formats.
+    #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
+    format: Vec<OutputFormat>,
+    #[arg(long)]
+    no_cache: bool,
+    /// Maximum aggregate artifact bytes; also bounds the Blender bake buffer estimate.
+    #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
+    max_artifact_bytes: u64,
+    #[command(flatten)]
+    worker: WorkerArgs,
 }
 
 /// Options shared by `generate` and `catalog generate`.
@@ -251,197 +256,244 @@ pub fn main(backends: &dyn Backends) {
     }
 }
 
-// Keep command dispatch together so command order and output behavior stay visible.
-#[allow(clippy::too_many_lines)]
+/// Dispatches one parsed command. Each arm names the function that implements it.
 fn run(backends: &dyn Backends) -> Result<(), Box<dyn Error>> {
     match Cli::parse().command {
-        Command::Generate { recipe, generation } => {
-            let recipe = read_recipe(&recipe)?;
-            generate_recipe(backends, &recipe, generation)?;
-        }
-        Command::Catalog { command } => match command {
-            CatalogCommand::List { catalog } => {
-                let (catalog, _) = read_catalog(&catalog)?;
-                let assets = catalog
-                    .assets
-                    .iter()
-                    .map(|(name, asset)| {
-                        serde_json::json!({
-                            "name": name,
-                            "kind": asset.kind,
-                            "description": asset.description,
-                            "randomizable": asset.randomizable,
-                            "tags": asset.tags,
-                            "parameters": asset.parameters,
-                        })
-                    })
-                    .collect::<Vec<_>>();
-                write_json(&Value::Array(assets))?;
-            }
-            CatalogCommand::Show { catalog, asset } => {
-                let (catalog, _) = read_catalog(&catalog)?;
-                let declaration = catalog
-                    .assets
-                    .get(&asset)
-                    .ok_or_else(|| format!("catalog asset not found: {asset}"))?;
-                let mut value = serde_json::to_value(declaration)?;
-                value
-                    .as_object_mut()
-                    .expect("catalog asset is an object")
-                    .insert("name".into(), Value::String(asset));
-                write_json(&value)?;
-            }
-            CatalogCommand::Recipe {
-                catalog,
-                asset,
-                set,
-                params,
-            } => {
-                let recipe = instantiate_catalog_recipe(&catalog, &asset, params.as_deref(), &set)?;
-                write_json(&serde_json::to_value(recipe)?)?;
-            }
-            CatalogCommand::Generate {
-                catalog,
-                asset,
-                set,
-                params,
-                generation,
-            } => {
-                let recipe = instantiate_catalog_recipe(&catalog, &asset, params.as_deref(), &set)?;
-                generate_recipe(backends, &recipe, generation)?;
-            }
-        },
-        Command::Hash { files } => {
-            if files.is_empty() {
-                return Err("hash requires at least one file".into());
-            }
-            let mut results = Vec::with_capacity(files.len());
-            for path in files {
-                results.push(hash_file(&path)?);
-            }
-            write_json(&Value::Array(results))?;
-        }
-        Command::Clean { out, yes } => write_json(&clean_output_root(&out, yes)?)?,
-        Command::Validate { recipe } => {
-            let recipe = read_recipe(&recipe)?;
-            recipe.validate(&GenerationLimits::default())?;
-            write_json(&serde_json::json!({
-                "valid": true,
-                "schema_version": recipe.schema_version,
-                "name": recipe.name,
-                "generator": recipe.generator,
-                "objects": recipe.objects.len(),
-            }))?;
-        }
-        Command::Inspect { path } => {
-            let path = if path.is_dir() {
-                path.join("manifest.json")
-            } else {
-                path
-            };
-            let bytes = read_bounded(&path, MAX_MANIFEST_BYTES as u64)?;
-            if bytes.len() as u64 > MAX_RECIPE_BYTES {
-                let manifest: AssetManifest = serde_json::from_slice(&bytes).map_err(|_| {
-                    format!(
-                        "input exceeds recipe limit of {MAX_RECIPE_BYTES} bytes and is not a valid manifest"
-                    )
-                })?;
-                write_json(&serde_json::json!({"type": "manifest", "manifest": manifest}))?;
-            } else {
-                let value: Value = serde_json::from_slice(&bytes)?;
-                if value.get("recipe_hash").is_some() && value.get("artifacts").is_some() {
-                    let manifest: AssetManifest = serde_json::from_value(value)?;
-                    write_json(&serde_json::json!({"type": "manifest", "manifest": manifest}))?;
-                } else {
-                    let recipe: AssetRecipe = serde_json::from_value(value)?;
-                    write_json(&serde_json::json!({"type": "recipe", "recipe": recipe}))?;
-                }
-            }
-        }
+        Command::Generate { recipe, generation } => generate_file(backends, &recipe, generation),
+        Command::Catalog { command } => run_catalog(backends, command),
+        Command::Hash { files } => print(hash_files(&files)),
+        Command::Clean { out, yes } => print(clean_output_root(&out, yes)),
+        Command::Validate { recipe } => print(validate_recipe(&recipe)),
+        Command::Inspect { path } => print(inspect(path)),
         Command::Verify {
             path,
             format,
             max_bytes,
-        } => {
-            if path.is_dir() {
-                ensure_regular_input(&path.join("manifest.json"))?;
-            } else {
-                ensure_regular_input(&path)?;
-            }
-            let limits = artifact_limits(max_bytes);
-            let options = VerifyOptions {
-                limits,
-                expected_formats: (!format.is_empty()).then_some(format),
-            };
-            let report = engine::verify_artifacts(path, &options)?;
-            write_json(&serde_json::to_value(report)?)?;
-        }
-        Command::Analyze { recipe, seed } => {
-            let recipe = read_recipe(&recipe)?;
-            let analysis = native::analyze(&recipe, Seed(seed), &GenerationLimits::default())?;
-            write_json(&serde_json::to_value(analysis)?)?;
-        }
-        Command::Quality { recipe, seed } => {
-            let recipe = read_recipe(&recipe)?;
-            let analysis =
-                native::analyze_quality(&recipe, Seed(seed), &GenerationLimits::default())?;
-            write_json(&serde_json::to_value(analysis)?)?;
-        }
-        Command::MeshQuality { mesh } => {
-            let bytes = read_bounded(&mesh, MAX_RECIPE_BYTES)?;
-            let mesh: Mesh = serde_json::from_slice(&bytes)?;
-            let report = native::mesh_quality(&mesh, &GenerationLimits::default())?;
-            write_json(&serde_json::to_value(report)?)?;
-        }
-        Command::Batch {
-            batch,
-            out,
-            format,
-            no_cache,
-            max_artifact_bytes,
-            worker,
-        } => {
-            let bytes = read_bounded(&batch, MAX_BATCH_BYTES)?;
-            let batch: GenerationBatch = serde_json::from_slice(&bytes)?;
-            let limits = artifact_limits(max_artifact_bytes);
-            batch.validate(&limits)?;
-            let formats = output_formats_or_glb(format);
-            let mut engine = Engine::new();
-            let generator_ids: BTreeSet<_> = batch
-                .jobs
-                .iter()
-                .map(|job| job.recipe.generator.as_str())
-                .collect();
-            for generator_id in generator_ids {
-                register_generator(backends, &mut engine, generator_id, worker.timeout())?;
-            }
-            let results = engine.generate_batch(
-                &batch,
-                &BatchOptions {
-                    output_dir: out,
-                    formats,
-                    use_cache: !no_cache,
-                    limits,
-                },
-            )?;
-            write_json(&serde_json::to_value(results)?)?;
-        }
-        Command::Generators => {
-            let mut generators = vec![NativeGenerator::new().descriptor()];
-            generators.extend(backends.descriptors()?);
-            write_json(&serde_json::to_value(generators)?)?;
-        }
-        Command::Example { name } => {
-            let template = match name {
-                ExampleName::Cube => include_str!("../examples/cube.json"),
-                ExampleName::Terrain => include_str!("../examples/terrain.json"),
-            };
-            let value: Value = serde_json::from_str(template)?;
-            write_json(&value)?;
-        }
-        Command::Worker { session } => backends.run_worker(&session)?,
+        } => print(verify(path, format, max_bytes)),
+        Command::Analyze { recipe, seed } => print(analyze(&recipe, seed)),
+        Command::Quality { recipe, seed } => print(quality(&recipe, seed)),
+        Command::MeshQuality { mesh } => print(mesh_quality(&mesh)),
+        Command::Batch(batch) => print(run_batch(backends, batch)),
+        Command::Generators => print(generators(backends)),
+        Command::Example { name } => print(example(name)),
+        Command::Worker { session } => backends.run_worker(&session),
     }
-    Ok(())
+}
+
+/// Writes a command's JSON result to stdout, or passes its error on.
+fn print(value: Result<Value, Box<dyn Error>>) -> Result<(), Box<dyn Error>> {
+    write_json(&value?)
+}
+
+fn generate_file(
+    backends: &dyn Backends,
+    recipe: &Path,
+    generation: GenerationArgs,
+) -> Result<(), Box<dyn Error>> {
+    let recipe = read_recipe(recipe)?;
+    generate_recipe(backends, &recipe, generation)
+}
+
+fn run_catalog(backends: &dyn Backends, command: CatalogCommand) -> Result<(), Box<dyn Error>> {
+    match command {
+        CatalogCommand::List { catalog } => print(list_catalog(&catalog)),
+        CatalogCommand::Show { catalog, asset } => print(show_catalog_asset(&catalog, asset)),
+        CatalogCommand::Recipe {
+            catalog,
+            asset,
+            set,
+            params,
+        } => {
+            let recipe = instantiate_catalog_recipe(&catalog, &asset, params.as_deref(), &set)?;
+            write_json(&serde_json::to_value(recipe)?)
+        }
+        CatalogCommand::Generate {
+            catalog,
+            asset,
+            set,
+            params,
+            generation,
+        } => {
+            let recipe = instantiate_catalog_recipe(&catalog, &asset, params.as_deref(), &set)?;
+            generate_recipe(backends, &recipe, generation)
+        }
+    }
+}
+
+fn list_catalog(catalog: &Path) -> Result<Value, Box<dyn Error>> {
+    let (catalog, _) = read_catalog(catalog)?;
+    let assets = catalog
+        .assets
+        .iter()
+        .map(|(name, asset)| {
+            serde_json::json!({
+                "name": name,
+                "kind": asset.kind,
+                "description": asset.description,
+                "randomizable": asset.randomizable,
+                "tags": asset.tags,
+                "parameters": asset.parameters,
+            })
+        })
+        .collect();
+    Ok(Value::Array(assets))
+}
+
+fn show_catalog_asset(catalog: &Path, asset: String) -> Result<Value, Box<dyn Error>> {
+    let (catalog, _) = read_catalog(catalog)?;
+    let declaration = catalog
+        .assets
+        .get(&asset)
+        .ok_or_else(|| format!("catalog asset not found: {asset}"))?;
+    let mut value = serde_json::to_value(declaration)?;
+    value
+        .as_object_mut()
+        .expect("catalog asset is an object")
+        .insert("name".into(), Value::String(asset));
+    Ok(value)
+}
+
+fn hash_files(files: &[PathBuf]) -> Result<Value, Box<dyn Error>> {
+    if files.is_empty() {
+        return Err("hash requires at least one file".into());
+    }
+    let results = files
+        .iter()
+        .map(|path| hash_file(path))
+        .collect::<Result<_, _>>()?;
+    Ok(Value::Array(results))
+}
+
+fn validate_recipe(recipe: &Path) -> Result<Value, Box<dyn Error>> {
+    let recipe = read_recipe(recipe)?;
+    recipe.validate(&GenerationLimits::default())?;
+    Ok(serde_json::json!({
+        "valid": true,
+        "schema_version": recipe.schema_version,
+        "name": recipe.name,
+        "generator": recipe.generator,
+        "objects": recipe.objects.len(),
+    }))
+}
+
+/// A recipe, a manifest, or an output directory's manifest as normalized JSON. Input over
+/// the recipe cap can only be a manifest.
+fn inspect(path: PathBuf) -> Result<Value, Box<dyn Error>> {
+    let path = if path.is_dir() {
+        path.join("manifest.json")
+    } else {
+        path
+    };
+    let bytes = read_bounded(&path, MAX_MANIFEST_BYTES as u64)?;
+    if bytes.len() as u64 > MAX_RECIPE_BYTES {
+        let manifest: AssetManifest = serde_json::from_slice(&bytes).map_err(|_| {
+            format!(
+                "input exceeds recipe limit of {MAX_RECIPE_BYTES} bytes and is not a valid manifest"
+            )
+        })?;
+        return Ok(serde_json::json!({"type": "manifest", "manifest": manifest}));
+    }
+    describe_recipe_or_manifest(serde_json::from_slice(&bytes)?)
+}
+
+/// A document naming both a recipe hash and artifacts is read as a manifest, any other as
+/// a recipe.
+fn describe_recipe_or_manifest(value: Value) -> Result<Value, Box<dyn Error>> {
+    if value.get("recipe_hash").is_some() && value.get("artifacts").is_some() {
+        let manifest: AssetManifest = serde_json::from_value(value)?;
+        Ok(serde_json::json!({"type": "manifest", "manifest": manifest}))
+    } else {
+        let recipe: AssetRecipe = serde_json::from_value(value)?;
+        Ok(serde_json::json!({"type": "recipe", "recipe": recipe}))
+    }
+}
+
+fn verify(
+    path: PathBuf,
+    format: Vec<OutputFormat>,
+    max_bytes: u64,
+) -> Result<Value, Box<dyn Error>> {
+    if path.is_dir() {
+        ensure_regular_input(&path.join("manifest.json"))?;
+    } else {
+        ensure_regular_input(&path)?;
+    }
+    let options = VerifyOptions {
+        limits: artifact_limits(max_bytes),
+        expected_formats: (!format.is_empty()).then_some(format),
+    };
+    let report = engine::verify_artifacts(path, &options)?;
+    Ok(serde_json::to_value(report)?)
+}
+
+fn analyze(recipe: &Path, seed: u64) -> Result<Value, Box<dyn Error>> {
+    native_report(recipe, |recipe, limits| {
+        native::analyze(recipe, Seed(seed), limits)
+    })
+}
+
+fn quality(recipe: &Path, seed: u64) -> Result<Value, Box<dyn Error>> {
+    native_report(recipe, |recipe, limits| {
+        native::analyze_quality(recipe, Seed(seed), limits)
+    })
+}
+
+/// Reads a recipe and serializes what `analysis` reports for it under the default limits.
+fn native_report<T: Serialize, E: Into<Box<dyn Error>>>(
+    recipe: &Path,
+    analysis: impl FnOnce(&AssetRecipe, &GenerationLimits) -> Result<T, E>,
+) -> Result<Value, Box<dyn Error>> {
+    let recipe = read_recipe(recipe)?;
+    let report = analysis(&recipe, &GenerationLimits::default()).map_err(Into::into)?;
+    Ok(serde_json::to_value(report)?)
+}
+
+fn mesh_quality(mesh: &Path) -> Result<Value, Box<dyn Error>> {
+    let bytes = read_bounded(mesh, MAX_RECIPE_BYTES)?;
+    let mesh: Mesh = serde_json::from_slice(&bytes)?;
+    let report = native::mesh_quality(&mesh, &GenerationLimits::default())?;
+    Ok(serde_json::to_value(report)?)
+}
+
+fn run_batch(backends: &dyn Backends, args: BatchArgs) -> Result<Value, Box<dyn Error>> {
+    let bytes = read_bounded(&args.batch, MAX_BATCH_BYTES)?;
+    let batch: GenerationBatch = serde_json::from_slice(&bytes)?;
+    let limits = artifact_limits(args.max_artifact_bytes);
+    batch.validate(&limits)?;
+    let formats = output_formats_or_glb(args.format);
+    let mut engine = Engine::new();
+    let generator_ids: BTreeSet<_> = batch
+        .jobs
+        .iter()
+        .map(|job| job.recipe.generator.as_str())
+        .collect();
+    for generator_id in generator_ids {
+        register_generator(backends, &mut engine, generator_id, args.worker.timeout())?;
+    }
+    let results = engine.generate_batch(
+        &batch,
+        &BatchOptions {
+            output_dir: args.out,
+            formats,
+            use_cache: !args.no_cache,
+            limits,
+        },
+    )?;
+    Ok(serde_json::to_value(results)?)
+}
+
+fn generators(backends: &dyn Backends) -> Result<Value, Box<dyn Error>> {
+    let mut generators = vec![NativeGenerator::new().descriptor()];
+    generators.extend(backends.descriptors()?);
+    Ok(serde_json::to_value(generators)?)
+}
+
+fn example(name: ExampleName) -> Result<Value, Box<dyn Error>> {
+    let template = match name {
+        ExampleName::Cube => include_str!("../examples/cube.json"),
+        ExampleName::Terrain => include_str!("../examples/terrain.json"),
+    };
+    Ok(serde_json::from_str(template)?)
 }
 
 /// Default generation limits with a caller-selected aggregate artifact byte bound.
@@ -541,29 +593,45 @@ fn instantiate_catalog_recipe(
     sets: &[String],
 ) -> Result<AssetRecipe, Box<dyn Error>> {
     let (catalog, base_dir) = read_catalog(catalog_path)?;
-    let mut params = if let Some(path) = params_path {
-        let bytes = read_bounded(path, MAX_RECIPE_BYTES)?;
-        let value: Value = serde_json::from_slice(&bytes)?;
-        serde_json::from_value::<BTreeMap<String, Value>>(value)?
-    } else {
-        BTreeMap::new()
+    let mut params = match params_path {
+        Some(path) => read_params(path)?,
+        None => BTreeMap::new(),
     };
+    apply_sets(&mut params, sets)?;
+    Ok(catalog.instantiate(asset_name, &params, &base_dir)?)
+}
+
+/// Overrides `params` with each `--set NAME=JSON`; a name may be set once.
+fn apply_sets(params: &mut BTreeMap<String, Value>, sets: &[String]) -> Result<(), Box<dyn Error>> {
     let mut seen = BTreeSet::new();
     for entry in sets {
-        let (name, raw_value) = entry
-            .split_once('=')
-            .ok_or_else(|| format!("invalid --set value {entry:?}; expected NAME=JSON"))?;
-        if name.is_empty() {
-            return Err("--set parameter name cannot be empty".into());
-        }
+        let (name, raw_value) = split_set(entry)?;
         if !seen.insert(name) {
             return Err(format!("parameter set more than once: {name}").into());
         }
-        let value: Value = serde_json::from_str(raw_value)
+        let value = serde_json::from_str(raw_value)
             .map_err(|error| format!("invalid JSON for parameter {name}: {error}"))?;
         params.insert(name.to_owned(), value);
     }
-    Ok(catalog.instantiate(asset_name, &params, &base_dir)?)
+    Ok(())
+}
+
+/// The parameter object of a `--params` file.
+fn read_params(path: &Path) -> Result<BTreeMap<String, Value>, Box<dyn Error>> {
+    let bytes = read_bounded(path, MAX_RECIPE_BYTES)?;
+    let value: Value = serde_json::from_slice(&bytes)?;
+    Ok(serde_json::from_value(value)?)
+}
+
+/// The name and raw JSON text of one `--set NAME=JSON`.
+fn split_set(entry: &str) -> Result<(&str, &str), Box<dyn Error>> {
+    let (name, raw_value) = entry
+        .split_once('=')
+        .ok_or_else(|| format!("invalid --set value {entry:?}; expected NAME=JSON"))?;
+    if name.is_empty() {
+        return Err("--set parameter name cannot be empty".into());
+    }
+    Ok((name, raw_value))
 }
 
 fn hash_file(path: &Path) -> Result<Value, Box<dyn Error>> {
@@ -606,25 +674,7 @@ fn hash_file(path: &Path) -> Result<Value, Box<dyn Error>> {
 /// example with a symlink) cannot redirect a removal. This changes the process working
 /// directory, which the CLI no longer needs once cleaning starts.
 fn clean_output_root(root: &Path, remove: bool) -> Result<Value, Box<dyn Error>> {
-    let mut owned = Vec::new();
-    match fs::metadata(root) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
-        Ok(metadata) if !metadata.is_dir() => {
-            return Err(format!("output root is not a directory: {}", root.display()).into());
-        }
-        Ok(_) => {
-            env::set_current_dir(root)?;
-            for entry in fs::read_dir(".")? {
-                let entry = entry?;
-                let name = PathBuf::from(entry.file_name());
-                if entry.file_type()?.is_dir() && is_engine_owned(&name) {
-                    owned.push(name);
-                }
-            }
-        }
-    }
-    owned.sort();
+    let owned = enter_and_list_owned(root)?;
     let mut entries = Vec::with_capacity(owned.len());
     let mut total = 0_u64;
     for name in owned {
@@ -647,6 +697,39 @@ fn clean_output_root(root: &Path, remove: bool) -> Result<Value, Box<dyn Error>>
         "entries": entries,
         "bytes": total,
     }))
+}
+
+/// Makes an existing output root the working directory and returns the sorted names of its
+/// engine-owned directories; a missing root has none.
+fn enter_and_list_owned(root: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
+    if !output_root_exists(root)? {
+        return Ok(Vec::new());
+    }
+    env::set_current_dir(root)?;
+    let mut owned = Vec::new();
+    for entry in fs::read_dir(".")? {
+        owned.extend(owned_name(&entry?)?);
+    }
+    owned.sort();
+    Ok(owned)
+}
+
+/// The entry's name when it is a directory the engine owns.
+fn owned_name(entry: &DirEntry) -> io::Result<Option<PathBuf>> {
+    let name = PathBuf::from(entry.file_name());
+    Ok((entry.file_type()?.is_dir() && is_engine_owned(&name)).then_some(name))
+}
+
+/// Whether the output root exists; anything there other than a directory is an error.
+fn output_root_exists(root: &Path) -> Result<bool, Box<dyn Error>> {
+    match fs::metadata(root) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+        Ok(metadata) if !metadata.is_dir() => {
+            Err(format!("output root is not a directory: {}", root.display()).into())
+        }
+        Ok(_) => Ok(true),
+    }
 }
 
 fn is_engine_owned(path: &Path) -> bool {
