@@ -199,7 +199,7 @@ fn validate_catalog_asset(asset_id: &str, asset: &CatalogAsset) -> Result<()> {
 }
 
 fn validate_asset_id(asset_id: &str) -> Result<()> {
-    if !valid_id(asset_id, false) {
+    if !valid_id(asset_id) {
         return invalid(format!("invalid catalog asset ID {asset_id:?}"));
     }
     Ok(())
@@ -219,7 +219,7 @@ fn validate_asset_tags(asset_id: &str, asset: &CatalogAsset) -> Result<()> {
 
 fn validate_asset_parameters(asset_id: &str, asset: &CatalogAsset) -> Result<()> {
     for (name, parameter) in &asset.parameters {
-        if !valid_id(name, false) {
+        if !valid_id(name) {
             return invalid(format!(
                 "invalid parameter ID {name:?} in asset {asset_id:?}"
             ));
@@ -769,14 +769,11 @@ fn check_reserved_metadata(recipe: &AssetRecipe, asset: &str) -> Result<()> {
     Ok(())
 }
 
-fn valid_id(value: &str, allow_hyphen: bool) -> bool {
+fn valid_id(value: &str) -> bool {
     !value.is_empty()
-        && value.bytes().all(|byte| {
-            byte.is_ascii_lowercase()
-                || byte.is_ascii_digit()
-                || byte == b'_'
-                || (allow_hyphen && byte == b'-')
-        })
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
 fn valid_catalog_name(value: &str) -> bool {
