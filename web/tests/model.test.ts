@@ -271,3 +271,14 @@ test('generator timeout terminates the worker and permits recovery', async () =>
     browser.restore();
   }
 });
+
+test('share links accept each control limit itself and fall back just outside it', () => {
+  for (const key of ['detail', 'amplitude', 'frequency', 'scale', 'roughness'] as const) {
+    const { min, max } = CONTROL_LIMITS[key];
+    assert.equal(parseSettings(`?${key}=${min}`)[key], min, `${key} minimum`);
+    assert.equal(parseSettings(`?${key}=${max}`)[key], max, `${key} maximum`);
+    const step = key === 'detail' ? 1 : 1e-6;
+    assert.equal(parseSettings(`?${key}=${min - step}`)[key], DEFAULT_SETTINGS[key], `below the ${key} minimum`);
+    assert.equal(parseSettings(`?${key}=${max + step}`)[key], DEFAULT_SETTINGS[key], `above the ${key} maximum`);
+  }
+});

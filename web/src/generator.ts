@@ -43,6 +43,13 @@ function abortError(message: string): Error {
   return error;
 }
 
+/** The worker's error; only a timeout keeps its name, so callers can tell it apart. */
+function workerError(message: WorkerErrorMessage): Error {
+  const error = new Error(message.message);
+  if (message.name === 'TimeoutError') error.name = message.name;
+  return error;
+}
+
 function validateInput(recipe: string, seed: string): void {
   if (typeof recipe !== 'string') throw new TypeError('Recipe must be a JSON string');
   if (new TextEncoder().encode(recipe).byteLength > MAX_RECIPE_BYTES) {
@@ -156,13 +163,7 @@ export class Generator {
     if (message.type === 'error') {
       // The worker may have cached a failed WASM initialization promise.
       this.terminateWorker();
-      if (message.name === 'TimeoutError') {
-        const error = new Error(message.message);
-        error.name = message.name;
-        pending.reject(error);
-      } else {
-        pending.reject(new Error(message.message));
-      }
+      pending.reject(workerError(message));
       return;
     }
     if (!(message.glb instanceof ArrayBuffer) || message.glb.byteLength === 0) {

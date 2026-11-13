@@ -27,11 +27,13 @@ function rgbChannels(components: string): number[] | null {
   const [color, ...alpha] = legacy ? [components] : components.split('/');
   const parts = legacy ? color.split(',') : color.trim().split(/\s+/);
   if (alpha.length > 1 || parts.length < 3 || parts.length > (legacy ? 4 : 3)) return null;
-  const channels: number[] = [];
-  for (const part of parts.slice(0, 3)) {
-    const match = CHANNEL.exec(part.trim());
-    if (!match) return null;
-    channels.push(Math.round(Math.min(255, (Number(match[1]) * (match[2] ? 255 : 100)) / 100)));
-  }
-  return channels;
+  const channels = parts.slice(0, 3).map(channelByte);
+  return channels.includes(null) ? null : (channels as number[]);
+}
+
+/** A number or percentage channel as a byte clamped to 255; null when it is neither. */
+function channelByte(part: string): number | null {
+  const match = CHANNEL.exec(part.trim());
+  if (!match) return null;
+  return Math.round(Math.min(255, (Number(match[1]) * (match[2] ? 255 : 100)) / 100));
 }

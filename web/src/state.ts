@@ -54,35 +54,43 @@ function readNumber(params: URLSearchParams, key: string, fallback: number, min:
   return Number.isFinite(value) && value >= min && value <= max ? value : fallback;
 }
 
+function readPreset(params: URLSearchParams): PresetId {
+  const value = params.get('preset');
+  return value && PRESET_IDS.has(value as PresetId) ? (value as PresetId) : DEFAULT_SETTINGS.preset;
+}
+
+function readSeed(params: URLSearchParams): string {
+  const raw = params.get('seed');
+  const valid = raw && raw.length <= 20 && /^(0|[1-9][0-9]*)$/.test(raw) && BigInt(raw) <= UINT64_MAX;
+  return valid ? raw : DEFAULT_SETTINGS.seed;
+}
+
+function readDetail(params: URLSearchParams): number {
+  const raw = params.get('detail');
+  const parsed = raw === null ? DEFAULT_SETTINGS.detail : Number(raw);
+  const { min, max } = CONTROL_LIMITS.detail;
+  return Number.isInteger(parsed) && parsed >= min && parsed <= max ? parsed : DEFAULT_SETTINGS.detail;
+}
+
+function readColor(params: URLSearchParams): string {
+  const raw = params.get('color');
+  return raw && /^#[0-9a-fA-F]{6}$/.test(raw) ? raw.toLowerCase() : DEFAULT_SETTINGS.color;
+}
+
 export function parseSettings(search: string | URLSearchParams): Settings {
   const params = readSearch(search);
-  const presetValue = params.get('preset');
-  const preset = presetValue && PRESET_IDS.has(presetValue as PresetId)
-    ? (presetValue as PresetId)
-    : DEFAULT_SETTINGS.preset;
-  const rawSeed = params.get('seed');
-  const seed = rawSeed && rawSeed.length <= 20 && /^(0|[1-9][0-9]*)$/.test(rawSeed) && BigInt(rawSeed) <= UINT64_MAX
-    ? rawSeed
-    : DEFAULT_SETTINGS.seed;
-  const rawDetail = params.get('detail');
-  const parsedDetail = rawDetail === null ? DEFAULT_SETTINGS.detail : Number(rawDetail);
-  const detail = Number.isInteger(parsedDetail) && parsedDetail >= CONTROL_LIMITS.detail.min && parsedDetail <= CONTROL_LIMITS.detail.max
-    ? parsedDetail
-    : DEFAULT_SETTINGS.detail;
-  const rawColor = params.get('color');
-  const color = rawColor && /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor.toLowerCase() : DEFAULT_SETTINGS.color;
-
-  const settings: Settings = {
-    preset,
-    seed,
-    detail,
-    amplitude: readNumber(params, 'amplitude', DEFAULT_SETTINGS.amplitude, CONTROL_LIMITS.amplitude.min, CONTROL_LIMITS.amplitude.max),
-    frequency: readNumber(params, 'frequency', DEFAULT_SETTINGS.frequency, CONTROL_LIMITS.frequency.min, CONTROL_LIMITS.frequency.max),
-    scale: readNumber(params, 'scale', DEFAULT_SETTINGS.scale, CONTROL_LIMITS.scale.min, CONTROL_LIMITS.scale.max),
-    color,
-    roughness: readNumber(params, 'roughness', DEFAULT_SETTINGS.roughness, CONTROL_LIMITS.roughness.min, CONTROL_LIMITS.roughness.max),
-  };
-  return validateSettings(settings);
+  const ranged = (key: 'amplitude' | 'frequency' | 'scale' | 'roughness'): number =>
+    readNumber(params, key, DEFAULT_SETTINGS[key], CONTROL_LIMITS[key].min, CONTROL_LIMITS[key].max);
+  return validateSettings({
+    preset: readPreset(params),
+    seed: readSeed(params),
+    detail: readDetail(params),
+    amplitude: ranged('amplitude'),
+    frequency: ranged('frequency'),
+    scale: ranged('scale'),
+    color: readColor(params),
+    roughness: ranged('roughness'),
+  });
 }
 
 export function settingsQuery(settings: Settings): string {

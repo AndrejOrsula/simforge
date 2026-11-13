@@ -100,30 +100,7 @@ pub fn generate_asset(recipe_json: &str, seed: &str) -> Result<GeneratedAsset, S
     let seed = parse_seed(seed)?;
     let recipe: AssetRecipe = serde_json::from_str(recipe_json)
         .map_err(|error| format!("invalid recipe JSON: {error}"))?;
-    let limits = demo_limits();
-
-    // Native evaluation validates backend, extensions, imports, graph and all
-    // recipe/scene limits. Evaluate exactly once so report and GLB share a scene.
-    let scene = simforge_native::evaluate(&recipe, Seed(seed), &limits)
-        .map_err(|error| error.to_string())?;
-    let stats = scene.validate().map_err(|error| error.to_string())?;
-    let mut quality = Vec::with_capacity(scene.objects.len());
-    for object in &scene.objects {
-        quality.push(ObjectQualityReport {
-            object_name: object.name.clone(),
-            metrics: simforge_native::mesh_quality(&object.mesh, &limits)
-                .map_err(|error| error.to_string())?,
-        });
-    }
-    let recipe_hash = recipe.canonical_hash().map_err(|error| error.to_string())?;
-    let report = AssetReport {
-        schema_version: 1,
-        recipe_hash,
-        seed: seed.to_string(),
-        scene,
-        stats,
-        quality,
-    };
+    let report = build_report(&recipe, seed).map_err(|error| error.to_string())?;
     let glb_bytes = simforge_format::encode_glb(
         &report.scene,
         &ExportOptions {
@@ -137,6 +114,33 @@ pub fn generate_asset(recipe_json: &str, seed: &str) -> Result<GeneratedAsset, S
     Ok(GeneratedAsset {
         report_json,
         glb_bytes,
+    })
+}
+
+/// Evaluates the recipe once under the demo limits, so the report and the GLB share a
+/// scene. Native evaluation validates backend, extensions, imports, graph and all
+/// recipe and scene limits.
+fn build_report(recipe: &AssetRecipe, seed: u64) -> simforge_core::Result<AssetReport> {
+    let limits = demo_limits();
+    let scene = simforge_native::evaluate(recipe, Seed(seed), &limits)?;
+    let stats = scene.validate()?;
+    let quality = scene
+        .objects
+        .iter()
+        .map(|object| {
+            Ok(ObjectQualityReport {
+                object_name: object.name.clone(),
+                metrics: simforge_native::mesh_quality(&object.mesh, &limits)?,
+            })
+        })
+        .collect::<simforge_core::Result<Vec<_>>>()?;
+    Ok(AssetReport {
+        schema_version: 1,
+        recipe_hash: recipe.canonical_hash()?,
+        seed: seed.to_string(),
+        scene,
+        stats,
+        quality,
     })
 }
 
