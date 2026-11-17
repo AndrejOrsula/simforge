@@ -1,6 +1,7 @@
 //! Export plumbing: realized export meshes, output extensions and USDZ timestamp normalization.
 
 use std::fs;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use super::generator::{self, BlenderGenerator};
@@ -50,49 +51,105 @@ fn prepare_export_meshes(py: Python<'_>, state: &mut ExportMeshes) -> PyResult<(
     let context = bpy.getattr("context")?;
     let meshes = bpy.getattr("data")?.getattr("meshes")?;
     let depsgraph = context.call_method0("evaluated_depsgraph_get")?;
-    let mut realized = Vec::new();
     // Realize every object before changing any, so each copy comes from the generated scene.
+    let realized = realize_export_meshes(py, &context, &meshes, &depsgraph, state)?;
+    install_export_meshes(&meshes, &realized, state)?;
+    context.getattr("view_layer")?.call_method0("update")?;
+    Ok(())
+}
+
+/// Realizes evaluated meshes for all mesh objects in the Blender scene.
+fn realize_export_meshes<'py>(
+    py: Python<'py>,
+    context: &Bound<'py, PyAny>,
+    meshes: &Bound<'py, PyAny>,
+    depsgraph: &Bound<'py, PyAny>,
+    state: &mut ExportMeshes,
+) -> PyResult<Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>> {
+    let mut realized = Vec::new();
     for object in context.getattr("scene")?.getattr("objects")?.try_iter()? {
         let object = object?;
-        if object.getattr("type")?.extract::<String>()? != "MESH" {
-            continue;
+        if let Some(mesh) = realize_object_mesh(py, meshes, depsgraph, &object, state)? {
+            realized.push((object, mesh));
         }
-        let evaluated = object.call_method1("evaluated_get", (&depsgraph,))?;
-        let options = PyDict::new(py);
-        options.set_item("preserve_all_data_layers", true)?;
-        options.set_item("depsgraph", &depsgraph)?;
-        let mesh = meshes.call_method("new_from_object", (evaluated,), Some(&options))?;
-        state.created.push(mesh.clone().unbind());
-        // A neutral name keeps realized copies off every target name until they take theirs.
-        mesh.setattr("name", "SimForgeExportMesh")?;
-        realized.push((object, mesh));
     }
+    Ok(realized)
+}
+
+/// Realizes the evaluated mesh of a single Blender object if its type is mesh.
+fn realize_object_mesh<'py>(
+    py: Python<'py>,
+    meshes: &Bound<'py, PyAny>,
+    depsgraph: &Bound<'py, PyAny>,
+    object: &Bound<'py, PyAny>,
+    state: &mut ExportMeshes,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    if object.getattr("type")?.extract::<String>()? != "MESH" {
+        return Ok(None);
+    }
+    let evaluated = object.call_method1("evaluated_get", (depsgraph,))?;
+    let options = PyDict::new(py);
+    options.set_item("preserve_all_data_layers", true)?;
+    options.set_item("depsgraph", depsgraph)?;
+    let mesh = meshes.call_method("new_from_object", (evaluated,), Some(&options))?;
+    state.created.push(mesh.clone().unbind());
+    // A neutral name keeps realized copies off every target name until they take theirs.
+    mesh.setattr("name", "SimForgeExportMesh")?;
+    Ok(Some(mesh))
+}
+
+/// Replaces each object's mesh data with its realized copy and hides its modifiers.
+fn install_export_meshes(
+    meshes: &Bound<'_, PyAny>,
+    realized: &[(Bound<'_, PyAny>, Bound<'_, PyAny>)],
+    state: &mut ExportMeshes,
+) -> PyResult<()> {
     for (object, mesh) in realized {
-        let target = format!("{}_mesh", object.getattr("name")?.extract::<String>()?);
-        let holder = meshes.call_method1("get", (target.as_str(),))?;
-        if !holder.is_none() {
-            state
-                .renamed
-                .push((holder.clone().unbind(), target.clone()));
-            holder.setattr("name", "SimForgeExportHeld")?;
-        }
-        mesh.setattr("name", target.as_str())?;
-        state
-            .swapped
-            .push((object.clone().unbind(), object.getattr("data")?.unbind()));
-        object.setattr("data", &mesh)?;
-        for modifier in object.getattr("modifiers")?.try_iter()? {
-            let modifier = modifier?;
-            state.hidden.push((
-                modifier.clone().unbind(),
-                modifier.getattr("show_viewport")?.extract()?,
-                modifier.getattr("show_render")?.extract()?,
-            ));
-            modifier.setattr("show_viewport", false)?;
-            modifier.setattr("show_render", false)?;
-        }
+        install_export_mesh(meshes, object, mesh, state)?;
     }
-    context.getattr("view_layer")?.call_method0("update")?;
+    Ok(())
+}
+
+/// Installs a realized export mesh onto an object and hides its modifiers.
+fn install_export_mesh(
+    meshes: &Bound<'_, PyAny>,
+    object: &Bound<'_, PyAny>,
+    mesh: &Bound<'_, PyAny>,
+    state: &mut ExportMeshes,
+) -> PyResult<()> {
+    let target = format!("{}_mesh", object.getattr("name")?.extract::<String>()?);
+    let holder = meshes.call_method1("get", (target.as_str(),))?;
+    if !holder.is_none() {
+        state
+            .renamed
+            .push((holder.clone().unbind(), target.clone()));
+        holder.setattr("name", "SimForgeExportHeld")?;
+    }
+    mesh.setattr("name", target.as_str())?;
+    state
+        .swapped
+        .push((object.clone().unbind(), object.getattr("data")?.unbind()));
+    object.setattr("data", mesh)?;
+    hide_object_modifiers(object, state)
+}
+
+/// Records and disables viewport and render visibility for an object's modifiers.
+fn hide_object_modifiers(object: &Bound<'_, PyAny>, state: &mut ExportMeshes) -> PyResult<()> {
+    for modifier in object.getattr("modifiers")?.try_iter()? {
+        hide_modifier(&modifier?, state)?;
+    }
+    Ok(())
+}
+
+/// Records and disables viewport and render visibility for a single modifier.
+fn hide_modifier(modifier: &Bound<'_, PyAny>, state: &mut ExportMeshes) -> PyResult<()> {
+    state.hidden.push((
+        modifier.clone().unbind(),
+        modifier.getattr("show_viewport")?.extract()?,
+        modifier.getattr("show_render")?.extract()?,
+    ));
+    modifier.setattr("show_viewport", false)?;
+    modifier.setattr("show_render", false)?;
     Ok(())
 }
 
@@ -147,96 +204,184 @@ const ZIP_EPOCH: [u8; 4] = [0x00, 0x00, 0x21, 0x00];
 const ZIP_END_LENGTH: usize = 22;
 const ZIP_ENTRY_LENGTH: usize = 46;
 
+/// Non-ZIP64 central directory location and entry count parsed from an end record.
+struct ZipDirectory {
+    entries: u16,
+    size: u32,
+    offset: u32,
+}
+
 /// Replaces the wall-clock modification times that the USD exporter writes into a USDZ archive with
 /// [`ZIP_EPOCH`], so no archive byte depends on the clock. Only the time and date
 /// fields of the local and central headers change; an archive that needs ZIP64 records is
 /// left unchanged. The exporter adds no extended-timestamp extra field (its only extra field
 /// is the 0x1986 alignment padding), so these fields are the archive's only clock bytes.
 pub(super) fn normalize_zip_timestamps(path: &Path) -> Result<()> {
-    use std::io::{Read, Seek, SeekFrom, Write};
-
-    let layout = |reason: &str| {
-        Error::Backend(format!(
-            "USDZ archive {} has an unexpected ZIP layout: {reason}",
-            path.display()
-        ))
-    };
-    let u16_at = |bytes: &[u8], at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
-    let u32_at = |bytes: &[u8], at: usize| {
-        u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
-    };
-
     let mut file = fs::OpenOptions::new().read(true).write(true).open(path)?;
+    let Some(dir) = read_zip_directory(&mut file, path)? else {
+        return Ok(());
+    };
+    let mut directory = vec![0; dir.size as usize];
+    file.seek(SeekFrom::Start(u64::from(dir.offset)))?;
+    file.read_exact(&mut directory)?;
+    let Some(locals) = normalize_central_directory(&mut directory, dir.entries, path)? else {
+        return Ok(());
+    };
+    verify_local_headers(&mut file, &locals, dir.offset, path)?;
+    write_normalized_timestamps(&mut file, &locals, dir.offset, &directory)
+}
+
+/// Builds a backend layout error for an unexpected USDZ archive structure.
+fn zip_layout_error(path: &Path, reason: &str) -> Error {
+    Error::Backend(format!(
+        "USDZ archive {} has an unexpected ZIP layout: {reason}",
+        path.display()
+    ))
+}
+
+/// Reads a little-endian 16-bit integer from `bytes` at `at`.
+fn u16_at(bytes: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([bytes[at], bytes[at + 1]])
+}
+
+/// Reads a little-endian 32-bit integer from `bytes` at `at`.
+fn u32_at(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+}
+
+/// Reads and validates the non-ZIP64 central directory location from `file`.
+fn read_zip_directory(file: &mut fs::File, path: &Path) -> Result<Option<ZipDirectory>> {
+    let (tail_start, tail) = read_zip_tail(file, path)?;
+    let end = find_zip_end_record(&tail, path)?;
+    parse_zip_directory(&tail, tail_start, end, path)
+}
+
+/// Reads the end-of-central-directory search window from `file`.
+fn read_zip_tail(file: &mut fs::File, path: &Path) -> Result<(u64, Vec<u8>)> {
     let length = file.metadata()?.len();
     let tail_length = length.min((ZIP_END_LENGTH + usize::from(u16::MAX)) as u64);
     let tail_start = length - tail_length;
-    let mut tail = vec![0; usize::try_from(tail_length).map_err(|_| layout("tail size"))?];
+    let mut tail =
+        vec![0; usize::try_from(tail_length).map_err(|_| zip_layout_error(path, "tail size"))?];
     file.seek(SeekFrom::Start(tail_start))?;
     file.read_exact(&mut tail)?;
-    let end = (0..=tail.len().saturating_sub(ZIP_END_LENGTH))
+    Ok((tail_start, tail))
+}
+
+/// Locates the end-of-central-directory signature within `tail`.
+fn find_zip_end_record(tail: &[u8], path: &Path) -> Result<usize> {
+    (0..=tail.len().saturating_sub(ZIP_END_LENGTH))
         .rev()
         .find(|&at| {
             tail.len() >= ZIP_END_LENGTH
                 && tail[at..at + 4] == *b"PK\x05\x06"
-                && at + ZIP_END_LENGTH + usize::from(u16_at(&tail, at + 20)) == tail.len()
+                && at + ZIP_END_LENGTH + usize::from(u16_at(tail, at + 20)) == tail.len()
         })
-        .ok_or_else(|| layout("no end of central directory record"))?;
-    let entries = u16_at(&tail, end + 10);
-    let directory_size = u32_at(&tail, end + 12);
-    let directory_offset = u32_at(&tail, end + 16);
-    if entries == u16::MAX || directory_size == u32::MAX || directory_offset == u32::MAX {
-        return Ok(());
-    }
-    if u16_at(&tail, end + 4) != 0
-        || u16_at(&tail, end + 6) != 0
-        || u16_at(&tail, end + 8) != entries
-    {
-        return Err(layout("multi-disk archive"));
-    }
-    if u64::from(directory_offset) + u64::from(directory_size) != tail_start + end as u64 {
-        return Err(layout("central directory does not end at its end record"));
-    }
+        .ok_or_else(|| zip_layout_error(path, "no end of central directory record"))
+}
 
-    let mut directory = vec![0; directory_size as usize];
-    file.seek(SeekFrom::Start(u64::from(directory_offset)))?;
-    file.read_exact(&mut directory)?;
+/// Parses the non-ZIP64 central directory metadata from an end record.
+fn parse_zip_directory(
+    tail: &[u8],
+    tail_start: u64,
+    end: usize,
+    path: &Path,
+) -> Result<Option<ZipDirectory>> {
+    let entries = u16_at(tail, end + 10);
+    let size = u32_at(tail, end + 12);
+    let offset = u32_at(tail, end + 16);
+    if entries == u16::MAX || size == u32::MAX || offset == u32::MAX {
+        return Ok(None);
+    }
+    if u16_at(tail, end + 4) != 0 || u16_at(tail, end + 6) != 0 || u16_at(tail, end + 8) != entries
+    {
+        return Err(zip_layout_error(path, "multi-disk archive"));
+    }
+    if u64::from(offset) + u64::from(size) != tail_start + end as u64 {
+        return Err(zip_layout_error(
+            path,
+            "central directory does not end at its end record",
+        ));
+    }
+    Ok(Some(ZipDirectory {
+        entries,
+        size,
+        offset,
+    }))
+}
+
+/// Rewrites central directory timestamps to the ZIP epoch and collects local header offsets.
+fn normalize_central_directory(
+    directory: &mut [u8],
+    entries: u16,
+    path: &Path,
+) -> Result<Option<Vec<u64>>> {
     let mut locals = Vec::with_capacity(usize::from(entries));
     let mut at = 0;
     for _ in 0..entries {
         if directory.len() < at + ZIP_ENTRY_LENGTH || directory[at..at + 4] != *b"PK\x01\x02" {
-            return Err(layout("truncated central directory entry"));
+            return Err(zip_layout_error(path, "truncated central directory entry"));
         }
-        let local = u32_at(&directory, at + 42);
+        let local = u32_at(directory, at + 42);
         if local == u32::MAX {
-            return Ok(());
+            return Ok(None);
         }
         directory[at + 12..at + 16].copy_from_slice(&ZIP_EPOCH);
         locals.push(u64::from(local));
         at += ZIP_ENTRY_LENGTH
-            + usize::from(u16_at(&directory, at + 28))
-            + usize::from(u16_at(&directory, at + 30))
-            + usize::from(u16_at(&directory, at + 32));
+            + usize::from(u16_at(directory, at + 28))
+            + usize::from(u16_at(directory, at + 30))
+            + usize::from(u16_at(directory, at + 32));
     }
     if at != directory.len() {
-        return Err(layout("central directory size disagrees with its entries"));
+        return Err(zip_layout_error(
+            path,
+            "central directory size disagrees with its entries",
+        ));
     }
-    for &local in &locals {
+    Ok(Some(locals))
+}
+
+/// Verifies that every central directory entry points to a valid local file header.
+fn verify_local_headers(
+    file: &mut fs::File,
+    locals: &[u64],
+    directory_offset: u32,
+    path: &Path,
+) -> Result<()> {
+    for &local in locals {
         let mut signature = [0; 4];
         if local + 30 > u64::from(directory_offset) {
-            return Err(layout("local header outside the archive data"));
+            return Err(zip_layout_error(
+                path,
+                "local header outside the archive data",
+            ));
         }
         file.seek(SeekFrom::Start(local))?;
         file.read_exact(&mut signature)?;
         if signature != *b"PK\x03\x04" {
-            return Err(layout("central directory names a missing local header"));
+            return Err(zip_layout_error(
+                path,
+                "central directory names a missing local header",
+            ));
         }
     }
-    for &local in &locals {
+    Ok(())
+}
+
+/// Writes the ZIP epoch timestamp to every local file header and updates the central directory.
+fn write_normalized_timestamps(
+    file: &mut fs::File,
+    locals: &[u64],
+    directory_offset: u32,
+    directory: &[u8],
+) -> Result<()> {
+    for &local in locals {
         file.seek(SeekFrom::Start(local + 10))?;
         file.write_all(&ZIP_EPOCH)?;
     }
     file.seek(SeekFrom::Start(u64::from(directory_offset)))?;
-    file.write_all(&directory)?;
+    file.write_all(directory)?;
     Ok(())
 }
 

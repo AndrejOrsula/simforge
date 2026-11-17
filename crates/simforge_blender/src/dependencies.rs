@@ -8,10 +8,10 @@ use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::{fmt, mem, path, str};
+use std::{fmt, mem, path, result, str};
 
 use crate::blender_generator;
-use crate::resources::{self, MaterialSource, ModifierSpec};
+use crate::resources::{self, BlenderOperations, MaterialSource, ModifierSpec};
 use blr::error::BlError;
 use blr::pyo3::exceptions::{PyRuntimeError, PyValueError};
 use blr::pyo3::prelude::*;
@@ -27,6 +27,18 @@ const MAX_DISCOVERED_FILES: usize = 16_384;
 const MAX_DIRECTORY_ENTRIES: usize = 100_000;
 const MAX_NESTED_BLEND_DEPTH: usize = 64;
 const MAX_NESTED_BLEND_BYTES: u64 = 1024 * 1024 * 1024;
+const USD_EXTENSIONS: &[&str] = &["usd", "usda", "usdc", "usdz"];
+const NO_SIDECAR_EXTENSIONS: &[&str] = &[
+    "usd", "usda", "usdc", "usdz", "abc", "fbx", "ply", "stl", "svg",
+];
+
+#[derive(Default)]
+struct OperationResources {
+    declared_paths: BTreeSet<PathBuf>,
+    main_paths: BTreeSet<PathBuf>,
+    groups: BTreeSet<(PathBuf, String)>,
+    materials: BTreeSet<(PathBuf, String)>,
+}
 
 /// Return canonical regular files that may affect a Blender recipe.
 ///
@@ -40,84 +52,25 @@ pub(crate) fn input_files(session: &BlenderSession, recipe: &AssetRecipe) -> Res
     resources::validate(recipe)?;
     let mut files = BTreeSet::new();
     let mut imports = BTreeSet::new();
-
-    for object in &recipe.objects {
-        let GeometrySource::Import { path } = &object.geometry else {
-            continue;
-        };
-        let main = canonical_import(path)?;
-        let mut dependencies = scan_import_sidecars(&main)?;
-        if matches!(extension(&main).as_str(), "usd" | "usda" | "usdc" | "usdz") {
-            scan_usd(session, &main, &mut dependencies)?;
-        }
-        let import_dir = main.parent().expect("canonical file has a parent");
-        for dependency in &dependencies {
-            require_import_directory(dependency, &[import_dir.to_path_buf()])?;
-        }
-        files.insert(main.clone());
-        files.extend(dependencies);
-        imports.insert(main);
-    }
+    collect_recipe_imports(session, recipe, &mut files, &mut imports)?;
 
     let operations = resources::parse_operations(recipe)?;
-    let mut declared_resource_paths = BTreeSet::new();
-    let mut resource_main_paths = BTreeSet::new();
-    let mut resource_groups = BTreeSet::new();
-    let mut resource_materials = BTreeSet::new();
-    if let Some(operations) = &operations {
-        for resource in operations.resources.values() {
-            let resource_path = canonical_file(&resource.path)?;
-            declared_resource_paths.insert(resource_path.clone());
-            resource_main_paths.insert(resource_path);
-            for path in &resource.dependencies {
-                declared_resource_paths.insert(canonical_file(path)?);
-            }
-        }
-        for object in operations.objects.values() {
-            for modifier in &object.modifiers {
-                if let ModifierSpec::GeometryNodes {
-                    resource, group, ..
-                } = modifier
-                {
-                    resource_groups
-                        .insert((operations.resources[resource].path.clone(), group.clone()));
-                }
-            }
-        }
-        // Named sources resolve to entries of `operations.materials`, which are visited here.
-        let material_sources = operations
-            .objects
-            .values()
-            .filter_map(|object| object.material.as_ref())
-            .chain(operations.materials.values());
-        for source in material_sources {
-            match source {
-                MaterialSource::Library { resource, material } => {
-                    resource_materials.insert((
-                        operations.resources[resource].path.clone(),
-                        material.clone(),
-                    ));
-                }
-                MaterialSource::ShaderGroup {
-                    resource, group, ..
-                } => {
-                    resource_groups
-                        .insert((operations.resources[resource].path.clone(), group.clone()));
-                }
-                MaterialSource::Named { .. } => {}
-            }
-        }
-        files.extend(declared_resource_paths.iter().cloned());
-    }
+    let op_resources = operations
+        .as_ref()
+        .map(collect_operation_resources)
+        .transpose()?
+        .unwrap_or_default();
+    files.extend(op_resources.declared_paths.iter().cloned());
 
-    if !imports.is_empty() || !resource_groups.is_empty() || !resource_materials.is_empty() {
+    if !imports.is_empty() || !op_resources.groups.is_empty() || !op_resources.materials.is_empty()
+    {
         discover_with_blender(
             session,
             &imports,
-            &resource_groups,
-            &resource_materials,
-            &declared_resource_paths,
-            &resource_main_paths,
+            &op_resources.groups,
+            &op_resources.materials,
+            &op_resources.declared_paths,
+            &op_resources.main_paths,
             &mut files,
         )?;
     }
@@ -125,26 +78,147 @@ pub(crate) fn input_files(session: &BlenderSession, recipe: &AssetRecipe) -> Res
     Ok(files.into_iter().collect())
 }
 
+/// Collect canonical import paths and their sidecar or USD dependencies from `recipe`.
+fn collect_recipe_imports(
+    session: &BlenderSession,
+    recipe: &AssetRecipe,
+    files: &mut BTreeSet<PathBuf>,
+    imports: &mut BTreeSet<PathBuf>,
+) -> Result<()> {
+    for object in &recipe.objects {
+        let GeometrySource::Import { path } = &object.geometry else {
+            continue;
+        };
+        collect_single_import(session, path, files, imports)?;
+    }
+    Ok(())
+}
+
+/// Canonicalize one imported file, discover its dependencies, and verify containment.
+fn collect_single_import(
+    session: &BlenderSession,
+    path: &Path,
+    files: &mut BTreeSet<PathBuf>,
+    imports: &mut BTreeSet<PathBuf>,
+) -> Result<()> {
+    let main = canonical_import(path)?;
+    let mut dependencies = scan_import_sidecars(&main)?;
+    if USD_EXTENSIONS.contains(&extension(&main).as_str()) {
+        scan_usd(session, &main, &mut dependencies)?;
+    }
+    let import_dir = main.parent().expect("canonical file has a parent");
+    require_import_directories(&dependencies, &[import_dir.to_path_buf()])?;
+    files.insert(main.clone());
+    files.extend(dependencies);
+    imports.insert(main);
+    Ok(())
+}
+
+/// Collect declared resource paths and referenced datablock targets from `operations`.
+fn collect_operation_resources(operations: &BlenderOperations) -> Result<OperationResources> {
+    let mut result = OperationResources::default();
+    collect_declared_resource_paths(operations, &mut result)?;
+    collect_modifier_resource_groups(operations, &mut result.groups);
+    collect_material_resource_targets(operations, &mut result);
+    Ok(result)
+}
+
+/// Canonicalize main resource paths and their declared dependencies.
+fn collect_declared_resource_paths(
+    operations: &BlenderOperations,
+    result: &mut OperationResources,
+) -> Result<()> {
+    for resource in operations.resources.values() {
+        let resource_path = canonical_file(&resource.path)?;
+        result.declared_paths.insert(resource_path.clone());
+        result.main_paths.insert(resource_path);
+        for path in &resource.dependencies {
+            result.declared_paths.insert(canonical_file(path)?);
+        }
+    }
+    Ok(())
+}
+
+/// Collect geometry-node group references from object modifiers.
+fn collect_modifier_resource_groups(
+    operations: &BlenderOperations,
+    groups: &mut BTreeSet<(PathBuf, String)>,
+) {
+    for object in operations.objects.values() {
+        for modifier in &object.modifiers {
+            if let ModifierSpec::GeometryNodes {
+                resource, group, ..
+            } = modifier
+            {
+                groups.insert((operations.resources[resource].path.clone(), group.clone()));
+            }
+        }
+    }
+}
+
+/// Collect library materials and shader groups referenced by objects and materials.
+fn collect_material_resource_targets(
+    operations: &BlenderOperations,
+    result: &mut OperationResources,
+) {
+    // Named sources resolve to entries of `operations.materials`, which are visited here.
+    let material_sources = operations
+        .objects
+        .values()
+        .filter_map(|object| object.material.as_ref())
+        .chain(operations.materials.values());
+    for source in material_sources {
+        match source {
+            MaterialSource::Library { resource, material } => {
+                result.materials.insert((
+                    operations.resources[resource].path.clone(),
+                    material.clone(),
+                ));
+            }
+            MaterialSource::ShaderGroup {
+                resource, group, ..
+            } => {
+                result
+                    .groups
+                    .insert((operations.resources[resource].path.clone(), group.clone()));
+            }
+            MaterialSource::Named { .. } => {}
+        }
+    }
+}
+
 /// Parse sidecars and reject escapes before any external importer loads them.
 fn scan_import_sidecars(main: &Path) -> Result<BTreeSet<PathBuf>> {
     let main = canonical_file(main)?;
     let import_dir = main.parent().expect("canonical file has a parent");
     let mut files = BTreeSet::new();
-    match extension(&main).as_str() {
-        "gltf" => scan_gltf(&main, &mut files)?,
-        "glb" => scan_glb(&main, &mut files)?,
-        "obj" => scan_obj(&main, &mut files)?,
-        "usd" | "usda" | "usdc" | "usdz" | "abc" | "fbx" | "ply" | "stl" | "svg" => {}
-        ext => {
-            return Err(Error::Unsupported(format!(
-                "Blender input dependency closure is not supported for .{ext}"
-            )));
-        }
-    }
-    for dependency in &files {
-        require_import_directory(dependency, &[import_dir.to_path_buf()])?;
-    }
+    scan_sidecars_by_extension(&main, &mut files)?;
+    require_import_directories(&files, &[import_dir.to_path_buf()])?;
     Ok(files)
+}
+
+/// Scan format-specific sidecar metadata for `main` when supported.
+fn scan_sidecars_by_extension(main: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
+    match extension(main).as_str() {
+        "gltf" => scan_gltf(main, files),
+        "glb" => scan_glb(main, files),
+        "obj" => scan_obj(main, files),
+        ext if NO_SIDECAR_EXTENSIONS.contains(&ext) => Ok(()),
+        ext => Err(Error::Unsupported(format!(
+            "Blender input dependency closure is not supported for .{ext}"
+        ))),
+    }
+}
+
+/// Verify that every path in `paths` lies inside one of `directories`.
+fn require_import_directories<'a>(
+    paths: impl IntoIterator<Item = &'a PathBuf>,
+    directories: &[PathBuf],
+) -> Result<()> {
+    for path in paths {
+        require_import_directory(path, directories)?;
+    }
+    Ok(())
 }
 
 fn require_import_directory(path: &Path, directories: &[PathBuf]) -> Result<()> {
@@ -170,82 +244,152 @@ fn discover_with_blender(
     files: &mut BTreeSet<PathBuf>,
 ) -> Result<()> {
     if !resource_groups.is_empty() || !resource_materials.is_empty() {
-        with_empty_project(session, |project| {
-            for (path, group) in resource_groups {
-                blender_generator::disable_scripts_auto_execute(session)?;
-                project
-                    .append_node_groups(path, &[group.as_str()])
-                    .map_err(backend)?;
-            }
-            for (path, material) in resource_materials {
-                blender_generator::disable_scripts_auto_execute(session)?;
-                project
-                    .append_materials(path, &[material.as_str()])
-                    .map_err(backend)?;
-            }
-            let mut paths = discover_blender_paths(session)?;
-            let nested_seeds = paths
-                .iter()
-                .map(|path| canonical_file(path))
-                .collect::<Result<Vec<_>>>()?
-                .into_iter()
-                .filter(|path| extension(path) == "blend" && !resource_main_paths.contains(path))
-                .collect::<BTreeSet<_>>();
-            paths.extend(discover_nested_blend_paths(session, &nested_seeds, None)?);
-            for path in paths {
-                let path = canonical_file(&path)?;
-                if !declared_resource_paths.contains(&path) {
-                    return Err(Error::Unsupported(format!(
-                        "Blender resource references undeclared dependency {}",
-                        path.display()
-                    )));
-                }
-                files.insert(path);
-            }
-            Ok(())
-        })?;
+        discover_resource_dependencies(
+            session,
+            resource_groups,
+            resource_materials,
+            declared_resource_paths,
+            resource_main_paths,
+            files,
+        )?;
     }
 
     if !imports.is_empty() {
-        let import_dirs = imports
-            .iter()
-            .map(|path| {
-                path.parent()
-                    .expect("canonical file has a parent")
-                    .to_path_buf()
-            })
-            .collect::<Vec<_>>();
-        with_empty_project(session, |project| {
-            for path in imports {
-                blender_generator::disable_scripts_auto_execute(session)?;
-                project.import_default(path).map_err(backend)?;
-            }
-            let mut paths = discover_blender_paths(session)?;
-            let canonical_paths = paths
-                .iter()
-                .map(|path| canonical_file(path))
-                .collect::<Result<Vec<_>>>()?;
-            for path in &canonical_paths {
-                require_import_directory(path, &import_dirs)?;
-            }
-            let nested_seeds = canonical_paths
-                .into_iter()
-                .filter(|path| extension(path) == "blend")
-                .collect::<BTreeSet<_>>();
-            paths.extend(discover_nested_blend_paths(
-                session,
-                &nested_seeds,
-                Some(&import_dirs),
-            )?);
-            for path in paths {
-                let path = canonical_file(&path)?;
-                require_import_directory(&path, &import_dirs)?;
-                files.insert(path);
-            }
-            Ok(())
-        })?;
+        discover_import_dependencies(session, imports, files)?;
     }
     Ok(())
+}
+
+/// Load referenced resource datablocks in an empty project and verify their dependency closure.
+fn discover_resource_dependencies(
+    session: &BlenderSession,
+    resource_groups: &BTreeSet<(PathBuf, String)>,
+    resource_materials: &BTreeSet<(PathBuf, String)>,
+    declared_resource_paths: &BTreeSet<PathBuf>,
+    resource_main_paths: &BTreeSet<PathBuf>,
+    files: &mut BTreeSet<PathBuf>,
+) -> Result<()> {
+    with_empty_project(session, |project| {
+        append_resource_datablocks(session, project, resource_groups, resource_materials)?;
+        collect_verified_resource_paths(
+            session,
+            declared_resource_paths,
+            resource_main_paths,
+            files,
+        )
+    })
+}
+
+/// Append referenced node groups and materials into `project`.
+fn append_resource_datablocks(
+    session: &BlenderSession,
+    project: &BlendProject,
+    resource_groups: &BTreeSet<(PathBuf, String)>,
+    resource_materials: &BTreeSet<(PathBuf, String)>,
+) -> Result<()> {
+    for (path, group) in resource_groups {
+        blender_generator::disable_scripts_auto_execute(session)?;
+        project
+            .append_node_groups(path, &[group.as_str()])
+            .map_err(backend)?;
+    }
+    for (path, material) in resource_materials {
+        blender_generator::disable_scripts_auto_execute(session)?;
+        project
+            .append_materials(path, &[material.as_str()])
+            .map_err(backend)?;
+    }
+    Ok(())
+}
+
+/// Discover resource datablock paths and verify every resolved dependency was declared.
+fn collect_verified_resource_paths(
+    session: &BlenderSession,
+    declared_resource_paths: &BTreeSet<PathBuf>,
+    resource_main_paths: &BTreeSet<PathBuf>,
+    files: &mut BTreeSet<PathBuf>,
+) -> Result<()> {
+    let mut paths = discover_blender_paths(session)?;
+    let nested_seeds = canonical_files(&paths)?
+        .into_iter()
+        .filter(|path| extension(path) == "blend" && !resource_main_paths.contains(path))
+        .collect::<BTreeSet<_>>();
+    paths.extend(discover_nested_blend_paths(session, &nested_seeds, None)?);
+    for path in paths {
+        let path = canonical_file(&path)?;
+        if !declared_resource_paths.contains(&path) {
+            return Err(Error::Unsupported(format!(
+                "Blender resource references undeclared dependency {}",
+                path.display()
+            )));
+        }
+        files.insert(path);
+    }
+    Ok(())
+}
+
+/// Import recipe sources in an empty project and verify resolved dependencies stay confined.
+fn discover_import_dependencies(
+    session: &BlenderSession,
+    imports: &BTreeSet<PathBuf>,
+    files: &mut BTreeSet<PathBuf>,
+) -> Result<()> {
+    let import_dirs = imports
+        .iter()
+        .map(|path| {
+            path.parent()
+                .expect("canonical file has a parent")
+                .to_path_buf()
+        })
+        .collect::<Vec<_>>();
+    with_empty_project(session, |project| {
+        import_sources_into_project(session, project, imports)?;
+        collect_verified_import_paths(session, &import_dirs, files)
+    })
+}
+
+/// Import each source file into `project` with script auto-execution disabled.
+fn import_sources_into_project(
+    session: &BlenderSession,
+    project: &BlendProject,
+    imports: &BTreeSet<PathBuf>,
+) -> Result<()> {
+    for path in imports {
+        blender_generator::disable_scripts_auto_execute(session)?;
+        project.import_default(path).map_err(backend)?;
+    }
+    Ok(())
+}
+
+/// Discover Blender-resolved import paths, follow nested `.blend` libraries, and enforce containment.
+fn collect_verified_import_paths(
+    session: &BlenderSession,
+    import_dirs: &[PathBuf],
+    files: &mut BTreeSet<PathBuf>,
+) -> Result<()> {
+    let mut paths = discover_blender_paths(session)?;
+    let canonical_paths = canonical_files(&paths)?;
+    require_import_directories(&canonical_paths, import_dirs)?;
+    let nested_seeds = canonical_paths
+        .into_iter()
+        .filter(|path| extension(path) == "blend")
+        .collect::<BTreeSet<_>>();
+    paths.extend(discover_nested_blend_paths(
+        session,
+        &nested_seeds,
+        Some(import_dirs),
+    )?);
+    for path in paths {
+        let path = canonical_file(&path)?;
+        require_import_directory(&path, import_dirs)?;
+        files.insert(path);
+    }
+    Ok(())
+}
+
+/// Canonicalize every path in `paths` as a regular file.
+fn canonical_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    paths.iter().map(|path| canonical_file(path)).collect()
 }
 
 fn with_empty_project<T>(
@@ -262,58 +406,97 @@ fn with_empty_project<T>(
     }
 }
 
+const BLENDER_DATA_COLLECTIONS: &[&str] = &[
+    "images",
+    "libraries",
+    "movieclips",
+    "sounds",
+    "fonts",
+    "volumes",
+    "cache_files",
+];
+
 fn discover_blender_paths(session: &BlenderSession) -> Result<Vec<PathBuf>> {
     let raw_paths = session
-        .with_python(|access| {
-            let py = access.raw_python();
-            let bpy = py.import("bpy")?;
-            let data = bpy.getattr("data")?;
-            let bpy_path = bpy.getattr("path")?;
-            let collections = [
-                "images",
-                "libraries",
-                "movieclips",
-                "sounds",
-                "fonts",
-                "volumes",
-                "cache_files",
-            ];
-            let mut paths = Vec::new();
-            for collection_name in collections {
-                for block in data.getattr(collection_name)?.try_iter()? {
-                    let block = block?;
-                    let raw = block.getattr("filepath")?.extract::<String>()?;
-                    if raw.trim().is_empty() {
-                        continue;
-                    }
-                    if block.hasattr("packed_file")? && !block.getattr("packed_file")?.is_none() {
-                        continue;
-                    }
-                    let resolved =
-                        if block.hasattr("library")? && !block.getattr("library")?.is_none() {
-                            let kwargs = PyDict::new(py);
-                            kwargs.set_item("library", block.getattr("library")?)?;
-                            bpy_path
-                                .call_method("abspath", (raw,), Some(&kwargs))?
-                                .extract::<String>()?
-                        } else {
-                            bpy_path
-                                .call_method1("abspath", (raw,))?
-                                .extract::<String>()?
-                        };
-                    if !resolved.trim().is_empty() {
-                        paths.push(resolved);
-                    }
-                }
-            }
-            Ok(paths)
-        })
+        .with_python(|access| collect_bpy_filepaths(access.raw_python()))
         .map_err(backend)?;
     let mut paths = Vec::new();
     for raw in raw_paths {
         paths.extend(expand_udim(&raw)?);
     }
     Ok(paths)
+}
+
+/// Collect resolved non-packed datablock file paths across Blender's data collections.
+fn collect_bpy_filepaths(py: Python<'_>) -> result::Result<Vec<String>, BlError> {
+    let bpy = py.import("bpy")?;
+    let data = bpy.getattr("data")?;
+    let bpy_path = bpy.getattr("path")?;
+    let mut paths = Vec::new();
+    for collection_name in BLENDER_DATA_COLLECTIONS {
+        collect_collection_filepaths(py, &data, &bpy_path, collection_name, &mut paths)?;
+    }
+    Ok(paths)
+}
+
+/// Collect resolved file paths from one Blender datablock collection.
+fn collect_collection_filepaths(
+    py: Python<'_>,
+    data: &Bound<'_, PyAny>,
+    bpy_path: &Bound<'_, PyAny>,
+    collection_name: &str,
+    paths: &mut Vec<String>,
+) -> result::Result<(), BlError> {
+    for block in data.getattr(collection_name)?.try_iter()? {
+        let block = block?;
+        if let Some(resolved) = resolve_bpy_block_path(py, bpy_path, &block)? {
+            paths.push(resolved);
+        }
+    }
+    Ok(())
+}
+
+/// Resolve one Blender datablock's external filepath unless it is blank or packed.
+fn resolve_bpy_block_path(
+    py: Python<'_>,
+    bpy_path: &Bound<'_, PyAny>,
+    block: &Bound<'_, PyAny>,
+) -> result::Result<Option<String>, BlError> {
+    let raw = block.getattr("filepath")?.extract::<String>()?;
+    if raw.trim().is_empty() || is_packed_datablock(block)? {
+        return Ok(None);
+    }
+    let resolved = abspath_with_optional_library(py, bpy_path, block, &raw)?;
+    if resolved.trim().is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(resolved))
+    }
+}
+
+/// Return true if `block` holds an embedded packed file.
+fn is_packed_datablock(block: &Bound<'_, PyAny>) -> result::Result<bool, BlError> {
+    Ok(block.hasattr("packed_file")? && !block.getattr("packed_file")?.is_none())
+}
+
+/// Resolve `raw` via `bpy.path.abspath`, passing `block.library` when present.
+fn abspath_with_optional_library(
+    py: Python<'_>,
+    bpy_path: &Bound<'_, PyAny>,
+    block: &Bound<'_, PyAny>,
+    raw: &str,
+) -> result::Result<String, BlError> {
+    if block.hasattr("library")? && !block.getattr("library")?.is_none() {
+        let kwargs = PyDict::new(py);
+        kwargs.set_item("library", block.getattr("library")?)?;
+        Ok(bpy_path
+            .call_method("abspath", (raw,), Some(&kwargs))?
+            .extract::<String>()?)
+    } else {
+        Ok(bpy_path
+            .call_method1("abspath", (raw,))?
+            .extract::<String>()?)
+    }
 }
 
 /// Embedded Blender Python that walks nested `.blend` libraries. It reads the
@@ -410,122 +593,216 @@ fn discover_nested_blend_paths(
     if roots.is_empty() {
         return Ok(Vec::new());
     }
-    let roots = roots
-        .iter()
-        .map(|path| path.to_string_lossy().into_owned())
-        .collect::<Vec<_>>();
-    let allowed_directories = allowed_directories.map(|directories| {
-        directories
-            .iter()
-            .map(|path| path.to_string_lossy().into_owned())
-            .collect::<Vec<_>>()
-    });
+    let roots = path_strings(roots.iter());
+    let allowed_directories = allowed_directories.map(|dirs| path_strings(dirs.iter()));
     blender_generator::disable_scripts_auto_execute(session)?;
     let discovered = session
         .with_python(|access| {
-            let py = access.raw_python();
-            let globals = PyDict::new(py);
-            globals.set_item("roots", roots)?;
-            globals.set_item("allowed_directories", allowed_directories)?;
-            globals.set_item("max_depth", MAX_NESTED_BLEND_DEPTH)?;
-            globals.set_item("max_files", MAX_DISCOVERED_FILES)?;
-            globals.set_item("max_bytes", MAX_NESTED_BLEND_BYTES)?;
-            py.import("builtins")?
-                .call_method1("exec", (NESTED_BLEND_SCANNER, globals.clone()))?;
-            Ok(globals
-                .get_item("outputs")?
-                .ok_or_else(|| {
-                    PyRuntimeError::new_err("nested Blender dependency scanner returned no result")
-                })?
-                .extract::<Vec<String>>()?)
+            run_nested_blend_scanner(access.raw_python(), &roots, allowed_directories.as_deref())
         })
         .map_err(backend)?;
     Ok(discovered.into_iter().map(PathBuf::from).collect())
 }
 
+/// Convert path references into owned lossy UTF-8 strings for Python bindings.
+fn path_strings<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> Vec<String> {
+    paths
+        .into_iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Execute `NESTED_BLEND_SCANNER` in Blender Python and extract sorted `outputs`.
+fn run_nested_blend_scanner(
+    py: Python<'_>,
+    roots: &[String],
+    allowed_directories: Option<&[String]>,
+) -> result::Result<Vec<String>, BlError> {
+    let globals = nested_blend_scanner_globals(py, roots, allowed_directories)?;
+    py.import("builtins")?
+        .call_method1("exec", (NESTED_BLEND_SCANNER, globals.clone()))?;
+    Ok(globals
+        .get_item("outputs")?
+        .ok_or_else(|| {
+            PyRuntimeError::new_err("nested Blender dependency scanner returned no result")
+        })?
+        .extract::<Vec<String>>()?)
+}
+
+/// Build the Python globals dictionary consumed by `NESTED_BLEND_SCANNER`.
+fn nested_blend_scanner_globals<'py>(
+    py: Python<'py>,
+    roots: &[String],
+    allowed_directories: Option<&[String]>,
+) -> result::Result<Bound<'py, PyDict>, BlError> {
+    let globals = PyDict::new(py);
+    globals.set_item("roots", roots)?;
+    globals.set_item("allowed_directories", allowed_directories)?;
+    globals.set_item("max_depth", MAX_NESTED_BLEND_DEPTH)?;
+    globals.set_item("max_files", MAX_DISCOVERED_FILES)?;
+    globals.set_item("max_bytes", MAX_NESTED_BLEND_BYTES)?;
+    Ok(globals)
+}
+
+struct PxUsdModules<'py> {
+    usd: Bound<'py, PyModule>,
+    sdf: Bound<'py, PyModule>,
+    ar: Bound<'py, PyModule>,
+    utils: Bound<'py, PyModule>,
+}
+
+impl<'py> PxUsdModules<'py> {
+    /// Import the `pxr` modules required for `OpenUSD` dependency closure discovery.
+    fn import(py: Python<'py>) -> result::Result<Self, BlError> {
+        Ok(Self {
+            usd: py.import("pxr.Usd")?,
+            sdf: py.import("pxr.Sdf")?,
+            ar: py.import("pxr.Ar")?,
+            utils: py.import("pxr.UsdUtils")?,
+        })
+    }
+}
+
 fn scan_usd(session: &BlenderSession, root: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
     blender_generator::disable_scripts_auto_execute(session)?;
-    let result = session.with_python(|access| {
-        let py = access.raw_python();
-        let usd = py.import("pxr.Usd")?;
-        let sdf = py.import("pxr.Sdf")?;
-        let ar = py.import("pxr.Ar")?;
-        let utils = py.import("pxr.UsdUtils")?;
-        let resolver = ar.getattr("GetResolver")?.call0()?;
-        let stage = usd
-            .getattr("Stage")?
-            .getattr("Open")?
-            .call1((root.to_string_lossy().as_ref(),))?;
-        if stage.is_none() {
-            return Err(BlError::PyError(PyValueError::new_err(format!(
-                "USD stage cannot be opened: {}",
-                root.display()
-            ))));
+    let paths = discover_usd_paths(session, root)?;
+    record_usd_paths(&paths, files)
+}
+
+/// Run `OpenUSD` dependency discovery in Blender Python and map missing-binding errors.
+fn discover_usd_paths(session: &BlenderSession, root: &Path) -> Result<Vec<String>> {
+    match session.with_python(|access| collect_usd_closure(access.raw_python(), root)) {
+        Ok(paths) => Ok(paths),
+        Err(error) if error.to_string().contains("No module named 'pxr") => {
+            Err(Error::Unsupported(
+                "USD dependency discovery requires usd-core Python bindings in the Blender runtime"
+                    .into(),
+            ))
         }
-        let root_identifier = stage
-            .call_method0("GetRootLayer")?
-            .getattr("identifier")?
-            .extract::<String>()?;
-        let asset = sdf.getattr("AssetPath")?.call1((root_identifier,))?;
-        let closure = utils.getattr("ComputeAllDependencies")?.call1((asset,))?;
-        let mut paths = Vec::new();
-        for (index, group) in closure.try_iter()?.enumerate() {
-            if index > 2 {
-                return Err(BlError::PyError(PyValueError::new_err(
-                    "ComputeAllDependencies returned an unexpected tuple",
-                )));
-            }
-            let group = group?;
-            if index == 2 && group.try_iter()?.next().is_some() {
+        Err(error) => Err(backend(error)),
+    }
+}
+
+/// Compute and resolve all `OpenUSD` dependency paths starting from `root`.
+fn collect_usd_closure(py: Python<'_>, root: &Path) -> result::Result<Vec<String>, BlError> {
+    let pxr = PxUsdModules::import(py)?;
+    let resolver = pxr.ar.getattr("GetResolver")?.call0()?;
+    let stage = open_usd_stage(&pxr.usd, root)?;
+    let closure = compute_usd_dependencies(&pxr, &stage)?;
+    collect_usd_closure_groups(&resolver, &closure)
+}
+
+/// Open a USD stage at `root`, returning an error when `Usd.Stage.Open` yields `None`.
+fn open_usd_stage<'py>(
+    usd: &Bound<'py, PyModule>,
+    root: &Path,
+) -> result::Result<Bound<'py, PyAny>, BlError> {
+    let stage = usd
+        .getattr("Stage")?
+        .getattr("Open")?
+        .call1((root.to_string_lossy().as_ref(),))?;
+    if stage.is_none() {
+        return Err(BlError::PyError(PyValueError::new_err(format!(
+            "USD stage cannot be opened: {}",
+            root.display()
+        ))));
+    }
+    Ok(stage)
+}
+
+/// Invoke `UsdUtils.ComputeAllDependencies` for `stage`'s root layer.
+fn compute_usd_dependencies<'py>(
+    pxr: &PxUsdModules<'py>,
+    stage: &Bound<'py, PyAny>,
+) -> result::Result<Bound<'py, PyAny>, BlError> {
+    let root_identifier = stage
+        .call_method0("GetRootLayer")?
+        .getattr("identifier")?
+        .extract::<String>()?;
+    let asset = pxr.sdf.getattr("AssetPath")?.call1((root_identifier,))?;
+    Ok(pxr
+        .utils
+        .getattr("ComputeAllDependencies")?
+        .call1((asset,))?)
+}
+
+/// Validate the three-tuple returned by `ComputeAllDependencies` and resolve groups 0 and 1.
+fn collect_usd_closure_groups(
+    resolver: &Bound<'_, PyAny>,
+    closure: &Bound<'_, PyAny>,
+) -> result::Result<Vec<String>, BlError> {
+    let mut paths = Vec::new();
+    for (index, group) in closure.try_iter()?.enumerate() {
+        if index > 2 {
+            return Err(BlError::PyError(PyValueError::new_err(
+                "ComputeAllDependencies returned an unexpected tuple",
+            )));
+        }
+        let group = group?;
+        if index == 2 {
+            if group.try_iter()?.next().is_some() {
                 return Err(BlError::PyError(PyValueError::new_err(
                     "USD dependency closure has unresolved assets",
                 )));
             }
-            if index == 2 {
-                continue;
-            }
-            for item in group.try_iter()? {
-                let item = item?;
-                let asset_identifier = if item.hasattr("GetIdentifier")? {
-                    item.call_method0("GetIdentifier")?.extract::<String>()?
-                } else if item.hasattr("identifier")? {
-                    item.getattr("identifier")?.extract::<String>()?
-                } else if item.hasattr("path")? {
-                    item.getattr("path")?.extract::<String>()?
-                } else if item.hasattr("realPath")? {
-                    item.getattr("realPath")?.extract::<String>()?
-                } else {
-                    item.str()?.to_string()
-                };
-                if asset_identifier.is_empty() {
-                    continue;
-                }
-                let asset_result = resolver.call_method1("Resolve", (&asset_identifier,))?;
-                let resolved_path = asset_result.to_string();
-                if resolved_path.is_empty() {
-                    return Err(BlError::PyError(PyValueError::new_err(format!(
-                        "USD dependency cannot be resolved: {asset_identifier}"
-                    ))));
-                }
-                paths.push(resolved_path);
-            }
+            continue;
         }
-        Ok(paths)
-    });
-    let paths = match result {
-        Ok(paths) => paths,
-        Err(error) if error.to_string().contains("No module named 'pxr") => {
-            return Err(Error::Unsupported(
-                "USD dependency discovery requires usd-core Python bindings in the Blender runtime"
-                    .into(),
-            ));
+        collect_usd_group_paths(resolver, &group, &mut paths)?;
+    }
+    Ok(paths)
+}
+
+/// Resolve each non-empty asset identifier in a dependency group with `resolver`.
+fn collect_usd_group_paths(
+    resolver: &Bound<'_, PyAny>,
+    group: &Bound<'_, PyAny>,
+    paths: &mut Vec<String>,
+) -> result::Result<(), BlError> {
+    for item in group.try_iter()? {
+        let item = item?;
+        let asset_identifier = usd_asset_identifier(&item)?;
+        if asset_identifier.is_empty() {
+            continue;
         }
-        Err(error) => return Err(backend(error)),
-    };
+        paths.push(resolve_usd_asset(resolver, &asset_identifier)?);
+    }
+    Ok(())
+}
+
+/// Extract an identifier string from a `ComputeAllDependencies` item.
+fn usd_asset_identifier(item: &Bound<'_, PyAny>) -> result::Result<String, BlError> {
+    if item.hasattr("GetIdentifier")? {
+        return Ok(item.call_method0("GetIdentifier")?.extract::<String>()?);
+    }
+    for attr in ["identifier", "path", "realPath"] {
+        if item.hasattr(attr)? {
+            return Ok(item.getattr(attr)?.extract::<String>()?);
+        }
+    }
+    Ok(item.str()?.to_string())
+}
+
+/// Resolve a single USD asset identifier using `Ar.Resolver.Resolve`.
+fn resolve_usd_asset(
+    resolver: &Bound<'_, PyAny>,
+    asset_identifier: &str,
+) -> result::Result<String, BlError> {
+    let asset_result = resolver.call_method1("Resolve", (asset_identifier,))?;
+    let resolved_path = asset_result.to_string();
+    if resolved_path.is_empty() {
+        return Err(BlError::PyError(PyValueError::new_err(format!(
+            "USD dependency cannot be resolved: {asset_identifier}"
+        ))));
+    }
+    Ok(resolved_path)
+}
+
+/// Canonicalize resolved USD file paths and enforce `MAX_DISCOVERED_FILES`.
+fn record_usd_paths(paths: &[String], files: &mut BTreeSet<PathBuf>) -> Result<()> {
     for raw in paths {
         // OpenUSD's package resolver renders an internal asset as
         // `/archive.usdz[member/path]`; hash the enclosing archive itself.
-        let path = canonical_file(Path::new(usd_enclosing_file(&raw)))?;
+        let path = canonical_file(Path::new(usd_enclosing_file(raw)))?;
         files.insert(path);
         if files.len() > MAX_DISCOVERED_FILES {
             return Err(Error::Unsupported(format!(
@@ -573,6 +850,20 @@ fn expand_udim(raw: &str) -> Result<Vec<PathBuf>> {
     if !raw.contains("<UDIM>") {
         return Ok(vec![canonical_file(Path::new(raw))?]);
     }
+    let (parent, prefix, suffix) = parse_udim_template(raw)?;
+    let mut results = collect_udim_tiles(parent, prefix, suffix)?;
+    if results.is_empty() {
+        return Err(Error::Unsupported(format!(
+            "UDIM image has no existing tiles: {raw}"
+        )));
+    }
+    results.sort();
+    results.dedup();
+    Ok(results)
+}
+
+/// Split a UDIM template path into its parent directory and filename prefix/suffix.
+fn parse_udim_template(raw: &str) -> Result<(&Path, &str, &str)> {
     let template = Path::new(raw);
     let parent = template.parent().unwrap_or_else(|| Path::new("."));
     let name = template
@@ -587,6 +878,11 @@ fn expand_udim(raw: &str) -> Result<Vec<PathBuf>> {
             "multiple UDIM tokens in {raw:?}"
         )));
     }
+    Ok((parent, prefix, suffix))
+}
+
+/// Scan `parent` for regular files matching `prefix<1001..=2000>suffix`.
+fn collect_udim_tiles(parent: &Path, prefix: &str, suffix: &str) -> Result<Vec<PathBuf>> {
     let mut results = Vec::new();
     let mut seen = 0;
     for entry in fs::read_dir(parent).map_err(|error| {
@@ -606,27 +902,24 @@ fn expand_udim(raw: &str) -> Result<Vec<PathBuf>> {
         let Some(candidate) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
-        let Some(tile) = candidate
-            .strip_prefix(prefix)
-            .and_then(|name| name.strip_suffix(suffix))
-        else {
-            continue;
-        };
-        if tile.len() == 4
-            && tile.bytes().all(|byte| byte.is_ascii_digit())
-            && (1001..=2000).contains(&tile.parse::<u32>().unwrap_or(0))
-        {
+        if is_udim_tile_match(&candidate, prefix, suffix) {
             results.push(canonical_file(&entry.path())?);
         }
     }
-    if results.is_empty() {
-        return Err(Error::Unsupported(format!(
-            "UDIM image has no existing tiles: {raw}"
-        )));
-    }
-    results.sort();
-    results.dedup();
     Ok(results)
+}
+
+/// Return true when `candidate` matches `prefix`, a four-digit tile in `1001..=2000`, and `suffix`.
+fn is_udim_tile_match(candidate: &str, prefix: &str, suffix: &str) -> bool {
+    let Some(tile) = candidate
+        .strip_prefix(prefix)
+        .and_then(|name| name.strip_suffix(suffix))
+    else {
+        return false;
+    };
+    tile.len() == 4
+        && tile.bytes().all(|byte| byte.is_ascii_digit())
+        && (1001..=2000).contains(&tile.parse::<u32>().unwrap_or(0))
 }
 
 fn backend(error: impl fmt::Display) -> Error {
@@ -757,33 +1050,24 @@ fn hex_digit(value: u8) -> Option<u8> {
 fn scan_gltf(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
     let bytes = read_metadata(path)?;
     let value: Value = serde_json::from_slice(&bytes)?;
-    let mut uris = Vec::new();
-    for section in ["buffers", "images"] {
-        if let Some(entries) = value.get(section).and_then(Value::as_array) {
-            for entry in entries {
-                if let Some(uri) = entry.get("uri") {
-                    let uri = uri.as_str().ok_or_else(|| {
-                        Error::Unsupported(format!(
-                            "glTF {section} URI must be a string in {}",
-                            path.display()
-                        ))
-                    })?;
-                    uris.push(uri);
-                } else if section == "buffers" {
-                    return Err(Error::Unsupported(format!(
-                        "glTF buffer without URI is only valid in GLB: {}",
-                        path.display()
-                    )));
-                }
-            }
-        }
-    }
-    add_uris(path, uris, files)
+    scan_gltf_value(&value, path, false, files)
 }
 
 fn scan_glb(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
+    let value = read_glb_json(path)?;
+    scan_gltf_value(&value, path, true, files)
+}
+
+/// Validate a GLB container and parse its JSON chunk.
+fn read_glb_json(path: &Path) -> Result<Value> {
     let mut file = File::open(path)?;
     let file_len = file.metadata()?.len();
+    validate_glb_header(&mut file, file_len, path)?;
+    read_glb_json_chunk(&mut file, file_len, path)
+}
+
+/// Read and verify the 12-byte GLB header against the actual file size.
+fn validate_glb_header(file: &mut File, file_len: u64, path: &Path) -> Result<()> {
     if file_len < GLB_HEADER_BYTES {
         return unsupported("truncated GLB header", path);
     }
@@ -797,6 +1081,11 @@ fn scan_glb(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
     if magic != 0x4654_6c67 || version != 2 || declared_len != file_len {
         return unsupported("invalid GLB header or declared length", path);
     }
+    Ok(())
+}
+
+/// Read, validate, and parse the leading JSON chunk of a GLB file.
+fn read_glb_json_chunk(file: &mut File, file_len: u64, path: &Path) -> Result<Value> {
     if file_len < GLB_HEADER_BYTES + GLB_CHUNK_HEADER_BYTES {
         return unsupported("GLB has no JSON chunk", path);
     }
@@ -816,28 +1105,60 @@ fn scan_glb(path: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
         .map_err(|_| Error::Unsupported("GLB JSON chunk is too large for this platform".into()))?;
     let mut bytes = vec![0; chunk_len];
     file.read_exact(&mut bytes)?;
-    let value: Value = serde_json::from_slice(&bytes)?;
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+/// Extract buffer and image URIs from parsed glTF or GLB JSON and resolve them locally.
+fn scan_gltf_value(
+    value: &Value,
+    path: &Path,
+    is_glb: bool,
+    files: &mut BTreeSet<PathBuf>,
+) -> Result<()> {
     let mut uris = Vec::new();
     for section in ["buffers", "images"] {
-        if let Some(entries) = value.get(section).and_then(Value::as_array) {
-            for entry in entries {
-                if let Some(uri) = entry.get("uri") {
-                    let uri = uri.as_str().ok_or_else(|| {
-                        Error::Unsupported(format!(
-                            "GLB {section} URI must be a string in {}",
-                            path.display()
-                        ))
-                    })?;
-                    uris.push(uri);
-                } else if section == "buffers"
-                    && entry.get("byteLength").and_then(Value::as_u64).is_none()
-                {
-                    return unsupported("GLB buffer has no byteLength", path);
-                }
-            }
-        }
+        collect_gltf_section_uris(value, section, path, is_glb, &mut uris)?;
     }
     add_uris(path, uris, files)
+}
+
+/// Collect URIs from one glTF or GLB JSON array section and enforce buffer rules.
+fn collect_gltf_section_uris<'a>(
+    value: &'a Value,
+    section: &str,
+    path: &Path,
+    is_glb: bool,
+    uris: &mut Vec<&'a str>,
+) -> Result<()> {
+    let Some(entries) = value.get(section).and_then(Value::as_array) else {
+        return Ok(());
+    };
+    let kind = if is_glb { "GLB" } else { "glTF" };
+    for entry in entries {
+        if let Some(uri) = entry.get("uri") {
+            let uri = uri.as_str().ok_or_else(|| {
+                Error::Unsupported(format!(
+                    "{kind} {section} URI must be a string in {}",
+                    path.display()
+                ))
+            })?;
+            uris.push(uri);
+        } else if section == "buffers" {
+            validate_gltf_buffer_without_uri(entry, path, is_glb)?;
+        }
+    }
+    Ok(())
+}
+
+/// Enforce glTF and GLB rules for buffer entries that omit `uri`.
+fn validate_gltf_buffer_without_uri(entry: &Value, path: &Path, is_glb: bool) -> Result<()> {
+    if !is_glb {
+        return unsupported("glTF buffer without URI is only valid in GLB", path);
+    }
+    if entry.get("byteLength").and_then(Value::as_u64).is_none() {
+        return unsupported("GLB buffer has no byteLength", path);
+    }
+    Ok(())
 }
 
 fn add_uris<'a>(
@@ -934,44 +1255,13 @@ fn is_mtl_texture_statement(command: &str) -> bool {
 }
 
 fn mtl_texture_filename<'a>(tokens: &'a [String], path: &Path) -> Result<&'a str> {
-    const ONE_ARG: &[&str] = &[
-        "-bm",
-        "-boost",
-        "-texres",
-        "-imfchan",
-        "-type",
-        "-colorspace",
-    ];
-    const TWO_ARGS: &[&str] = &["-mm"];
     let mut index = 0;
     while index < tokens.len() {
         let token = &tokens[index];
         if !token.starts_with('-') {
             return Ok(token);
         }
-        let option = token.to_ascii_lowercase();
-        let args = if ONE_ARG.contains(&option.as_str()) {
-            1
-        } else if TWO_ARGS.contains(&option.as_str()) {
-            2
-        } else if matches!(option.as_str(), "-o" | "-s" | "-t") {
-            let mut count = 0;
-            while count < 3
-                && tokens
-                    .get(index + 1 + count)
-                    .is_some_and(|v| v.parse::<f64>().is_ok())
-            {
-                count += 1;
-            }
-            count
-        } else if matches!(option.as_str(), "-clamp" | "-blendu" | "-blendv") {
-            1
-        } else {
-            return Err(Error::Unsupported(format!(
-                "unknown MTL texture option {token:?} in {}",
-                path.display()
-            )));
-        };
+        let args = mtl_option_arg_count(tokens, index, path)?;
         if index + args >= tokens.len() {
             return unsupported("incomplete MTL texture option", path);
         }
@@ -981,6 +1271,46 @@ fn mtl_texture_filename<'a>(tokens: &'a [String], path: &Path) -> Result<&'a str
         "MTL texture command has no filename: {}",
         path.display()
     )))
+}
+
+/// Return the argument count for the MTL texture option at `tokens[index]`.
+fn mtl_option_arg_count(tokens: &[String], index: usize, path: &Path) -> Result<usize> {
+    const ONE_ARG: &[&str] = &[
+        "-bm",
+        "-boost",
+        "-texres",
+        "-imfchan",
+        "-type",
+        "-colorspace",
+        "-clamp",
+        "-blendu",
+        "-blendv",
+    ];
+    const TWO_ARGS: &[&str] = &["-mm"];
+    const VEC3_ARGS: &[&str] = &["-o", "-s", "-t"];
+    let token = &tokens[index];
+    let option = token.to_ascii_lowercase();
+    if ONE_ARG.contains(&option.as_str()) {
+        Ok(1)
+    } else if TWO_ARGS.contains(&option.as_str()) {
+        Ok(2)
+    } else if VEC3_ARGS.contains(&option.as_str()) {
+        Ok(count_numeric_args(&tokens[index + 1..]))
+    } else {
+        Err(Error::Unsupported(format!(
+            "unknown MTL texture option {token:?} in {}",
+            path.display()
+        )))
+    }
+}
+
+/// Count up to three leading tokens that parse as `f64` values (`NaN` and infinities included).
+fn count_numeric_args(tokens: &[String]) -> usize {
+    tokens
+        .iter()
+        .take(3)
+        .take_while(|value| value.parse::<f64>().is_ok())
+        .count()
 }
 
 fn logical_lines(text: &str) -> Vec<String> {
@@ -1002,47 +1332,90 @@ fn logical_lines(text: &str) -> Vec<String> {
     result
 }
 
-fn tokenize(line: &str) -> Result<Vec<String>> {
-    let mut tokens = Vec::new();
-    let (mut current, mut quote, mut escaped, mut active) = (String::new(), None, false, false);
-    for character in line.chars() {
-        if escaped {
-            current.push(character);
-            escaped = false;
-            active = true;
-        } else if character == '\\' && quote != Some('\'') {
-            escaped = true;
-        } else if let Some(delimiter) = quote {
+#[derive(Default)]
+struct TokenizeState {
+    current: String,
+    quote: Option<char>,
+    escaped: bool,
+    active: bool,
+}
+
+impl TokenizeState {
+    /// Append one character to the active token.
+    fn push_char(&mut self, character: char) {
+        self.current.push(character);
+        self.active = true;
+    }
+
+    /// Consume one character from a line, returning `false` when an unquoted comment begins.
+    fn step(&mut self, character: char, tokens: &mut Vec<String>) -> bool {
+        if self.escaped {
+            self.push_char(character);
+            self.escaped = false;
+            return true;
+        }
+        if character == '\\' && self.quote != Some('\'') {
+            self.escaped = true;
+            return true;
+        }
+        if let Some(delimiter) = self.quote {
             if character == delimiter {
-                quote = None;
+                self.quote = None;
             } else {
-                current.push(character);
+                self.current.push(character);
             }
-            active = true;
-        } else if character == '"' || character == '\'' {
-            quote = Some(character);
-            active = true;
-        } else if character == '#' {
-            break;
-        } else if character.is_whitespace() {
-            if active {
-                tokens.push(mem::take(&mut current));
-                active = false;
+            self.active = true;
+            return true;
+        }
+        self.step_unquoted(character, tokens)
+    }
+
+    /// Consume one character outside quotes and escapes, returning `false` on `#`.
+    fn step_unquoted(&mut self, character: char, tokens: &mut Vec<String>) -> bool {
+        match character {
+            '"' | '\'' => {
+                self.quote = Some(character);
+                self.active = true;
+                true
             }
-        } else {
-            current.push(character);
-            active = true;
+            '#' => false,
+            _ if character.is_whitespace() => {
+                if self.active {
+                    tokens.push(mem::take(&mut self.current));
+                    self.active = false;
+                }
+                true
+            }
+            _ => {
+                self.push_char(character);
+                true
+            }
         }
     }
-    if escaped || quote.is_some() {
-        return Err(Error::Unsupported(
-            "unterminated OBJ/MTL quoting or escape".into(),
-        ));
+
+    /// Validate end-of-line quoting/escaping state and flush any trailing token.
+    fn finish(self, mut tokens: Vec<String>) -> Result<Vec<String>> {
+        if self.escaped || self.quote.is_some() {
+            return Err(Error::Unsupported(
+                "unterminated OBJ/MTL quoting or escape".into(),
+            ));
+        }
+        if self.active {
+            tokens.push(self.current);
+        }
+        Ok(tokens)
     }
-    if active {
-        tokens.push(current);
+}
+
+fn tokenize(line: &str) -> Result<Vec<String>> {
+    let mut tokens = Vec::new();
+    let mut state = TokenizeState::default();
+    for character in line.chars() {
+        if !state.step(character, &mut tokens) {
+            break;
+        }
     }
-    Ok(tokens)
+    state.finish(tokens)
 }
 
 fn read_metadata(path: &Path) -> Result<Vec<u8>> {

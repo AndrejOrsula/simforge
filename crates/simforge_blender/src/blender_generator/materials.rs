@@ -32,45 +32,59 @@ pub(crate) fn make_material<'py>(
         .call_method1("new", (name,))?;
     mat.setattr("diffuse_color", material.base_color)?;
     mat.setattr("use_nodes", true)?;
-    let node = mat
-        .getattr("node_tree")?
-        .getattr("nodes")?
-        .get_item("Principled BSDF")?;
-    let inputs = node.getattr("inputs")?;
-    inputs
-        .get_item("Base Color")?
-        .setattr("default_value", material.base_color)?;
-    inputs
-        .get_item("Alpha")?
-        .setattr("default_value", material.base_color[3])?;
-    inputs
-        .get_item("Metallic")?
-        .setattr("default_value", material.metallic)?;
-    inputs
-        .get_item("Roughness")?
-        .setattr("default_value", material.roughness)?;
+    set_principled_inputs(&mat, material)?;
     let _ = py;
     Ok(mat)
 }
 
 pub(super) fn read_material(material: &Bound<'_, PyAny>) -> PyResult<Material> {
-    let node = material
+    let inputs = principled_bsdf_inputs(material)?;
+    Ok(Material {
+        base_color: get_input(&inputs, "Base Color")?,
+        metallic: get_input(&inputs, "Metallic")?,
+        roughness: get_input(&inputs, "Roughness")?,
+    })
+}
+
+/// Returns the `inputs` collection of a material's `Principled BSDF` shader node.
+fn principled_bsdf_inputs<'py>(material: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    material
         .getattr("node_tree")?
         .getattr("nodes")?
-        .get_item("Principled BSDF")?;
-    let inputs = node.getattr("inputs")?;
-    Ok(Material {
-        base_color: inputs
-            .get_item("Base Color")?
-            .getattr("default_value")?
-            .extract()?,
-        metallic: inputs
-            .get_item("Metallic")?
-            .getattr("default_value")?
-            .extract()?,
-        roughness: inputs
-            .get_item("Roughness")?
-            .getattr("default_value")?
-            .extract()?,
-    })
+        .get_item("Principled BSDF")?
+        .getattr("inputs")
+}
+
+/// Populates the `Principled BSDF` input sockets from a recipe [`Material`].
+fn set_principled_inputs(mat: &Bound<'_, PyAny>, material: Material) -> PyResult<()> {
+    let inputs = principled_bsdf_inputs(mat)?;
+    set_input(&inputs, "Base Color", material.base_color)?;
+    for (socket, value) in [
+        ("Alpha", material.base_color[3]),
+        ("Metallic", material.metallic),
+        ("Roughness", material.roughness),
+    ] {
+        set_input(&inputs, socket, value)?;
+    }
+    Ok(())
+}
+
+/// Sets the `default_value` of a named shader node input socket.
+fn set_input<'py, V>(inputs: &Bound<'py, PyAny>, name: &str, value: V) -> PyResult<()>
+where
+    V: IntoPyObject<'py>,
+{
+    inputs.get_item(name)?.setattr("default_value", value)
+}
+
+/// Extracts the `default_value` of a named shader node input socket.
+fn get_input<'py, T>(inputs: &Bound<'py, PyAny>, name: &str) -> PyResult<T>
+where
+    T: FromPyObjectOwned<'py>,
+{
+    inputs
+        .get_item(name)?
+        .getattr("default_value")?
+        .extract()
+        .map_err(Into::into)
 }

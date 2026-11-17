@@ -7,6 +7,8 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts;
 use std::fs::File;
+use std::io::Read;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::{env, fmt, fs, result};
 
@@ -16,12 +18,14 @@ use blr::blr_sys::bpy::types::{
     DecimateModifier_decimate_type, Node, NodeGroupInput, NodeGroupOutput,
 };
 use blr::error::BlError;
+use blr::prelude::DecimateModifierMethods;
 use blr::pyo3::exceptions::{PyTypeError, PyValueError};
 use blr::pyo3::types::{PyAnyMethods, PyBool};
 use blr::pyo3::{Bound, IntoPyObject, Py, PyAny, PyResult, Python};
 use blr::runtime::SessionAccess;
 use blr::types::{
-    GeometryNodeTree, Modifier_type, ModifierExt, NodeTree, NodesModifierExt, Object, ObjectExt,
+    DecimateModifier, GeometryNodeTree, Modifier_type, ModifierExt, NodeTree, NodesModifier,
+    NodesModifierExt, Object, ObjectExt,
 };
 use blr::{BlendProject, BlenderSession};
 use serde::{Deserialize, Serialize};
@@ -355,7 +359,6 @@ pub fn input_files(recipe: &AssetRecipe) -> Result<Vec<PathBuf>> {
 ///
 /// Returns an error when the extension or resource identity is invalid, a requested datablock or
 /// object cannot be resolved, or Blender rejects preflight or application.
-#[allow(clippy::too_many_lines)] // Preserve digest, append, preflight, then ordered mutation in one operator.
 pub fn apply(
     session: &BlenderSession,
     project: &BlendProject,
@@ -370,115 +373,131 @@ pub fn apply(
     }
     check_request_seed(&operations, seed)?;
     // Append each distinct requested datablock once and retain the returned Blender identity.
+    let groups = append_geometry_groups(session, project, &operations)?;
+    let materials = append_operation_materials(session, project, &operations)?;
+    session
+        .with_python(|access| {
+            apply_with_python(access, recipe, &operations, &groups, &materials, seed)
+        })
+        .map_err(backend)
+}
+
+/// Append each unique geometry node group referenced by `operations` once.
+fn append_geometry_groups(
+    session: &BlenderSession,
+    project: &BlendProject,
+    operations: &BlenderOperations,
+) -> Result<GroupHandles> {
     let mut groups = BTreeMap::new();
-    let mut materials = BTreeMap::new();
     for object_ops in operations.objects.values() {
         for modifier in &object_ops.modifiers {
             if let ModifierSpec::GeometryNodes {
                 resource, group, ..
             } = modifier
             {
-                let key = (resource.clone(), group.clone());
-                if let Entry::Vacant(entry) = groups.entry(key) {
-                    let path = &operations.resources[resource].path;
-                    blender_generator::disable_scripts_auto_execute(session)?;
-                    let mut loaded = project
-                        .append_node_groups(path, &[group.as_str()])
-                        .map_err(backend)?;
-                    let tree = loaded.pop().ok_or_else(|| {
-                        Error::Backend(format!("BLR appended no node group {group:?}"))
-                    })?;
-                    let handle = session
-                        .with_python(|access| Ok(tree.__pyo3_obj().clone_ref(access.raw_python())))
-                        .map_err(backend)?;
-                    entry.insert(handle);
-                }
+                append_geometry_group(session, project, operations, resource, group, &mut groups)?;
             }
         }
     }
+    Ok(groups)
+}
+
+/// Append one geometry node group into `groups` if it has not been loaded yet.
+fn append_geometry_group(
+    session: &BlenderSession,
+    project: &BlendProject,
+    operations: &BlenderOperations,
+    resource: &str,
+    group: &str,
+    groups: &mut GroupHandles,
+) -> Result<()> {
+    let key = (resource.to_owned(), group.to_owned());
+    let Entry::Vacant(entry) = groups.entry(key) else {
+        return Ok(());
+    };
+    let path = &operations.resources[resource].path;
+    blender_generator::disable_scripts_auto_execute(session)?;
+    let handle = append_node_group_handle(session, project, path, group, "node group")?;
+    entry.insert(handle);
+    Ok(())
+}
+
+/// Append each unique material and shader node group referenced by `operations` once.
+fn append_operation_materials(
+    session: &BlenderSession,
+    project: &BlendProject,
+    operations: &BlenderOperations,
+) -> Result<MaterialHandles> {
+    let mut materials = BTreeMap::new();
     let material_sources = operations
         .objects
         .values()
         .filter_map(|object_ops| object_ops.material.as_ref())
         .chain(operations.materials.values());
     for source in material_sources {
-        append_material_source(session, project, &operations, source, &mut materials)?;
+        append_material_source(session, project, operations, source, &mut materials)?;
     }
+    Ok(materials)
+}
 
+/// Append one node group datablock from `path` and clone its Python handle.
+fn append_node_group_handle(
+    session: &BlenderSession,
+    project: &BlendProject,
+    path: &Path,
+    group: &str,
+    kind_label: &str,
+) -> Result<PyHandle> {
+    let mut loaded = project
+        .append_node_groups(path, &[group])
+        .map_err(backend)?;
+    let tree = loaded
+        .pop()
+        .ok_or_else(|| Error::Backend(format!("BLR appended no {kind_label} {group:?}")))?;
     session
-        .with_python(|access| {
-            let py = access.raw_python();
-            let bpy = py.import("bpy")?;
-            // Resolve every target, interface, socket type, and shader output before changing
-            // modifier stacks or material slots.
-            for (object_name, object_ops) in &operations.objects {
-                let _object = bpy
-                    .getattr("data")?
-                    .getattr("objects")?
-                    .get_item(object_name.as_str())?;
-                for modifier in &object_ops.modifiers {
-                    if let ModifierSpec::GeometryNodes {
-                        resource,
-                        group,
-                        inputs,
-                    } = modifier
-                    {
-                        let tree = groups
-                            .get(&(resource.clone(), group.clone()))
-                            .ok_or_else(|| {
-                                PyValueError::new_err("appended geometry group identity missing")
-                            })?
-                            .bind(py);
-                        if tree.getattr("bl_idname")?.extract::<String>()? != "GeometryNodeTree" {
-                            return Err(PyTypeError::new_err(format!(
-                                "node group {group:?} is not a GeometryNodeTree"
-                            ))
-                            .into());
-                        }
-                        let interface = tree.getattr("interface")?;
-                        validate_geometry_interface(&interface)?;
-                        preflight_inputs(&interface, inputs, true)?;
-                    }
-                }
-                if let Some(source) = &object_ops.material {
-                    preflight_material_source(py, source, &materials)?;
-                }
-            }
-            for source in operations.materials.values() {
-                preflight_material_source(py, source, &materials)?;
-            }
-            // Retain core material datablock identities before extension sources replace slots.
-            let core_materials = capture_core_materials(&bpy, recipe)?;
-            let mut context = ResourceApplyContext {
-                groups: &groups,
-                materials: &materials,
-                core_materials: &core_materials,
-                named_materials: BTreeMap::new(),
-                seed,
-            };
-            // Shader-group inputs cannot reference named materials, so each named material is
-            // built before any node input or object source can use it.
-            let mut named_materials = BTreeMap::new();
-            for (name, source) in &operations.materials {
-                let material = build_material(py, name, source, &context)?;
-                named_materials.insert(name.clone(), material.unbind());
-            }
-            context.named_materials = named_materials;
-            for (object_name, object_ops) in &operations.objects {
-                let object = bpy
-                    .getattr("data")?
-                    .getattr("objects")?
-                    .get_item(object_name)?;
-                for spec in &object_ops.modifiers {
-                    apply_modifier(access, py, object_name, spec, &context)?;
-                }
-                if let Some(source) = &object_ops.material {
-                    apply_material(access, py, object_name, &object, source, &context)?;
-                }
-            }
-            Ok(())
-        })
+        .with_python(|access| Ok(tree.__pyo3_obj().clone_ref(access.raw_python())))
         .map_err(backend)
+}
+
+/// Append one library material datablock from `path` and clone its Python handle.
+fn append_library_material_handle(
+    session: &BlenderSession,
+    project: &BlendProject,
+    path: &Path,
+    material: &str,
+) -> Result<PyHandle> {
+    let mut loaded = project
+        .append_materials(path, &[material])
+        .map_err(backend)?;
+    let mat = loaded
+        .pop()
+        .ok_or_else(|| Error::Backend(format!("BLR appended no material {material:?}")))?;
+    session
+        .with_python(|access| Ok(mat.__pyo3_obj().clone_ref(access.raw_python())))
+        .map_err(backend)
+}
+
+/// Derive the deduplication key and resource name for an external material source.
+fn external_material_key(source: &MaterialSource) -> Option<(MaterialResourceKey, &str)> {
+    match source {
+        MaterialSource::Library { resource, material } => Some((
+            MaterialResourceKey::Library {
+                resource: resource.clone(),
+                material: material.clone(),
+            },
+            resource.as_str(),
+        )),
+        MaterialSource::ShaderGroup {
+            resource, group, ..
+        } => Some((
+            MaterialResourceKey::ShaderGroup {
+                resource: resource.clone(),
+                group: group.clone(),
+            },
+            resource.as_str(),
+        )),
+        MaterialSource::Named { .. } => None,
+    }
 }
 
 fn append_material_source(
@@ -488,24 +507,8 @@ fn append_material_source(
     source: &MaterialSource,
     materials: &mut MaterialHandles,
 ) -> Result<()> {
-    let (key, resource) = match source {
-        MaterialSource::Library { resource, material } => (
-            MaterialResourceKey::Library {
-                resource: resource.clone(),
-                material: material.clone(),
-            },
-            resource,
-        ),
-        MaterialSource::ShaderGroup {
-            resource, group, ..
-        } => (
-            MaterialResourceKey::ShaderGroup {
-                resource: resource.clone(),
-                group: group.clone(),
-            },
-            resource,
-        ),
-        MaterialSource::Named { .. } => return Ok(()),
+    let Some((key, resource)) = external_material_key(source) else {
+        return Ok(());
     };
     let Entry::Vacant(entry) = materials.entry(key) else {
         return Ok(());
@@ -514,29 +517,143 @@ fn append_material_source(
     blender_generator::disable_scripts_auto_execute(session)?;
     let handle = match entry.key() {
         MaterialResourceKey::Library { material, .. } => {
-            let mut loaded = project
-                .append_materials(path, &[material.as_str()])
-                .map_err(backend)?;
-            let mat = loaded
-                .pop()
-                .ok_or_else(|| Error::Backend(format!("BLR appended no material {material:?}")))?;
-            session
-                .with_python(|access| Ok(mat.__pyo3_obj().clone_ref(access.raw_python())))
-                .map_err(backend)?
+            append_library_material_handle(session, project, path, material)?
         }
         MaterialResourceKey::ShaderGroup { group, .. } => {
-            let mut loaded = project
-                .append_node_groups(path, &[group.as_str()])
-                .map_err(backend)?;
-            let tree = loaded
-                .pop()
-                .ok_or_else(|| Error::Backend(format!("BLR appended no shader group {group:?}")))?;
-            session
-                .with_python(|access| Ok(tree.__pyo3_obj().clone_ref(access.raw_python())))
-                .map_err(backend)?
+            append_node_group_handle(session, project, path, group, "shader group")?
         }
     };
     entry.insert(handle);
+    Ok(())
+}
+
+/// Preflight all targets, interfaces, and materials, then mutate the Blender scene in order.
+fn apply_with_python(
+    access: SessionAccess<'_, '_>,
+    recipe: &AssetRecipe,
+    operations: &BlenderOperations,
+    groups: &GroupHandles,
+    materials: &MaterialHandles,
+    seed: Seed,
+) -> result::Result<(), BlError> {
+    let py = access.raw_python();
+    let bpy = py.import("bpy")?;
+    // Resolve every target, interface, socket type, and shader output before changing
+    // modifier stacks or material slots.
+    preflight_operations(py, &bpy, operations, groups, materials)?;
+    // Retain core material datablock identities before extension sources replace slots.
+    let core_materials = capture_core_materials(&bpy, recipe)?;
+    let mut context = ResourceApplyContext {
+        groups,
+        materials,
+        core_materials: &core_materials,
+        named_materials: BTreeMap::new(),
+        seed,
+    };
+    build_named_materials(py, operations, &mut context)?;
+    apply_object_operations(access, py, &bpy, operations, &context)
+}
+
+/// Validate all object targets, modifier interfaces, and material sources before scene mutation.
+fn preflight_operations(
+    py: Python<'_>,
+    bpy: &Bound<'_, PyAny>,
+    operations: &BlenderOperations,
+    groups: &GroupHandles,
+    materials: &MaterialHandles,
+) -> PyResult<()> {
+    let objects = bpy.getattr("data")?.getattr("objects")?;
+    for (object_name, object_ops) in &operations.objects {
+        preflight_object_operations(py, &objects, object_name, object_ops, groups, materials)?;
+    }
+    for source in operations.materials.values() {
+        preflight_material_source(py, source, materials)?;
+    }
+    Ok(())
+}
+
+/// Validate one object target, its modifier inputs, and its material source.
+fn preflight_object_operations(
+    py: Python<'_>,
+    objects: &Bound<'_, PyAny>,
+    object_name: &str,
+    object_ops: &ObjectOperations,
+    groups: &GroupHandles,
+    materials: &MaterialHandles,
+) -> PyResult<()> {
+    let _object = objects.get_item(object_name)?;
+    for modifier in &object_ops.modifiers {
+        preflight_modifier(py, modifier, groups)?;
+    }
+    if let Some(source) = &object_ops.material {
+        preflight_material_source(py, source, materials)?;
+    }
+    Ok(())
+}
+
+/// Validate one geometry-nodes modifier's appended tree type, interface, and input values.
+fn preflight_modifier(
+    py: Python<'_>,
+    modifier: &ModifierSpec,
+    groups: &GroupHandles,
+) -> PyResult<()> {
+    let ModifierSpec::GeometryNodes {
+        resource,
+        group,
+        inputs,
+    } = modifier
+    else {
+        return Ok(());
+    };
+    let tree = groups
+        .get(&(resource.clone(), group.clone()))
+        .ok_or_else(|| PyValueError::new_err("appended geometry group identity missing"))?
+        .bind(py);
+    if py_str_attr(tree, "bl_idname")? != "GeometryNodeTree" {
+        return Err(PyTypeError::new_err(format!(
+            "node group {group:?} is not a GeometryNodeTree"
+        )));
+    }
+    let interface = tree.getattr("interface")?;
+    validate_geometry_interface(&interface)?;
+    preflight_inputs(&interface, inputs, true)
+}
+
+/// Build all named materials into `context` before any modifier input or object uses them.
+fn build_named_materials(
+    py: Python<'_>,
+    operations: &BlenderOperations,
+    context: &mut ResourceApplyContext<'_>,
+) -> PyResult<()> {
+    // Shader-group inputs cannot reference named materials, so each named material is
+    // built before any node input or object source can use it.
+    let mut named_materials = BTreeMap::new();
+    for (name, source) in &operations.materials {
+        let material = build_material(py, name, source, context)?;
+        named_materials.insert(name.clone(), material.unbind());
+    }
+    context.named_materials = named_materials;
+    Ok(())
+}
+
+/// Apply ordered modifiers and optional material overrides to each configured recipe object.
+fn apply_object_operations(
+    access: SessionAccess<'_, '_>,
+    py: Python<'_>,
+    bpy: &Bound<'_, PyAny>,
+    operations: &BlenderOperations,
+    context: &ResourceApplyContext<'_>,
+) -> result::Result<(), BlError> {
+    let objects = bpy.getattr("data")?.getattr("objects")?;
+    for (object_name, object_ops) in &operations.objects {
+        let object = objects.get_item(object_name)?;
+        for spec in &object_ops.modifiers {
+            apply_modifier(access, py, object_name, spec, context)?;
+        }
+        if let Some(source) = &object_ops.material {
+            apply_material(access, py, object_name, &object, source, context)?;
+        }
+    }
     Ok(())
 }
 
@@ -560,7 +677,7 @@ fn preflight_material_source(
         })
         .ok_or_else(|| PyValueError::new_err("appended shader group identity missing"))?
         .bind(py);
-    if tree.getattr("bl_idname")?.extract::<String>()? != "ShaderNodeTree" {
+    if py_str_attr(tree, "bl_idname")? != "ShaderNodeTree" {
         return Err(PyTypeError::new_err(format!(
             "node group {group:?} is not a ShaderNodeTree"
         )));
@@ -575,22 +692,33 @@ fn preflight_inputs(
     allow_material_inputs: bool,
 ) -> PyResult<()> {
     for (key, value) in inputs {
-        if matches!(
-            value,
-            NodeInput::Material { .. } | NodeInput::NamedMaterial { .. }
-        ) && !allow_material_inputs
-        {
-            return Err(PyTypeError::new_err(
-                "material inputs are supported only on geometry node groups",
-            ));
-        }
-        let socket = resolve_interface_socket(interface, key)?;
-        let socket_type: String = socket.getattr("bl_socket_idname")?.extract()?;
-        if !input_compatible(value, &socket_type) {
-            return Err(PyTypeError::new_err(format!(
-                "input {key:?} value type is incompatible with {socket_type}"
-            )));
-        }
+        preflight_single_input(interface, key, value, allow_material_inputs)?;
+    }
+    Ok(())
+}
+
+/// Verify one node input's material eligibility, socket existence, and type compatibility.
+fn preflight_single_input(
+    interface: &Bound<'_, PyAny>,
+    key: &str,
+    value: &NodeInput,
+    allow_material_inputs: bool,
+) -> PyResult<()> {
+    let is_material = matches!(
+        value,
+        NodeInput::Material { .. } | NodeInput::NamedMaterial { .. }
+    );
+    if is_material && !allow_material_inputs {
+        return Err(PyTypeError::new_err(
+            "material inputs are supported only on geometry node groups",
+        ));
+    }
+    let socket = resolve_interface_socket(interface, key)?;
+    let socket_type = py_str_attr(&socket, "bl_socket_idname")?;
+    if !input_compatible(value, &socket_type) {
+        return Err(PyTypeError::new_err(format!(
+            "input {key:?} value type is incompatible with {socket_type}"
+        )));
     }
     Ok(())
 }
@@ -602,49 +730,57 @@ fn capture_core_materials(
     let objects = bpy.getattr("data")?.getattr("objects")?;
     let mut captured = BTreeMap::new();
     for (material_id, definition) in &recipe.materials {
-        let mut identity = None;
-        for object_spec in &recipe.objects {
-            if object_spec.material.as_deref() == Some(material_id.as_str()) {
-                let material = objects
-                    .get_item(object_spec.name.as_str())?
-                    .getattr("active_material")?;
-                if !material.is_none() {
-                    identity = Some(material.unbind());
-                    break;
-                }
-            }
-        }
-        let identity = if let Some(identity) = identity {
-            identity
-        } else {
-            // Build it as recipe objects' materials are built, including Principled Alpha.
-            blender_generator::make_material(
-                bpy.py(),
-                bpy,
-                &format!("SimForgeInputMaterial_{material_id}"),
-                *definition,
-            )?
-            .unbind()
-        };
+        let identity = capture_core_material(bpy, &objects, recipe, material_id, *definition)?;
         captured.insert(material_id.clone(), identity);
     }
     Ok(captured)
+}
+
+/// Capture an existing scene material for `material_id` or build one from its core definition.
+fn capture_core_material(
+    bpy: &Bound<'_, PyAny>,
+    objects: &Bound<'_, PyAny>,
+    recipe: &AssetRecipe,
+    material_id: &str,
+    definition: simforge_core::Material,
+) -> PyResult<Py<PyAny>> {
+    if let Some(identity) = find_existing_core_material(objects, recipe, material_id)? {
+        return Ok(identity);
+    }
+    // Build it as recipe objects' materials are built, including Principled Alpha.
+    Ok(blender_generator::make_material(
+        bpy.py(),
+        bpy,
+        &format!("SimForgeInputMaterial_{material_id}"),
+        definition,
+    )?
+    .unbind())
+}
+
+/// Look up the first non-none active material among recipe objects referencing `material_id`.
+fn find_existing_core_material(
+    objects: &Bound<'_, PyAny>,
+    recipe: &AssetRecipe,
+    material_id: &str,
+) -> PyResult<Option<Py<PyAny>>> {
+    for object_spec in &recipe.objects {
+        if object_spec.material.as_deref() == Some(material_id) {
+            let material = objects
+                .get_item(object_spec.name.as_str())?
+                .getattr("active_material")?;
+            if !material.is_none() {
+                return Ok(Some(material.unbind()));
+            }
+        }
+    }
+    Ok(None)
 }
 
 fn validate_geometry_interface(interface: &Bound<'_, PyAny>) -> PyResult<()> {
     let mut input_types = Vec::new();
     let mut first_output = None;
     for item in interface.getattr("items_tree")?.try_iter()? {
-        let item = item?;
-        if item.getattr("item_type")?.extract::<String>()? != "SOCKET" {
-            continue;
-        }
-        let socket_type: String = item.getattr("bl_socket_idname")?.extract()?;
-        if item.getattr("in_out")?.extract::<String>()? == "INPUT" {
-            input_types.push(socket_type);
-        } else if first_output.is_none() {
-            first_output = Some(socket_type);
-        }
+        collect_geometry_socket(&item?, &mut input_types, &mut first_output)?;
     }
     if first_output.as_deref() != Some("NodeSocketGeometry") {
         return Err(PyValueError::new_err(
@@ -658,6 +794,24 @@ fn validate_geometry_interface(interface: &Bound<'_, PyAny>) -> PyResult<()> {
         return Err(PyValueError::new_err(
             "geometry node group must expose its Geometry input as the first input socket",
         ));
+    }
+    Ok(())
+}
+
+/// Record the socket type of one geometry interface item into `input_types` or `first_output`.
+fn collect_geometry_socket(
+    item: &Bound<'_, PyAny>,
+    input_types: &mut Vec<String>,
+    first_output: &mut Option<String>,
+) -> PyResult<()> {
+    if py_str_attr(item, "item_type")? != "SOCKET" {
+        return Ok(());
+    }
+    let socket_type = py_str_attr(item, "bl_socket_idname")?;
+    if py_str_attr(item, "in_out")? == "INPUT" {
+        input_types.push(socket_type);
+    } else if first_output.is_none() {
+        *first_output = Some(socket_type);
     }
     Ok(())
 }
@@ -678,65 +832,98 @@ fn validate_operations(recipe: &AssetRecipe, operations: &BlenderOperations) -> 
         }
     }
     for (name, resource) in &operations.resources {
-        if name.trim().is_empty() {
-            return Err(invalid("resource key must not be empty"));
-        }
-        if resource.path.as_os_str().is_empty() {
-            return Err(invalid(format!("resource {name:?} has an empty path")));
-        }
-        if resource.blake3.len() != 64 || !resource.blake3.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(invalid(format!(
-                "resource {name:?} blake3 must be 64 hexadecimal digits"
-            )));
-        }
-        if resource
-            .dependencies
-            .iter()
-            .any(|p| p.as_os_str().is_empty())
-        {
-            return Err(invalid(format!(
-                "resource {name:?} has an empty dependency path"
-            )));
-        }
+        validate_resource_entry(name, resource)?;
     }
+    validate_object_operations(recipe, operations, &object_names)?;
+    validate_named_materials(recipe, operations, &object_names)
+}
+
+/// Validate one resource key, file path, BLAKE3 hex string, and dependency paths.
+fn validate_resource_entry(name: &str, resource: &BlendResource) -> Result<()> {
+    if name.trim().is_empty() {
+        return Err(invalid("resource key must not be empty"));
+    }
+    if resource.path.as_os_str().is_empty() {
+        return Err(invalid(format!("resource {name:?} has an empty path")));
+    }
+    if resource.blake3.len() != 64 || !resource.blake3.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(invalid(format!(
+            "resource {name:?} blake3 must be 64 hexadecimal digits"
+        )));
+    }
+    if resource
+        .dependencies
+        .iter()
+        .any(|p| p.as_os_str().is_empty())
+    {
+        return Err(invalid(format!(
+            "resource {name:?} has an empty dependency path"
+        )));
+    }
+    Ok(())
+}
+
+/// Validate every object's ordered modifiers and optional material source.
+fn validate_object_operations(
+    recipe: &AssetRecipe,
+    operations: &BlenderOperations,
+    object_names: &BTreeSet<&str>,
+) -> Result<()> {
     for ops in operations.objects.values() {
         for modifier in &ops.modifiers {
-            match modifier {
-                ModifierSpec::GeometryNodes {
-                    resource,
-                    group,
-                    inputs,
-                } => {
-                    require_resource(operations, resource)?;
-                    nonempty(group, "node group")?;
-                    validate_inputs(inputs, recipe, operations, &object_names)?;
-                }
-                ModifierSpec::Triangulate => {}
-                ModifierSpec::DecimateCollapse { ratio }
-                    if ratio.is_finite() && (0.0..=1.0).contains(ratio) => {}
-                ModifierSpec::DecimateCollapse { .. } => {
-                    return Err(invalid(
-                        "DecimateCollapse ratio must be finite and in [0, 1]",
-                    ));
-                }
-                ModifierSpec::DecimateUnsubdivide { iterations } if *iterations > 0 => {}
-                ModifierSpec::DecimateUnsubdivide { .. } => {
-                    return Err(invalid("DecimateUnsubdivide iterations must be positive"));
-                }
-                ModifierSpec::DecimatePlanar { angle_limit }
-                    if angle_limit.is_finite() && (0.0..=consts::PI).contains(angle_limit) => {}
-                ModifierSpec::DecimatePlanar { .. } => {
-                    return Err(invalid(
-                        "DecimatePlanar angle_limit must be finite and in [0, pi]",
-                    ));
-                }
-            }
+            validate_modifier_spec(modifier, recipe, operations, object_names)?;
         }
         if let Some(source) = &ops.material {
-            validate_material_source(source, recipe, operations, &object_names)?;
+            validate_material_source(source, recipe, operations, object_names)?;
         }
     }
-    validate_named_materials(recipe, operations, &object_names)
+    Ok(())
+}
+
+/// Validate one modifier entry's resource references, parameter bounds, and node inputs.
+fn validate_modifier_spec(
+    modifier: &ModifierSpec,
+    recipe: &AssetRecipe,
+    operations: &BlenderOperations,
+    object_names: &BTreeSet<&str>,
+) -> Result<()> {
+    match modifier {
+        ModifierSpec::GeometryNodes {
+            resource,
+            group,
+            inputs,
+        } => {
+            require_resource(operations, resource)?;
+            nonempty(group, "node group")?;
+            validate_inputs(inputs, recipe, operations, object_names)
+        }
+        ModifierSpec::Triangulate => Ok(()),
+        ModifierSpec::DecimateCollapse { ratio } => validate_finite_range(
+            *ratio,
+            0.0..=1.0,
+            "DecimateCollapse ratio must be finite and in [0, 1]",
+        ),
+        ModifierSpec::DecimateUnsubdivide { iterations } => {
+            if *iterations == 0 {
+                Err(invalid("DecimateUnsubdivide iterations must be positive"))
+            } else {
+                Ok(())
+            }
+        }
+        ModifierSpec::DecimatePlanar { angle_limit } => validate_finite_range(
+            *angle_limit,
+            0.0..=consts::PI,
+            "DecimatePlanar angle_limit must be finite and in [0, pi]",
+        ),
+    }
+}
+
+/// Check that `value` is finite and lies inside `range`, returning `message` otherwise.
+fn validate_finite_range(value: f64, range: RangeInclusive<f64>, message: &str) -> Result<()> {
+    if !value.is_finite() || !range.contains(&value) {
+        return Err(invalid(message));
+    }
+    Ok(())
 }
 
 fn uses_request_seed(operations: &BlenderOperations) -> bool {
@@ -763,20 +950,7 @@ fn validate_named_materials(
     operations: &BlenderOperations,
     object_names: &BTreeSet<&str>,
 ) -> Result<()> {
-    let mut referenced = BTreeSet::new();
-    for ops in operations.objects.values() {
-        if let Some(MaterialSource::Named { material }) = &ops.material {
-            referenced.insert(material.as_str());
-        }
-        for modifier in &ops.modifiers {
-            if let ModifierSpec::GeometryNodes { inputs, .. } = modifier {
-                referenced.extend(inputs.values().filter_map(|input| match input {
-                    NodeInput::NamedMaterial { value } => Some(value.as_str()),
-                    _ => None,
-                }));
-            }
-        }
-    }
+    let referenced = collect_referenced_named_materials(operations);
     for (name, source) in &operations.materials {
         nonempty(name, "named material key")?;
         if matches!(source, MaterialSource::Named { .. }) {
@@ -792,6 +966,25 @@ fn validate_named_materials(
         }
     }
     Ok(())
+}
+
+/// Collect every named material key referenced by object materials or geometry node inputs.
+fn collect_referenced_named_materials(operations: &BlenderOperations) -> BTreeSet<&str> {
+    let mut referenced = BTreeSet::new();
+    for ops in operations.objects.values() {
+        if let Some(MaterialSource::Named { material }) = &ops.material {
+            referenced.insert(material.as_str());
+        }
+        for modifier in &ops.modifiers {
+            if let ModifierSpec::GeometryNodes { inputs, .. } = modifier {
+                referenced.extend(inputs.values().filter_map(|input| match input {
+                    NodeInput::NamedMaterial { value } => Some(value.as_str()),
+                    _ => None,
+                }));
+            }
+        }
+    }
+    referenced
 }
 
 fn validate_material_source(
@@ -829,39 +1022,62 @@ fn validate_inputs(
 ) -> Result<()> {
     for (key, input) in inputs {
         nonempty(key, "node input key")?;
-        match input {
-            NodeInput::Integer { value } if i32::try_from(*value).is_err() => {
-                return Err(invalid(format!(
-                    "node integer input {value} exceeds Blender's signed 32-bit integer socket range"
-                )));
-            }
-            NodeInput::Float { value } if !value.is_finite() => {
-                return Err(invalid("node float input must be finite"));
-            }
-            NodeInput::Vector { value } if value.iter().any(|v| !v.is_finite()) => {
-                return Err(invalid("node vector input must be finite"));
-            }
-            NodeInput::Color { value } if value.iter().any(|v| !v.is_finite()) => {
-                return Err(invalid("node color input must be finite"));
-            }
-            NodeInput::Material { value } if !recipe.materials.contains_key(value) => {
+        validate_numeric_input(input)?;
+        validate_reference_input(input, recipe, operations, objects)?;
+    }
+    Ok(())
+}
+
+/// Validate range and finiteness for numeric `NodeInput` variants.
+fn validate_numeric_input(input: &NodeInput) -> Result<()> {
+    match input {
+        NodeInput::Integer { value } if i32::try_from(*value).is_err() => Err(invalid(format!(
+            "node integer input {value} exceeds Blender's signed 32-bit integer socket range"
+        ))),
+        NodeInput::Float { value } if !value.is_finite() => {
+            Err(invalid("node float input must be finite"))
+        }
+        NodeInput::Vector { value } if value.iter().any(|v| !v.is_finite()) => {
+            Err(invalid("node vector input must be finite"))
+        }
+        NodeInput::Color { value } if value.iter().any(|v| !v.is_finite()) => {
+            Err(invalid("node color input must be finite"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Validate target existence and stream names for reference `NodeInput` variants.
+fn validate_reference_input(
+    input: &NodeInput,
+    recipe: &AssetRecipe,
+    operations: &BlenderOperations,
+    objects: &BTreeSet<&str>,
+) -> Result<()> {
+    match input {
+        NodeInput::Material { value } => {
+            if !recipe.materials.contains_key(value) {
                 return Err(invalid(format!(
                     "node input references missing recipe material {value:?}"
                 )));
             }
-            NodeInput::Object { value } if !objects.contains(value.as_str()) => {
+        }
+        NodeInput::Object { value } => {
+            if !objects.contains(value.as_str()) {
                 return Err(invalid(format!(
                     "node input references missing recipe object {value:?}"
                 )));
             }
-            NodeInput::NamedMaterial { value } if !operations.materials.contains_key(value) => {
+        }
+        NodeInput::NamedMaterial { value } => {
+            if !operations.materials.contains_key(value) {
                 return Err(invalid(format!(
                     "node input references missing named material {value:?}"
                 )));
             }
-            NodeInput::Seed { stream } => nonempty(stream, "seed stream")?,
-            _ => {}
         }
+        NodeInput::Seed { stream } => nonempty(stream, "seed stream")?,
+        _ => {}
     }
     Ok(())
 }
@@ -877,8 +1093,6 @@ fn require_resource(operations: &BlenderOperations, name: &str) -> Result<()> {
 }
 
 fn verify_resource_digest(resource: &BlendResource) -> Result<()> {
-    use std::io::Read;
-
     let path = resolve(&resource.path);
     let metadata = fs::metadata(&path)?;
     if !metadata.is_file() {
@@ -892,7 +1106,18 @@ fn verify_resource_digest(resource: &BlendResource) -> Result<()> {
             "Blender resource exceeds {MAX_RESOURCE_BYTES} byte limit"
         )));
     }
-    let mut file = File::open(&path)?;
+    let hash = hash_bounded_file(File::open(&path)?)?;
+    if hash.to_hex().as_str() != resource.blake3.to_ascii_lowercase() {
+        return Err(invalid(format!(
+            "Blender resource digest mismatch: {}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Stream-hash `file` with BLAKE3 while enforcing `MAX_RESOURCE_BYTES`.
+fn hash_bounded_file(mut file: File) -> Result<blake3::Hash> {
     let mut hasher = blake3::Hasher::new();
     let mut buf = vec![0u8; 64 * 1024];
     let mut total = 0u64;
@@ -911,13 +1136,7 @@ fn verify_resource_digest(resource: &BlendResource) -> Result<()> {
         }
         hasher.update(&buf[..count]);
     }
-    if hasher.finalize().to_hex().as_str() != resource.blake3.to_ascii_lowercase() {
-        return Err(invalid(format!(
-            "Blender resource digest mismatch: {}",
-            path.display()
-        )));
-    }
-    Ok(())
+    Ok(hasher.finalize())
 }
 
 fn resolve(path: &Path) -> PathBuf {
@@ -954,6 +1173,47 @@ struct ResourceApplyContext<'a> {
     seed: Seed,
 }
 
+/// Read a named string attribute from a Python object.
+fn py_str_attr(object: &Bound<'_, PyAny>, attr: &str) -> PyResult<String> {
+    object.getattr(attr)?.extract()
+}
+
+/// Decimate modifier configuration extracted from `ModifierSpec`.
+#[derive(Clone, Copy)]
+enum DecimateSpec {
+    Collapse(f64),
+    Unsubdivide(u32),
+    Planar(f64),
+}
+
+impl DecimateSpec {
+    /// Return the Blender decimate mode enum matching this specification.
+    const fn decimate_type(&self) -> &'static DecimateModifier_decimate_type {
+        match self {
+            Self::Collapse(_) => &DecimateModifier_decimate_type::Collapse,
+            Self::Unsubdivide(_) => &DecimateModifier_decimate_type::Unsubdiv,
+            Self::Planar(_) => &DecimateModifier_decimate_type::Dissolve,
+        }
+    }
+
+    /// Apply the decimate type and parameter onto an existing decimate modifier.
+    fn configure(self, py: Python<'_>, modifier: &DecimateModifier) -> PyResult<()> {
+        modifier.set_decimate_type(py, self.decimate_type())?;
+        match self {
+            Self::Collapse(ratio) => modifier.set_ratio(py, ratio),
+            Self::Unsubdivide(iterations) => modifier.set_iterations(py, i64::from(iterations)),
+            Self::Planar(angle_limit) => modifier.set_angle_limit(py, angle_limit),
+        }
+    }
+}
+
+/// Borrowed parameters for attaching and configuring a geometry-nodes modifier.
+struct GeometryNodesSpec<'a> {
+    resource: &'a str,
+    group: &'a str,
+    inputs: &'a BTreeMap<String, NodeInput>,
+}
+
 fn apply_modifier(
     access: SessionAccess<'_, '_>,
     py: Python<'_>,
@@ -961,79 +1221,130 @@ fn apply_modifier(
     spec: &ModifierSpec,
     context: &ResourceApplyContext<'_>,
 ) -> result::Result<(), BlError> {
-    use blr::prelude::DecimateModifierMethods;
-
     let object_handle = Object::from_name(access, object_name)
         .map_err(|error| BlError::ValueError(format!("resolve modifier target: {error}")))?;
     match spec {
-        ModifierSpec::Triangulate => {
-            object_handle.add_modifier(access, Modifier_type::Triangulate)?;
-        }
+        ModifierSpec::Triangulate => object_handle
+            .add_modifier(access, Modifier_type::Triangulate)
+            .map(|_| ()),
         ModifierSpec::DecimateCollapse { ratio } => {
-            let modifier = object_handle
-                .add_modifier(access, Modifier_type::Decimate)?
-                .as_decimate(access)?;
-            modifier.set_decimate_type(py, &DecimateModifier_decimate_type::Collapse)?;
-            modifier.set_ratio(py, *ratio)?;
+            apply_decimate_modifier(access, py, &object_handle, DecimateSpec::Collapse(*ratio))
         }
-        ModifierSpec::DecimateUnsubdivide { iterations } => {
-            let modifier = object_handle
-                .add_modifier(access, Modifier_type::Decimate)?
-                .as_decimate(access)?;
-            modifier.set_decimate_type(py, &DecimateModifier_decimate_type::Unsubdiv)?;
-            modifier.set_iterations(py, i64::from(*iterations))?;
-        }
-        ModifierSpec::DecimatePlanar { angle_limit } => {
-            let modifier = object_handle
-                .add_modifier(access, Modifier_type::Decimate)?
-                .as_decimate(access)?;
-            modifier.set_decimate_type(py, &DecimateModifier_decimate_type::Dissolve)?;
-            modifier.set_angle_limit(py, *angle_limit)?;
-        }
+        ModifierSpec::DecimateUnsubdivide { iterations } => apply_decimate_modifier(
+            access,
+            py,
+            &object_handle,
+            DecimateSpec::Unsubdivide(*iterations),
+        ),
+        ModifierSpec::DecimatePlanar { angle_limit } => apply_decimate_modifier(
+            access,
+            py,
+            &object_handle,
+            DecimateSpec::Planar(*angle_limit),
+        ),
         ModifierSpec::GeometryNodes {
             resource,
             group,
             inputs,
         } => {
-            let tree = context
-                .groups
-                .get(&(resource.clone(), group.clone()))
-                .ok_or_else(|| PyValueError::new_err("appended geometry group identity missing"))?;
-            let node_tree: NodeTree = tree.bind(py).extract()?;
-            let geometry_tree = node_tree.downcast::<GeometryNodeTree>(py)?;
-            let modifier = object_handle
-                .add_geometry_nodes(access, &geometry_tree)
-                .map_err(|error| BlError::ValueError(format!("attach geometry nodes: {error}")))?;
-            let interface = tree.bind(py).getattr("interface")?;
-            for (key, value) in inputs {
-                let item = resolve_interface_socket(&interface, key)?;
-                let identifier: String = item.getattr("identifier")?.extract()?;
-                let socket_type: String = item.getattr("bl_socket_idname")?.extract()?;
-                let value = input_value(py, value, &socket_type, context)?;
-                if identifier_collides_with_display_name(&interface, &identifier)? {
-                    // BLR's name-first convenience setter cannot express this rare collision;
-                    // write the exact stable identifier property directly.
-                    modifier
-                        .__pyo3_obj()
-                        .bind(py)
-                        .getattr("properties")?
-                        .getattr("inputs")?
-                        .getattr(identifier.as_str())?
-                        .setattr("value", value)?;
-                } else {
-                    modifier
-                        .set_input(access, &identifier, value)
-                        .map_err(|error| {
-                            BlError::ValueError(format!(
-                                "set geometry node input {identifier:?}: {error}"
-                            ))
-                        })?;
-                }
-            }
-            append_realize_instances_modifier(access, object_name)?;
+            let gn_spec = GeometryNodesSpec {
+                resource,
+                group,
+                inputs,
+            };
+            apply_geometry_nodes_modifier(
+                access,
+                py,
+                object_name,
+                &object_handle,
+                &gn_spec,
+                context,
+            )
         }
     }
+}
+
+/// Add a decimate modifier to `object_handle` and configure its mode and parameter.
+fn apply_decimate_modifier(
+    access: SessionAccess<'_, '_>,
+    py: Python<'_>,
+    object_handle: &Object,
+    spec: DecimateSpec,
+) -> result::Result<(), BlError> {
+    let modifier = object_handle
+        .add_modifier(access, Modifier_type::Decimate)?
+        .as_decimate(access)?;
+    spec.configure(py, &modifier)?;
     Ok(())
+}
+
+/// Attach a geometry-nodes modifier, set its inputs, and append a realize-instances pass.
+fn apply_geometry_nodes_modifier(
+    access: SessionAccess<'_, '_>,
+    py: Python<'_>,
+    object_name: &str,
+    object_handle: &Object,
+    spec: &GeometryNodesSpec<'_>,
+    context: &ResourceApplyContext<'_>,
+) -> result::Result<(), BlError> {
+    let tree = context
+        .groups
+        .get(&(spec.resource.to_owned(), spec.group.to_owned()))
+        .ok_or_else(|| PyValueError::new_err("appended geometry group identity missing"))?;
+    let node_tree: NodeTree = tree.bind(py).extract()?;
+    let geometry_tree = node_tree.downcast::<GeometryNodeTree>(py)?;
+    let modifier = object_handle
+        .add_geometry_nodes(access, &geometry_tree)
+        .map_err(|error| BlError::ValueError(format!("attach geometry nodes: {error}")))?;
+    let interface = tree.bind(py).getattr("interface")?;
+    for (key, value) in spec.inputs {
+        apply_geometry_node_input(access, py, &modifier, &interface, key, value, context)?;
+    }
+    append_realize_instances_modifier(access, object_name)
+}
+
+/// Resolve and assign one input value onto a geometry-nodes modifier.
+fn apply_geometry_node_input(
+    access: SessionAccess<'_, '_>,
+    py: Python<'_>,
+    modifier: &NodesModifier,
+    interface: &Bound<'_, PyAny>,
+    key: &str,
+    value: &NodeInput,
+    context: &ResourceApplyContext<'_>,
+) -> result::Result<(), BlError> {
+    let item = resolve_interface_socket(interface, key)?;
+    let identifier = py_str_attr(&item, "identifier")?;
+    let socket_type = py_str_attr(&item, "bl_socket_idname")?;
+    let value = input_value(py, value, &socket_type, context)?;
+    if identifier_collides_with_display_name(interface, &identifier)? {
+        set_raw_modifier_input(py, modifier, &identifier, value)?;
+    } else {
+        modifier
+            .set_input(access, &identifier, value)
+            .map_err(|error| {
+                BlError::ValueError(format!("set geometry node input {identifier:?}: {error}"))
+            })?;
+    }
+    Ok(())
+}
+
+/// Set a geometry-nodes modifier input directly by RNA identifier when a display name collides.
+fn set_raw_modifier_input(
+    py: Python<'_>,
+    modifier: &NodesModifier,
+    identifier: &str,
+    value: Bound<'_, PyAny>,
+) -> PyResult<()> {
+    // BLR's name-first convenience setter cannot express this rare collision;
+    // write the exact stable identifier property directly.
+    modifier
+        .__pyo3_obj()
+        .bind(py)
+        .getattr("properties")?
+        .getattr("inputs")?
+        .getattr(identifier)?
+        .setattr("value", value)
 }
 
 /// Realize the instances a Geometry Nodes modifier outputs, as the legacy Python implementation did
@@ -1075,41 +1386,65 @@ fn single_node_geometry_tree(
     Ok((tree, node))
 }
 
+/// Accumulates identifier and display-name socket matches while scanning an interface.
+#[derive(Default)]
+struct InputSocketLookup<'py> {
+    by_id: Option<Bound<'py, PyAny>>,
+    name_hit: Option<Bound<'py, PyAny>>,
+    name_ambiguous: bool,
+}
+
+impl<'py> InputSocketLookup<'py> {
+    /// Inspect one interface item and record identifier or display-name matches for `key`.
+    fn visit(&mut self, item: Bound<'py, PyAny>, key: &str) -> PyResult<()> {
+        if !is_input_socket(&item)? {
+            return Ok(());
+        }
+        let name = py_str_attr(&item, "name")?;
+        let identifier = py_str_attr(&item, "identifier")?;
+        if identifier == key {
+            self.by_id = Some(item.clone());
+        }
+        if name == key {
+            self.name_ambiguous |= self.name_hit.is_some();
+            self.name_hit = Some(item);
+        }
+        Ok(())
+    }
+
+    /// Resolve the accumulated match, preferring exact identifier over unique display name.
+    fn finish(self, key: &str) -> PyResult<Bound<'py, PyAny>> {
+        // Identifiers are the portable stable key. Only fall back to a unique display alias.
+        if let Some(hit) = self.by_id {
+            return Ok(hit);
+        }
+        if self.name_ambiguous {
+            return Err(PyValueError::new_err(format!(
+                "ambiguous node input display name {key:?}; use identifier"
+            )));
+        }
+        self.name_hit
+            .ok_or_else(|| PyValueError::new_err(format!("unknown node input {key:?}")))
+    }
+}
+
+/// Return true if `item` is an input socket entry in a node tree interface.
+fn is_input_socket(item: &Bound<'_, PyAny>) -> PyResult<bool> {
+    if py_str_attr(item, "item_type")? != "SOCKET" {
+        return Ok(false);
+    }
+    Ok(py_str_attr(item, "in_out")? == "INPUT")
+}
+
 fn resolve_interface_socket<'py>(
     interface: &Bound<'py, PyAny>,
     key: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let items = interface.getattr("items_tree")?;
-    let mut by_id = None;
-    let mut name_hit = None;
-    let mut name_ambiguous = false;
-    for item in items.try_iter()? {
-        let item = item?;
-        if item.getattr("item_type")?.extract::<String>()? != "SOCKET"
-            || item.getattr("in_out")?.extract::<String>()? != "INPUT"
-        {
-            continue;
-        }
-        let name: String = item.getattr("name")?.extract()?;
-        let identifier: String = item.getattr("identifier")?.extract()?;
-        if identifier == key {
-            by_id = Some(item.clone());
-        }
-        if name == key {
-            name_ambiguous |= name_hit.is_some();
-            name_hit = Some(item);
-        }
+    let mut lookup = InputSocketLookup::default();
+    for item in interface.getattr("items_tree")?.try_iter()? {
+        lookup.visit(item?, key)?;
     }
-    // Identifiers are the portable stable key. Only fall back to a unique display alias.
-    if let Some(hit) = by_id {
-        return Ok(hit);
-    }
-    if name_ambiguous {
-        return Err(PyValueError::new_err(format!(
-            "ambiguous node input display name {key:?}; use identifier"
-        )));
-    }
-    name_hit.ok_or_else(|| PyValueError::new_err(format!("unknown node input {key:?}")))
+    lookup.finish(key)
 }
 
 fn identifier_collides_with_display_name(
@@ -1117,16 +1452,22 @@ fn identifier_collides_with_display_name(
     identifier: &str,
 ) -> PyResult<bool> {
     for item in interface.getattr("items_tree")?.try_iter()? {
-        let item = item?;
-        if item.getattr("item_type")?.extract::<String>()? == "SOCKET"
-            && item.getattr("in_out")?.extract::<String>()? == "INPUT"
-            && item.getattr("name")?.extract::<String>()? == identifier
-            && item.getattr("identifier")?.extract::<String>()? != identifier
-        {
+        if item_collides_with_identifier(&item?, identifier)? {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// Return true if `item` is another input socket whose display name equals `identifier`.
+fn item_collides_with_identifier(item: &Bound<'_, PyAny>, identifier: &str) -> PyResult<bool> {
+    if !is_input_socket(item)? {
+        return Ok(false);
+    }
+    if py_str_attr(item, "name")? != identifier {
+        return Ok(false);
+    }
+    Ok(py_str_attr(item, "identifier")? != identifier)
 }
 
 fn resolve_instance_socket<'py>(
@@ -1136,7 +1477,7 @@ fn resolve_instance_socket<'py>(
     let mut found = None;
     for socket in sockets.try_iter()? {
         let socket = socket?;
-        if socket.getattr("identifier")?.extract::<String>()? == identifier {
+        if py_str_attr(&socket, "identifier")? == identifier {
             if found.is_some() {
                 return Err(PyValueError::new_err(format!(
                     "node instance has duplicate socket identifier {identifier:?}"
@@ -1159,8 +1500,7 @@ fn input_value<'py>(
     context: &ResourceApplyContext<'_>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use NodeInput as I;
-    let compatible = input_compatible(input, socket_type);
-    if !compatible {
+    if !input_compatible(input, socket_type) {
         return Err(PyTypeError::new_err(format!(
             "input value type is incompatible with {socket_type}"
         )));
@@ -1171,48 +1511,74 @@ fn input_value<'py>(
         I::Float { value } => Ok((*value).into_pyobject(py)?.into_any()),
         I::Vector { value } => Ok((*value).into_pyobject(py)?.into_any()),
         I::Color { value } => Ok((*value).into_pyobject(py)?.into_any()),
-        I::Material { value } => {
-            let material = context.core_materials.get(value).ok_or_else(|| {
-                PyValueError::new_err(format!(
-                    "core recipe material identity {value:?} was not captured"
-                ))
-            })?;
-            Ok(material.bind(py).clone())
-        }
-        I::Object { value } => Ok(py
-            .import("bpy")?
-            .getattr("data")?
-            .getattr("objects")?
-            .get_item(value.as_str())?),
-        I::Seed { stream } => {
-            let derived = context.seed.derive(stream, 0);
-            if socket_type.starts_with("NodeSocketInt") {
-                // Blender integer sockets hold a signed 32-bit value; keep the top 31 bits.
-                Ok((derived.0 >> 33).into_pyobject(py)?.into_any())
-            } else {
-                Ok(derived
-                    .unit_f64("blender:operations", 0)
-                    .into_pyobject(py)?
-                    .into_any())
-            }
-        }
-        I::RequestSeed {} => {
-            let value = i32::try_from(context.seed.0).map_err(|_| {
-                PyValueError::new_err(format!(
-                    "request seed {} exceeds the Blender integer socket maximum {}",
-                    context.seed.0,
-                    i32::MAX
-                ))
-            })?;
-            Ok(value.into_pyobject(py)?.into_any())
-        }
-        I::NamedMaterial { value } => {
-            let material = context.named_materials.get(value).ok_or_else(|| {
-                PyValueError::new_err(format!("named material {value:?} was not built"))
-            })?;
-            Ok(material.bind(py).clone())
-        }
+        I::Material { value } => lookup_material_handle(
+            py,
+            context.core_materials,
+            value,
+            &format!("core recipe material identity {value:?} was not captured"),
+        ),
+        I::Object { value } => object_input_value(py, value),
+        I::Seed { stream } => seed_input_value(py, stream, socket_type, context.seed),
+        I::RequestSeed {} => request_seed_input_value(py, context.seed),
+        I::NamedMaterial { value } => lookup_material_handle(
+            py,
+            &context.named_materials,
+            value,
+            &format!("named material {value:?} was not built"),
+        ),
     }
+}
+
+/// Bind a retained Blender material handle from `materials` or raise a `PyValueError`.
+fn lookup_material_handle<'py>(
+    py: Python<'py>,
+    materials: &BTreeMap<String, PyHandle>,
+    key: &str,
+    missing_message: &str,
+) -> PyResult<Bound<'py, PyAny>> {
+    let material = materials
+        .get(key)
+        .ok_or_else(|| PyValueError::new_err(missing_message.to_owned()))?;
+    Ok(material.bind(py).clone())
+}
+
+/// Look up a Blender object handle by name from `bpy.data.objects`.
+fn object_input_value<'py>(py: Python<'py>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+    py.import("bpy")?
+        .getattr("data")?
+        .getattr("objects")?
+        .get_item(name)
+}
+
+/// Derive a deterministic Python integer or float value for a `NodeInput::Seed` socket.
+fn seed_input_value<'py>(
+    py: Python<'py>,
+    stream: &str,
+    socket_type: &str,
+    seed: Seed,
+) -> PyResult<Bound<'py, PyAny>> {
+    let derived = seed.derive(stream, 0);
+    if socket_type.starts_with("NodeSocketInt") {
+        // Blender integer sockets hold a signed 32-bit value; keep the top 31 bits.
+        Ok((derived.0 >> 33).into_pyobject(py)?.into_any())
+    } else {
+        Ok(derived
+            .unit_f64("blender:operations", 0)
+            .into_pyobject(py)?
+            .into_any())
+    }
+}
+
+/// Convert the request seed into a signed 32-bit Python integer for `NodeInput::RequestSeed`.
+fn request_seed_input_value(py: Python<'_>, seed: Seed) -> PyResult<Bound<'_, PyAny>> {
+    let value = i32::try_from(seed.0).map_err(|_| {
+        PyValueError::new_err(format!(
+            "request seed {} exceeds the Blender integer socket maximum {}",
+            seed.0,
+            i32::MAX
+        ))
+    })?;
+    Ok(value.into_pyobject(py)?.into_any())
 }
 
 fn input_compatible(input: &NodeInput, socket_type: &str) -> bool {
@@ -1272,66 +1638,142 @@ fn build_material<'py>(
             .ok_or_else(|| PyValueError::new_err("appended material identity missing"))?
             .bind(py)
             .clone()),
-        MaterialSource::Named { material } => Ok(context
-            .named_materials
-            .get(material)
-            .ok_or_else(|| {
-                PyValueError::new_err(format!("named material {material:?} was not built"))
-            })?
-            .bind(py)
-            .clone()),
+        MaterialSource::Named { material } => lookup_material_handle(
+            py,
+            &context.named_materials,
+            material,
+            &format!("named material {material:?} was not built"),
+        ),
         MaterialSource::ShaderGroup {
             resource,
             group,
             inputs,
-        } => {
-            let key = MaterialResourceKey::ShaderGroup {
-                resource: resource.clone(),
-                group: group.clone(),
-            };
-            let shader_tree = context
-                .materials
-                .get(&key)
-                .ok_or_else(|| PyValueError::new_err("appended shader group identity missing"))?
-                .bind(py);
-            let bpy = py.import("bpy")?;
-            let mat = bpy
-                .getattr("data")?
-                .getattr("materials")?
-                .call_method1("new", (name,))?;
-            mat.setattr("use_nodes", true)?;
-            let tree = mat.getattr("node_tree")?;
-            let nodes = tree.getattr("nodes")?;
-            let links = tree.getattr("links")?;
-            let output = nodes.get_item("Material Output")?;
-            // New node materials start with a Principled BSDF. Exporters that take the first
-            // Principled node, such as Blender's USD preview-surface writer, would read that
-            // unused node instead of the shader group, so keep only the output.
-            let output_pointer: usize = output.call_method0("as_pointer")?.extract()?;
-            let seeded = nodes.try_iter()?.collect::<PyResult<Vec<_>>>()?;
-            for node in seeded {
-                if node.call_method0("as_pointer")?.extract::<usize>()? != output_pointer {
-                    nodes.call_method1("remove", (node,))?;
-                }
-            }
-            let surface = resolve_surface_output(shader_tree)?;
-            let instance = nodes.call_method1("new", ("ShaderNodeGroup",))?;
-            instance.setattr("node_tree", shader_tree)?;
-            let interface = shader_tree.getattr("interface")?;
-            for (input_key, value) in inputs {
-                let item = resolve_interface_socket(&interface, input_key)?;
-                let socket_id: String = item.getattr("identifier")?.extract()?;
-                let socket_type: String = item.getattr("bl_socket_idname")?.extract()?;
-                let value = input_value(py, value, &socket_type, context)?;
-                let socket = resolve_instance_socket(&instance.getattr("inputs")?, &socket_id)?;
-                socket.setattr("default_value", value)?;
-            }
-            let shader_out = resolve_instance_socket(&instance.getattr("outputs")?, &surface)?;
-            let surf_in = output.getattr("inputs")?.get_item("Surface")?;
-            links.call_method1("new", (shader_out, surf_in))?;
-            Ok(mat)
+        } => build_shader_group_material(py, name, resource, group, inputs, context),
+    }
+}
+
+/// Node tree handles for a newly created material stripped down to its Material Output node.
+struct EmptyNodeMaterial<'py> {
+    material: Bound<'py, PyAny>,
+    nodes: Bound<'py, PyAny>,
+    links: Bound<'py, PyAny>,
+    output: Bound<'py, PyAny>,
+}
+
+/// Instantiate a new Blender material driven by an appended shader node group.
+fn build_shader_group_material<'py>(
+    py: Python<'py>,
+    name: &str,
+    resource: &str,
+    group: &str,
+    inputs: &BTreeMap<String, NodeInput>,
+    context: &ResourceApplyContext<'_>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let key = MaterialResourceKey::ShaderGroup {
+        resource: resource.to_owned(),
+        group: group.to_owned(),
+    };
+    let shader_tree = context
+        .materials
+        .get(&key)
+        .ok_or_else(|| PyValueError::new_err("appended shader group identity missing"))?
+        .bind(py);
+    let empty = create_empty_node_material(py, name)?;
+    let surface = resolve_surface_output(shader_tree)?;
+    let instance = empty.nodes.call_method1("new", ("ShaderNodeGroup",))?;
+    instance.setattr("node_tree", shader_tree)?;
+    set_shader_group_inputs(py, shader_tree, &instance, inputs, context)?;
+    link_shader_group_output(&empty.links, &instance, &surface, &empty.output)?;
+    Ok(empty.material)
+}
+
+/// Create a new node-enabled material and strip seeded default nodes except `Material Output`.
+fn create_empty_node_material<'py>(
+    py: Python<'py>,
+    name: &str,
+) -> PyResult<EmptyNodeMaterial<'py>> {
+    let material = py
+        .import("bpy")?
+        .getattr("data")?
+        .getattr("materials")?
+        .call_method1("new", (name,))?;
+    material.setattr("use_nodes", true)?;
+    prepare_shader_node_tree(material)
+}
+
+/// Retrieve `nodes`, `links`, and `Material Output` for `material` and drop seeded nodes.
+fn prepare_shader_node_tree(material: Bound<'_, PyAny>) -> PyResult<EmptyNodeMaterial<'_>> {
+    let tree = material.getattr("node_tree")?;
+    let nodes = tree.getattr("nodes")?;
+    let links = tree.getattr("links")?;
+    let output = nodes.get_item("Material Output")?;
+    // New node materials start with a Principled BSDF. Exporters that take the first
+    // Principled node, such as Blender's USD preview-surface writer, would read that
+    // unused node instead of the shader group, so keep only the output.
+    remove_non_output_nodes(&nodes, &output)?;
+    Ok(EmptyNodeMaterial {
+        material,
+        nodes,
+        links,
+        output,
+    })
+}
+
+/// Remove every node in `nodes` whose Blender RNA pointer differs from `output`.
+fn remove_non_output_nodes(nodes: &Bound<'_, PyAny>, output: &Bound<'_, PyAny>) -> PyResult<()> {
+    let output_pointer: usize = output.call_method0("as_pointer")?.extract()?;
+    let seeded = nodes.try_iter()?.collect::<PyResult<Vec<_>>>()?;
+    for node in seeded {
+        if node.call_method0("as_pointer")?.extract::<usize>()? != output_pointer {
+            nodes.call_method1("remove", (node,))?;
         }
     }
+    Ok(())
+}
+
+/// Assign all configured input values onto a `ShaderNodeGroup` node instance.
+fn set_shader_group_inputs(
+    py: Python<'_>,
+    shader_tree: &Bound<'_, PyAny>,
+    instance: &Bound<'_, PyAny>,
+    inputs: &BTreeMap<String, NodeInput>,
+    context: &ResourceApplyContext<'_>,
+) -> PyResult<()> {
+    let interface = shader_tree.getattr("interface")?;
+    for (input_key, value) in inputs {
+        set_shader_group_input(py, &interface, instance, input_key, value, context)?;
+    }
+    Ok(())
+}
+
+/// Resolve and set one `ShaderNodeGroup` input socket default value.
+fn set_shader_group_input(
+    py: Python<'_>,
+    interface: &Bound<'_, PyAny>,
+    instance: &Bound<'_, PyAny>,
+    input_key: &str,
+    value: &NodeInput,
+    context: &ResourceApplyContext<'_>,
+) -> PyResult<()> {
+    let item = resolve_interface_socket(interface, input_key)?;
+    let socket_id = py_str_attr(&item, "identifier")?;
+    let socket_type = py_str_attr(&item, "bl_socket_idname")?;
+    let value = input_value(py, value, &socket_type, context)?;
+    let socket = resolve_instance_socket(&instance.getattr("inputs")?, &socket_id)?;
+    socket.setattr("default_value", value)
+}
+
+/// Connect `instance`'s shader output socket `surface` to `output`'s `Surface` input.
+fn link_shader_group_output(
+    links: &Bound<'_, PyAny>,
+    instance: &Bound<'_, PyAny>,
+    surface: &str,
+    output: &Bound<'_, PyAny>,
+) -> PyResult<()> {
+    let shader_out = resolve_instance_socket(&instance.getattr("outputs")?, surface)?;
+    let surf_in = output.getattr("inputs")?.get_item("Surface")?;
+    links.call_method1("new", (shader_out, surf_in))?;
+    Ok(())
 }
 
 fn append_material_override_modifier(
@@ -1360,12 +1802,7 @@ fn resolve_surface_output(tree: &Bound<'_, PyAny>) -> PyResult<String> {
         .getattr("items_tree")?
         .try_iter()?
     {
-        let item = item?;
-        if item.getattr("item_type")?.extract::<String>()? == "SOCKET"
-            && item.getattr("in_out")?.extract::<String>()? == "OUTPUT"
-            && item.getattr("bl_socket_idname")?.extract::<String>()? == "NodeSocketShader"
-        {
-            let identifier = item.getattr("identifier")?.extract::<String>()?;
+        if let Some(identifier) = shader_output_identifier(&item?)? {
             output_ambiguous |= output.is_some();
             output.get_or_insert(identifier);
         }
@@ -1376,6 +1813,20 @@ fn resolve_surface_output(tree: &Bound<'_, PyAny>) -> PyResult<String> {
             "shader group must expose exactly one shader output",
         )),
     }
+}
+
+/// Return the socket identifier if `item` is a shader output socket in an interface tree.
+fn shader_output_identifier(item: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
+    if py_str_attr(item, "item_type")? != "SOCKET" {
+        return Ok(None);
+    }
+    if py_str_attr(item, "in_out")? != "OUTPUT" {
+        return Ok(None);
+    }
+    if py_str_attr(item, "bl_socket_idname")? != "NodeSocketShader" {
+        return Ok(None);
+    }
+    Ok(Some(py_str_attr(item, "identifier")?))
 }
 
 #[cfg(test)]

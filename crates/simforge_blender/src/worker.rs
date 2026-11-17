@@ -463,34 +463,26 @@ impl WorkerSession {
         timeout: Duration,
         cancellation: Option<&CancellationToken>,
     ) -> Result<WorkerValue> {
-        if let Some(cancellation) = cancellation {
-            cancellation.check()?;
-        }
+        check_cancellation(cancellation)?;
         let sequence = self.next;
         self.next += 1;
-        let request = WorkerRequest {
-            protocol_version: WORKER_PROTOCOL_VERSION,
-            action,
-        };
-        let bytes = serde_json::to_vec(&request)?;
-        if bytes.len() as u64 > MAX_REQUEST_BYTES {
-            return Err(Error::Backend(
-                "Blender worker request exceeds size limit".into(),
-            ));
-        }
         let request_path = self.directory.path.join(request_name(sequence));
         let response_path = self.directory.path.join(response_name(sequence));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&request_path)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        drop(file);
+        write_request(&request_path, action)?;
 
-        if let Some(cancellation) = cancellation {
-            cancellation.check()?;
-        }
+        check_cancellation(cancellation)?;
+        self.await_response(sequence, &response_path, timeout, cancellation)?;
+        read_response(&request_path, &response_path)
+    }
+
+    /// Sends `sequence` on the worker stdin and waits until `response_path` appears or fails.
+    fn await_response(
+        &mut self,
+        sequence: u64,
+        response_path: &Path,
+        timeout: Duration,
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<()> {
         let stdin = self
             .stdin
             .as_mut()
@@ -505,27 +497,55 @@ impl WorkerSession {
         match wait_bounded(&mut self.child, timeout, cancellation, || {
             response_path.exists()
         })? {
-            Wait::Ready => {}
-            Wait::Exited(status) => {
-                return Err(Error::Backend(format!(
-                    "Blender worker exited with status {status}"
-                )));
-            }
+            Wait::Ready => Ok(()),
+            Wait::Exited(status) => Err(Error::Backend(format!(
+                "Blender worker exited with status {status}"
+            ))),
         }
-        let response_bytes = read_limited(&response_path, MAX_RESPONSE_BYTES)?;
-        let _ = fs::remove_file(&request_path);
-        let _ = fs::remove_file(&response_path);
-        let response: WorkerResponse = serde_json::from_slice(&response_bytes)?;
-        if response.protocol_version != WORKER_PROTOCOL_VERSION {
-            return Err(Error::Backend(format!(
-                "Blender worker returned unsupported protocol version {}",
-                response.protocol_version
-            )));
-        }
-        response
-            .result
-            .map_err(|message| Error::Backend(format!("Blender worker failed: {message}")))
     }
+}
+
+/// Checks `cancellation` when a token is provided.
+fn check_cancellation(cancellation: Option<&CancellationToken>) -> Result<()> {
+    cancellation.map_or(Ok(()), CancellationToken::check)
+}
+
+/// Serializes `action` and writes it to `request_path` within [`MAX_REQUEST_BYTES`].
+fn write_request(request_path: &Path, action: WorkerAction) -> Result<()> {
+    let request = WorkerRequest {
+        protocol_version: WORKER_PROTOCOL_VERSION,
+        action,
+    };
+    let bytes = serde_json::to_vec(&request)?;
+    if bytes.len() as u64 > MAX_REQUEST_BYTES {
+        return Err(Error::Backend(
+            "Blender worker request exceeds size limit".into(),
+        ));
+    }
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(request_path)?;
+    file.write_all(&bytes)?;
+    file.sync_all()?;
+    Ok(())
+}
+
+/// Reads and validates a worker response after removing the request and response files.
+fn read_response(request_path: &Path, response_path: &Path) -> Result<WorkerValue> {
+    let response_bytes = read_limited(response_path, MAX_RESPONSE_BYTES)?;
+    let _ = fs::remove_file(request_path);
+    let _ = fs::remove_file(response_path);
+    let response: WorkerResponse = serde_json::from_slice(&response_bytes)?;
+    if response.protocol_version != WORKER_PROTOCOL_VERSION {
+        return Err(Error::Backend(format!(
+            "Blender worker returned unsupported protocol version {}",
+            response.protocol_version
+        )));
+    }
+    response
+        .result
+        .map_err(|message| Error::Backend(format!("Blender worker failed: {message}")))
 }
 
 impl Drop for WorkerSession {

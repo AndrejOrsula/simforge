@@ -1,7 +1,7 @@
 //! Translation of a portable graph into a Blender Geometry Nodes modifier.
 
-use std::array;
 use std::collections::{BTreeMap, BTreeSet};
+use std::{array, result};
 
 use super::generator::{self, BlenderGenerator};
 use super::materials;
@@ -10,12 +10,27 @@ use blr::blr_sys::PyObjectBase;
 use blr::error::BlError;
 use blr::pyo3::exceptions::PyValueError;
 use blr::pyo3::prelude::*;
+use blr::runtime::SessionAccess;
+use blr::types::nodes::{NodeTreeExt, NodeTreeInterfaceExt, NodeTreeNewExt};
 use simforge_core::{Material, Result, Seed, Transform};
 use simforge_graph::{Graph, GraphLimits, Operation};
 
+struct GeometryTreeParts<'py> {
+    tree: GeometryNodeTree,
+    nodes: Bound<'py, PyAny>,
+    links: Bound<'py, PyAny>,
+    group_in: Bound<'py, PyAny>,
+    group_out: Bound<'py, PyAny>,
+}
+
+struct TreeContext<'a, 'py> {
+    py: Python<'py>,
+    nodes: &'a Bound<'py, PyAny>,
+    links: &'a Bound<'py, PyAny>,
+}
+
 impl BlenderGenerator {
     // Node construction order is significant to Blender's graph evaluation.
-    #[allow(clippy::too_many_lines)]
     pub(super) fn add_geometry_nodes(
         &self,
         name: &str,
@@ -25,365 +40,488 @@ impl BlenderGenerator {
         object_seed: Seed,
         material: Option<Material>,
     ) -> Result<()> {
-        use blr::types::nodes::{NodeTreeExt, NodeTreeInterfaceExt, NodeTreeNewExt};
-
         self.session
             .with_python(|access| {
-                let py = access.raw_python();
-                let bpy = py.import("bpy")?;
-                let data = bpy.getattr("data")?;
-                let mesh = data
-                    .getattr("meshes")?
-                    .call_method1("new", (format!("{name}Source"),))?;
-                let obj = data.getattr("objects")?.call_method1("new", (name, mesh))?;
-                bpy.getattr("context")?
-                    .getattr("collection")?
-                    .getattr("objects")?
-                    .call_method1("link", (&obj,))?;
-
-                let tree = GeometryNodeTree::new(access, &format!("{name}Geometry"))?;
-                let interface = tree.group_interface(access)?.ok_or_else(|| {
-                    BlError::ValueError("geometry node tree has no interface".into())
-                })?;
-                interface.add_geometry_io(access)?;
-                let tree_py = tree.__pyo3_obj().bind(py);
-                let nodes = tree_py.getattr("nodes")?;
-                let links = tree_py.getattr("links")?;
-                let group_in = nodes.call_method1("new", ("NodeGroupInput",))?;
-                let group_out = nodes.call_method1("new", ("NodeGroupOutput",))?;
-                let bpy = py.import("bpy")?;
-                let mut outputs = BTreeMap::new();
-                let analysis = graph
-                    .validate(graph_limits)
-                    .map_err(|e| PyErr::new::<PyValueError, _>(e.to_string()))?;
-                let mut reachable = BTreeSet::new();
-                let mut pending = vec![graph.output.as_str()];
-                while let Some(node_key) = pending.pop() {
-                    if !reachable.insert(node_key) {
-                        continue;
-                    }
-                    match &graph.nodes[node_key] {
-                        Operation::Transform { input, .. }
-                        | Operation::NoiseDisplace { input, .. } => pending.push(input),
-                        Operation::Join { inputs } => {
-                            pending.extend(inputs.iter().map(String::as_str));
-                        }
-                        Operation::Cube { .. }
-                        | Operation::Grid { .. }
-                        | Operation::UvSphere { .. }
-                        | Operation::Cylinder { .. }
-                        | Operation::Cone { .. } => {}
-                        _ => {
-                            return Err(PyValueError::new_err(format!(
-                                "unsupported Blender graph operation: {:?}",
-                                graph.nodes[node_key]
-                            ))
-                            .into());
-                        }
-                    }
-                }
-                let reachable_nodes = analysis
-                    .order
-                    .into_iter()
-                    .filter(|id| reachable.contains(id.as_str()));
-                for node_key in reachable_nodes {
-                    let op = &graph.nodes[&node_key];
-                    match op {
-                        Operation::Cube { size } => {
-                            let node = nodes.call_method1("new", ("GeometryNodeMeshCube",))?;
-                            set_vector(&node.getattr("inputs")?, "Size", *size)?;
-                            outputs.insert(
-                                node_key,
-                                node.getattr("outputs")?.get_item("Mesh")?.unbind(),
-                            );
-                        }
-                        Operation::Grid { size, subdivisions } => {
-                            let node = nodes.call_method1("new", ("GeometryNodeMeshGrid",))?;
-                            set_float(&node.getattr("inputs")?, "Size X", size[0])?;
-                            set_float(&node.getattr("inputs")?, "Size Y", size[1])?;
-                            set_int(
-                                &node.getattr("inputs")?,
-                                "Vertices X",
-                                i64::from(subdivisions[0]) + 1,
-                            )?;
-                            set_int(
-                                &node.getattr("inputs")?,
-                                "Vertices Y",
-                                i64::from(subdivisions[1]) + 1,
-                            )?;
-                            outputs.insert(
-                                node_key,
-                                node.getattr("outputs")?.get_item("Mesh")?.unbind(),
-                            );
-                        }
-                        Operation::UvSphere {
-                            radius,
-                            segments,
-                            rings,
-                        } => {
-                            let node = nodes.call_method1("new", ("GeometryNodeMeshUVSphere",))?;
-                            set_int(&node.getattr("inputs")?, "Segments", i64::from(*segments))?;
-                            set_int(&node.getattr("inputs")?, "Rings", i64::from(*rings))?;
-                            set_float(&node.getattr("inputs")?, "Radius", *radius)?;
-                            outputs.insert(
-                                node_key,
-                                node.getattr("outputs")?.get_item("Mesh")?.unbind(),
-                            );
-                        }
-                        Operation::Cylinder {
-                            radius,
-                            depth,
-                            segments,
-                        } => {
-                            let node = nodes.call_method1("new", ("GeometryNodeMeshCylinder",))?;
-                            let inputs = node.getattr("inputs")?;
-                            set_primitive_segments(&inputs, "Vertices", *segments)?;
-                            set_int(&inputs, "Side Segments", 1)?;
-                            set_int(&inputs, "Fill Segments", 1)?;
-                            set_primitive_dimension(&inputs, "Radius", *radius)?;
-                            set_primitive_dimension(&inputs, "Depth", *depth)?;
-                            set_primitive_fill_type(&node)?;
-                            outputs.insert(
-                                node_key,
-                                node.getattr("outputs")?.get_item("Mesh")?.unbind(),
-                            );
-                        }
-                        Operation::Cone {
-                            radius,
-                            depth,
-                            segments,
-                        } => {
-                            let node = nodes.call_method1("new", ("GeometryNodeMeshCone",))?;
-                            let inputs = node.getattr("inputs")?;
-                            set_primitive_segments(&inputs, "Vertices", *segments)?;
-                            set_int(&inputs, "Side Segments", 1)?;
-                            set_int(&inputs, "Fill Segments", 1)?;
-                            set_float(&inputs, "Radius Top", 0.0)?;
-                            set_primitive_dimension(&inputs, "Radius Bottom", *radius)?;
-                            set_primitive_dimension(&inputs, "Depth", *depth)?;
-                            set_primitive_fill_type(&node)?;
-                            let center_base =
-                                nodes.call_method1("new", ("GeometryNodeTransform",))?;
-                            link_socket(
-                                py,
-                                &links,
-                                &node.getattr("outputs")?.get_item("Mesh")?.unbind(),
-                                center_base
-                                    .getattr("inputs")?
-                                    .get_item("Geometry")?
-                                    .unbind(),
-                            )?;
-                            set_cone_centering(&center_base.getattr("inputs")?, *depth)?;
-                            outputs.insert(
-                                node_key,
-                                center_base
-                                    .getattr("outputs")?
-                                    .get_item("Geometry")?
-                                    .unbind(),
-                            );
-                        }
-                        Operation::Transform {
-                            input,
-                            translation,
-                            rotation_xyz,
-                            scale,
-                        } => {
-                            let node = nodes.call_method1("new", ("GeometryNodeTransform",))?;
-                            link_socket(
-                                py,
-                                &links,
-                                &outputs[input],
-                                node.getattr("inputs")?.get_item("Geometry")?.unbind(),
-                            )?;
-                            set_vector(&node.getattr("inputs")?, "Translation", *translation)?;
-                            set_vector(&node.getattr("inputs")?, "Rotation", *rotation_xyz)?;
-                            set_vector(&node.getattr("inputs")?, "Scale", *scale)?;
-                            outputs.insert(
-                                node_key,
-                                node.getattr("outputs")?.get_item("Geometry")?.unbind(),
-                            );
-                        }
-                        Operation::Join { inputs } => {
-                            let node = nodes.call_method1("new", ("GeometryNodeJoinGeometry",))?;
-                            for input in inputs {
-                                link_socket(
-                                    py,
-                                    &links,
-                                    &outputs[input],
-                                    node.getattr("inputs")?.get_item("Geometry")?.unbind(),
-                                )?;
-                            }
-                            outputs.insert(
-                                node_key,
-                                node.getattr("outputs")?.get_item("Geometry")?.unbind(),
-                            );
-                        }
-                        Operation::NoiseDisplace {
-                            input,
-                            amplitude,
-                            frequency,
-                            seed: operation_seed,
-                        } => {
-                            let node_seed = object_seed.derive(&node_key, *operation_seed);
-                            let position =
-                                nodes.call_method1("new", ("GeometryNodeInputPosition",))?;
-                            let offset = nodes.call_method1("new", ("ShaderNodeVectorMath",))?;
-                            offset.setattr("operation", "ADD")?;
-                            offset
-                                .getattr("inputs")?
-                                .get_item(1)?
-                                .setattr("default_value", seed_offset(node_seed))?;
-                            link_socket(
-                                py,
-                                &links,
-                                &position.getattr("outputs")?.get_item("Position")?.unbind(),
-                                offset.getattr("inputs")?.get_item("Vector")?.unbind(),
-                            )?;
-                            let noise = nodes.call_method1("new", ("ShaderNodeTexNoise",))?;
-                            set_float(&noise.getattr("inputs")?, "Scale", *frequency)?;
-                            link_socket(
-                                py,
-                                &links,
-                                &offset.getattr("outputs")?.get_item("Vector")?.unbind(),
-                                noise.getattr("inputs")?.get_item("Vector")?.unbind(),
-                            )?;
-                            let centered = nodes.call_method1("new", ("ShaderNodeMath",))?;
-                            centered.setattr("operation", "SUBTRACT")?;
-                            link_socket(
-                                py,
-                                &links,
-                                &noise.getattr("outputs")?.get_item("Fac")?.unbind(),
-                                centered.getattr("inputs")?.get_item(0)?.unbind(),
-                            )?;
-                            centered
-                                .getattr("inputs")?
-                                .get_item(1)?
-                                .setattr("default_value", 0.5)?;
-                            let doubled = nodes.call_method1("new", ("ShaderNodeMath",))?;
-                            doubled.setattr("operation", "MULTIPLY")?;
-                            link_socket(
-                                py,
-                                &links,
-                                &centered.getattr("outputs")?.get_item("Value")?.unbind(),
-                                doubled.getattr("inputs")?.get_item(0)?.unbind(),
-                            )?;
-                            doubled
-                                .getattr("inputs")?
-                                .get_item(1)?
-                                .setattr("default_value", 2.0)?;
-                            let amplitude_node = nodes.call_method1("new", ("ShaderNodeMath",))?;
-                            amplitude_node.setattr("operation", "MULTIPLY")?;
-                            link_socket(
-                                py,
-                                &links,
-                                &doubled.getattr("outputs")?.get_item("Value")?.unbind(),
-                                amplitude_node.getattr("inputs")?.get_item(0)?.unbind(),
-                            )?;
-                            amplitude_node
-                                .getattr("inputs")?
-                                .get_item(1)?
-                                .setattr("default_value", *amplitude)?;
-                            let normal = nodes.call_method1("new", ("GeometryNodeInputNormal",))?;
-                            let scaled_normal =
-                                nodes.call_method1("new", ("ShaderNodeVectorMath",))?;
-                            scaled_normal.setattr("operation", "SCALE")?;
-                            link_socket(
-                                py,
-                                &links,
-                                &normal.getattr("outputs")?.get_item("Normal")?.unbind(),
-                                scaled_normal
-                                    .getattr("inputs")?
-                                    .get_item("Vector")?
-                                    .unbind(),
-                            )?;
-                            link_socket(
-                                py,
-                                &links,
-                                &amplitude_node
-                                    .getattr("outputs")?
-                                    .get_item("Value")?
-                                    .unbind(),
-                                scaled_normal.getattr("inputs")?.get_item("Scale")?.unbind(),
-                            )?;
-                            let node = nodes.call_method1("new", ("GeometryNodeSetPosition",))?;
-                            link_socket(
-                                py,
-                                &links,
-                                &outputs[input],
-                                node.getattr("inputs")?.get_item("Geometry")?.unbind(),
-                            )?;
-                            link_socket(
-                                py,
-                                &links,
-                                &scaled_normal
-                                    .getattr("outputs")?
-                                    .get_item("Vector")?
-                                    .unbind(),
-                                node.getattr("inputs")?.get_item("Offset")?.unbind(),
-                            )?;
-                            outputs.insert(
-                                node_key,
-                                node.getattr("outputs")?.get_item("Geometry")?.unbind(),
-                            );
-                        }
-                        _ => {
-                            return Err(PyValueError::new_err(format!(
-                                "unsupported Blender graph operation: {op:?}"
-                            ))
-                            .into());
-                        }
-                    }
-                }
-                let out = outputs
-                    .get(&graph.output)
-                    .ok_or_else(|| PyValueError::new_err("graph output has no geometry socket"))?;
-                let final_output = if let Some(material) = material {
-                    let blender_material = materials::make_material(
-                        py,
-                        &bpy,
-                        &format!("SimForgeMaterial_{name}"),
-                        material,
-                    )?;
-                    obj.getattr("data")?
-                        .getattr("materials")?
-                        .call_method1("append", (&blender_material,))?;
-                    let set_material = nodes.call_method1("new", ("GeometryNodeSetMaterial",))?;
-                    link_socket(
-                        py,
-                        &links,
-                        out,
-                        set_material
-                            .getattr("inputs")?
-                            .get_item("Geometry")?
-                            .unbind(),
-                    )?;
-                    set_material
-                        .getattr("inputs")?
-                        .get_item("Material")?
-                        .setattr("default_value", &blender_material)?;
-                    set_material
-                        .getattr("outputs")?
-                        .get_item("Geometry")?
-                        .unbind()
-                } else {
-                    out.clone_ref(py)
-                };
-                link_socket(
-                    py,
-                    &links,
-                    &final_output,
-                    group_out.getattr("inputs")?.get_item("Geometry")?.unbind(),
-                )?;
-                let modifier = obj
-                    .getattr("modifiers")?
-                    .call_method1("new", ("SimForgeGeometry", "NODES"))?;
-                modifier.setattr("node_group", tree_py)?;
-                generator::set_object_transform(&obj, transform)?;
-                let _ = group_in;
-                Ok(())
+                build_geometry_nodes(
+                    access,
+                    name,
+                    graph,
+                    transform,
+                    graph_limits,
+                    object_seed,
+                    material,
+                )
             })
             .map_err(generator::backend)
     }
+}
+
+/// Builds the object, Geometry Nodes tree, nodes, material, and modifier in Blender.
+fn build_geometry_nodes(
+    access: SessionAccess<'_, '_>,
+    name: &str,
+    graph: &Graph,
+    transform: Transform,
+    graph_limits: &GraphLimits,
+    object_seed: Seed,
+    material: Option<Material>,
+) -> result::Result<(), BlError> {
+    let py = access.raw_python();
+    let bpy = py.import("bpy")?;
+    let obj = create_geometry_object(&bpy, name)?;
+    let parts = setup_geometry_tree(access, py, name)?;
+    let ctx = TreeContext {
+        py,
+        nodes: &parts.nodes,
+        links: &parts.links,
+    };
+    let reachable_nodes = collect_reachable_nodes(graph, graph_limits)?;
+    let outputs = build_reachable_nodes(&ctx, graph, reachable_nodes, object_seed)?;
+    let out = outputs
+        .get(&graph.output)
+        .ok_or_else(|| PyValueError::new_err("graph output has no geometry socket"))?;
+    let final_output = attach_optional_material(&ctx, &bpy, &obj, name, out, material)?;
+    let tree_py = parts.tree.__pyo3_obj().bind(py);
+    finalize_modifier(
+        &ctx,
+        &obj,
+        tree_py,
+        &parts.group_out,
+        &final_output,
+        transform,
+    )?;
+    let _ = &parts.group_in;
+    Ok(())
+}
+
+/// Creates an empty Blender mesh object and links it to the active scene collection.
+fn create_geometry_object<'py>(bpy: &Bound<'py, PyAny>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+    let data = bpy.getattr("data")?;
+    let mesh = data
+        .getattr("meshes")?
+        .call_method1("new", (format!("{name}Source"),))?;
+    let obj = data.getattr("objects")?.call_method1("new", (name, mesh))?;
+    bpy.getattr("context")?
+        .getattr("collection")?
+        .getattr("objects")?
+        .call_method1("link", (&obj,))?;
+    Ok(obj)
+}
+
+/// Creates a `GeometryNodeTree` and adds its geometry input and output interface sockets.
+fn create_geometry_tree(
+    access: SessionAccess<'_, '_>,
+    name: &str,
+) -> result::Result<GeometryNodeTree, BlError> {
+    let tree = GeometryNodeTree::new(access, &format!("{name}Geometry"))?;
+    let interface = tree
+        .group_interface(access)?
+        .ok_or_else(|| BlError::ValueError("geometry node tree has no interface".into()))?;
+    interface.add_geometry_io(access)?;
+    Ok(tree)
+}
+
+/// Initializes the Geometry Nodes tree and its `NodeGroupInput` and `NodeGroupOutput` nodes.
+fn setup_geometry_tree<'py>(
+    access: SessionAccess<'_, '_>,
+    py: Python<'py>,
+    name: &str,
+) -> result::Result<GeometryTreeParts<'py>, BlError> {
+    let tree = create_geometry_tree(access, name)?;
+    let tree_py = tree.__pyo3_obj().bind(py);
+    let nodes = tree_py.getattr("nodes")?;
+    let links = tree_py.getattr("links")?;
+    let group_in = new_node(&nodes, "NodeGroupInput")?;
+    let group_out = new_node(&nodes, "NodeGroupOutput")?;
+    Ok(GeometryTreeParts {
+        tree,
+        nodes,
+        links,
+        group_in,
+        group_out,
+    })
+}
+
+/// Validates `graph` and returns reachable node IDs in topological evaluation order.
+fn collect_reachable_nodes(graph: &Graph, graph_limits: &GraphLimits) -> PyResult<Vec<String>> {
+    let analysis = graph
+        .validate(graph_limits)
+        .map_err(|e| PyErr::new::<PyValueError, _>(e.to_string()))?;
+    let mut reachable = BTreeSet::new();
+    let mut pending = vec![graph.output.as_str()];
+    while let Some(node_key) = pending.pop() {
+        if !reachable.insert(node_key) {
+            continue;
+        }
+        match &graph.nodes[node_key] {
+            Operation::Transform { input, .. } | Operation::NoiseDisplace { input, .. } => {
+                pending.push(input);
+            }
+            Operation::Join { inputs } => {
+                pending.extend(inputs.iter().map(String::as_str));
+            }
+            Operation::Cube { .. }
+            | Operation::Grid { .. }
+            | Operation::UvSphere { .. }
+            | Operation::Cylinder { .. }
+            | Operation::Cone { .. } => {}
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "unsupported Blender graph operation: {:?}",
+                    graph.nodes[node_key]
+                )));
+            }
+        }
+    }
+    Ok(analysis
+        .order
+        .into_iter()
+        .filter(|id| reachable.contains(id.as_str()))
+        .collect())
+}
+
+/// Evaluates `reachable_nodes` in order and returns a map of node ID to output socket.
+fn build_reachable_nodes(
+    ctx: &TreeContext<'_, '_>,
+    graph: &Graph,
+    reachable_nodes: Vec<String>,
+    object_seed: Seed,
+) -> PyResult<BTreeMap<String, Py<PyAny>>> {
+    let mut outputs = BTreeMap::new();
+    for node_key in reachable_nodes {
+        let op = &graph.nodes[&node_key];
+        let socket = build_operation_node(ctx, &node_key, op, object_seed, &outputs)?;
+        outputs.insert(node_key, socket);
+    }
+    Ok(outputs)
+}
+
+/// Builds the Geometry Nodes subgraph for `op` and returns its output socket.
+fn build_operation_node(
+    ctx: &TreeContext<'_, '_>,
+    node_key: &str,
+    op: &Operation,
+    object_seed: Seed,
+    outputs: &BTreeMap<String, Py<PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    match op {
+        Operation::Cube { size } => build_cube_node(ctx.nodes, *size),
+        Operation::Grid { size, subdivisions } => build_grid_node(ctx.nodes, *size, *subdivisions),
+        Operation::UvSphere {
+            radius,
+            segments,
+            rings,
+        } => build_uv_sphere_node(ctx.nodes, *radius, *segments, *rings),
+        Operation::Cylinder {
+            radius,
+            depth,
+            segments,
+        } => build_cylinder_node(ctx.nodes, *radius, *depth, *segments),
+        Operation::Cone {
+            radius,
+            depth,
+            segments,
+        } => build_cone_node(ctx, *radius, *depth, *segments),
+        Operation::Transform {
+            input,
+            translation,
+            rotation_xyz,
+            scale,
+        } => build_transform_node(ctx, &outputs[input], *translation, *rotation_xyz, *scale),
+        Operation::Join { inputs } => build_join_node(ctx, inputs, outputs),
+        Operation::NoiseDisplace {
+            input,
+            amplitude,
+            frequency,
+            seed: operation_seed,
+        } => build_noise_displace_node(
+            ctx,
+            &outputs[input],
+            object_seed.derive(node_key, *operation_seed),
+            *amplitude,
+            *frequency,
+        ),
+        _ => Err(PyValueError::new_err(format!(
+            "unsupported Blender graph operation: {op:?}"
+        ))),
+    }
+}
+
+/// Builds a `GeometryNodeMeshCube` node and returns its `Mesh` output socket.
+fn build_cube_node(nodes: &Bound<'_, PyAny>, size: [f64; 3]) -> PyResult<Py<PyAny>> {
+    let node = new_node(nodes, "GeometryNodeMeshCube")?;
+    set_vector(&node.getattr("inputs")?, "Size", size)?;
+    output_socket(&node, "Mesh")
+}
+
+/// Builds a `GeometryNodeMeshGrid` node and returns its `Mesh` output socket.
+fn build_grid_node(
+    nodes: &Bound<'_, PyAny>,
+    size: [f64; 2],
+    subdivisions: [u32; 2],
+) -> PyResult<Py<PyAny>> {
+    let node = new_node(nodes, "GeometryNodeMeshGrid")?;
+    let inputs = node.getattr("inputs")?;
+    set_float(&inputs, "Size X", size[0])?;
+    set_float(&inputs, "Size Y", size[1])?;
+    set_int(&inputs, "Vertices X", i64::from(subdivisions[0]) + 1)?;
+    set_int(&inputs, "Vertices Y", i64::from(subdivisions[1]) + 1)?;
+    output_socket(&node, "Mesh")
+}
+
+/// Builds a `GeometryNodeMeshUVSphere` node and returns its `Mesh` output socket.
+fn build_uv_sphere_node(
+    nodes: &Bound<'_, PyAny>,
+    radius: f64,
+    segments: u32,
+    rings: u32,
+) -> PyResult<Py<PyAny>> {
+    let node = new_node(nodes, "GeometryNodeMeshUVSphere")?;
+    let inputs = node.getattr("inputs")?;
+    set_int(&inputs, "Segments", i64::from(segments))?;
+    set_int(&inputs, "Rings", i64::from(rings))?;
+    set_float(&inputs, "Radius", radius)?;
+    output_socket(&node, "Mesh")
+}
+
+/// Builds a `GeometryNodeMeshCylinder` node and returns its `Mesh` output socket.
+fn build_cylinder_node(
+    nodes: &Bound<'_, PyAny>,
+    radius: f64,
+    depth: f64,
+    segments: u32,
+) -> PyResult<Py<PyAny>> {
+    let node = new_node(nodes, "GeometryNodeMeshCylinder")?;
+    let inputs = node.getattr("inputs")?;
+    set_primitive_segments(&inputs, "Vertices", segments)?;
+    set_int(&inputs, "Side Segments", 1)?;
+    set_int(&inputs, "Fill Segments", 1)?;
+    set_primitive_dimension(&inputs, "Radius", radius)?;
+    set_primitive_dimension(&inputs, "Depth", depth)?;
+    set_primitive_fill_type(&node)?;
+    output_socket(&node, "Mesh")
+}
+
+/// Builds a Z-centered `GeometryNodeMeshCone` subgraph and returns its `Geometry` socket.
+fn build_cone_node(
+    ctx: &TreeContext<'_, '_>,
+    radius: f64,
+    depth: f64,
+    segments: u32,
+) -> PyResult<Py<PyAny>> {
+    let node = new_node(ctx.nodes, "GeometryNodeMeshCone")?;
+    configure_cone_inputs(&node, radius, depth, segments)?;
+    let center_base = new_node(ctx.nodes, "GeometryNodeTransform")?;
+    link_named_sockets(ctx, &node, "Mesh", &center_base, "Geometry")?;
+    set_cone_centering(&center_base.getattr("inputs")?, depth)?;
+    output_socket(&center_base, "Geometry")
+}
+
+/// Configures the inputs and fill type on a `GeometryNodeMeshCone` node.
+fn configure_cone_inputs(
+    node: &Bound<'_, PyAny>,
+    radius: f64,
+    depth: f64,
+    segments: u32,
+) -> PyResult<()> {
+    let inputs = node.getattr("inputs")?;
+    set_primitive_segments(&inputs, "Vertices", segments)?;
+    set_int(&inputs, "Side Segments", 1)?;
+    set_int(&inputs, "Fill Segments", 1)?;
+    set_float(&inputs, "Radius Top", 0.0)?;
+    set_primitive_dimension(&inputs, "Radius Bottom", radius)?;
+    set_primitive_dimension(&inputs, "Depth", depth)?;
+    set_primitive_fill_type(node)
+}
+
+/// Builds a `GeometryNodeTransform` node linked from `input` and returns its `Geometry` socket.
+fn build_transform_node(
+    ctx: &TreeContext<'_, '_>,
+    input: &Py<PyAny>,
+    translation: [f64; 3],
+    rotation_xyz: [f64; 3],
+    scale: [f64; 3],
+) -> PyResult<Py<PyAny>> {
+    let node = new_node(ctx.nodes, "GeometryNodeTransform")?;
+    link_output_to_input(ctx, input, &node, "Geometry")?;
+    let inputs = node.getattr("inputs")?;
+    set_vector(&inputs, "Translation", translation)?;
+    set_vector(&inputs, "Rotation", rotation_xyz)?;
+    set_vector(&inputs, "Scale", scale)?;
+    output_socket(&node, "Geometry")
+}
+
+/// Builds a `GeometryNodeJoinGeometry` node linked from `input_ids` and returns its `Geometry` socket.
+fn build_join_node(
+    ctx: &TreeContext<'_, '_>,
+    input_ids: &[String],
+    outputs: &BTreeMap<String, Py<PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    let node = new_node(ctx.nodes, "GeometryNodeJoinGeometry")?;
+    for input in input_ids {
+        link_output_to_input(ctx, &outputs[input], &node, "Geometry")?;
+    }
+    output_socket(&node, "Geometry")
+}
+
+/// Builds a `GeometryNodeSetPosition` noise displacement subgraph and returns its `Geometry` socket.
+fn build_noise_displace_node(
+    ctx: &TreeContext<'_, '_>,
+    input: &Py<PyAny>,
+    node_seed: Seed,
+    amplitude: f64,
+    frequency: f64,
+) -> PyResult<Py<PyAny>> {
+    let amplitude_node = build_noise_amplitude(ctx, node_seed, amplitude, frequency)?;
+    let normal = new_node(ctx.nodes, "GeometryNodeInputNormal")?;
+    let scaled_normal = new_node(ctx.nodes, "ShaderNodeVectorMath")?;
+    scaled_normal.setattr("operation", "SCALE")?;
+    link_named_sockets(ctx, &normal, "Normal", &scaled_normal, "Vector")?;
+    link_named_sockets(ctx, &amplitude_node, "Value", &scaled_normal, "Scale")?;
+    let node = new_node(ctx.nodes, "GeometryNodeSetPosition")?;
+    link_output_to_input(ctx, input, &node, "Geometry")?;
+    link_named_sockets(ctx, &scaled_normal, "Vector", &node, "Offset")?;
+    output_socket(&node, "Geometry")
+}
+
+/// Builds the seeded noise-to-amplitude scalar chain and returns its final `ShaderNodeMath` node.
+fn build_noise_amplitude<'py>(
+    ctx: &TreeContext<'_, 'py>,
+    node_seed: Seed,
+    amplitude: f64,
+    frequency: f64,
+) -> PyResult<Bound<'py, PyAny>> {
+    let noise = build_seeded_noise_node(ctx, node_seed, frequency)?;
+    let fac = output_socket(&noise, "Fac")?;
+    let centered = add_scalar_math_node(ctx, "SUBTRACT", &fac, 0.5)?;
+    let centered_val = output_socket(&centered, "Value")?;
+    let doubled = add_scalar_math_node(ctx, "MULTIPLY", &centered_val, 2.0)?;
+    let doubled_val = output_socket(&doubled, "Value")?;
+    add_scalar_math_node(ctx, "MULTIPLY", &doubled_val, amplitude)
+}
+
+/// Builds a seeded `ShaderNodeTexNoise` node offset by `node_seed`.
+fn build_seeded_noise_node<'py>(
+    ctx: &TreeContext<'_, 'py>,
+    node_seed: Seed,
+    frequency: f64,
+) -> PyResult<Bound<'py, PyAny>> {
+    let position = new_node(ctx.nodes, "GeometryNodeInputPosition")?;
+    let offset = new_node(ctx.nodes, "ShaderNodeVectorMath")?;
+    offset.setattr("operation", "ADD")?;
+    offset
+        .getattr("inputs")?
+        .get_item(1)?
+        .setattr("default_value", seed_offset(node_seed))?;
+    link_named_sockets(ctx, &position, "Position", &offset, "Vector")?;
+    let noise = new_node(ctx.nodes, "ShaderNodeTexNoise")?;
+    set_float(&noise.getattr("inputs")?, "Scale", frequency)?;
+    link_named_sockets(ctx, &offset, "Vector", &noise, "Vector")?;
+    Ok(noise)
+}
+
+/// Adds a `ShaderNodeMath` node applying `operation` to `lhs` and scalar `rhs`.
+fn add_scalar_math_node<'py>(
+    ctx: &TreeContext<'_, 'py>,
+    operation: &str,
+    lhs: &Py<PyAny>,
+    rhs: f64,
+) -> PyResult<Bound<'py, PyAny>> {
+    let node = new_node(ctx.nodes, "ShaderNodeMath")?;
+    node.setattr("operation", operation)?;
+    let slot_0 = input_socket_at(&node, 0)?;
+    link_socket(ctx.py, ctx.links, lhs, slot_0)?;
+    node.getattr("inputs")?
+        .get_item(1)?
+        .setattr("default_value", rhs)?;
+    Ok(node)
+}
+
+/// Applies `material` to `obj` and inserts a `GeometryNodeSetMaterial` node if present.
+fn attach_optional_material(
+    ctx: &TreeContext<'_, '_>,
+    bpy: &Bound<'_, PyAny>,
+    obj: &Bound<'_, PyAny>,
+    name: &str,
+    out: &Py<PyAny>,
+    material: Option<Material>,
+) -> PyResult<Py<PyAny>> {
+    let Some(material) = material else {
+        return Ok(out.clone_ref(ctx.py));
+    };
+    let blender_material =
+        materials::make_material(ctx.py, bpy, &format!("SimForgeMaterial_{name}"), material)?;
+    obj.getattr("data")?
+        .getattr("materials")?
+        .call_method1("append", (&blender_material,))?;
+    let set_material = new_node(ctx.nodes, "GeometryNodeSetMaterial")?;
+    link_output_to_input(ctx, out, &set_material, "Geometry")?;
+    set_material
+        .getattr("inputs")?
+        .get_item("Material")?
+        .setattr("default_value", &blender_material)?;
+    output_socket(&set_material, "Geometry")
+}
+
+/// Links `final_output` to `group_out`, binds the Geometry Nodes modifier, and sets `transform`.
+fn finalize_modifier(
+    ctx: &TreeContext<'_, '_>,
+    obj: &Bound<'_, PyAny>,
+    tree_py: &Bound<'_, PyAny>,
+    group_out: &Bound<'_, PyAny>,
+    final_output: &Py<PyAny>,
+    transform: Transform,
+) -> PyResult<()> {
+    link_output_to_input(ctx, final_output, group_out, "Geometry")?;
+    let modifier = obj
+        .getattr("modifiers")?
+        .call_method1("new", ("SimForgeGeometry", "NODES"))?;
+    modifier.setattr("node_group", tree_py)?;
+    generator::set_object_transform(obj, transform)
+}
+
+/// Creates a new node of `node_type` inside `nodes`.
+fn new_node<'py>(nodes: &Bound<'py, PyAny>, node_type: &str) -> PyResult<Bound<'py, PyAny>> {
+    nodes.call_method1("new", (node_type,))
+}
+
+/// Returns the unbound indexed input socket on `node`.
+fn input_socket_at(node: &Bound<'_, PyAny>, index: usize) -> PyResult<Py<PyAny>> {
+    Ok(node.getattr("inputs")?.get_item(index)?.unbind())
+}
+
+/// Returns the unbound named input socket on `node`.
+fn input_socket(node: &Bound<'_, PyAny>, name: &str) -> PyResult<Py<PyAny>> {
+    Ok(node.getattr("inputs")?.get_item(name)?.unbind())
+}
+
+/// Returns the unbound named output socket on `node`.
+fn output_socket(node: &Bound<'_, PyAny>, name: &str) -> PyResult<Py<PyAny>> {
+    Ok(node.getattr("outputs")?.get_item(name)?.unbind())
+}
+
+/// Links a named output socket on `from_node` to a named input socket on `to_node`.
+fn link_named_sockets(
+    ctx: &TreeContext<'_, '_>,
+    from_node: &Bound<'_, PyAny>,
+    from_socket: &str,
+    to_node: &Bound<'_, PyAny>,
+    to_socket: &str,
+) -> PyResult<()> {
+    let output = output_socket(from_node, from_socket)?;
+    let input = input_socket(to_node, to_socket)?;
+    link_socket(ctx.py, ctx.links, &output, input)
+}
+
+/// Links an existing unbound `output` socket to a named input socket on `to_node`.
+fn link_output_to_input(
+    ctx: &TreeContext<'_, '_>,
+    output: &Py<PyAny>,
+    to_node: &Bound<'_, PyAny>,
+    to_socket: &str,
+) -> PyResult<()> {
+    let input = input_socket(to_node, to_socket)?;
+    link_socket(ctx.py, ctx.links, output, input)
 }
 
 fn set_vector(inputs: &Bound<'_, PyAny>, name: &str, value: [f64; 3]) -> PyResult<()> {
