@@ -171,7 +171,7 @@ The canvas supports arrow keys to orbit, `+`/`-` to zoom and `Home` to fit. Reci
 
 Reuse a downloaded recipe with the CLI's `validate` and `generate` commands using the same seed. Runs are deterministic within a build and platform; compare floating-point results across platforms with tolerances, not byte equality. Topology diagnostics use triangle vertex indices and do not weld coincident positions. Degenerate triangles are excluded from topology and area; signed volume requires a closed, consistently oriented manifold without degenerate faces.
 
-The built `web/dist/` directory is a static artifact that can be served at a nested URL path. Serve its scripts, worker and WASM files from the same origin, with `.wasm` served as `application/wasm`; cross-origin isolation headers are not required. The demo vendors byte-identical `theme.js` and `tokens.css` from portfolio demo kit v1. Keep them with the app and same-origin for the embedded theme contract. The app selects a separate font face using relative `./fonts/Inter4.woff2`; retain the bundled SIL Open Font License notice. A deployment should also ship the license notices of the app and its bundled dependencies.
+The built `web/dist/` directory is a static artifact that can be served at a nested URL path. Serve its scripts, worker and WASM files from the same origin, with `.wasm` served as `application/wasm`; cross-origin isolation headers are not required. The demo vendors byte-identical `theme.js` and `tokens.css` from portfolio demo kit v1. Keep them with the app and same-origin for the embedded theme contract. The app selects a separate font face using relative `./fonts/Inter4.woff2`. Deploy the complete directory, including `THIRD-PARTY-NOTICES.txt` for SimForge and its Rust dependencies, `THIRD-PARTY-NOTICES-npm.md` for bundled JavaScript dependencies, and `fonts/OFL-Inter.txt` for Inter.
 
 Native delivery formats: OBJ/MTL, STL, PLY, glTF, GLB and static SDF bundles. Blender adds its native project format, Alembic, FBX and USD variants. Formats keep different information: STL holds triangles and face normals, PLY positions and faces, OBJ/MTL color, opacity and roughness-derived shininess without metallic PBR, glTF/GLB optional normals, UVs and basic PBR, and the SDF bundle is static, with its PBR materials only in the bundled GLB.
 
@@ -200,6 +200,14 @@ Python package, from the repository root:
 python3 -m venv .venv
 .venv/bin/python -m pip install '.[test]'
 .venv/bin/python -m pytest crates/simforge_py/tests
+```
+
+To check the Python release archives, run the following in the same checkout. The default build creates an sdist and builds the wheel from that sdist. Maturin checks the wheel's platform tag for PyPI compatibility. On Linux, the resulting manylinux or musllinux tag records the libc baseline. Public CI also installs the inspected wheel in a fresh environment and runs the package tests from outside the checkout.
+
+```sh
+.venv/bin/python -m pip install build
+MATURIN_PEP517_ARGS='--locked --compatibility pypi' .venv/bin/python -m build
+.venv/bin/python scripts/check_python_package.py dist/*.whl dist/*.tar.gz
 ```
 
 ### Web demo
