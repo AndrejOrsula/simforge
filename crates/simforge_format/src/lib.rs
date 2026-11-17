@@ -1327,6 +1327,71 @@ mod tests {
         tempfile::tempdir().expect("temporary test directory can be created")
     }
 
+    #[test]
+    fn xml_writer_escapes_all_xml_metacharacters() {
+        let dir = temp();
+        let options = ExportOptions::default();
+        let mut state = ExportState {
+            options: &options,
+            encoded_bytes: 0,
+        };
+        let mut writer = BudgetWriter::create(&dir.path().join("escaped.xml"), &mut state)
+            .expect("XML fixture writer can be created");
+        write_xml_escaped(&mut writer, "&<>\"'").expect("XML metacharacters can be escaped");
+        writer.finish().expect("XML fixture writer can be finished");
+        assert_eq!(
+            fs::read_to_string(dir.path().join("escaped.xml"))
+                .expect("escaped XML fixture can be read"),
+            "&amp;&lt;&gt;&quot;&apos;",
+            "every XML metacharacter has its escaped spelling"
+        );
+    }
+
+    #[test]
+    fn budget_writer_buffers_small_binary_and_text_writes() {
+        let dir = temp();
+        let options = ExportOptions::default();
+        let mut state = ExportState {
+            options: &options,
+            encoded_bytes: 0,
+        };
+        let path = dir.path().join("buffered.bin");
+        let mut writer = BudgetWriter::create(&path, &mut state)
+            .expect("buffered fixture writer can be created");
+
+        writer
+            .write_bytes(b"bin")
+            .expect("small binary write should succeed");
+        writer
+            .write_bytes(b"ary")
+            .expect("second small binary write should succeed");
+        assert_eq!(writer.buffered, 6, "binary bytes stay in the write buffer");
+        assert_eq!(
+            fs::metadata(&path)
+                .expect("binary fixture file metadata can be read")
+                .len(),
+            0,
+            "buffered binary bytes have not reached the file"
+        );
+
+        fmt::Write::write_str(&mut writer, " ").expect("small text write should succeed");
+        fmt::Write::write_str(&mut writer, "text").expect("second small text write should succeed");
+        assert_eq!(writer.buffered, 11, "text bytes share the write buffer");
+        assert_eq!(
+            fs::metadata(&path)
+                .expect("text fixture file metadata can be read")
+                .len(),
+            0,
+            "buffered text bytes have not reached the file"
+        );
+        writer.finish().expect("buffered fixture can be flushed");
+        assert_eq!(
+            fs::read(path).expect("buffered fixture bytes can be read"),
+            b"binary text",
+            "finishing flushes binary and text bytes in order"
+        );
+    }
+
     fn total_bytes(path: &Path) -> u64 {
         fs::read_dir(path)
             .expect("generated artifact directory can be read")

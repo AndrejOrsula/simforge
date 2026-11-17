@@ -46,6 +46,10 @@ fn obj_keeps_one_based_face_indices_attributes_and_sanitized_name() {
     let text = fs::read_to_string(artifact_path(directory.path(), "asset.obj"))
         .expect("OBJ output should be readable as text");
     assert!(
+        text.starts_with("mtllib asset.mtl\n\no "),
+        "OBJ output starts with its first object record and no unwritten buffer bytes"
+    );
+    assert!(
         text.contains("o part__-name\n"),
         "unsupported object-name characters become underscores"
     );
@@ -131,6 +135,27 @@ fn obj_flushes_a_single_final_buffer_byte() {
         bytes.last(),
         Some(&b'\n'),
         "finish flushes the final newline when exactly one byte remains buffered"
+    );
+}
+
+#[test]
+fn obj_flushes_when_the_buffer_is_exactly_full() {
+    let directory = tempfile::tempdir().expect("temporary export directory should be created");
+    let prefix_length = "mtllib exact.mtl\n\no ".len();
+    let name = "b".repeat(8_192 - prefix_length);
+    let scene = scene_with_mesh(triangle(), &name);
+    export_scene(&scene, OutputFormat::Obj, directory.path(), "exact")
+        .expect("OBJ export ending at a full buffer boundary should succeed");
+    let bytes = fs::read(artifact_path(directory.path(), "exact.obj"))
+        .expect("exact-boundary OBJ should be readable");
+    assert!(
+        bytes.len() > 8_192,
+        "fixture crosses a full buffer boundary"
+    );
+    assert_eq!(
+        bytes.last(),
+        Some(&b'\n'),
+        "the final object record survives the exact buffer boundary"
     );
 }
 

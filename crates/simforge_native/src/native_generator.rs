@@ -832,6 +832,43 @@ mod tests {
         GenerationLimits::default()
     }
 
+    #[test]
+    fn edge_direction_keeps_equal_coordinates_as_positive_zero() {
+        let (direction, _) = edge_direction([0.0, 0.0, 0.0], [0.0, 1.0, 0.0])
+            .expect("nonzero edge should have a normalized direction");
+        assert_eq!(
+            direction[0], 0.0,
+            "equal x coordinates yield zero x direction"
+        );
+        assert!(
+            !direction[0].is_sign_negative(),
+            "equal x coordinates yield positive zero"
+        );
+        assert_eq!(
+            direction[2], 0.0,
+            "equal z coordinates yield zero z direction"
+        );
+        assert!(
+            !direction[2].is_sign_negative(),
+            "equal z coordinates yield positive zero"
+        );
+    }
+
+    #[test]
+    fn scaled_triangle_normal_rejects_collinear_points() {
+        assert!(
+            matches!(
+                scaled_triangle_normal_and_log_area(
+                    [0.0, 0.0, 0.0],
+                    [1.0, 0.0, 0.0],
+                    [2.0, 0.0, 0.0]
+                ),
+                Err(Error::InvalidRecipe(_))
+            ),
+            "collinear points do not define a triangle normal"
+        );
+    }
+
     fn graph_with(operation: Operation, id: &str) -> Graph {
         let mut graph = Graph::new(BTreeMap::new(), id);
         graph.nodes.insert(id.into(), operation);
@@ -1703,5 +1740,45 @@ mod tests {
             generator.generate(&request),
             Err(Error::InvalidRecipe(_))
         ));
+    }
+
+    #[test]
+    fn artifact_bytes_counts_files_and_rejects_non_file_outputs() {
+        let recipe = AssetRecipe::cube("artifacts", [1.0; 3]);
+        let cancellation = CancellationToken::new();
+        let generation_limits = limits();
+        let directory = tempfile::tempdir()
+            .expect("artifact accounting test should create a temporary output directory");
+        fs::write(directory.path().join("first.obj"), b"123")
+            .expect("first test artifact should be writable");
+        fs::write(directory.path().join("second.mtl"), b"45678")
+            .expect("second test artifact should be writable");
+        let formats = [OutputFormat::Obj];
+        let request = GenerationRequest::new(
+            &recipe,
+            directory.path(),
+            &formats,
+            Seed(0),
+            &generation_limits,
+            &cancellation,
+        );
+
+        let files = [
+            ProducedArtifact::new("first.obj", OutputFormat::Obj),
+            ProducedArtifact::new("second.mtl", OutputFormat::Obj),
+        ];
+        assert_eq!(
+            artifact_bytes(&request, &files).expect("declared regular artifacts should be counted"),
+            8,
+            "artifact accounting sums bytes across all declared files"
+        );
+
+        fs::create_dir(directory.path().join("directory.obj"))
+            .expect("non-file artifact fixture directory should be creatable");
+        let non_file = [ProducedArtifact::new("directory.obj", OutputFormat::Obj)];
+        assert!(
+            matches!(artifact_bytes(&request, &non_file), Err(Error::Backend(_))),
+            "artifact accounting rejects directories"
+        );
     }
 }

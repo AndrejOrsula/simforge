@@ -494,3 +494,101 @@ fn join_admits_geometry_at_generation_limits() {
     assert_eq!(mesh.positions.len(), 16, "exact vertex limit is admitted");
     assert_eq!(mesh.triangles.len(), 24, "exact triangle limit is admitted");
 }
+
+#[test]
+fn join_drops_uvs_when_any_input_has_no_uvs_and_keeps_generated_normals() {
+    let mut nodes = BTreeMap::new();
+    nodes.insert(
+        String::from("grid"),
+        Operation::Grid {
+            size: [1.0; 2],
+            subdivisions: [1; 2],
+        },
+    );
+    nodes.insert(String::from("cube"), Operation::Cube { size: [1.0; 3] });
+    nodes.insert(
+        String::from("out"),
+        Operation::Join {
+            inputs: vec![String::from("grid"), String::from("cube")],
+        },
+    );
+
+    let mesh = evaluate_graph(&Graph::new(nodes, "out"), Seed(0), &default_limits())
+        .expect("joining meshes with mixed UV availability should evaluate");
+
+    assert!(mesh.uvs.is_empty(), "partial UV data must be discarded");
+    assert_eq!(
+        mesh.normals.len(),
+        mesh.positions.len(),
+        "joined output retains generated normals for every vertex"
+    );
+    assert_eq!(
+        mesh.positions.len(),
+        12,
+        "both input meshes contribute vertices"
+    );
+    assert_eq!(
+        mesh.triangles.len(),
+        14,
+        "both input meshes contribute triangles"
+    );
+}
+
+#[test]
+fn join_rejects_vertex_limit_exceeded_by_aggregate_of_valid_inputs() {
+    let mut nodes = BTreeMap::new();
+    nodes.insert(String::from("left"), Operation::Cube { size: [1.0; 3] });
+    nodes.insert(String::from("right"), Operation::Cube { size: [1.0; 3] });
+    nodes.insert(
+        String::from("out"),
+        Operation::Join {
+            inputs: vec![String::from("left"), String::from("right")],
+        },
+    );
+    let mut limits = default_limits();
+    limits.max_vertices = 15;
+    limits.max_triangles = 100;
+
+    let error = evaluate_graph(&Graph::new(nodes, "out"), Seed(0), &limits)
+        .expect_err("two individually valid cubes exceed the aggregate vertex limit");
+
+    assert!(error.to_string().contains("vertex"), "got {error}");
+}
+
+#[test]
+fn noise_measures_each_axis_from_its_own_lattice_cell() {
+    let mut nodes = BTreeMap::new();
+    nodes.insert(
+        String::from("grid"),
+        Operation::Grid {
+            size: [0.5, 0.5],
+            subdivisions: [2, 2],
+        },
+    );
+    nodes.insert(
+        String::from("moved"),
+        Operation::Transform {
+            input: String::from("grid"),
+            translation: [0.3, 1.4, 2.6],
+            rotation_xyz: [0.0; 3],
+            scale: [1.0; 3],
+        },
+    );
+    nodes.insert(
+        String::from("out"),
+        Operation::NoiseDisplace {
+            input: String::from("moved"),
+            amplitude: 0.75,
+            frequency: 1.0,
+            seed: 9,
+        },
+    );
+    let mesh = evaluate_graph(&Graph::new(nodes, "out"), Seed(42), &default_limits())
+        .expect("noise across different lattice cells should evaluate");
+    // The centre vertex lies in lattice cell (0, 1, 2): each axis has its own cell.
+    assert_close(
+        mesh.positions[4][2] - 2.6,
+        0.027_136_387_333_082_546,
+        "displacement of a vertex whose axes lie in three different cells",
+    );
+}

@@ -1218,6 +1218,26 @@ mod precision_tests {
         ));
         assert!(same_json_number(&json!(u64::MAX), &json!(u64::MAX)));
         assert!(!same_json_number(&json!(0.5), &json!(0)));
+        assert!(
+            !same_json_number(&Value::Null, &Value::Null),
+            "non-number JSON values are not numeric enumeration matches"
+        );
+    }
+
+    #[test]
+    fn float_integer_comparison_rejects_nonfinite_and_fractional_values() {
+        assert!(
+            !float_matches_integer(f64::NAN, 0),
+            "NaN cannot match an integer parameter"
+        );
+        assert!(
+            !float_matches_integer(f64::INFINITY, 0),
+            "infinity cannot match an integer parameter"
+        );
+        assert!(
+            !float_matches_integer(0.5, 0),
+            "fractional numbers cannot match an integer parameter"
+        );
     }
 
     #[test]

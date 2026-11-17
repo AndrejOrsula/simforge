@@ -222,3 +222,16 @@ fn sdf_metadata_rejects_invalid_uri_spellings() {
         "an empty path component is rejected"
     );
 }
+
+#[test]
+fn sdf_metadata_rejects_control_characters_in_names_and_uris() {
+    let dir = temp();
+    fs::write(dir.path().join("mesh.glb"), b"glb").expect("mesh fixture can be written");
+    for (model_name, mesh_uri) in [("bad\u{1}", "mesh.glb"), ("model", "mesh\u{1}.glb")] {
+        assert!(
+            write_sdf_metadata(dir.path(), model_name, mesh_uri, &ExportOptions::default())
+                .is_err(),
+            "control characters must be rejected before SDF XML is written"
+        );
+    }
+}

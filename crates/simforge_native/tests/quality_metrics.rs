@@ -505,3 +505,34 @@ fn signed_volume_requires_every_face_to_be_nondegenerate() {
         "a degenerate face disqualifies signed volume even when remaining faces close"
     );
 }
+
+#[test]
+fn repeated_index_faces_are_degenerate_for_each_repeated_pair() {
+    let mesh = mesh(
+        &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        &[[0, 1, 0], [0, 0, 2]],
+    );
+    let report = quality::mesh_quality(&mesh, &GenerationLimits::default())
+        .expect("faces with a repeated index should be diagnosed");
+    assert_eq!(
+        report.degenerate_triangles, 2,
+        "both repeated-index faces are degenerate"
+    );
+    assert_eq!(
+        report.unique_edges, 0,
+        "degenerate faces contribute no edges"
+    );
+    assert_eq!(
+        report.connected_components, 0,
+        "degenerate faces form no components"
+    );
+    assert_eq!(
+        report.surface_area,
+        Some(0.0),
+        "degenerate faces have zero area"
+    );
+    assert_eq!(
+        report.signed_volume, None,
+        "degenerate faces prevent signed volume"
+    );
+}

@@ -763,3 +763,84 @@ fn union(parents: &mut [usize], ranks: &mut [u8], left: usize, right: usize) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Expansion, Scaled, add_expansions, scaled_norm};
+
+    #[test]
+    fn add_expansions_retains_the_roundoff_residual_sign() {
+        // The exact dyadic inputs are 3*2^-7, 2^57, -2^-59, and -3*2^-58.
+        // Their low terms sum to 3*2^-7 - 7*2^-59; rounding to f64 gives
+        // 0x1.7fffffffffffcp-6, four ulps below 3*2^-7.
+        let (high, low) = add_expansions(
+            f64::from_bits(0x3f98_0000_0000_0000),
+            f64::from_bits(0x4380_0000_0000_0000),
+            f64::from_bits(0xbc40_0000_0000_0000),
+            -f64::from_bits(0x3c68_0000_0000_0000),
+        );
+        assert_eq!(
+            high.to_bits(),
+            0x4380_0000_0000_0000,
+            "the large exact term remains the high component"
+        );
+        assert_eq!(
+            low.to_bits(),
+            0x3f97_ffff_ffff_fffc,
+            "the nonzero two_sum residual must be added to low"
+        );
+    }
+
+    #[test]
+    fn add_expansions_retains_the_tail_error_sign() {
+        // The equal large terms 3*2^48 and -3*2^48 cancel. The remainder is
+        // 3*2^-6 + 3*2^-58, 1.5 ulps above the base; ties-to-even yields the
+        // high value two ulps above it and leaves a low residual of -2^-58.
+        let (high, low) = add_expansions(
+            f64::from_bits(0x4308_0000_0000_0000),
+            f64::from_bits(0x3fa8_0000_0000_0000),
+            f64::from_bits(0x3c68_0000_0000_0000),
+            -f64::from_bits(0x4308_0000_0000_0000),
+        );
+        assert_eq!(
+            high.to_bits(),
+            0x3fa8_0000_0000_0002,
+            "ties-to-even rounds the high component two ulps upward"
+        );
+        assert_eq!(
+            low.to_bits(),
+            0xbc50_0000_0000_0000,
+            "the nonzero tail error must be added to low"
+        );
+    }
+
+    #[test]
+    fn scaled_norm_uses_each_components_own_residual_and_exponent() {
+        let vector = [
+            Expansion {
+                terms: vec![Scaled {
+                    fraction: 0.5,
+                    residual: 0.25,
+                    exponent: 2,
+                }],
+            },
+            Expansion {
+                terms: vec![Scaled {
+                    fraction: 0.5,
+                    residual: 0.125,
+                    exponent: 1,
+                }],
+            },
+            Expansion::default(),
+        ];
+        // The vector is [3, 1.25, 0], whose norm is exactly 3.25. Allow one
+        // ulp because the norm uses hypot and platform implementations can vary.
+        let norm = scaled_norm(vector)
+            .to_f64()
+            .expect("the finite test vector has a representable norm");
+        assert!(
+            (norm - 3.25).abs() <= f64::EPSILON * 2.0,
+            "expected norm 3.25 within one ulp, got {norm}"
+        );
+    }
+}
