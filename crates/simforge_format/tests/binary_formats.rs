@@ -235,3 +235,44 @@ fn sdf_metadata_rejects_control_characters_in_names_and_uris() {
         );
     }
 }
+
+#[test]
+fn glb_byte_limit_counts_json_padding() {
+    // Four consecutive name lengths give every JSON length modulo four, so at least
+    // three of the files need padding bytes after their JSON chunk.
+    for name in ["a", "ab", "abc", "abcd"] {
+        let scene = Scene {
+            objects: vec![MeshObject::new(
+                name,
+                Mesh::new(
+                    vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                    vec![[0, 1, 2]],
+                ),
+            )],
+        };
+        let exact = temp();
+        let artifacts = export_scene(&scene, OutputFormat::Glb, exact.path(), "part")
+            .expect("unlimited GLB export succeeds");
+        let length = fs::metadata(exact.path().join(&artifacts[0].path))
+            .expect("GLB exists")
+            .len();
+        for (max_bytes, fits) in [(length, true), (length - 1, false)] {
+            let directory = temp();
+            let result = simforge_format::export_scene_with_options(
+                &scene,
+                OutputFormat::Glb,
+                directory.path(),
+                "part",
+                &ExportOptions {
+                    max_bytes,
+                    cancellation: CancellationToken::new(),
+                },
+            );
+            assert_eq!(
+                result.is_ok(),
+                fits,
+                "object {name:?}: a {length}-byte GLB under a {max_bytes}-byte limit"
+            );
+        }
+    }
+}

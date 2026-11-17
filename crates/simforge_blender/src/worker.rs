@@ -563,32 +563,52 @@ impl Drop for WorkerSession {
 }
 
 fn worker_executable() -> Result<PathBuf> {
-    if let Some(value) = env::var_os("SIMFORGE_WORKER_EXECUTABLE") {
-        return configured_worker_executable(&value, env::current_dir);
-    }
-    let current = env::current_exe()?;
-    if current.file_stem().is_some_and(|name| name == "simforge") {
-        return Ok(current);
-    }
-    if let Some(parent) = current.parent() {
-        let sibling = parent.join(if cfg!(windows) {
-            "simforge.exe"
-        } else {
-            "simforge"
-        });
-        if sibling.is_file() {
-            return Ok(sibling);
-        }
-    }
-    if let Some(path) = env::var_os("PATH")
-        && let Some(candidate) = path_worker_executable(&path)
-    {
-        return Ok(candidate);
-    }
-    Err(Error::Backend(
-        "could not locate the simforge worker executable; set SIMFORGE_WORKER_EXECUTABLE".into(),
-    ))
+    let configured = env::var_os("SIMFORGE_WORKER_EXECUTABLE");
+    let path = env::var_os("PATH");
+    locate_worker_executable(
+        configured.as_deref(),
+        &env::current_exe()?,
+        path.as_deref(),
+        env::current_dir,
+    )
 }
+
+/// Picks the worker executable: the configured override, then the running executable when
+/// it is `simforge`, then a `simforge` beside it, then the first usable one on `path`.
+fn locate_worker_executable(
+    configured: Option<&OsStr>,
+    current: &Path,
+    path: Option<&OsStr>,
+    current_dir: impl FnOnce() -> io::Result<PathBuf>,
+) -> Result<PathBuf> {
+    if let Some(value) = configured {
+        return configured_worker_executable(value, current_dir);
+    }
+    if current.file_stem().is_some_and(|name| name == "simforge") {
+        return Ok(current.to_path_buf());
+    }
+    sibling_worker_executable(current)
+        .or_else(|| path.and_then(path_worker_executable))
+        .ok_or_else(|| {
+            Error::Backend(
+                "could not locate the simforge worker executable; set SIMFORGE_WORKER_EXECUTABLE"
+                    .into(),
+            )
+        })
+}
+
+/// The `simforge` file beside `current`, if there is one.
+fn sibling_worker_executable(current: &Path) -> Option<PathBuf> {
+    let sibling = current.parent()?.join(WORKER_FILE_NAME);
+    sibling.is_file().then_some(sibling)
+}
+
+/// File name of the worker executable on this platform.
+const WORKER_FILE_NAME: &str = if cfg!(windows) {
+    "simforge.exe"
+} else {
+    "simforge"
+};
 
 /// Resolves `SIMFORGE_WORKER_EXECUTABLE` once to a canonical absolute path. A relative value,
 /// including a bare name, is a path from the construction-time working directory, never a
@@ -617,11 +637,7 @@ fn path_worker_executable(path: &OsStr) -> Option<PathBuf> {
         if directory.as_os_str().is_empty() || !directory.is_absolute() {
             continue;
         }
-        let candidate = directory.join(if cfg!(windows) {
-            "simforge.exe"
-        } else {
-            "simforge"
-        });
+        let candidate = directory.join(WORKER_FILE_NAME);
         if worker_candidate_is_usable(&candidate) {
             return Some(candidate);
         }
@@ -1058,6 +1074,57 @@ mod tests {
         let symlinked = env::join_paths([dangling_dir.as_os_str(), linked_dir.as_os_str()])
             .map_err(io::Error::other)?;
         assert_eq!(path_worker_executable(&symlinked), Some(linked));
+        Ok(())
+    }
+
+    #[test]
+    fn worker_lookup_prefers_configured_then_self_then_sibling_then_path() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let executable = |directory: &str, name: &str| -> io::Result<PathBuf> {
+            let directory = root.path().join(directory);
+            fs::create_dir_all(&directory)?;
+            let path = directory.join(name);
+            File::create(&path)?;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+            Ok(path)
+        };
+        let configured = fs::canonicalize(executable("configured", "worker")?)?;
+        let own = executable("own", "simforge")?;
+        let host = executable("host", "blender-host")?;
+        let sibling = executable("host", "simforge")?;
+        let lonely = executable("lonely", "blender-host")?;
+        let on_path = executable("path", "simforge")?;
+        let path = env::join_paths([on_path.parent().expect("path directory")])
+            .map_err(io::Error::other)?;
+        let construction_dir = || Ok(root.path().to_path_buf());
+
+        let lookup = |configured: Option<&OsStr>, current: &Path, path: Option<&OsStr>| {
+            locate_worker_executable(configured, current, path, construction_dir)
+        };
+        assert_eq!(
+            lookup(Some(configured.as_os_str()), &own, Some(&path)).expect("configured worker"),
+            configured,
+            "SIMFORGE_WORKER_EXECUTABLE wins over every other source"
+        );
+        assert_eq!(
+            lookup(None, &own, Some(&path)).expect("own executable"),
+            own,
+            "a running simforge serves as its own worker"
+        );
+        assert_eq!(
+            lookup(None, &host, Some(&path)).expect("sibling executable"),
+            sibling,
+            "another host uses the simforge beside it"
+        );
+        assert_eq!(
+            lookup(None, &lonely, Some(&path)).expect("PATH executable"),
+            on_path,
+            "without a sibling, PATH supplies the worker"
+        );
+        let error = lookup(None, &lonely, None).expect_err("no source has a worker");
+        let named = matches!(&error, Error::Backend(message)
+            if message.contains("SIMFORGE_WORKER_EXECUTABLE"));
+        assert!(named, "the error names the override: {error}");
         Ok(())
     }
 

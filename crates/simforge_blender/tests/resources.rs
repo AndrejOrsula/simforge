@@ -593,6 +593,10 @@ fn live_generator_group_takes_request_seed_and_named_materials() {
                 let interface = group.getattr("interface")?;
                 add_socket(py, &interface, "seed", "INPUT", "NodeSocketInt")?;
                 add_socket(py, &interface, "panel", "INPUT", "NodeSocketMaterial")?;
+                // Unconnected sockets whose stored modifier values prove the derived inputs.
+                add_socket(py, &interface, "jitter", "INPUT", "NodeSocketFloat")?;
+                add_socket(py, &interface, "pick", "INPUT", "NodeSocketInt")?;
+                add_socket(py, &interface, "target", "INPUT", "NodeSocketObject")?;
                 add_socket(py, &interface, "Geometry", "OUTPUT", "NodeSocketGeometry")?;
                 let nodes = group.getattr("nodes")?;
                 let links = group.getattr("links")?;
@@ -669,6 +673,9 @@ fn live_generator_group_takes_request_seed_and_named_materials() {
                 "objects": {
                     "generated": {"modifiers": [{"kind": "geometry_nodes", "resource": "lib", "group": "SeededGenerator", "inputs": {
                         "seed": {"kind": "request_seed"},
+                        "jitter": {"kind": "seed", "stream": "jitter"},
+                        "pick": {"kind": "seed", "stream": "pick"},
+                        "target": {"kind": "object", "value": "plain"},
                         "panel": {"kind": "named_material", "value": "panel"}
                     }}]},
                     "plain": {"material": {"kind": "named", "material": "gold"}},
@@ -735,6 +742,28 @@ fn live_generator_group_takes_request_seed_and_named_materials() {
             let color = group_node.getattr("inputs")?.get_item("color1")?.getattr("default_value")?.extract::<Vec<f64>>()?;
             assert!((color[2] - 0.3).abs() < 1e-6, "named shader input must be set: {color:?}");
             evaluated.call_method0("to_mesh_clear")?;
+            let modifier = object.getattr("modifiers")?.get_item(0)?;
+            let stored = |name: &str| -> PyResult<Bound<'_, PyAny>> {
+                let items = modifier.getattr("node_group")?.getattr("interface")?.getattr("items_tree")?;
+                let identifier = items.get_item(name)?.getattr("identifier")?.extract::<String>()?;
+                modifier.getattr("properties")?.getattr("inputs")?.getattr(identifier.as_str())?.getattr("value")
+            };
+            let jitter = stored("jitter")?.extract::<f64>()?;
+            let expected_jitter = Seed(5).derive("jitter", 0).unit_f64("blender:operations", 0);
+            assert!(
+                (0.0..1.0).contains(&expected_jitter) && (jitter - expected_jitter).abs() < 1e-6,
+                "a float seed socket takes the stream's unit value {expected_jitter}, stored {jitter}"
+            );
+            assert_eq!(
+                stored("pick")?.extract::<u64>()?,
+                Seed(5).derive("pick", 0).0 >> 33,
+                "an integer seed socket takes the top 31 bits of the stream"
+            );
+            assert_eq!(
+                stored("target")?.getattr("name")?.extract::<String>()?,
+                "plain",
+                "an object input resolves the named scene object"
+            );
             // Three realized 8-vertex cubes, triangulated by the modifier after the realization.
             let instanced = bpy.getattr("data")?.getattr("objects")?.get_item("instanced")?;
             let instanced = instanced.call_method1("evaluated_get", (&depsgraph,))?;
@@ -848,6 +877,77 @@ fn live_generation_rejects_oversized_request_seed_before_scene_mutation() {
         object_names(),
         before,
         "seed rejection must precede scene mutation"
+    );
+}
+
+#[test]
+#[ignore = "requires pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn live_decimate_modifiers_reduce_a_grid_as_configured() {
+    use simforge_graph::{Graph, Operation};
+    use std::collections::BTreeMap;
+
+    let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
+    let triangles = |modifiers: serde_json::Value| -> (usize, usize) {
+        let mut recipe = AssetRecipe::cube("plate", [1.0; 3]);
+        recipe.generator = "blender".into();
+        recipe.objects[0].geometry = GeometrySource::Graph {
+            graph: Graph::new(
+                BTreeMap::from([(
+                    "grid".to_owned(),
+                    Operation::Grid {
+                        size: [4.0, 4.0],
+                        subdivisions: [4, 4],
+                    },
+                )]),
+                "grid",
+            ),
+        };
+        recipe.extensions.insert(
+            OPERATIONS_EXTENSION.into(),
+            serde_json::json!({
+                "schema_version": 2,
+                "objects": {"plate": {"modifiers": modifiers}}
+            }),
+        );
+        let output = tempfile::tempdir().expect("temporary output directory");
+        let limits = GenerationLimits::default();
+        let cancellation = CancellationToken::new();
+        let formats = [OutputFormat::Glb];
+        let request = GenerationRequest::new(
+            &recipe,
+            output.path(),
+            &formats,
+            Seed(3),
+            &limits,
+            &cancellation,
+        );
+        let metrics = generator
+            .generate(&request)
+            .expect("generate decimated grid")
+            .metrics;
+        (metrics.vertices, metrics.triangles)
+    };
+
+    assert_eq!(
+        triangles(serde_json::json!([])),
+        (25, 32),
+        "a 4 by 4 grid has 25 vertices and 32 triangles"
+    );
+    assert_eq!(
+        triangles(serde_json::json!([{"kind": "decimate_planar", "angle_limit": 0.1}])),
+        (4, 2),
+        "a planar dissolve leaves one quad of a flat grid"
+    );
+    assert_eq!(
+        triangles(serde_json::json!([{"kind": "decimate_unsubdivide", "iterations": 2}])),
+        (14, 14),
+        "two unsubdivide iterations in Blender 5.2.2, whose odd passes leave a diagonal lattice"
+    );
+    let (_, collapsed) =
+        triangles(serde_json::json!([{"kind": "decimate_collapse", "ratio": 0.5}]));
+    assert!(
+        (14..=18).contains(&collapsed),
+        "collapse at ratio 0.5 keeps about half of 32 triangles, got {collapsed}"
     );
 }
 

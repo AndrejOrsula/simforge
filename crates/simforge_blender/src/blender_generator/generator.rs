@@ -1089,6 +1089,7 @@ mod tests {
     use std::os::unix::fs as unix_fs;
 
     use super::*;
+    use simforge_core::{CancellationToken, Seed};
 
     #[test]
     fn blender_extensions_are_explicit_and_safe_stems_are_path_free() {
@@ -1101,6 +1102,49 @@ mod tests {
             "sdf"
         );
         assert_eq!(safe_stem("../../a b"), "______a_b");
+    }
+
+    #[test]
+    fn capabilities_cover_every_format_and_reject_foreign_kinds_and_generators() {
+        let formats = OutputFormat::ALL;
+        let limits = GenerationLimits::default();
+        let cancellation = CancellationToken::new();
+        let output = Path::new("unused");
+        let check = |recipe: &AssetRecipe| {
+            validate_recipe_capabilities(&GenerationRequest::new(
+                recipe,
+                output,
+                formats,
+                Seed(0),
+                &limits,
+                &cancellation,
+            ))
+        };
+        let mut recipe = AssetRecipe::cube("capabilities", [1.0; 3]);
+        recipe.generator = "blender".into();
+        for kind in [AssetKind::Geometry, AssetKind::Model, AssetKind::Scene] {
+            recipe.kind = kind;
+            check(&recipe).expect("every format and geometric kind is supported");
+        }
+        for kind in [
+            AssetKind::Material,
+            AssetKind::Image,
+            AssetKind::Articulation,
+        ] {
+            recipe.kind = kind;
+            let error = check(&recipe).expect_err("a non-geometric kind is refused");
+            assert!(
+                matches!(&error, Error::Unsupported(message) if message.contains("does not generate")),
+                "{kind:?}: {error}"
+            );
+        }
+        recipe.kind = AssetKind::Model;
+        recipe.generator = "native".into();
+        let error = check(&recipe).expect_err("another generator's recipe is refused");
+        assert!(
+            matches!(&error, Error::InvalidRecipe(message) if message.contains("\"native\"")),
+            "{error}"
+        );
     }
 
     #[cfg(unix)]

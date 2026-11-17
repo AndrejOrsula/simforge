@@ -1,6 +1,7 @@
 //! `blender:bake` schema 2: strict parsing and validation, plus live bakes in the pinned
 //! Blender runtime (ignored elsewhere).
 
+use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use std::{env, fs};
@@ -1100,4 +1101,167 @@ fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
             Ok(())
         })
         .expect("verify evaluated material delivery");
+}
+
+#[test]
+#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn live_bake_delivers_a_black_emission_map_for_a_non_emissive_material() {
+    use blr::BlenderSession;
+    use blr::pyo3::Python;
+    use blr::types::{Image, ImageExt};
+
+    let generator = BlenderGenerator::try_new().expect("initialize Blender");
+    let mut recipe = AssetRecipe::cube("glow-fixture", [1.0; 3]);
+    recipe.generator = "blender".into();
+    recipe.materials.insert(
+        "plain".into(),
+        Material {
+            base_color: [0.2, 0.6, 0.9, 1.0],
+            metallic: 0.0,
+            roughness: 0.5,
+        },
+    );
+    recipe.objects[0].material = Some("plain".into());
+    recipe.extensions.insert(
+        BAKE_EXTENSION.into(),
+        serde_json::json!({"schema_version":2,"maps":[{"map":"emission","resolution":16,"samples":1}]}),
+    );
+    let output = tempfile::tempdir().expect("temporary output");
+    let formats = [OutputFormat::Glb];
+    let limits = GenerationLimits::default();
+    let cancellation = CancellationToken::new();
+    let request = GenerationRequest::new(
+        &recipe,
+        output.path(),
+        &formats,
+        Seed(2),
+        &limits,
+        &cancellation,
+    );
+    let generated = generator.generate(&request).expect("bake emission");
+    assert_eq!(
+        generated
+            .metadata
+            .get("blender_bake_maps")
+            .expect("bake reports its maps"),
+        "emission:16:1:1",
+        "map, resolution, samples and the default margin"
+    );
+    let image_path = output.path().join("textures/object_0000_emission.png");
+    let png = fs::read(&image_path).expect("read baked emission PNG");
+    assert_eq!((png[24], png[25]), (8, 2), "emission PNG is 8-bit RGB");
+    Python::attach(BlenderSession::from_attached)
+        .expect("attach Blender for pixel inspection")
+        .with_python(|access| {
+            let pixels = Image::load(access, &image_path)?.read_pixels(access)?;
+            assert_eq!(pixels.len(), 16 * 16 * 4, "a 16 by 16 RGBA read-back");
+            assert!(
+                pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|pixel| pixel[0] < 0.01 && pixel[1] < 0.01 && pixel[2] < 0.01),
+                "a material without emission bakes to black"
+            );
+            Ok(())
+        })
+        .expect("inspect emission pixels");
+}
+
+/// Run `setup` (Python that creates the object `name` in an empty project), bake a 16-pixel
+/// roughness map for it, run `inspect` and return the map's red channel per pixel together
+/// with the value `inspect` left in `result`.
+fn live_roughness_bake(name: &str, setup: &CStr, inspect: &CStr) -> (Vec<f32>, String) {
+    use blr::pyo3::Python;
+    use blr::pyo3::types::{PyAnyMethods, PyDictMethods};
+    use blr::{BlendProject, BlenderSession};
+
+    Python::initialize();
+    let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
+    let _project = BlendProject::empty(&session).expect("create empty project");
+    session
+        .with_python(|access| {
+            let py = access.raw_python();
+            let namespace = PyDict::new(py);
+            namespace.set_item("bpy", py.import("bpy")?)?;
+            namespace.set_item("name", name)?;
+            py.run(setup, Some(&namespace), Some(&namespace))?;
+
+            let mut recipe = AssetRecipe::cube(name, [1.0; 3]);
+            recipe.objects[0].name = name.into();
+            recipe.extensions.insert(
+                BAKE_EXTENSION.into(),
+                serde_json::json!({"schema_version":2,"maps":[{"map":"roughness","resolution":16,"samples":1,"margin":0}]}),
+            );
+            let output = tempfile::tempdir().expect("temporary output");
+            let formats = [OutputFormat::Glb];
+            let limits = GenerationLimits::default();
+            let cancellation = CancellationToken::new();
+            let request =
+                GenerationRequest::new(&recipe, output.path(), &formats, Seed(0), &limits, &cancellation);
+            let spec = bake::parse_bake(&recipe)
+                .expect("valid bake extension parses")
+                .expect("bake extension is present");
+            bake::apply(&session, &request, &spec)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+
+            namespace.set_item(
+                "path",
+                output
+                    .path()
+                    .join("textures/object_0000_roughness.png")
+                    .to_string_lossy()
+                    .as_ref(),
+            )?;
+            py.run(
+                c"image = bpy.data.images.load(path, check_existing=False)\nimage.colorspace_settings.name = 'Non-Color'\npixels = list(image.pixels)[0::4]\n",
+                Some(&namespace),
+                Some(&namespace),
+            )?;
+            py.run(inspect, Some(&namespace), Some(&namespace))?;
+            let pixels: Vec<f32> = namespace.get_item("pixels")?.expect("pixels were read").extract()?;
+            let result: String = namespace.get_item("result")?.expect("inspection result").extract()?;
+            assert_eq!(pixels.len(), 16 * 16, "a 16-pixel map has 256 texels");
+            Ok((pixels, result))
+        })
+        .expect("bake and inspect roughness")
+}
+
+#[test]
+#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn live_bake_traces_the_surface_through_a_shader_node_group() {
+    // The only Principled BSDF sits inside a node group linked to the Material Output.
+    let (pixels, slots) = live_roughness_bake(
+        "group-fixture",
+        c"bpy.ops.mesh.primitive_cube_add()\nobject = bpy.context.object\nobject.name = name\ngroup = bpy.data.node_groups.new('SurfaceGroup', 'ShaderNodeTree')\ngroup.interface.new_socket('Shader', in_out='OUTPUT', socket_type='NodeSocketShader')\nprincipled = group.nodes.new('ShaderNodeBsdfPrincipled')\nprincipled.inputs['Roughness'].default_value = 0.8\ngroup_output = group.nodes.new('NodeGroupOutput')\ngroup.links.new(principled.outputs['BSDF'], group_output.inputs['Shader'])\nmaterial = bpy.data.materials.new('GroupedMaterial')\nmaterial.use_nodes = True\nnodes = material.node_tree.nodes\nfor node in list(nodes):\n    if node.type != 'OUTPUT_MATERIAL':\n        nodes.remove(node)\noutput = next(node for node in nodes if node.type == 'OUTPUT_MATERIAL')\ngroup_node = nodes.new('ShaderNodeGroup')\ngroup_node.node_tree = group\nmaterial.node_tree.links.new(group_node.outputs['Shader'], output.inputs['Surface'])\nobject.data.materials.append(material)\n",
+        c"result = ','.join(slot.material.name for slot in bpy.data.objects[name].material_slots)\n",
+    );
+    assert!(
+        pixels.iter().any(|value| (value - 0.8).abs() < 0.02),
+        "the grouped Principled roughness 0.8 must be baked"
+    );
+    assert_eq!(
+        slots, "GroupedMaterial",
+        "the baked copy takes the source's name"
+    );
+}
+
+#[test]
+#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+fn live_bake_gives_used_empty_slots_the_default_surface_and_drops_unused_ones() {
+    // Slot 0 is empty and used by every face; slot 1 is empty and unused.
+    let (pixels, slots) = live_roughness_bake(
+        "empty-slot-fixture",
+        c"bpy.ops.mesh.primitive_cube_add()\nobject = bpy.context.object\nobject.name = name\nobject.data.materials.append(None)\nobject.data.materials.append(None)\n",
+        c"result = ','.join(slot.material.name for slot in bpy.data.objects[name].material_slots) + '|' + str('SimForgeDefaultSurface.simforge-bake-source' in bpy.data.materials)\n",
+    );
+    // Blender's default Principled BSDF has roughness 0.5.
+    assert!(
+        pixels.iter().any(|value| (value - 0.5).abs() < 0.02),
+        "faces in an empty slot bake Blender's default surface"
+    );
+    assert_eq!(
+        slots, "SimForgeDefaultSurface|True",
+        "the unused empty slot is removed and the used one gets the default surface"
+    );
 }

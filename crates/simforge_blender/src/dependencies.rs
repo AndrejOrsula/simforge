@@ -1501,6 +1501,53 @@ mod tests {
         );
     }
 
+    /// Write a GLB holding only the JSON chunk `json`, padded to four bytes.
+    fn write_json_glb(path: &Path, json: &[u8]) {
+        let mut json = json.to_vec();
+        while !json.len().is_multiple_of(4) {
+            json.push(b' ');
+        }
+        let json_len = u32::try_from(json.len()).expect("small JSON fixture length fits u32");
+        let mut glb = Vec::new();
+        glb.extend_from_slice(&0x4654_6c67_u32.to_le_bytes());
+        glb.extend_from_slice(&2_u32.to_le_bytes());
+        glb.extend_from_slice(&(20 + json_len).to_le_bytes());
+        glb.extend_from_slice(&json_len.to_le_bytes());
+        glb.extend_from_slice(&0x4e4f_534a_u32.to_le_bytes());
+        glb.extend_from_slice(&json);
+        fs::write(path, glb).expect("dependency fixture operation");
+    }
+
+    #[test]
+    fn buffer_without_uri_is_accepted_only_as_a_sized_glb_buffer() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let gltf = dir.path().join("scene.gltf");
+        fs::write(&gltf, br#"{"buffers":[{"byteLength":6}]}"#)
+            .expect("dependency fixture operation");
+        let error = scan_gltf(&gltf, &mut BTreeSet::new())
+            .expect_err("a text glTF buffer needs a URI")
+            .to_string();
+        assert!(
+            error.contains("only valid in GLB"),
+            "unexpected glTF error: {error}"
+        );
+
+        let glb = dir.path().join("scene.glb");
+        write_json_glb(&glb, br#"{"buffers":[{"byteLength":6}]}"#);
+        let mut files = BTreeSet::new();
+        scan_glb(&glb, &mut files).expect("a sized GLB buffer without URI is the binary chunk");
+        assert!(files.is_empty(), "the binary chunk is no external file");
+
+        write_json_glb(&glb, br#"{"buffers":[{}]}"#);
+        let error = scan_glb(&glb, &mut BTreeSet::new())
+            .expect_err("a GLB buffer without URI needs a byte length")
+            .to_string();
+        assert!(
+            error.contains("no byteLength"),
+            "unexpected GLB error: {error}"
+        );
+    }
+
     #[test]
     fn glb_json_chunk_finds_external_assets_and_checks_bounds() {
         let dir = tempfile::tempdir().expect("temporary directory");

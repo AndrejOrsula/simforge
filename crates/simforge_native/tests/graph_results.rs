@@ -592,3 +592,66 @@ fn noise_measures_each_axis_from_its_own_lattice_cell() {
         "displacement of a vertex whose axes lie in three different cells",
     );
 }
+
+#[test]
+fn noise_displaces_a_sphere_along_its_own_normals() {
+    let mut nodes = BTreeMap::new();
+    nodes.insert(
+        String::from("sphere"),
+        Operation::UvSphere {
+            radius: 1.0,
+            segments: 4,
+            rings: 3,
+        },
+    );
+    nodes.insert(
+        String::from("out"),
+        Operation::NoiseDisplace {
+            input: String::from("sphere"),
+            amplitude: 0.25,
+            frequency: 1.0,
+            seed: 0,
+        },
+    );
+    let mesh = evaluate_graph(&Graph::new(nodes, "out"), Seed(0), &default_limits())
+        .expect("noise on a sphere should evaluate");
+    // Analytic sphere normals are radial, so each vertex moves along its own radius and
+    // the two tangential ratios of a vertex stay those of the undisplaced sphere.
+    for (index, position) in mesh.positions.iter().enumerate() {
+        let radius = position
+            .iter()
+            .map(|value| value * value)
+            .sum::<f64>()
+            .sqrt();
+        assert!(
+            (radius - 1.0).abs() <= 0.25 + 1.0e-12,
+            "vertex {index} moved by at most the amplitude: radius {radius}"
+        );
+    }
+    let sphere = evaluate_graph(
+        &Graph::new(
+            BTreeMap::from([(
+                String::from("sphere"),
+                Operation::UvSphere {
+                    radius: 1.0,
+                    segments: 4,
+                    rings: 3,
+                },
+            )]),
+            "sphere",
+        ),
+        Seed(0),
+        &default_limits(),
+    )
+    .expect("sphere should evaluate");
+    for (index, (moved, original)) in mesh.positions.iter().zip(&sphere.positions).enumerate() {
+        let radius = moved.iter().map(|value| value * value).sum::<f64>().sqrt();
+        for axis in 0..3 {
+            assert_close(
+                moved[axis],
+                original[axis] * radius,
+                &format!("vertex {index} axis {axis} stays on its original radius"),
+            );
+        }
+    }
+}

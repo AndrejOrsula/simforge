@@ -2136,3 +2136,46 @@ fn invalid(message: impl Into<String>) -> Error {
 fn backend(error: impl fmt::Display) -> Error {
     Error::Backend(error.to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::os::unix::fs as unix_fs;
+
+    use super::*;
+
+    #[test]
+    fn texture_output_dir_must_be_new_or_an_empty_real_directory() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let created = root.path().join("created");
+        ensure_texture_output_dir(&created).expect("a missing directory is created");
+        assert!(created.is_dir(), "the texture directory now exists");
+        ensure_texture_output_dir(&created).expect("an empty directory is reused");
+
+        fs::write(created.join("stale.png"), b"png")?;
+        let file = root.path().join("file");
+        fs::write(&file, b"not a directory")?;
+        let empty = root.path().join("empty");
+        fs::create_dir(&empty)?;
+        let link = root.path().join("link");
+        unix_fs::symlink(&empty, &link)?;
+        for (rejected, why) in [
+            (&created, "a nonempty directory"),
+            (&file, "a regular file"),
+            (&link, "a symlink to an empty directory"),
+        ] {
+            let error = ensure_texture_output_dir(rejected)
+                .expect_err("only a new or empty real directory is accepted")
+                .to_string();
+            assert!(
+                error.contains("already exists and is not empty"),
+                "{why}: {error}"
+            );
+        }
+        assert!(
+            fs::read_dir(&empty)?.next().is_none(),
+            "rejection writes nothing through the symlink"
+        );
+        Ok(())
+    }
+}

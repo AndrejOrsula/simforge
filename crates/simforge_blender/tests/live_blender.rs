@@ -65,6 +65,8 @@ fn live_blender_integration_contract() {
     let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     live_geometry_nodes_evaluate_and_export_real_geometry(&generator);
     live_cylinder_and_cone_match_portable_contract(&generator);
+    live_grid_and_join_match_portable_contract(&generator);
+    live_raw_mesh_takes_its_recipe_material(&generator);
     live_noise_is_repeatable_seeded_and_preserves_sphere_topology(&generator);
     live_import_recipe_transform_applies_to_whole_asset(&generator);
     live_mesh_import_preserves_vertex_normals_and_uvs(&generator);
@@ -877,6 +879,128 @@ fn live_import_preserves_hierarchical_object_transforms(generator: &BlenderGener
         bounds.max,
         [4.5, 2.5, 0.5],
         "the imported hierarchy keeps parent and child offsets in the maximum bound"
+    );
+}
+
+/// A grid counts cells, lies in the XY plane and is centred; a join keeps every input.
+fn live_grid_and_join_match_portable_contract(generator: &BlenderGenerator) {
+    let grid = Operation::Grid {
+        size: [2.0, 4.0],
+        subdivisions: [2, 3],
+    };
+    let joined = BTreeMap::from([
+        ("grid".to_owned(), grid.clone()),
+        ("cube".to_owned(), Operation::Cube { size: [1.0; 3] }),
+        (
+            "raised".to_owned(),
+            Operation::Transform {
+                input: "cube".into(),
+                translation: [0.0, 0.0, 2.0],
+                rotation_xyz: [0.0; 3],
+                scale: [1.0; 3],
+            },
+        ),
+        (
+            "both".to_owned(),
+            Operation::Join {
+                inputs: vec!["grid".into(), "raised".into()],
+            },
+        ),
+    ]);
+    for (name, graph, vertices, triangles, expected_bounds) in [
+        (
+            "gn-grid",
+            Graph::new(BTreeMap::from([("grid".to_owned(), grid)]), "grid"),
+            12,
+            12,
+            ([-1.0, -2.0, 0.0], [1.0, 2.0, 0.0]),
+        ),
+        (
+            "gn-join",
+            Graph::new(joined, "both"),
+            20,
+            24,
+            ([-1.0, -2.0, 0.0], [1.0, 2.0, 2.5]),
+        ),
+    ] {
+        let mut recipe = AssetRecipe::cube(name, [1.0; 3]);
+        recipe.generator = "blender".into();
+        recipe.objects[0].geometry = GeometrySource::Graph { graph };
+        let output = tempfile::tempdir().expect("temporary grid output directory");
+        let generated = generate_glb(generator, &recipe, output.path(), Seed(5));
+        assert_eq!(generated.metrics.objects, 1, "{name} object count");
+        assert_eq!(generated.metrics.vertices, vertices, "{name} vertex count");
+        assert_eq!(
+            generated.metrics.triangles, triangles,
+            "{name} triangle count"
+        );
+        let bounds = generated.metrics.bounds.expect("grid bounds");
+        for (actual, expected) in bounds
+            .min
+            .into_iter()
+            .chain(bounds.max)
+            .zip(expected_bounds.0.into_iter().chain(expected_bounds.1))
+        {
+            assert!(
+                (actual - expected).abs() < 1.0e-5,
+                "{name} bounds: {bounds:?}"
+            );
+        }
+    }
+}
+
+fn live_raw_mesh_takes_its_recipe_material(generator: &BlenderGenerator) {
+    let mut recipe = AssetRecipe::cube("mesh-material", [1.0; 3]);
+    recipe.generator = "blender".into();
+    recipe.objects[0].geometry = GeometrySource::Mesh {
+        mesh: Mesh::new(
+            vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            vec![[0, 1, 2]],
+        ),
+    };
+    recipe.materials.insert(
+        "pbr".into(),
+        Material {
+            base_color: [0.2, 0.4, 0.6, 1.0],
+            metallic: 0.35,
+            roughness: 0.65,
+        },
+    );
+    recipe.objects[0].material = Some("pbr".into());
+    let output = tempfile::tempdir().expect("temporary mesh output directory");
+    let generated = generate_glb(generator, &recipe, output.path(), Seed(0));
+    assert_eq!(
+        generated.metrics.triangles, 1,
+        "the raw triangle is exported"
+    );
+    let glb = fs::read(output.path().join("mesh-material.glb")).expect("read mesh GLB");
+    let json_length = u32::from_le_bytes(glb[12..16].try_into().expect("GLB JSON length")) as usize;
+    let document: serde_json::Value =
+        serde_json::from_slice(&glb[20..20 + json_length]).expect("parse mesh GLB JSON");
+    let materials = document["materials"].as_array().expect("GLB materials");
+    assert_eq!(materials.len(), 1, "one recipe material: {materials:?}");
+    assert_eq!(
+        materials[0]["name"], "SimForgeMaterial_mesh-material",
+        "the material is named after its object"
+    );
+    let pbr = &materials[0]["pbrMetallicRoughness"];
+    let expected = [0.2, 0.4, 0.6, 1.0];
+    for (channel, expected) in expected.into_iter().enumerate() {
+        let actual = pbr["baseColorFactor"][channel]
+            .as_f64()
+            .expect("base color channel");
+        assert!(
+            (actual - expected).abs() < 1.0e-4,
+            "base color channel {channel}: {pbr}"
+        );
+    }
+    for (field, expected) in [("metallicFactor", 0.35), ("roughnessFactor", 0.65)] {
+        let actual = pbr[field].as_f64().expect("PBR factor");
+        assert!((actual - expected).abs() < 1.0e-4, "{field}: {pbr}");
+    }
+    assert_eq!(
+        document["meshes"][0]["primitives"][0]["material"], 0,
+        "the triangle is bound to the material"
     );
 }
 

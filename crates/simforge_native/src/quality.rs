@@ -843,4 +843,20 @@ mod tests {
             "expected norm 3.25 within one ulp, got {norm}"
         );
     }
+
+    #[test]
+    fn decompose_returns_a_fraction_in_half_to_one_and_its_exponent() {
+        assert_eq!(super::decompose(0.0), (0.0, 0), "zero has exponent zero");
+        assert_eq!(super::decompose(1.0), (0.5, 1), "one is a half times two");
+        assert_eq!(
+            super::decompose(f64::from_bits(1)),
+            (0.5, -1073),
+            "the smallest subnormal is a half times two to the -1073"
+        );
+        assert_eq!(
+            super::decompose(-6.0),
+            (-0.75, 3),
+            "the sign stays on the fraction"
+        );
+    }
 }

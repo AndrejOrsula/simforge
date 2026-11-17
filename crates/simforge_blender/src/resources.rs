@@ -1834,6 +1834,82 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_node_input_kind_binds_only_its_socket_types() {
+        let socket_types = [
+            "NodeSocketBool",
+            "NodeSocketInt",
+            "NodeSocketIntFactor",
+            "NodeSocketFloat",
+            "NodeSocketFloatDistance",
+            "NodeSocketVector",
+            "NodeSocketVectorXYZ",
+            "NodeSocketColor",
+            "NodeSocketMaterial",
+            "NodeSocketObject",
+            "NodeSocketGeometry",
+        ];
+        let input = |json: serde_json::Value| -> NodeInput {
+            serde_json::from_value(json).expect("valid node input")
+        };
+        for (value, accepted) in [
+            (
+                serde_json::json!({"kind": "boolean", "value": true}),
+                &["NodeSocketBool"][..],
+            ),
+            (
+                serde_json::json!({"kind": "integer", "value": 1}),
+                &["NodeSocketInt", "NodeSocketIntFactor"][..],
+            ),
+            (
+                serde_json::json!({"kind": "request_seed"}),
+                &["NodeSocketInt", "NodeSocketIntFactor"][..],
+            ),
+            (
+                serde_json::json!({"kind": "float", "value": 0.5}),
+                &["NodeSocketFloat", "NodeSocketFloatDistance"][..],
+            ),
+            (
+                serde_json::json!({"kind": "seed", "stream": "s"}),
+                &[
+                    "NodeSocketInt",
+                    "NodeSocketIntFactor",
+                    "NodeSocketFloat",
+                    "NodeSocketFloatDistance",
+                ][..],
+            ),
+            (
+                serde_json::json!({"kind": "vector", "value": [0.0, 0.0, 0.0]}),
+                &["NodeSocketVector", "NodeSocketVectorXYZ"][..],
+            ),
+            (
+                serde_json::json!({"kind": "color", "value": [0.0, 0.0, 0.0, 1.0]}),
+                &["NodeSocketColor"][..],
+            ),
+            (
+                serde_json::json!({"kind": "material", "value": "m"}),
+                &["NodeSocketMaterial"][..],
+            ),
+            (
+                serde_json::json!({"kind": "named_material", "value": "m"}),
+                &["NodeSocketMaterial"][..],
+            ),
+            (
+                serde_json::json!({"kind": "object", "value": "o"}),
+                &["NodeSocketObject"][..],
+            ),
+        ] {
+            let input = input(value);
+            for socket_type in socket_types {
+                assert_eq!(
+                    input_compatible(&input, socket_type),
+                    accepted.contains(&socket_type),
+                    "{input:?} on {socket_type}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn strict_versioned_extension_parses_and_rejects_unknown_fields() {
         let mut recipe = AssetRecipe::cube("r", [1.0; 3]);
         recipe.extensions.insert(
