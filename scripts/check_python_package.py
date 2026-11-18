@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import sys
 import tarfile
 import zipfile
+from collections.abc import Iterator
 from pathlib import PurePosixPath
 
 
@@ -66,22 +68,42 @@ def read_bounded(stream, limit: int, label: str, member: str) -> bytes:
 _STREAM_CHUNK_BYTES = 1024 * 1024
 
 
-def skip_bounded(stream, limit: int, label: str, member: str) -> int:
-    # Count actual bytes in fixed-size chunks without keeping them, with the
-    # same one-byte-past-the-budget rule as read_bounded.
+def bounded_chunks(stream, limit: int, label: str, member: str) -> Iterator[bytes]:
+    """Yield fixed-size chunks, reading at most one byte past the byte budget."""
     size = 0
     while size <= limit:
         chunk = stream.read(min(_STREAM_CHUNK_BYTES, limit + 1 - size))
         if not chunk:
-            break
+            return
         size += len(chunk)
-    if size > limit:
-        fail(f"{label} actual uncompressed data exceeds limit at {member}")
-    return size
+        if size > limit:
+            break
+        yield chunk
+    fail(f"{label} actual uncompressed data exceeds limit at {member}")
+
+
+def skip_bounded(stream, limit: int, label: str, member: str) -> int:
+    return sum(len(chunk) for chunk in bounded_chunks(stream, limit, label, member))
+
+
+def fingerprint_bounded(stream, limit: int, label: str, member: str) -> tuple[int, bytes]:
+    digest = hashlib.sha256()
+    size = 0
+    has_content = False
+    for chunk in bounded_chunks(stream, limit, label, member):
+        size += len(chunk)
+        digest.update(chunk)
+        has_content = has_content or bool(chunk.strip())
+    if not has_content:
+        fail(f"{label} has an empty Python dependency notice: {member}")
+    return size, digest.digest()
 
 
 _CACHE_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
 _LICENSE_FILES = {"LICENSE-APACHE", "LICENSE-MIT"}
+_WHEEL_PYTHON_NOTICES = "simforge/THIRD-PARTY-NOTICES.txt"
+_SDIST_PYTHON_NOTICES = "crates/simforge_py/python/simforge/THIRD-PARTY-NOTICES.txt"
+_SDIST_PYTHON_NOTICE_PARTS = PurePosixPath(_SDIST_PYTHON_NOTICES).parts
 _SDIST_NATIVE_CRATES = (
     "simforge_py",
     "simforge_core",
@@ -115,10 +137,9 @@ _SDIST_ROOT_FILES = {
 }
 _LICENSE_NAMES = "|".join(re.escape(name) for name in sorted(_LICENSE_FILES))
 _WHEEL_METADATA = re.compile(r"simforge-[^/]+\.dist-info/METADATA")
-# The only member contents the checks read: check_wheel reads the simforge
-# dist-info METADATA and its licenses/ files, check_sdist reads the license
-# files under the single top-level directory. Every other member is streamed
-# only to enforce the size limits, so peak memory follows these members.
+# The only member contents retained: check_wheel needs metadata and license
+# text, check_sdist needs license text; Python notice files retain only their
+# streamed SHA-256 digest. Other members are size-checked and discarded.
 _CONTENT_MEMBERS = {
     "wheel": re.compile(
         rf"simforge-[^/]+\.dist-info/(?:METADATA|licenses/(?:{_LICENSE_NAMES}))"
@@ -131,7 +152,15 @@ def retains_contents(label: str, member: str) -> bool:
     return _CONTENT_MEMBERS[label].fullmatch(member) is not None
 
 
+def is_python_notice(label: str, member: str) -> bool:
+    if label == "wheel":
+        return member == _WHEEL_PYTHON_NOTICES
+    return PurePosixPath(member).parts[1:] == _SDIST_PYTHON_NOTICE_PARTS
+
+
 def read_member(stream, limit: int, label: str, member: str) -> tuple[int, bytes | None]:
+    if is_python_notice(label, member):
+        return fingerprint_bounded(stream, limit, label, member)
     if retains_contents(label, member):
         contents = read_bounded(stream, limit, label, member)
         return len(contents), contents
@@ -250,7 +279,7 @@ def sdist_members(path: str) -> tuple[set[str], dict[str, bytes]]:
     return paths, files
 
 
-def check_wheel(path: str) -> None:
+def check_wheel(path: str) -> bytes:
     paths, files = wheel_members(path)
     check_no_caches(paths, "wheel")
     required = {
@@ -258,6 +287,7 @@ def check_wheel(path: str) -> None:
         "simforge/__init__.pyi",
         "simforge/blender.py",
         "simforge/py.typed",
+        _WHEEL_PYTHON_NOTICES,
     }
     missing = sorted(required - paths)
     if missing:
@@ -283,11 +313,13 @@ def check_wheel(path: str) -> None:
     dist_info = metadata_paths[0].removesuffix("/METADATA")
     check_licenses(paths, files, f"{dist_info}/licenses/", "wheel")
     check_wheel_metadata(metadata)
+    notice_digest = files[_WHEEL_PYTHON_NOTICES]
     print(
-        "wheel: passed; native extension and metadata present; "
+        "wheel: passed; native extension, metadata and Python dependency notice present; "
         "Python sources/types and MIT/Apache licenses present; no caches; "
         "only the optional pytest test extra is declared"
     )
+    return notice_digest
 
 
 def check_wheel_metadata(metadata: str) -> None:
@@ -359,7 +391,7 @@ def check_sdist_layout(paths: set[str]) -> None:
         )
 
 
-def check_sdist(path: str) -> None:
+def check_sdist(path: str) -> bytes:
     paths, files = normalized_sdist(*sdist_members(path))
     check_sdist_layout(paths)
     check_no_caches(paths, "sdist")
@@ -375,6 +407,7 @@ def check_sdist(path: str) -> None:
         "crates/simforge_py/python/simforge/__init__.pyi",
         "crates/simforge_py/python/simforge/blender.py",
         "crates/simforge_py/python/simforge/py.typed",
+        _SDIST_PYTHON_NOTICES,
     }
     missing = sorted(required - paths)
     if missing:
@@ -396,13 +429,23 @@ def check_sdist(path: str) -> None:
             "sdist is missing expected native module files: "
             + ", ".join(missing_module_files)
         )
+    notice_digest = files[_SDIST_PYTHON_NOTICES]
     print(
-        "sdist: passed; root workspace, standalone lock, Python types, licenses, "
+        "sdist: passed; root workspace, standalone lock, Python types, dependency notice, licenses, "
         f"and expected native crates present (crates/{', crates/'.join(_SDIST_NATIVE_CRATES)}); no caches"
     )
     print(
         "sdist scope: checks the declared native crate manifests and src/lib.rs files, plus core catalog.rs/cancellation.rs/error.rs/generation.rs/recipe.rs/scene.rs/seed.rs, engine engine.rs/verify.rs and native graph_eval.rs/native_generator.rs/quality.rs; does not resolve Cargo dependencies or inspect other Rust module/include! references; agent modules are excluded"
     )
+    return notice_digest
+
+
+def check_package(wheel: str, sdist: str) -> None:
+    wheel_notice_digest = check_wheel(wheel)
+    sdist_notice_digest = check_sdist(sdist)
+    if wheel_notice_digest != sdist_notice_digest:
+        fail("wheel and sdist Python dependency notices differ")
+    print("Python dependency notices: wheel and sdist contents match (SHA-256)")
 
 
 def main() -> int:
@@ -411,8 +454,7 @@ def main() -> int:
     parser.add_argument("sdist", help="built .tar.gz source distribution")
     args = parser.parse_args()
     try:
-        check_wheel(args.wheel)
-        check_sdist(args.sdist)
+        check_package(args.wheel, args.sdist)
     except PackageCheckError as error:
         print(f"python package check: failed: {error}", file=sys.stderr)
         return 1

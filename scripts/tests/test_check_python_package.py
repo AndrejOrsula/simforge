@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import sys
 import tarfile
 import tempfile
@@ -16,8 +17,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from check_python_package import (  # noqa: E402
     PackageCheckError,
+    check_package,
     check_sdist,
     check_wheel,
+    fingerprint_bounded,
     sdist_members,
     skip_bounded,
     unsafe_sdist_path,
@@ -78,6 +81,9 @@ def valid_members() -> dict[str, bytes]:
             "crates/simforge_py/python/simforge/__init__.pyi": b"# types\n",
             "crates/simforge_py/python/simforge/blender.py": b"# blender wrapper\n",
             "crates/simforge_py/python/simforge/py.typed": b"",
+            "crates/simforge_py/python/simforge/THIRD-PARTY-NOTICES.txt": (
+                b"Dependency notice\n"
+            ),
         }
     )
     return members
@@ -111,13 +117,31 @@ class SdistInspectorTests(unittest.TestCase):
 
     def test_rejects_sdist_without_required_package_files(self) -> None:
         python = "crates/simforge_py/python/simforge"
-        names = ("__init__.py", "__init__.pyi", "blender.py", "py.typed")
+        names = (
+            "__init__.py",
+            "__init__.pyi",
+            "blender.py",
+            "py.typed",
+            "THIRD-PARTY-NOTICES.txt",
+        )
         for member in ("README.md", *(f"{python}/{name}" for name in names)):
             with self.subTest(member=member):
                 members = valid_members()
                 del members[member]
-                with self.assertRaisesRegex(PackageCheckError, f"missing required build/type files: {member}"):
+                with self.assertRaisesRegex(
+                    PackageCheckError, f"missing required build/type files: {member}"
+                ):
                     self.inspect(members)
+
+    def test_rejects_empty_sdist_dependency_notice(self) -> None:
+        members = valid_members()
+        members[
+            "crates/simforge_py/python/simforge/THIRD-PARTY-NOTICES.txt"
+        ] = b" \n\t"
+        with self.assertRaisesRegex(
+            PackageCheckError, "sdist has an empty Python dependency notice"
+        ):
+            self.inspect(members)
 
     def test_rejects_missing_extracted_native_modules(self) -> None:
         for module in (
@@ -181,6 +205,7 @@ def valid_wheel_members() -> dict[str, bytes]:
         "simforge/__init__.pyi": b"# types\n",
         "simforge/py.typed": b"",
         "simforge/blender.py": b"# blender wrapper\n",
+        "simforge/THIRD-PARTY-NOTICES.txt": b"Dependency notice\n",
         "simforge/_simforge.abi3.so": b"\x7fELF native\n",
         "simforge-0.2.0.dist-info/METADATA": (
             b"Metadata-Version: 2.4\nName: simforge\nRequires-Python: >=3.10\n"
@@ -208,6 +233,22 @@ class WheelInspectorTests(unittest.TestCase):
         members = valid_wheel_members()
         members["simforge-0.2.0.dist-info/licenses/LICENSE-APACHE"] = b"\n"
         with self.assertRaisesRegex(PackageCheckError, "empty license files"):
+            self.inspect(members)
+
+    def test_rejects_missing_dependency_notice(self) -> None:
+        members = valid_wheel_members()
+        del members["simforge/THIRD-PARTY-NOTICES.txt"]
+        with self.assertRaisesRegex(
+            PackageCheckError, "missing required package/type files"
+        ):
+            self.inspect(members)
+
+    def test_rejects_empty_dependency_notice(self) -> None:
+        members = valid_wheel_members()
+        members["simforge/THIRD-PARTY-NOTICES.txt"] = b" \n\t"
+        with self.assertRaisesRegex(
+            PackageCheckError, "wheel has an empty Python dependency notice"
+        ):
             self.inspect(members)
 
     def test_rejects_wheel_without_required_package_files(self) -> None:
@@ -252,7 +293,35 @@ class ShortReadStream:
         return chunk
 
 
+class FingerprintBoundedTests(unittest.TestCase):
+    def test_hashes_nonempty_notice_at_exact_limit_over_short_reads(self) -> None:
+        stream = ShortReadStream(b"abc", [1])
+        self.assertEqual(
+            fingerprint_bounded(stream, 3, "wheel", "notice"),
+            (3, hashlib.sha256(b"abc").digest()),
+        )
+        self.assertEqual(stream.position, 3)
+
+    def test_rejects_one_byte_over_limit_and_reads_only_limit_plus_one(self) -> None:
+        stream = ShortReadStream(b"abcdef", [1, 100])
+        with self.assertRaisesRegex(PackageCheckError, "exceeds limit at notice"):
+            fingerprint_bounded(stream, 3, "wheel", "notice")
+        self.assertEqual(stream.position, 4)
+
+    def test_rejects_whitespace_only_notice_over_short_reads(self) -> None:
+        with self.assertRaisesRegex(
+            PackageCheckError, "empty Python dependency notice: notice"
+        ):
+            fingerprint_bounded(
+                ShortReadStream(b" \n\t", [1]), 3, "wheel", "notice"
+            )
+
+
 class SkipBoundedTests(unittest.TestCase):
+    def test_rejects_negative_byte_budget_even_for_empty_stream(self) -> None:
+        with self.assertRaisesRegex(PackageCheckError, "exceeds limit"):
+            skip_bounded(ShortReadStream(b"", [1]), -1, "sdist", "m")
+
     def test_accepts_data_exactly_at_the_limit_over_short_reads(self) -> None:
         self.assertEqual(skip_bounded(ShortReadStream(b"xxx", [1]), 3, "sdist", "m"), 3)
 
@@ -275,6 +344,27 @@ class ArchiveBoundTests(unittest.TestCase):
         with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for name, contents in members.items():
                 archive.writestr(name, contents)
+
+    def test_package_inspector_requires_matching_dependency_notices(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            wheel_path = Path(directory) / "simforge-0.2.0.whl"
+            sdist_path = Path(directory) / "simforge-0.2.0.tar.gz"
+            wheel_members_fixture = valid_wheel_members()
+            sdist_members_fixture = valid_members()
+            self.make_zip(wheel_path, wheel_members_fixture)
+            self.make_tar(sdist_path, sdist_members_fixture)
+            with redirect_stdout(StringIO()):
+                check_package(str(wheel_path), str(sdist_path))
+
+            wheel_members_fixture["simforge/THIRD-PARTY-NOTICES.txt"] = (
+                b"Different notice\n"
+            )
+            self.make_zip(wheel_path, wheel_members_fixture)
+            with self.assertRaisesRegex(
+                PackageCheckError, "Python dependency notices differ"
+            ):
+                with redirect_stdout(StringIO()):
+                    check_package(str(wheel_path), str(sdist_path))
 
     def test_member_count_cap_applies_to_wheel_and_sdist(self) -> None:
         for kind, maker, reader in (
@@ -325,12 +415,14 @@ class ArchiveBoundTests(unittest.TestCase):
             "simforge-0.2.0.dist-info/METADATA": b"Name: simforge\n",
             "simforge-0.2.0.dist-info/licenses/LICENSE-MIT": b"MIT\n",
             "simforge-0.2.0.dist-info/licenses/LICENSE-APACHE": b"Apache\n",
+            "simforge/THIRD-PARTY-NOTICES.txt": large,
         }
         sdist = {
             "crates/simforge_core/src/recipe.rs": large,
             "Cargo.toml": b"[workspace]\n",
             "LICENSE-MIT": b"MIT\n",
             "LICENSE-APACHE": b"Apache\n",
+            "crates/simforge_py/python/simforge/THIRD-PARTY-NOTICES.txt": large,
         }
         for kind, maker, reader, members, prefix, kept in (
             (
@@ -343,6 +435,7 @@ class ArchiveBoundTests(unittest.TestCase):
                     "simforge-0.2.0.dist-info/METADATA",
                     "simforge-0.2.0.dist-info/licenses/LICENSE-MIT",
                     "simforge-0.2.0.dist-info/licenses/LICENSE-APACHE",
+                    "simforge/THIRD-PARTY-NOTICES.txt",
                 },
             ),
             (
@@ -351,7 +444,11 @@ class ArchiveBoundTests(unittest.TestCase):
                 sdist_members,
                 sdist,
                 "simforge-0.2.0/",
-                {"simforge-0.2.0/LICENSE-MIT", "simforge-0.2.0/LICENSE-APACHE"},
+                {
+                    "simforge-0.2.0/LICENSE-MIT",
+                    "simforge-0.2.0/LICENSE-APACHE",
+                    "simforge-0.2.0/crates/simforge_py/python/simforge/THIRD-PARTY-NOTICES.txt",
+                },
             ),
         ):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
@@ -361,7 +458,11 @@ class ArchiveBoundTests(unittest.TestCase):
                 self.assertEqual(paths, {prefix + name for name in members})
                 self.assertEqual(set(contents), kept)
                 for name in kept:
-                    self.assertEqual(contents[name], members[name.removeprefix(prefix)])
+                    content = members[name.removeprefix(prefix)]
+                    if name.endswith("THIRD-PARTY-NOTICES.txt"):
+                        self.assertEqual(contents[name], hashlib.sha256(content).digest())
+                    else:
+                        self.assertEqual(contents[name], content)
 
     def test_limits_count_actual_bytes_of_unretained_members(self) -> None:
         for kind, maker, reader in (

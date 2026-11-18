@@ -94,6 +94,11 @@ jobs:
           cargo install wasm-bindgen-cli --version 0.2.126 --locked --root "$CI_ROOT/tools"
           wasm-bindgen --version
 
+      - name: Check locked Python dependency notices
+        shell: bash
+        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge
+        run: node --experimental-strip-types scripts/python-notices.mjs --check
+
       - name: Install web dependencies
         shell: bash
         working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge/web

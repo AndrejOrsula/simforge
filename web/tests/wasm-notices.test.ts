@@ -65,3 +65,24 @@ test('package without license or notice text is rejected', async (t) => {
 
   assert.throws(() => packageNotices(pkg), /No license or notice text found for Rust dependency unlicensed 1\.0\.0/);
 });
+
+test('r-efi AUTHORS is accepted only when it contains all declared license terms', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'simforge-r-efi-notices-'));
+  t.after(async () => rm(root, { recursive: true, force: true }));
+  const packageRoot = join(root, 'package');
+  await mkdir(packageRoot);
+  const pkg = { ...packageRecord('r-efi', '6.0.0'), manifest_path: join(packageRoot, 'Cargo.toml') };
+  const authors = [
+    'Permission is hereby granted, free of charge, to any person',
+    'Licensed under the Apache License, Version 2.0',
+    'GNU Lesser General Public License',
+    'Copyright (C) 2026 Example',
+  ].join('\n');
+
+  await writeFile(join(packageRoot, 'AUTHORS'), authors);
+  assert.deepEqual(packageNotices(pkg).map((notice) => notice.split('\n', 2)[1]), ['File: AUTHORS']);
+  assert.ok(packageNotices(pkg)[0].includes(authors));
+
+  await writeFile(join(packageRoot, 'AUTHORS'), 'Alice Example <alice@example.invalid>\n');
+  assert.throws(() => packageNotices(pkg), /r-efi AUTHORS does not contain all declared license terms/);
+});
