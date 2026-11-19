@@ -11,7 +11,6 @@ python="${PYTHON:-python3}"
 "${python}" -B scripts/check_rust_style.py
 cargo fmt --all --check
 cargo test --workspace --locked
-cargo test --workspace --doc --locked
 cargo doc --workspace --no-deps --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo deny --locked check
