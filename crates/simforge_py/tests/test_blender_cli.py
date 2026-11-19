@@ -74,17 +74,48 @@ def test_generate_mapping_argv_and_private_recipe_cleanup(tmp_path, monkeypatch)
     assert not os.path.exists(recipe_path_record.read_text(encoding="utf-8"))
 
 
-def test_generate_cli_error_and_json_error(tmp_path):
+def test_generate_path_does_not_allocate_private_recipe_directory(tmp_path, monkeypatch):
+    cli = fake_cli(tmp_path / "simforge", stdout='[{"ok":true}]')
+    recipe_path = tmp_path / "recipe.json"
+    recipe_contents = '{"name":"caller-owned"}'
+    recipe_path.write_text(recipe_contents, encoding="utf-8")
+    log = tmp_path / "argv.json"
+    monkeypatch.setenv("SIMFORGE_TEST_LOG", str(log))
+
+    def unavailable_temp_directory(*args, **kwargs):
+        raise AssertionError("path inputs must not allocate a private recipe directory")
+
+    monkeypatch.setattr(simforge.blender.tempfile, "TemporaryDirectory", unavailable_temp_directory)
+    assert generate(recipe_path, tmp_path / "out", executable=cli) == [{"ok": True}]
+    args = json.loads(log.read_text(encoding="utf-8"))
+    assert args[1] == str(recipe_path)
+    assert recipe_path.read_text(encoding="utf-8") == recipe_contents
+
+
+def test_generate_cli_error_and_json_error(tmp_path, monkeypatch):
     cli = fake_cli(tmp_path / "simforge-fail", status=7, stderr="bad recipe")
+    recipes = []
+    original_run = simforge.blender._run
+
+    def capture_recipe(argv, timeout):
+        with open(argv[2], encoding="utf-8") as stream:
+            recipes.append((argv[2], stream.read()))
+        return original_run(argv, timeout)
+
+    monkeypatch.setattr(simforge.blender, "_run", capture_recipe)
     with pytest.raises(SimforgeCliError) as error:
         generate({}, tmp_path / "out", executable=cli)
     assert error.value.returncode == 7
     assert error.value.stderr == "bad recipe"
     assert error.value.argv[1] == "generate"
+    assert recipes[0][1] == "{}"
+    assert not os.path.exists(recipes[0][0])
 
     bad_json = fake_cli(tmp_path / "simforge-json", stdout="no json")
     with pytest.raises(json.JSONDecodeError):
         generate({}, tmp_path / "out", executable=bad_json)
+    assert recipes[1][1] == "{}"
+    assert not os.path.exists(recipes[1][0])
 
 
 def test_generate_catalog_asset_uses_native_recipe_function(tmp_path, monkeypatch):
@@ -123,6 +154,11 @@ def test_generate_forwards_artifact_bound_and_caps_recipe_json(tmp_path, monkeyp
     assert not log.exists()
     within = {"name": "é" * (simforge.blender.RECIPE_JSON_LIMIT // 2 - 16)}
     generate(within, tmp_path / "out", executable=cli)
+    assert log.exists()
+    empty_recipe_bytes = len(json.dumps({"name": ""}, ensure_ascii=False).encode("utf-8"))
+    exact = {"name": "é" * ((simforge.blender.RECIPE_JSON_LIMIT - empty_recipe_bytes) // 2)}
+    assert len(json.dumps(exact, ensure_ascii=False).encode("utf-8")) == simforge.blender.RECIPE_JSON_LIMIT
+    generate(exact, tmp_path / "out", executable=cli)
     assert log.exists()
 
 

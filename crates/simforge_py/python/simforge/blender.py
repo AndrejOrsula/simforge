@@ -9,7 +9,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -85,6 +85,18 @@ def _write_recipe(recipe: Mapping[str, object], path: Path) -> None:
             stream.write(chunk)
 
 
+@contextlib.contextmanager
+def _recipe_path(recipe: Mapping[str, object] | str | os.PathLike[str]) -> Iterator[Path]:
+    """Yield a caller path or a temporary file containing a bounded recipe mapping."""
+    if isinstance(recipe, Mapping):
+        with tempfile.TemporaryDirectory(prefix="simforge-") as temporary:
+            path = Path(temporary) / "recipe.json"
+            _write_recipe(recipe, path)
+            yield path
+    else:
+        yield Path(recipe)
+
+
 def _run(argv: Sequence[str], timeout: float | None) -> subprocess.CompletedProcess[str]:
     """Run the CLI, stopping its whole process group on timeout or interruption."""
     # The CLI runs Blender in a worker child. On POSIX a new session lets a timeout or an
@@ -138,12 +150,7 @@ def generate(
     if worker_timeout is not None:
         worker_timeout = _checked_int(worker_timeout, "worker_timeout", minimum=1)
     cli = find_executable(executable)
-    with tempfile.TemporaryDirectory(prefix="simforge-") as temporary:
-        if isinstance(recipe, Mapping):
-            recipe_path = Path(temporary) / "recipe.json"
-            _write_recipe(recipe, recipe_path)
-        else:
-            recipe_path = Path(recipe)
+    with _recipe_path(recipe) as recipe_path:
         argv = [
             cli,
             "generate",
