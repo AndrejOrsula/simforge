@@ -795,6 +795,33 @@ async function main() {
     }));
     assert.ok(mobileGeometry.document <= mobileGeometry.viewport, `390px has no horizontal document overflow: ${JSON.stringify(mobileGeometry)}`);
     assert.ok(mobileGeometry.body <= mobileGeometry.viewport, `390px body has no horizontal overflow`);
+    const mobileActions = await page.evaluate(() => {
+      const bounds = (selector) => {
+        const rect = document.querySelector(selector).getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom };
+      };
+      return {
+        download: bounds('#download-glb'),
+        generate: bounds('#generate-button'),
+        variations: bounds('#variations'),
+        settings: bounds('.controls-card'),
+        viewportHeight: window.innerHeight,
+        downloadEnabled: !document.querySelector('#download-glb').disabled,
+      };
+    });
+    assert.equal(mobileActions.downloadEnabled, true, 'the generated GLB is available to download');
+    assert.ok(
+      mobileActions.download.top >= mobileActions.generate.bottom
+        && mobileActions.download.bottom <= mobileActions.variations.top
+        && mobileActions.download.bottom <= mobileActions.settings.top,
+      `download follows generation controls before optional sections: ${JSON.stringify(mobileActions)}`,
+    );
+    assert.ok(
+      mobileActions.download.top >= 0 && mobileActions.download.bottom <= mobileActions.viewportHeight,
+      `download is visible in the initial mobile viewport: ${JSON.stringify(mobileActions)}`,
+    );
+    results.mobileActions = mobileActions;
+    results.checks.push('390px download is enabled beside the preview, before optional sections, and initially visible');
     results.screenshots.mobile = await screenshotCanvas(page, path.join(options.output, 'mobile.png'));
     results.artifacts.mobile = 'mobile.png';
     await page.setViewportSize({ width: 320, height: 844 });
