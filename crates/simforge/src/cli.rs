@@ -161,25 +161,37 @@ enum CatalogCommand {
     /// Show one asset declaration.
     Show { catalog: PathBuf, asset: String },
     /// Instantiate a recipe from a catalog asset.
-    Recipe {
-        catalog: PathBuf,
-        asset: String,
-        #[arg(long = "set", value_name = "NAME=JSON", action = clap::ArgAction::Append)]
-        set: Vec<String>,
-        #[arg(long, value_name = "FILE")]
-        params: Option<PathBuf>,
-    },
+    Recipe(CatalogRecipeArgs),
     /// Instantiate and generate a catalog asset.
     Generate {
-        catalog: PathBuf,
-        asset: String,
-        #[arg(long = "set", value_name = "NAME=JSON", action = clap::ArgAction::Append)]
-        set: Vec<String>,
-        #[arg(long, value_name = "FILE")]
-        params: Option<PathBuf>,
+        #[command(flatten)]
+        recipe: CatalogRecipeArgs,
         #[command(flatten)]
         generation: GenerationArgs,
     },
+}
+
+/// Arguments shared by `catalog recipe` and `catalog generate`.
+#[derive(Debug, Args)]
+struct CatalogRecipeArgs {
+    catalog: PathBuf,
+    asset: String,
+    #[arg(long = "set", value_name = "NAME=JSON", action = clap::ArgAction::Append)]
+    set: Vec<String>,
+    #[arg(long, value_name = "FILE")]
+    params: Option<PathBuf>,
+}
+
+impl CatalogRecipeArgs {
+    fn instantiate(&self) -> Result<AssetRecipe, Box<dyn Error>> {
+        let (catalog, base_dir) = read_catalog(&self.catalog)?;
+        let mut params = match &self.params {
+            Some(path) => read_params(path)?,
+            None => BTreeMap::new(),
+        };
+        apply_sets(&mut params, &self.set)?;
+        Ok(catalog.instantiate(&self.asset, &params, &base_dir)?)
+    }
 }
 
 /// Arguments of `batch`.
@@ -188,16 +200,8 @@ struct BatchArgs {
     batch: PathBuf,
     #[arg(long)]
     out: PathBuf,
-    /// Output format. Repeat to request multiple formats.
-    #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
-    format: Vec<OutputFormat>,
-    #[arg(long)]
-    no_cache: bool,
-    /// Maximum aggregate artifact bytes; also bounds the Blender bake buffer estimate.
-    #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
-    max_artifact_bytes: u64,
     #[command(flatten)]
-    worker: WorkerArgs,
+    options: ArtifactGenerationArgs,
 }
 
 /// Options shared by `generate` and `catalog generate`.
@@ -209,6 +213,13 @@ struct GenerationArgs {
     seed: u64,
     #[arg(long, default_value_t = 1)]
     count: u32,
+    #[command(flatten)]
+    options: ArtifactGenerationArgs,
+}
+
+/// Artifact and backend options shared by generation commands.
+#[derive(Debug, Args)]
+struct ArtifactGenerationArgs {
     /// Output format. Repeat to request multiple formats.
     #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
     format: Vec<OutputFormat>,
@@ -217,23 +228,11 @@ struct GenerationArgs {
     /// Maximum aggregate artifact bytes; also bounds the Blender bake buffer estimate.
     #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
     max_artifact_bytes: u64,
-    #[command(flatten)]
-    worker: WorkerArgs,
-}
-
-#[derive(Debug, Args)]
-struct WorkerArgs {
     /// Deadline in seconds for each Blender worker request (startup, one dependency discovery
     /// or one variant); full-resolution texture bakes can need more than the default.
     #[arg(long, value_name = "SECONDS", default_value_t = DEFAULT_WORKER_TIMEOUT_SECONDS,
           value_parser = clap::value_parser!(u64).range(1..))]
     worker_timeout: u64,
-}
-
-impl WorkerArgs {
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(self.worker_timeout)
-    }
 }
 
 fn output_format_parser() -> impl TypedValueParser<Value = OutputFormat> {
@@ -298,23 +297,12 @@ fn run_catalog(backends: &dyn Backends, command: CatalogCommand) -> Result<(), B
     match command {
         CatalogCommand::List { catalog } => print(list_catalog(&catalog)),
         CatalogCommand::Show { catalog, asset } => print(show_catalog_asset(&catalog, asset)),
-        CatalogCommand::Recipe {
-            catalog,
-            asset,
-            set,
-            params,
-        } => {
-            let recipe = instantiate_catalog_recipe(&catalog, &asset, params.as_deref(), &set)?;
+        CatalogCommand::Recipe(args) => {
+            let recipe = args.instantiate()?;
             write_json(&serde_json::to_value(recipe)?)
         }
-        CatalogCommand::Generate {
-            catalog,
-            asset,
-            set,
-            params,
-            generation,
-        } => {
-            let recipe = instantiate_catalog_recipe(&catalog, &asset, params.as_deref(), &set)?;
+        CatalogCommand::Generate { recipe, generation } => {
+            let recipe = recipe.instantiate()?;
             generate_recipe(backends, &recipe, generation)
         }
     }
@@ -458,9 +446,10 @@ fn mesh_quality(mesh: &Path) -> Result<Value, Box<dyn Error>> {
 fn run_batch(backends: &dyn Backends, args: BatchArgs) -> Result<Value, Box<dyn Error>> {
     let bytes = read_bounded(&args.batch, MAX_BATCH_BYTES)?;
     let batch: GenerationBatch = serde_json::from_slice(&bytes)?;
-    let limits = artifact_limits(args.max_artifact_bytes);
+    let limits = artifact_limits(args.options.max_artifact_bytes);
     batch.validate(&limits)?;
-    let formats = output_formats_or_glb(args.format);
+    let worker_timeout = Duration::from_secs(args.options.worker_timeout);
+    let formats = output_formats_or_glb(args.options.format);
     let mut engine = Engine::new();
     let generator_ids: BTreeSet<_> = batch
         .jobs
@@ -468,14 +457,14 @@ fn run_batch(backends: &dyn Backends, args: BatchArgs) -> Result<Value, Box<dyn 
         .map(|job| job.recipe.generator.as_str())
         .collect();
     for generator_id in generator_ids {
-        register_generator(backends, &mut engine, generator_id, args.worker.timeout())?;
+        register_generator(backends, &mut engine, generator_id, worker_timeout)?;
     }
     let results = engine.generate_batch(
         &batch,
         &BatchOptions {
             output_dir: args.out,
             formats,
-            use_cache: !args.no_cache,
+            use_cache: !args.options.no_cache,
             limits,
         },
     )?;
@@ -509,18 +498,14 @@ fn generate_recipe(
     recipe: &AssetRecipe,
     args: GenerationArgs,
 ) -> Result<(), Box<dyn Error>> {
-    let limits = artifact_limits(args.max_artifact_bytes);
+    let limits = artifact_limits(args.options.max_artifact_bytes);
     if args.count > limits.max_variants {
         return Err(format!("count exceeds CLI limit of {}", limits.max_variants).into());
     }
-    let formats = output_formats_or_glb(args.format);
+    let worker_timeout = Duration::from_secs(args.options.worker_timeout);
+    let formats = output_formats_or_glb(args.options.format);
     let mut engine = Engine::new();
-    register_generator(
-        backends,
-        &mut engine,
-        &recipe.generator,
-        args.worker.timeout(),
-    )?;
+    register_generator(backends, &mut engine, &recipe.generator, worker_timeout)?;
     let records = engine.generate(
         recipe,
         &GenerateOptions {
@@ -528,7 +513,7 @@ fn generate_recipe(
             formats,
             seed: Seed(args.seed),
             count: args.count,
-            use_cache: !args.no_cache,
+            use_cache: !args.options.no_cache,
             limits,
         },
     )?;
@@ -584,21 +569,6 @@ fn read_catalog(path: &Path) -> Result<(AssetCatalog, PathBuf), Box<dyn Error>> 
         .parent()
         .ok_or_else(|| format!("catalog path has no parent directory: {}", path.display()))?;
     Ok((catalog, parent.to_path_buf()))
-}
-
-fn instantiate_catalog_recipe(
-    catalog_path: &Path,
-    asset_name: &str,
-    params_path: Option<&Path>,
-    sets: &[String],
-) -> Result<AssetRecipe, Box<dyn Error>> {
-    let (catalog, base_dir) = read_catalog(catalog_path)?;
-    let mut params = match params_path {
-        Some(path) => read_params(path)?,
-        None => BTreeMap::new(),
-    };
-    apply_sets(&mut params, sets)?;
-    Ok(catalog.instantiate(asset_name, &params, &base_dir)?)
 }
 
 /// Overrides `params` with each `--set NAME=JSON`; a name may be set once.
