@@ -541,8 +541,8 @@ fn py_generate_batch(
     Ok(json_value(py, &results)?.unbind())
 }
 
-#[pymodule]
-fn _simforge(module: &Bound<'_, PyModule>) -> PyResult<()> {
+#[pymodule(name = "_simforge")]
+fn simforge(module: &Bound<'_, PyModule>) -> PyResult<()> {
     use pyo3::types::PyModuleMethods;
     module.add("SimForgeError", module.py().get_type::<SimForgeError>())?;
     module.add(

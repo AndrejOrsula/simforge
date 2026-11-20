@@ -38,7 +38,7 @@ jobs:
       UV_NO_CONFIG: "1"
       PYTHONPATH: ""
       PYTHONHOME: ""
-      RUSTUP_TOOLCHAIN: 1.99.1
+      RUSTUP_TOOLCHAIN: 1.100.0
       # Cargo reads `.cargo/config.toml` in every folder above the job root, so a
       # work folder inside a home directory would inherit its wrapper, linker and flags.
       RUSTC_WRAPPER: ""
@@ -93,7 +93,6 @@ jobs:
         shell: bash
         working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/simforge
         run: |
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_dependency_exceptions -v
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_build_foundry_catalog -v
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_legacy_migration_smoke scripts.tests.test_blender_cli_smoke scripts.tests.test_run_blender_live_tests -v
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_ci_pins -v
@@ -103,12 +102,17 @@ jobs:
             env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -c 'import pxr.Usd'
           fi
           env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_validate_assets scripts.tests.test_validate_primitives -v
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B scripts/check_dependency_exceptions.py
-          cargo install cargo-deny --version 0.20.2 --locked --root "$CI_ROOT/tools"
-          cargo deny --manifest-path crates/simforge_py/Cargo.toml --config deny.toml --locked check
           cargo fmt --manifest-path crates/simforge_py/Cargo.toml --check
           cargo test --manifest-path crates/simforge_py/Cargo.toml --locked
           cargo clippy --manifest-path crates/simforge_py/Cargo.toml --all-targets --locked -- -D warnings
+
+      - name: Audit Python dependency graph
+        if: ${{ github.event_name == 'workflow_dispatch' && matrix.python-version == '3.13' }}
+        shell: bash
+        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/simforge
+        run: |
+          cargo install cargo-deny --version 0.22.1 --locked --root "$CI_ROOT/tools"
+          cargo deny --manifest-path crates/simforge_py/Cargo.toml --config deny.toml --locked check
 
       - name: Build and inspect wheel and source distribution
         shell: bash

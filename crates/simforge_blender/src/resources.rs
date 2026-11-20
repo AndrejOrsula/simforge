@@ -1373,7 +1373,7 @@ fn single_node_geometry_tree(
 ) -> result::Result<(GeometryNodeTree, Node), BlError> {
     use blr::types::nodes::{NodeTreeExt, NodeTreeInterfaceExt, NodeTreeNewExt};
 
-    let tree = GeometryNodeTree::new(access, tree_name)?;
+    let tree = GeometryNodeTree::try_new(access, tree_name)?;
     let interface = tree
         .group_interface(access)?
         .ok_or_else(|| BlError::ValueError("geometry group has no interface".into()))?;

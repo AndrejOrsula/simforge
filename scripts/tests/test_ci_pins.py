@@ -62,11 +62,9 @@ class LockTest(unittest.TestCase):
             {
                 "build",
                 "maturin",
-                "networkx",
                 "numpy",
                 "pytest",
                 "scipy",
-                "tomli",
                 "trimesh",
                 "usd-core",
             },
@@ -75,6 +73,7 @@ class LockTest(unittest.TestCase):
         self.assertLessEqual(
             declared, set(lock_entries(LOCK.read_text(encoding="utf-8")))
         )
+        self.assertNotIn("networkx", declared)
 
 
 class PythonWorkflowTest(unittest.TestCase):

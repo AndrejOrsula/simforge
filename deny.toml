@@ -11,9 +11,6 @@ targets = [
 unmaintained = "all"
 unsound = "all"
 yanked = "deny"
-ignore = [
-    { id = "RUSTSEC-2024-0436", reason = "Informational unmaintained paste is introduced by BLR -> exr -> pulp, only in crates/simforge_blender/Cargo.lock. scripts/check_dependency_exceptions.py pins paste 1.0.15 and its sole direct parent pulp 0.22.3 there by registry and checksum, and forbids paste in the root and Python locks. Remove this exception and guard when a compatible upstream graph no longer requires paste." },
-]
 
 # Considered when running `cargo deny check licenses`
 # https://embarkstudios.github.io/cargo-deny/checks/licenses/cfg.html

@@ -1,12 +1,7 @@
 exclude: Cargo.lock
 repos:
-      - id: dependency-exceptions
-        name: bounded cargo-deny advisory exception
-        entry: python3 -B scripts/check_dependency_exceptions.py
-        language: system
-        pass_filenames: false
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: v6.0.0
     hooks:
       - id: check-case-conflict
       - id: check-merge-conflict
@@ -16,8 +11,6 @@ repos:
       - id: end-of-file-fixer
       - id: trailing-whitespace
   - repo: https://github.com/lovesegfault/beautysh
-    rev: v6.2.1
+    rev: v6.4.3
     hooks:
       - id: beautysh
-        additional_dependencies:
-          - setuptools<81

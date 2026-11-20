@@ -113,7 +113,7 @@ fn create_geometry_tree(
     access: SessionAccess<'_, '_>,
     name: &str,
 ) -> result::Result<GeometryNodeTree, BlError> {
-    let tree = GeometryNodeTree::new(access, &format!("{name}Geometry"))?;
+    let tree = GeometryNodeTree::try_new(access, &format!("{name}Geometry"))?;
     let interface = tree
         .group_interface(access)?
         .ok_or_else(|| BlError::ValueError("geometry node tree has no interface".into()))?;

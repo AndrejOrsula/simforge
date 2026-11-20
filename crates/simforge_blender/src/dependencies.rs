@@ -1802,7 +1802,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires pinned Blender 5.2.2 runtime with usd-core 26.8"]
+    #[ignore = "requires pinned Blender 5.2.2 runtime with usd-core 26.11"]
     fn usd_dependency_closure_covers_usda_usdc_and_usdz() {
         let dir = tempfile::tempdir().expect("temporary directory");
         let root = dir.path().join("root.usda");

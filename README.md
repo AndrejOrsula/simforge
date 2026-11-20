@@ -141,14 +141,14 @@ let recipe = AssetRecipe::cube("cube", [1.0; 3]);
 
 ## Development
 
-`rust-toolchain.toml` pins Rust 1.99.1. The minimum supported Rust version is 1.92. From the repository root, run the portable checks and verify packaging.
+Rustup selects the compiler pinned in `rust-toolchain.toml`. The minimum supported Rust version is 1.92. From the repository root, run the portable checks and verify packaging.
 
 ```sh
 bash scripts/check.sh
 cargo package --workspace --locked
 ```
 
-The full gate covers formatting, dependency policy, Rust tests and docs, Clippy, catalog checks, and dependency audits. It needs Python 3 (plus `tomli` on Python 3.10) and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny). For just the Rust tests, run `cargo test --workspace --locked`.
+The full gate covers formatting, dependency policy, Rust tests and docs, Clippy, catalog checks, and dependency audits. It needs Python 3 and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny). For just the Rust tests, run `cargo test --workspace --locked`.
 
 After installing the Python package, run its tests from the repository root.
 
@@ -171,7 +171,7 @@ Run the adapter tests with `cargo test --locked --manifest-path crates/simforge_
 ```sh
 cd web
 rustup target add wasm32-unknown-unknown
-cargo install --locked --version 0.2.126 wasm-bindgen-cli
+cargo install --locked --version 0.2.130 wasm-bindgen-cli
 npm ci --ignore-scripts
 npm run build
 npm run test:unit

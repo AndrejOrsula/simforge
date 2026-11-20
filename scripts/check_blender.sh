@@ -5,7 +5,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 blr_root="${SIMFORGE_BLR_ROOT:-${repo_root}/../blr}"
 # Default image: the runtime stage of BLR's .docker/Dockerfile.wheel, tagged as below.
 image="${1:-blr-wheel-runtime:5.2.2}"
-toolchain_cargo="$(rustup which --toolchain 1.99.1 cargo)"
+toolchain_cargo="$(rustup which --toolchain 1.100.0 cargo)"
 toolchain_root="$(cd "$(dirname "${toolchain_cargo}")/.." && pwd)"
 cargo_home="${CARGO_HOME:-${HOME}/.cargo}"
 usd_python_root="${repo_root}/target/usd-python313"
@@ -45,7 +45,7 @@ if ! command -v docker >/dev/null 2>&1; then
     exit 2
 fi
 if [[ ! -d "${toolchain_root}/lib/rustlib" ]]; then
-    printf 'Rust 1.99.1 toolchain not found at %s.\n' "${toolchain_root}" >&2
+    printf 'Rust 1.100.0 toolchain not found at %s.\n' "${toolchain_root}" >&2
     exit 2
 fi
 if [[ ! -d "${cargo_home}/registry" ]]; then
@@ -53,7 +53,7 @@ if [[ ! -d "${cargo_home}/registry" ]]; then
     exit 2
 fi
 if [[ ! -d "${usd_python_root}/pxr" ]]; then
-    printf 'USD Python runtime not found at %s/pxr. Prepare the usd-core 26.8 CPython 3.13 runtime before running this gate.\n' "${usd_python_root}" >&2
+    printf 'USD Python runtime not found at %s/pxr. Prepare the usd-core 26.11 CPython 3.13 runtime before running this gate.\n' "${usd_python_root}" >&2
     exit 2
 fi
 

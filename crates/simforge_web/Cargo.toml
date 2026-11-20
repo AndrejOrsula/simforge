@@ -48,7 +48,7 @@ serde_json = "1.0.154"
 simforge_core = { path = "../simforge_core", version = "0.5.0" }
 simforge_format = { path = "../simforge_format", version = "0.5.0" }
 simforge_native = { path = "../simforge_native", version = "0.5.0" }
-wasm-bindgen = "=0.2.126"
+wasm-bindgen = "=0.2.130"
 
 # Test-only: `report_types_match_the_adapter` generates web/src/report.generated.ts.
 [dev-dependencies]

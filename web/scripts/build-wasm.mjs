@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repositoryRoot = resolve(webRoot, '..');
-const bindgenVersion = 'wasm-bindgen 0.2.126';
+const bindgenVersion = 'wasm-bindgen 0.2.130';
 const targetDirectory = process.env.CARGO_TARGET_DIR
   ? resolve(process.env.CARGO_TARGET_DIR)
   : join(repositoryRoot, 'target', 'web', 'cargo');

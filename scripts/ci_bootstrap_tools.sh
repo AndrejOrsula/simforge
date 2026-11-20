@@ -10,21 +10,21 @@ fi
 case "$(uname -s)/$(uname -m)" in
     Linux/x86_64)
         host_triple=x86_64-unknown-linux-gnu
-        rustup_init_sha256=5be191e8c70a5007074254cb74d78dbfdd25cd5a61c27de7b8e5410122ec24f4
-        uv_sha256=e4f169ec380f1793b898a6f1fcbacd22db25cf7ca0349a6e96ffb85b69998d04
+        rustup_init_sha256=b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
+        uv_sha256=bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
         node_platform=linux-x64
-        node_sha256=44836872d9aec49f1e6b52a9a922872db9a2b02d235a616a5681b6a85fec8d89
+        node_sha256=518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778
         chromium_platform=linux64
-        chromium_sha256=43fd31766c7533a02dda2ded5ad50c2f861cd5400be7509c0abad71129f79d79
+        chromium_sha256=370601106c1b5619aae5f06f7a3fdc60836486135934779461e2a208d777f596
         ;;
     Linux/aarch64)
         host_triple=aarch64-unknown-linux-gnu
-        rustup_init_sha256=a9c168dbea81a84671c6b7a5c1795cb0eb699020110d107ddfca427bd797e697
-        uv_sha256=611ff684f193a84d2fdad29c5f12505d02ece94984c7c982cdde950eba5c95b9
+        rustup_init_sha256=9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282
+        uv_sha256=14590f644805a6234ffe071154340669e38137f38e60aa9629690119704107d2
         node_platform=linux-arm64
-        node_sha256=73afc234d558c24919875f51c2d1ea002a2ada4ea6f83601a383869fefa64eed
+        node_sha256=80a330b35415382878df18d41afbd106ea89bfb3be0087d6608e289a14c5cc7d
         chromium_platform=linux-arm64
-        chromium_sha256=910a12fff6170202195f72ef3d353801c7063d301ab80b1f51b77d791fda60ce
+        chromium_sha256=4a9ea5f9422e268fff9df19908365b6d1e92da154607d0f90c7138cf6c42ce38
         ;;
     *)
         printf 'CI tool bootstrap supports x86_64 and aarch64 Linux only (got %s %s).\n' "$(uname -s)" "$(uname -m)" >&2
@@ -74,7 +74,7 @@ case "$mode" in
             printf 'rust mode does not accept a Python version\n' >&2
             exit 2
         fi
-        rust_toolchains=(1.99.1 1.92.0)
+        rust_toolchains=(1.100.0 1.92.0)
         python_versions=(3.13)
         ;;
     web)
@@ -82,7 +82,7 @@ case "$mode" in
             printf 'web mode does not accept a Python version\n' >&2
             exit 2
         fi
-        rust_toolchains=(1.99.1)
+        rust_toolchains=(1.100.0)
         python_versions=()
         ;;
     python)
@@ -90,7 +90,7 @@ case "$mode" in
             printf 'python mode requires version 3.10 or 3.13\n' >&2
             exit 2
         fi
-        rust_toolchains=(1.99.1)
+        rust_toolchains=(1.100.0)
         python_versions=("$2")
         ;;
     *) printf 'unknown bootstrap mode: %s\n' "$mode" >&2; exit 2 ;;
@@ -102,7 +102,7 @@ mkdir -p "$CI_ROOT/tools/bin" "$CARGO_HOME" "$RUSTUP_HOME" "$UV_CACHE_DIR" \
 export PATH="$CARGO_HOME/bin:$CI_ROOT/tools/bin:$PATH"
 rustup_init="$CI_ROOT/tools/rustup-init"
 curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
-    "https://static.rust-lang.org/rustup/archive/1.29.2/$host_triple/rustup-init" \
+    "https://static.rust-lang.org/rustup/archive/1.29.3/$host_triple/rustup-init" \
     -o "$rustup_init"
 printf '%s  %s\n' \
     "$rustup_init_sha256" "$rustup_init" \
@@ -112,7 +112,7 @@ chmod 700 "$rustup_init"
 "$rustup_init" -y --no-modify-path --profile minimal --default-toolchain none
 rustup set auto-self-update disable
 for toolchain in "${rust_toolchains[@]}"; do
-    if [[ "$toolchain" == 1.99.1 ]]; then
+    if [[ "$toolchain" == 1.100.0 ]]; then
         rustup toolchain install "$toolchain" --profile minimal --component rustfmt --component clippy
     else
         rustup toolchain install "$toolchain" --profile minimal
@@ -120,12 +120,12 @@ for toolchain in "${rust_toolchains[@]}"; do
     rustc +"$toolchain" --version
     cargo +"$toolchain" --version
 done
-rustfmt +1.99.1 --version
-cargo +1.99.1 clippy --version
+rustfmt +1.100.0 --version
+cargo +1.100.0 clippy --version
 
 uv_archive="$CI_ROOT/tools/uv-$host_triple.tar.gz"
 curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
-    "https://github.com/astral-sh/uv/releases/download/0.13.3/uv-$host_triple.tar.gz" \
+    "https://releases.astral.sh/github/uv/releases/download/0.13.10/uv-$host_triple.tar.gz" \
     -o "$uv_archive"
 printf '%s  %s\n' \
     "$uv_sha256" "$uv_archive" \
@@ -133,22 +133,20 @@ printf '%s  %s\n' \
 sha256sum --check --strict "$CI_ROOT/tools/uv.sha256"
 tar -xzf "$uv_archive" -C "$CI_ROOT/tools"
 install -m 755 "$CI_ROOT/tools/uv-$host_triple/uv" "$CI_ROOT/tools/bin/uv"
-install -m 755 "$CI_ROOT/tools/uv-$host_triple/uvx" "$CI_ROOT/tools/bin/uvx"
 uv --version
-uvx --version
 
 node_bin=
 if [[ "$mode" == web ]]; then
-    node_archive="$CI_ROOT/tools/node-v24.15.0-$node_platform.tar.gz"
+    node_archive="$CI_ROOT/tools/node-v26.13.1-$node_platform.tar.gz"
     curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
-        "https://nodejs.org/dist/v24.15.0/node-v24.15.0-$node_platform.tar.gz" \
+        "https://nodejs.org/dist/v26.13.1/node-v26.13.1-$node_platform.tar.gz" \
         -o "$node_archive"
     printf '%s  %s\n' \
         "$node_sha256" "$node_archive" \
         > "$CI_ROOT/tools/node.sha256"
     sha256sum --check --strict "$CI_ROOT/tools/node.sha256"
     tar -xzf "$node_archive" -C "$CI_ROOT/tools"
-    node_bin="$CI_ROOT/tools/node-v24.15.0-$node_platform/bin"
+    node_bin="$CI_ROOT/tools/node-v26.13.1-$node_platform/bin"
     export PATH="$node_bin:$PATH"
     node --version
     npm --version
@@ -184,10 +182,10 @@ done
 
 if [[ "$mode" == web ]]; then
     # The Chrome for Testing build locked playwright-core expects; web.yml checks the match.
-    chromium_version=156.0.8078.4
+    chromium_version=159.0.8154.6
     chromium_archive="$CI_ROOT/tools/chrome-$chromium_platform.zip"
     curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
-        "https://cdn.playwright.dev/builds/cft/$chromium_version/$chromium_platform/chrome-$chromium_platform.zip" \
+        "https://storage.googleapis.com/chrome-for-testing-public/$chromium_version/$chromium_platform/chrome-$chromium_platform.zip" \
         -o "$chromium_archive"
     printf '%s  %s\n' \
         "$chromium_sha256" "$chromium_archive" \

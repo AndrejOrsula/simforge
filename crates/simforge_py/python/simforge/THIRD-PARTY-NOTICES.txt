@@ -1027,7 +1027,7 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 
 
-Rust dependency: cc v1.9.0
+Rust dependency: cc v1.11.3
 File: LICENSE-APACHE
 
                               Apache License
@@ -1233,7 +1233,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 
-Rust dependency: cc v1.9.0
+Rust dependency: cc v1.11.3
 File: LICENSE-MIT
 
 Copyright (c) 2014 Alex Crichton
@@ -2061,7 +2061,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-Rust dependency: errno v0.3.14
+Rust dependency: errno v0.3.15
 File: LICENSE-APACHE
 
                               Apache License
@@ -2267,7 +2267,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 
-Rust dependency: errno v0.3.14
+Rust dependency: errno v0.3.15
 File: LICENSE-MIT
 
 Copyright (c) 2014 Chris Wong
@@ -3240,7 +3240,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-Rust dependency: itoa v1.0.18
+Rust dependency: itoa v1.0.19
 File: LICENSE-APACHE
 
                               Apache License
@@ -3421,7 +3421,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 
 
-Rust dependency: itoa v1.0.18
+Rust dependency: itoa v1.0.19
 File: LICENSE-MIT
 
 Permission is hereby granted, free of charge, to any
@@ -7596,7 +7596,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
-Rust dependency: syn v3.0.9
+Rust dependency: syn v3.0.10
 File: LICENSE-APACHE
 
                               Apache License
@@ -7777,7 +7777,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 
 
-Rust dependency: syn v3.0.9
+Rust dependency: syn v3.0.10
 File: LICENSE-MIT
 
 Permission is hereby granted, free of charge, to any
@@ -7805,7 +7805,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-Rust dependency: target-lexicon v0.13.5
+Rust dependency: target-lexicon v0.13.6
 File: LICENSE
 
 
