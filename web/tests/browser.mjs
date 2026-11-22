@@ -166,6 +166,10 @@ async function waitForReady(page) {
     return /ready|generated|complete/i.test(status) && download instanceof HTMLButtonElement && !download.disabled;
   }, undefined, { timeout: timeoutMs });
   assert.equal(await page.locator('#cancel-button').isVisible(), false, 'cancel control is hidden after generation completes');
+  // The first thumbnail confirms the background worker has loaded its modules.
+  // Cancelling or navigating earlier can abort that download in Chromium.
+  await page.locator('#variations[hidden], #variation-list button.variation:enabled').first()
+    .waitFor({ state: 'attached', timeout: timeoutMs });
 }
 
 async function generateCurrent(page) {
@@ -776,6 +780,7 @@ async function main() {
     await frame.locator('#generation-status').waitFor({ state: 'visible' });
     const child = host.frames().find((item) => item !== host.mainFrame());
     assert.ok(child);
+    await waitForReady(child);
     assert.equal(await child.locator('html').getAttribute('data-embedded'), '');
     assert.equal(await child.locator('html').getAttribute('data-theme'), 'light', 'parent theme overrides child fragment');
     await host.locator('html').evaluate((element) => element.setAttribute('data-theme', 'dark'));
@@ -960,10 +965,11 @@ async function main() {
       };
     });
     await unsupported.goto(`${origin}${basePath}#dark`, { waitUntil: 'networkidle' });
+    await waitForReady(unsupported);
     await unsupported.locator('#preview-message').waitFor({ state: 'visible', timeout: timeoutMs });
     assert.match(await unsupported.locator('#preview-message').innerText(), /webgl|graphics|browser|support/i);
     await unsupported.locator('#preview-message button', { hasText: 'Retry preview' }).waitFor({ state: 'visible' });
-    results.checks.push('unsupported WebGL shows a helpful message');
+    results.checks.push('unsupported WebGL shows a helpful message and still enables the GLB download');
 
     await page.close();
     await context.close();
