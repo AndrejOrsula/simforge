@@ -10,160 +10,56 @@ permissions:
   contents: read
 
 concurrency:
-  group: web-${{ github.event.pull_request.head.label || github.head_ref || github.ref }}
+  group: web-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  checks:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env:
-      CI_ROOT: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web
-      CARGO_HOME: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/cargo-home
-      CARGO_TARGET_DIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/target
-      PIP_CACHE_DIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/pip-cache
-      RUSTUP_HOME: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/rustup-home
-      TMPDIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/tmp
-      TMP: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/tmp
-      TEMP: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/tmp
-      UV_CACHE_DIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/uv-cache
-      UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/python
-      UV_PYTHON_BIN_DIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/python-bin
-      XDG_CACHE_HOME: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/xdg-cache
-      UV_NO_CONFIG: "1"
-      PYTHONPATH: ""
-      PYTHONHOME: ""
-      RUSTUP_TOOLCHAIN: 1.100.0
-      # Cargo reads `.cargo/config.toml` in every folder above the job root, so a
-      # work folder inside a home directory would inherit its wrapper, linker and flags.
-      RUSTC_WRAPPER: ""
-      RUSTFLAGS: ""
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: cc
-      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: cc
-      CARGO_BUILD_JOBS: 4
-      RUST_TEST_THREADS: 4
-      npm_config_cache: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-web/npm-cache
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
-      - name: Prepare isolated job root
-        id: prepare_job_root
-        shell: bash
-        run: |
-          if [[ -L "$GITHUB_WORKSPACE/.ci" ]]; then
-            echo "Refusing symlink CI directory: $GITHUB_WORKSPACE/.ci" >&2
-            exit 2
-          fi
-          mkdir -p "$GITHUB_WORKSPACE/.ci"
-          if [[ -e "$CI_ROOT" || -L "$CI_ROOT" ]]; then
-            echo "Refusing preexisting CI_ROOT: $CI_ROOT" >&2
-            exit 2
-          fi
-          mkdir "$CI_ROOT"
-          printf 'created=true\n' >> "$GITHUB_OUTPUT"
-          mkdir "$CI_ROOT/tmp"
-          workspace_real="$(realpath -e -- "$GITHUB_WORKSPACE")"
-          ci_root_real="$(realpath -e -- "$CI_ROOT")"
-          case "$ci_root_real" in
-            "$workspace_real/.ci/"*) ;;
-            *) echo "CI_ROOT resolves outside the workspace .ci directory: $ci_root_real" >&2; exit 2 ;;
-          esac
-      - name: Size Cargo jobs and test threads to the runner container
-        if: runner.arch == 'ARM64'
-        run: printf 'CARGO_BUILD_JOBS=8\nRUST_TEST_THREADS=8\n' >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge
           persist-credentials: false
 
-      - name: Provision job-owned Rust toolchain
-        shell: bash
-        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge
-        run: bash scripts/ci_bootstrap_tools.sh web
+      - name: Resolve the repository Rust toolchain
+        run: rustup show active-toolchain
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+
+      - name: Check locked Python dependency notices
+        run: node --experimental-strip-types scripts/python-notices.mjs --check
 
       - name: Test and lint native web adapter
-        shell: bash
-        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge
         run: |
           cargo test --manifest-path crates/simforge_web/Cargo.toml --locked --all-targets
           cargo clippy --manifest-path crates/simforge_web/Cargo.toml --locked --all-targets -- -D warnings
 
-      - name: Install pinned WebAssembly target and bindings CLI
-        shell: bash
-        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge
+      - name: Build the WASM adapter
         run: |
-          rustup target add wasm32-unknown-unknown --toolchain 1.100.0
-          cargo install wasm-bindgen-cli --version 0.2.130 --locked --root "$CI_ROOT/tools"
-          wasm-bindgen --version
+          rustup target add wasm32-unknown-unknown
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
 
-      - name: Check locked Python dependency notices
-        shell: bash
-        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge
-        run: node --experimental-strip-types scripts/python-notices.mjs --check
-
-      - name: Install web dependencies
-        shell: bash
-        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge/web
+      - name: Build and test the web app
+        working-directory: web
         run: |
-          node --version
-          node -e "if (Number(process.versions.node.split('.')[0]) < 26) { console.error('Node 26+ is required'); process.exit(2); }"
           npm ci --ignore-scripts
+          npm run build
+          npm run test:unit
 
-      - name: Build WebAssembly and web app
-        shell: bash
-        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge/web
-        run: npm run build
+      - name: Install the locked Playwright Chromium
+        working-directory: web
+        run: ./node_modules/.bin/playwright-core install --with-deps chromium
 
-      - name: Run web unit tests
-        shell: bash
-        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge/web
-        run: npm run test:unit
-
-      - name: Check that the pinned Chromium matches Playwright
-        shell: bash
-        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge/web
+      - name: Check browser version and run acceptance
+        working-directory: web
         run: |
-          expected="$(node -p "require('./node_modules/playwright-core/browsers.json').browsers.find((browser) => browser.name === 'chromium').browserVersion")"
-          if [[ "$expected" != "$CHROMIUM_VERSION" ]]; then
-            echo "playwright-core expects Chromium $expected; update the pin in scripts/ci_bootstrap_tools.sh (now $CHROMIUM_VERSION)" >&2
-            exit 2
-          fi
-
-      - name: Run browser acceptance
-        shell: bash
-        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-web/simforge/web
-        run: |
-          # Chromium's singleton socket lives under TMPDIR, and the job root is
-          # longer than the 108-byte Unix socket path limit, so this step alone
-          # uses a short directory it creates, removes and checks.
-          browser_tmp="$(mktemp -d /tmp/simforge-web.XXXXXXXX)"
-          status=0
-          TMPDIR="$browser_tmp" TMP="$browser_tmp" TEMP="$browser_tmp" \
-            node tests/browser.mjs --output "$CI_ROOT/browser-results" || status=$?
-          rm -rf -- "$browser_tmp"
-          [[ ! -e "$browser_tmp" && ! -L "$browser_tmp" ]]
-          exit "$status"
-
-      - name: Remove this run's files
-        if: ${{ always() && steps.prepare_job_root.outputs.created == 'true' }}
-        env:
-          CI_ROOT_CREATED: ${{ steps.prepare_job_root.outputs.created }}
-        shell: bash
-        run: |
-          if [[ "$CI_ROOT_CREATED" != true ]]; then
-            echo "Refusing cleanup without this attempt's creation proof" >&2
-            exit 2
-          fi
-          case "$CI_ROOT" in
-            "$GITHUB_WORKSPACE/.ci/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-web") ;;
-            *) echo "Refusing to remove unexpected CI_ROOT: $CI_ROOT" >&2; exit 2 ;;
-          esac
-          [[ ! -L "$GITHUB_WORKSPACE/.ci" ]]
-          [[ ! -L "$CI_ROOT" ]]
-          workspace_real="$(realpath -e -- "$GITHUB_WORKSPACE")"
-          ci_root_real="$(realpath -e -- "$CI_ROOT")"
-          case "$ci_root_real" in
-            "$workspace_real/.ci/"*) ;;
-            *) echo "Refusing CI_ROOT outside the workspace .ci directory: $ci_root_real" >&2; exit 2 ;;
-          esac
-          rm -rf -- "$CI_ROOT"
-          [[ ! -e "$CI_ROOT" && ! -L "$CI_ROOT" ]]
-          echo "Removed and verified absence of $CI_ROOT" >> "$GITHUB_STEP_SUMMARY"
+          browser="$(node --input-type=module -e "import { chromium } from 'playwright-core'; process.stdout.write(chromium.executablePath())")"
+          expected="$(node -p "require('./node_modules/playwright-core/browsers.json').browsers.find((entry) => entry.name === 'chromium').browserVersion")"
+          test -x "$browser"
+          actual="$("$browser" --version)"
+          [[ "$actual" == *"$expected"* ]] || { echo "Playwright expects Chromium $expected; installed executable reports $actual" >&2; exit 2; }
+          CHROME_BIN="$browser" npm run test:browser -- --output "$RUNNER_TEMP/browser-results"

@@ -10,144 +10,60 @@ permissions:
   contents: read
 
 concurrency:
-  group: python-${{ github.event.pull_request.head.label || github.head_ref || github.ref }}
+  group: python-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
         python-version: ["3.10", "3.13"]
-    env:
-      CI_ROOT: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}
-      CARGO_HOME: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/cargo-home
-      CARGO_TARGET_DIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/target
-      PIP_CACHE_DIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/pip-cache
-      RUSTUP_HOME: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/rustup-home
-      TMPDIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/tmp
-      TMP: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/tmp
-      TEMP: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/tmp
-      UV_CACHE_DIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/uv-cache
-      UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/python
-      UV_PYTHON_BIN_DIR: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/python-bin
-      XDG_CACHE_HOME: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/xdg-cache
-      UV_NO_CONFIG: "1"
-      PYTHONPATH: ""
-      PYTHONHOME: ""
-      RUSTUP_TOOLCHAIN: 1.100.0
-      # Cargo reads `.cargo/config.toml` in every folder above the job root, so a
-      # work folder inside a home directory would inherit its wrapper, linker and flags.
-      RUSTC_WRAPPER: ""
-      RUSTFLAGS: ""
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: cc
-      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: cc
-      CARGO_BUILD_JOBS: 4
-      RUST_TEST_THREADS: 4
-      SIMFORGE_ROOT: ${{ github.workspace }}/.ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/simforge
     steps:
-      - name: Prepare isolated job root
-        id: prepare_job_root
-        shell: bash
-        run: |
-          if [[ -L "$GITHUB_WORKSPACE/.ci" ]]; then
-            echo "Refusing symlink CI directory: $GITHUB_WORKSPACE/.ci" >&2
-            exit 2
-          fi
-          mkdir -p "$GITHUB_WORKSPACE/.ci"
-          if [[ -e "$CI_ROOT" || -L "$CI_ROOT" ]]; then
-            echo "Refusing preexisting CI_ROOT: $CI_ROOT" >&2
-            exit 2
-          fi
-          mkdir "$CI_ROOT"
-          printf 'created=true\n' >> "$GITHUB_OUTPUT"
-          mkdir "$CI_ROOT/tmp"
-          workspace_real="$(realpath -e -- "$GITHUB_WORKSPACE")"
-          ci_root_real="$(realpath -e -- "$CI_ROOT")"
-          case "$ci_root_real" in
-            "$workspace_real/.ci/"*) ;;
-            *) echo "CI_ROOT resolves outside the workspace .ci directory: $ci_root_real" >&2; exit 2 ;;
-          esac
-      - name: Size Cargo jobs and test threads to the runner container
-        if: runner.arch == 'ARM64'
-        run: printf 'CARGO_BUILD_JOBS=8\nRUST_TEST_THREADS=8\n' >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: .ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/simforge
           persist-credentials: false
 
-      - name: Provision job-owned Rust and Python toolchains
-        shell: bash
-        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/simforge
-        run: |
-          bash scripts/ci_bootstrap_tools.sh python "${{ matrix.python-version }}"
-          env -u PYTHONPATH -u PYTHONHOME "$UV_PYTHON_BIN_DIR/python${{ matrix.python-version }}" -m venv "$CI_ROOT/venv"
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m pip install --require-hashes --only-binary=:all: -r .github/ci-requirements.txt
-          mkdir -p "$CI_ROOT/dist" "$CI_ROOT/test-run"
-          echo "$CI_ROOT/venv/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
 
-      - name: Audit and test standalone bindings
-        shell: bash
-        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/simforge
+      - name: Install locked Python tools
         run: |
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_build_foundry_catalog -v
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_legacy_migration_smoke scripts.tests.test_blender_cli_smoke scripts.tests.test_run_blender_live_tests -v
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_ci_pins -v
-          # The USDZ reader cases skip without OpenUSD, so require it wherever a wheel
-          # exists; only Python 3.10 on aarch64 has none.
-          if [[ "${{ matrix.python-version }}" != 3.10 || "$(uname -m)" != aarch64 ]]; then
-            env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -c 'import pxr.Usd'
-          fi
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -B -m unittest scripts.tests.test_validate_assets scripts.tests.test_validate_primitives -v
+          python -m venv "$RUNNER_TEMP/ci-venv"
+          "$RUNNER_TEMP/ci-venv/bin/python" -m pip install --require-hashes --only-binary=:all: -r .github/ci-requirements.txt
+          echo "$RUNNER_TEMP/ci-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Run support scripts and Rust checks
+        run: |
+          python -c 'import pxr.Usd'
+          python -B -m unittest discover -s scripts/tests -v
           cargo fmt --manifest-path crates/simforge_py/Cargo.toml --check
           cargo test --manifest-path crates/simforge_py/Cargo.toml --locked
           cargo clippy --manifest-path crates/simforge_py/Cargo.toml --all-targets --locked -- -D warnings
 
       - name: Audit Python dependency graph
         if: ${{ github.event_name == 'workflow_dispatch' && matrix.python-version == '3.13' }}
-        shell: bash
-        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/simforge
         run: |
-          cargo install cargo-deny --version 0.22.1 --locked --root "$CI_ROOT/tools"
+          cargo install cargo-deny --version 0.22.1 --locked
           cargo deny --manifest-path crates/simforge_py/Cargo.toml --config deny.toml --locked check
 
       - name: Build and inspect wheel and source distribution
-        shell: bash
-        working-directory: .ci/${{ github.run_id }}-${{ github.run_attempt }}-python-${{ matrix.python-version }}/simforge
-        run: |
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m unittest discover -s scripts/tests -p 'test_check_python_package.py' -v
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m build --no-isolation --outdir "$CI_ROOT/dist" .
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" scripts/check_python_package.py "$CI_ROOT"/dist/*.whl "$CI_ROOT"/dist/*.tar.gz
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m pip install --no-deps "$CI_ROOT"/dist/*.whl
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -c 'import pathlib, simforge, sys; path = pathlib.Path(simforge.__file__).resolve(); assert pathlib.Path(sys.argv[1]).resolve() in path.parents, path; print(f"installed import: {path}")' "$CI_ROOT/venv"
-          cd "$CI_ROOT/test-run"
-          env -u PYTHONPATH -u PYTHONHOME "$CI_ROOT/venv/bin/python" -m pytest -q "$SIMFORGE_ROOT/crates/simforge_py/tests"
-
-      - name: Remove this run's files
-        if: ${{ always() && steps.prepare_job_root.outputs.created == 'true' }}
         env:
-          CI_ROOT_CREATED: ${{ steps.prepare_job_root.outputs.created }}
-        shell: bash
+          MATURIN_PEP517_ARGS: --locked --compatibility pypi
         run: |
-          if [[ "$CI_ROOT_CREATED" != true ]]; then
-            echo "Refusing cleanup without this attempt's creation proof" >&2
-            exit 2
-          fi
-          case "$CI_ROOT" in
-            "$GITHUB_WORKSPACE/.ci/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-python-3.10"|"$GITHUB_WORKSPACE/.ci/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-python-3.13") ;;
-            *) echo "Refusing to remove unexpected CI_ROOT: $CI_ROOT" >&2; exit 2 ;;
-          esac
-          [[ ! -L "$GITHUB_WORKSPACE/.ci" ]]
-          [[ ! -L "$CI_ROOT" ]]
-          workspace_real="$(realpath -e -- "$GITHUB_WORKSPACE")"
-          ci_root_real="$(realpath -e -- "$CI_ROOT")"
-          case "$ci_root_real" in
-            "$workspace_real/.ci/"*) ;;
-            *) echo "Refusing CI_ROOT outside the workspace .ci directory: $ci_root_real" >&2; exit 2 ;;
-          esac
-          rm -rf -- "$CI_ROOT"
-          [[ ! -e "$CI_ROOT" && ! -L "$CI_ROOT" ]]
-          echo "Removed and verified absence of $CI_ROOT" >> "$GITHUB_STEP_SUMMARY"
+          python -m build --no-isolation --outdir "$RUNNER_TEMP/dist" .
+          python scripts/check_python_package.py "$RUNNER_TEMP"/dist/*.whl "$RUNNER_TEMP"/dist/*.tar.gz
+
+      - name: Install and test the inspected wheel outside the checkout
+        run: |
+          python -m pip install --no-deps "$RUNNER_TEMP"/dist/*.whl
+          cd "$RUNNER_TEMP"
+          python -I -c 'import pathlib, simforge, sys; path = pathlib.Path(simforge.__file__).resolve(); assert pathlib.Path(sys.prefix).resolve() in path.parents, path; print(f"installed import: {path}")'
+          python -I -m pytest -q "$GITHUB_WORKSPACE/crates/simforge_py/tests"

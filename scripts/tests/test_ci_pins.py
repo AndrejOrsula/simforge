@@ -1,28 +1,24 @@
-"""Every third-party download in CI is pinned and hash-verified."""
+"""Check locked CI dependencies and hosted runner workflows."""
 
 from __future__ import annotations
 
 import re
-import stat
-import tempfile
 import unittest
-import zipfile
 from pathlib import Path
-
-from scripts.ci_extract_zip import extract
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = ROOT / ".github/ci-requirements.txt"
 INPUT = ROOT / ".github/ci-requirements.in"
 PYTHON_WORKFLOW = ROOT / ".github/workflows/python.yml"
 WEB_WORKFLOW = ROOT / ".github/workflows/web.yml"
-BOOTSTRAP = ROOT / "scripts/ci_bootstrap_tools.sh"
+WORKFLOW_DIR = ROOT / ".github/workflows"
+ALLOWED_RUNNERS = {"ubuntu-24.04", "ubuntu-latest"}
 
 PINNED = re.compile(r"^(?P<name>[A-Za-z0-9._-]+)==[^\s;\\]+(?:\s*;[^\\]+)?\s*$")
 
 
 def lock_entries(text: str) -> dict[str, list[str]]:
-    """Map each locked package to its hashes; the lock's continuation lines are joined first."""
+    """Map locked packages to hashes after joining continuation lines."""
     entries: dict[str, list[str]] = {}
     for logical in re.sub(r"\\\n", " ", text).splitlines():
         logical = logical.strip()
@@ -99,60 +95,34 @@ class PythonWorkflowTest(unittest.TestCase):
         self.assertIn("-m build --no-isolation", self.text)
         self.assertNotRegex(self.text, r"-m build (?!--no-isolation)")
 
-    def test_reader_tests_run_and_openusd_cases_cannot_skip(self) -> None:
-        self.assertIn("scripts.tests.test_validate_assets", self.text)
-        self.assertIn("scripts.tests.test_validate_primitives", self.text)
+    def test_openusd_is_available_before_discovered_tests(self) -> None:
+        self.assertIn("-m unittest discover -s scripts/tests", self.text)
         self.assertLess(
-            self.text.index("import pxr"), self.text.index("test_validate_assets")
+            self.text.index("import pxr.Usd"), self.text.index("unittest discover")
         )
 
 
-class ChromiumTest(unittest.TestCase):
-    def test_each_architecture_pins_its_archive(self) -> None:
-        bootstrap = BOOTSTRAP.read_text(encoding="utf-8")
-        self.assertEqual(
-            len(re.findall(r"chromium_sha256=[0-9a-f]{64}\n", bootstrap)), 2
+class HostedWorkflowTest(unittest.TestCase):
+    def test_workflows_use_an_allowed_official_runner(self) -> None:
+        workflows = sorted(
+            workflow
+            for pattern in ("*.yml", "*.yaml")
+            for workflow in WORKFLOW_DIR.glob(pattern)
         )
-        self.assertIn(
-            'sha256sum --check --strict "$CI_ROOT/tools/chromium.sha256"', bootstrap
-        )
+        self.assertTrue(workflows, "the workflow directory contains workflows")
+        for workflow in workflows:
+            text = workflow.read_text(encoding="utf-8")
+            runners = re.findall(r"(?m)^\s*runs-on:\s*(.*?)\s*$", text)
+            self.assertTrue(runners, workflow.name)
+            for runner in runners:
+                with self.subTest(workflow=workflow.name, runner=runner):
+                    self.assertIn(runner, ALLOWED_RUNNERS)
 
-    def test_workflow_uses_the_pinned_browser_and_matches_playwright(self) -> None:
+    def test_browser_uses_the_locked_playwright_version(self) -> None:
         workflow = WEB_WORKFLOW.read_text(encoding="utf-8")
-        self.assertNotIn("playwright-core install", workflow)
-        self.assertIn("$CHROMIUM_VERSION", workflow)
+        self.assertIn("npm ci", workflow)
+        self.assertIn("playwright-core install --with-deps chromium", workflow)
         self.assertIn("playwright-core/browsers.json", workflow)
-
-    def test_extraction_keeps_executable_bits(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            archive = root / "browser.zip"
-            with zipfile.ZipFile(archive, "w") as zipped:
-                for name, mode in (
-                    ("tree/chrome", 0o755),
-                    ("tree/notes", 0o644),
-                    ("tree/unrecorded", 0o644),
-                ):
-                    entry = zipfile.ZipInfo(name)
-                    entry.external_attr = (stat.S_IFREG | mode) << 16
-                    zipped.writestr(entry, name)
-                # writestr substitutes a default for zero, so clear it afterwards.
-                zipped.getinfo("tree/unrecorded").external_attr = 0
-            target = root / "out"
-            extract(str(archive), str(target))
-            self.assertEqual(
-                (target / "tree/chrome").read_text(encoding="utf-8"), "tree/chrome"
-            )
-            self.assertEqual(
-                stat.S_IMODE((target / "tree/chrome").stat().st_mode), 0o755
-            )
-            self.assertEqual(
-                stat.S_IMODE((target / "tree/notes").stat().st_mode), 0o644
-            )
-            self.assertEqual(
-                (target / "tree/unrecorded").read_text(encoding="utf-8"),
-                "tree/unrecorded",
-            )
 
 
 if __name__ == "__main__":
