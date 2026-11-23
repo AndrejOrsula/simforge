@@ -59,11 +59,13 @@ test('renderer draws one titled node per operation, one path per edge, and marks
     const nodes = root.all('g').filter((group) => group.getAttribute('class')?.startsWith('graph-node'));
     assert.deepEqual(nodes.map((node) => node.getAttribute('class')), ['graph-node graph-op-uvsphere', 'graph-node graph-op-mystery', 'graph-node graph-op-noisedisplace is-output']);
     const titles = root.all('title').map((title) => title.textContent);
-    assert.deepEqual(titles, ['sphere: UvSphere (r 1 · 32×16)', 'mystery: Mystery', 'rugged: NoiseDisplace (amp 0.123 · freq 12.346 · seed 123456789), graph output']);
+    assert.deepEqual(titles, ['sphere: UvSphere (radius 1 · 32 segments × 16 rings)', 'mystery: Mystery', 'rugged: NoiseDisplace (relief 0.123 · pattern 12.346 · seed 123456789), graph output']);
     const texts = root.all('text').map((text) => text.textContent);
     assert.equal(texts[0], 'a_very_long_object_name_that_will_not_f…');
+    assert.ok(texts.includes('Sphere'), 'the familiar label is visible for UvSphere');
+    assert.ok(texts.includes('Surface noise'), 'the familiar label is visible for NoiseDisplace');
     assert.ok(texts.includes('mystery'), 'an operation without a summary shows its node ID');
-    assert.ok(texts.includes('amp 0.123 · freq 12.346 · se…'), 'long summaries are cut to the node width');
+    assert.ok(texts.includes('relief 0.123 · pattern 12.34…'), 'long summaries are cut to the node width');
   });
 });
 

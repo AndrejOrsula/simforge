@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DIAGRAM, describeGraphs, graphCaption, describeOperation, graphDiagram, layoutGraph, recipeGraphs } from '../src/graph.ts';
+import { DIAGRAM, describeGraphs, graphCaption, describeOperation, graphDiagram, layoutGraph, operationLabel, recipeGraphs } from '../src/graph.ts';
 import { buildRecipe, PRESETS } from '../src/presets.ts';
 import { DEFAULT_SETTINGS } from '../src/state.ts';
 
@@ -86,22 +86,24 @@ test('every preset recipe lays out completely', () => {
 });
 
 test('operation summaries name the parameters that shape the result', () => {
-  assert.equal(describeOperation({ op: 'UvSphere', radius: 1, segments: 32, rings: 16 }), 'r 1 · 32×16');
-  assert.equal(describeOperation({ op: 'NoiseDisplace', amplitude: 0.18, frequency: 2.4, seed: 3 }), 'amp 0.18 · freq 2.4 · seed 3');
+  assert.equal(describeOperation({ op: 'UvSphere', radius: 1, segments: 32, rings: 16 }), 'radius 1 · 32 segments × 16 rings');
+  assert.equal(describeOperation({ op: 'NoiseDisplace', amplitude: 0.18, frequency: 2.4, seed: 3 }), 'relief 0.18 · pattern 2.4 · seed 3');
   assert.equal(describeOperation({ op: 'Cube', size: [1.3, 1.3, 0.5] }), '1.3 × 1.3 × 0.5');
-  assert.equal(describeOperation({ op: 'Grid', size: [4, 4], subdivisions: [32, 32] }), '4 × 4 · 32×32 cells');
-  assert.equal(describeOperation({ op: 'Cylinder', radius: 0.65, depth: 1.6, segments: 32 }), 'r 0.65 · h 1.6 · 32 seg');
-  assert.equal(describeOperation({ op: 'Cone', radius: 0.75, depth: 1.6, segments: 32 }), 'r 0.75 · h 1.6 · 32 seg');
-  assert.equal(describeOperation({ op: 'Join', inputs: ['a', 'b', 'c'] }), '3 inputs');
+  assert.equal(describeOperation({ op: 'Grid', size: [4, 4], subdivisions: [32, 32] }), '4 × 4 · 32 × 32 cells');
+  assert.equal(describeOperation({ op: 'Cylinder', radius: 0.65, depth: 1.6, segments: 32 }), 'radius 0.65 · height 1.6 · 32 sides');
+  assert.equal(describeOperation({ op: 'Cone', radius: 0.75, depth: 1.6, segments: 32 }), 'radius 0.75 · height 1.6 · 32 sides');
+  assert.equal(describeOperation({ op: 'Join', inputs: ['a', 'b', 'c'] }), 'joins 3 shapes');
   assert.equal(describeOperation({ op: 'Transform', translation: [0, 0, 0.85], rotation_xyz: [0, 0, 0], scale: [1, 1, 1] }), 'move 0, 0, 0.85');
-  assert.equal(describeOperation({ op: 'Transform', translation: [0, 0, 0], rotation_xyz: [0, 1.5708, 0], scale: [2, 2, 2] }), 'rotate · scale 2');
-  assert.equal(describeOperation({ op: 'Transform', translation: [0, 0, 0], rotation_xyz: [0, 0, 0], scale: [1, 1, 1] }), 'identity');
+  assert.equal(describeOperation({ op: 'Transform', translation: [0, 0, 0], rotation_xyz: [0, 1.5708, 0], scale: [2, 2, 2] }), 'turn · scale 2');
+  assert.equal(describeOperation({ op: 'Transform', translation: [0, 0, 0], rotation_xyz: [0, 0, 0], scale: [1, 1, 1] }), 'unchanged');
   assert.equal(describeOperation({ op: 'Mystery' }), '');
 });
 
 test('graph descriptions read each lane in layout order', () => {
   const graphs = recipeGraphs(JSON.stringify({ objects: [{ name: 'rock', geometry: { kind: 'graph', graph: rock } }, { name: 'cube', geometry: { kind: 'graph', graph: { nodes: { c: { op: 'Cube' } }, output: 'c' } } }] }));
-  assert.equal(describeGraphs(graphs), 'rock: UvSphere, then NoiseDisplace (output). cube: Cube (output)');
+  const description = describeGraphs(graphs);
+  assert.ok(description.indexOf('Sphere (UvSphere)') < description.indexOf('Surface noise (NoiseDisplace) (final step)'));
+  assert.match(description, /cube: Cube \(final step\)/);
   assert.equal(describeGraphs([]), '');
 });
 
@@ -127,17 +129,20 @@ test('diagram stacks lanes and joins each edge from source right side to target 
 test('operation summaries ignore inherited and non-string operation names', () => {
   assert.equal(describeOperation({ op: 'toString' }), '');
   assert.equal(describeOperation({ op: 3 }), '');
+  assert.equal(operationLabel('toString'), 'toString');
+  assert.equal(operationLabel('hasOwnProperty'), 'hasOwnProperty');
+  assert.equal(operationLabel('Transform'), 'Transform');
   assert.equal(describeOperation({ op: 'Cube', size: [1, 'x', Number.POSITIVE_INFINITY] }), '1 × ? × ?');
   assert.equal(describeOperation({ op: 'Transform', translation: [0, 0, 0], rotation_xyz: [0, 0, 0], scale: [1, 2, 3] }), 'scale 1×2×3');
 });
 
-test('graph caption counts operations and objects and carries the text alternative', () => {
+test('graph caption counts steps and parts and carries operation IDs for debugging', () => {
   const one = recipeGraphs(JSON.stringify({ objects: [{ name: 'cube', geometry: { kind: 'graph', graph: { nodes: { c: { op: 'Cube' } }, output: 'c' } } }] }));
-  assert.deepEqual(graphCaption(one), {
-    summary: '1 operation · 1 object. Outputs are highlighted.',
-    label: 'Recipe graph. cube: Cube (output).',
-  });
+  const oneCaption = graphCaption(one);
+  assert.match(oneCaption.summary, /1 part · 1 step/);
+  assert.match(oneCaption.label, /cube: Cube \(final step\)/);
   const two = recipeGraphs(JSON.stringify({ objects: [{ name: 'a', geometry: { kind: 'graph', graph: rock } }, { name: 'b', geometry: { kind: 'graph', graph: rock } }] }));
-  assert.match(graphCaption(two).summary, /^4 operations · 2 objects\./);
-  assert.deepEqual(graphCaption([]), { summary: 'No graph geometry.', label: 'No graph geometry.' });
+  assert.match(graphCaption(two).summary, /^2 parts · 4 steps\./);
+  assert.match(graphCaption(two).label, /Sphere \(UvSphere\)/);
+  assert.deepEqual(graphCaption([]), { summary: 'No build steps to show.', label: 'No build steps available.' });
 });

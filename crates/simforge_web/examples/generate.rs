@@ -1,4 +1,4 @@
-//! Native parity helper: `cargo run --example generate -- RECIPE SEED REPORT_JSON [GLB]`.
+//! Run native adapter parity checks with `cargo run --example generate -- RECIPE SEED REPORT_JSON [GLB]`.
 
 use std::{env, error, fs, io, process};
 

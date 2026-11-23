@@ -185,8 +185,8 @@ function changeSettings(next: Settings): void {
 }
 
 function describeDraft(): void {
-  if (customRecipe) setStatus('Generate to apply the seed. Download the resulting JSON to share.');
-  else setStatus(lastResult ? 'Settings changed. Generate to update the preview.' : 'Ready to generate.');
+  if (customRecipe) setStatus('Custom recipe. Apply it to preview; download its JSON to share.');
+  else setStatus(lastResult ? 'Settings changed. Generate to update the preview.' : 'Ready to make a model.');
 }
 
 function setLive(enabled: boolean): void {
@@ -214,7 +214,7 @@ function currentSeedForGeneration(): string | null {
     seedHelp.textContent = error instanceof Error ? error.message : String(error);
     seedHelp.hidden = false;
     seedInput.setAttribute('aria-invalid', 'true');
-    setStatus('Correct the seed before generating.', 'error');
+    setStatus('Enter a valid seed before generating.', 'error');
     seedInput.focus();
     return null;
   }
@@ -270,13 +270,13 @@ function stat(label: string, value: string, detail?: string): HTMLDivElement {
 function qualityInterpretation(metrics: MeshQuality, isTerrain: boolean): string {
   const notes: string[] = [];
   if (metrics.boundary_edges > 0) {
-    notes.push(isTerrain ? 'Open terrain surfaces can have boundary edges.' : 'Boundary edges mark open edges in this surface.');
+    notes.push(isTerrain ? 'Open edges are expected on this terrain.' : 'Some edges belong to only one face.');
   }
-  if (metrics.nonmanifold_edges > 0) notes.push('Nonmanifold edges have more than two incident faces.');
-  if (metrics.inconsistent_winding_edges > 0) notes.push('Winding conflicts mean two faces traverse a shared edge in the same direction.');
-  if (metrics.degenerate_triangles > 0) notes.push('Degenerate triangles are excluded from topology and area.');
-  if (metrics.isolated_vertices > 0) notes.push('Isolated vertices are unused by triangle indices.');
-  if (!notes.length) return 'Topology checks passed.';
+  if (metrics.nonmanifold_edges > 0) notes.push('Some edges belong to more than two faces.');
+  if (metrics.inconsistent_winding_edges > 0) notes.push('Some faces run along a shared edge in the same direction.');
+  if (metrics.degenerate_triangles > 0) notes.push('Zero-area triangles are left out of edge checks and area.');
+  if (metrics.isolated_vertices > 0) notes.push('Some points are not used by any triangle.');
+  if (!notes.length) return 'No topology issues found.';
   return notes.join(' ');
 }
 
@@ -291,11 +291,11 @@ function qualityCard(entry: ObjectQualityReport, isTerrain: boolean): HTMLElemen
   const fields: [string, string][] = [
     ['Unique edges', formatCount(metrics.unique_edges)],
     ['Boundary edges', formatCount(metrics.boundary_edges)],
-    ['Nonmanifold', formatCount(metrics.nonmanifold_edges)],
-    ['Winding conflicts', formatCount(metrics.inconsistent_winding_edges)],
-    ['Edge-connected components', formatCount(metrics.connected_components)],
-    ['Degenerate faces', formatCount(metrics.degenerate_triangles)],
-    ['Isolated vertices', formatCount(metrics.isolated_vertices)],
+    ['Edges with >2 faces', formatCount(metrics.nonmanifold_edges)],
+    ['Face direction conflicts', formatCount(metrics.inconsistent_winding_edges)],
+    ['Connected parts', formatCount(metrics.connected_components)],
+    ['Zero-area triangles', formatCount(metrics.degenerate_triangles)],
+    ['Unused points', formatCount(metrics.isolated_vertices)],
     ['Surface area', `${safeNumber(metrics.surface_area)} m²`],
     ['Signed volume', metrics.signed_volume === null ? 'Unavailable' : `${safeNumber(metrics.signed_volume)} m³`],
   ];
@@ -324,14 +324,14 @@ function updateReport(report: AssetReport, snapshot: Settings, custom: boolean):
     stat('Vertices', formatCount(report.stats.vertices)),
     stat('Triangles', formatCount(report.stats.triangles)),
     stat('Bounds · X/Y/Z', report.stats.bounds ? 'Available' : 'Unavailable', report.stats.bounds ? displayBounds(report.stats.bounds) : undefined),
-    stat('Recipe hash', hash, 'Canonical recipe identity'),
-    stat('Seed', report.seed, 'Native generation seed'),
+    stat('Recipe hash', hash, 'Short fingerprint of this recipe'),
+    stat('Seed', report.seed, 'Number used to repeat this shape'),
   );
   const isTerrain = snapshot.preset === 'terrain';
   qualityList.replaceChildren(...report.quality.map((entry) => qualityCard(entry, isTerrain)));
   byId<HTMLElement>('quality-badge').textContent = report.quality.length ? `${report.quality.length} object${report.quality.length === 1 ? '' : 's'} checked` : 'No objects';
   byId<HTMLElement>('quality-badge').dataset.state = report.quality.length ? 'good' : '';
-  byId<HTMLParagraphElement>('quality-note').textContent = `Counts use triangle indices, so coincident positions stay separate. Signed volume needs a closed, consistently wound manifold without degenerate faces. Bounds: ${displayBounds(report.stats.bounds)}.`;
+  byId<HTMLParagraphElement>('quality-note').textContent = `Points at the same position count separately. Volume is shown only for a closed mesh with consistent face directions and no zero-area triangles. Bounds: ${displayBounds(report.stats.bounds)}.`;
   byId<HTMLParagraphElement>('asset-title').textContent = custom ? 'Custom recipe' : `${describeSettings(snapshot)} study`;
 }
 
@@ -460,7 +460,7 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
   clearRecipeError();
   generateButton.disabled = true;
   cancelButton.hidden = false;
-  setStatus(lastResult ? 'Generating… last mesh stays visible.' : 'Generating the first mesh…', 'working');
+  setStatus(lastResult ? 'Generating… previous model stays visible.' : 'Making the first model…', 'working');
   const started = performance.now();
   try {
     const result = await generator.generate(source, snapshot.seed);
@@ -582,7 +582,7 @@ seedInput.addEventListener('change', () => {
     seedHelp.textContent = error instanceof Error ? error.message : String(error);
     seedHelp.hidden = false;
     seedInput.setAttribute('aria-invalid', 'true');
-    setStatus('Correct the seed before generating.', 'error');
+    setStatus('Enter a valid seed before generating.', 'error');
   }
 });
 seedInput.addEventListener('keydown', (event) => {

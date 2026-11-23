@@ -144,27 +144,24 @@ fn subtract_artifact_bytes(remaining: u64, used: u64) -> Result<u64> {
         .ok_or_else(|| Error::InvalidRecipe("generated artifacts exceed byte limit".into()))
 }
 
-/// Evaluate a native recipe into a scene using deterministic streams derived from `seed`.
+/// Evaluate a native recipe into a scene using streams derived from `seed`.
 ///
 /// # Errors
 ///
-/// Returns an error when validation, graph, mesh, or generation-limit checks fail, or when
-/// the recipe selects a non-native backend, declares unsupported extensions, or contains
-/// imported geometry.
+/// Returns an error for invalid recipes or limits, unsupported extensions, non-native
+/// generators, or imported geometry.
 pub fn evaluate(recipe: &AssetRecipe, seed: Seed, limits: &GenerationLimits) -> Result<Scene> {
     evaluate_cancellable(recipe, seed, limits, &CancellationToken::new())
 }
 
-/// Cancellable form of [`evaluate`]. Checks cancellation before validation, during
-/// geometry work, and before return. Recipe/mesh/scene validation and cloning raw mesh
-/// data are bounded by `limits` but cannot be interrupted. A cancellation request after
-/// the final check may arrive after return.
+/// Cancellable form of [`evaluate`]. Checks before validation, during geometry work,
+/// and before return. Validation and cloning raw mesh data are bounded by `limits` but
+/// cannot be interrupted. Cancellation racing with the final check may arrive after return.
 ///
 /// # Errors
 ///
-/// Returns [`Error::Cancelled`] when cancellation is requested, or an error when
-/// validation, graph, mesh, or generation-limit checks fail, or when the recipe selects a
-/// non-native backend, declares unsupported extensions, or contains imported geometry.
+/// Returns [`Error::Cancelled`] when cancelled, or an error for invalid recipes or
+/// limits, unsupported extensions, non-native generators, or imported geometry.
 pub fn evaluate_cancellable(
     recipe: &AssetRecipe,
     seed: Seed,
@@ -219,12 +216,12 @@ pub fn analyze_cancellable(
     })
 }
 
-/// Analyze native geometry and add ordered quality diagnostics per evaluated object.
+/// Analyze native geometry and report quality metrics for each evaluated object.
 /// This opt-in report leaves [`NativeAnalysis`] unchanged.
 ///
 /// # Errors
 ///
-/// Returns an error when native validation/evaluation or per-object quality analysis fails.
+/// Returns an error when validation, native evaluation, or per-object analysis fails.
 pub fn analyze_quality(
     recipe: &AssetRecipe,
     seed: Seed,
@@ -233,13 +230,13 @@ pub fn analyze_quality(
     analyze_quality_cancellable(recipe, seed, limits, &CancellationToken::new())
 }
 
-/// Cancellable form of [`analyze_quality`]. Recipe validation and hashing are not
-/// interruptible. Evaluation and quality analysis check cancellation during bounded work.
+/// Cancellable form of [`analyze_quality`]. Recipe validation and hashing are
+/// not interruptible. Evaluation and quality analysis check cancellation during work.
 ///
 /// # Errors
 ///
-/// Returns [`Error::Cancelled`] when cancellation is requested, or an error when native
-/// validation/evaluation, hashing, or per-object quality analysis fails.
+/// Returns [`Error::Cancelled`] when cancelled, or an error when validation, evaluation,
+/// hashing, or per-object analysis fails.
 pub fn analyze_quality_cancellable(
     recipe: &AssetRecipe,
     seed: Seed,

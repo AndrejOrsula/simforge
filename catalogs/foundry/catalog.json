@@ -3,7 +3,7 @@
   "name": "simforge-foundry",
   "version": "0.3.1",
   "license": "CC0-1.0",
-  "description": "Procedural space assets for the SimForge Blender backend",
+  "description": "Procedural space and assembly assets for Blender",
   "metadata": {
     "source_distribution": "simforge_foundry",
     "source_version": "0.3.1",
@@ -25,20 +25,20 @@
           "default": 256,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked base color (pixels)"
+          "description": "Base color map (pixels per side)"
         },
         "detail": {
           "type": "integer",
           "default": 4,
           "minimum": 1,
-          "description": "Subdivision detail level"
+          "description": "Subdivision level"
         },
         "normal_resolution": {
           "type": "integer",
           "default": 1024,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked normal (pixels)"
+          "description": "Normal map (pixels per side)"
         },
         "scale": {
           "type": "vector3",
@@ -48,7 +48,7 @@
             0.1
           ],
           "exclusive_minimum": 0.0,
-          "description": "Mean asteroid dimensions in meters"
+          "description": "Mean size (m)"
         },
         "scale_std": {
           "type": "vector3",
@@ -58,7 +58,7 @@
             0.01
           ],
           "minimum": 0.0,
-          "description": "Dimension standard deviation"
+          "description": "Scale standard deviation (m)"
         }
       },
       "recipe": {
@@ -186,7 +186,7 @@
     },
     "asteroid_geo": {
       "kind": "geometry",
-      "description": "Asteroid mesh",
+      "description": "Asteroid geometry",
       "randomizable": true,
       "tags": [
         "object",
@@ -197,7 +197,7 @@
           "type": "integer",
           "default": 4,
           "minimum": 1,
-          "description": "Subdivision detail level"
+          "description": "Subdivision level"
         },
         "scale": {
           "type": "vector3",
@@ -207,7 +207,7 @@
             0.1
           ],
           "exclusive_minimum": 0.0,
-          "description": "Mean asteroid dimensions in meters"
+          "description": "Mean size (m)"
         },
         "scale_std": {
           "type": "vector3",
@@ -217,7 +217,7 @@
             0.01
           ],
           "minimum": 0.0,
-          "description": "Dimension standard deviation"
+          "description": "Scale standard deviation (m)"
         }
       },
       "recipe": {
@@ -289,7 +289,7 @@
     },
     "bag_random": {
       "kind": "model",
-      "description": "Bag with random rock materials",
+      "description": "Bag with random rock materials and baked textures",
       "randomizable": true,
       "tags": [
         "object"
@@ -300,34 +300,34 @@
           "default": 1024,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked base color (pixels)"
+          "description": "Base color map (pixels per side)"
         },
         "detail": {
           "type": "integer",
           "default": 3,
           "minimum": 1,
-          "description": "Subdivision detail level"
+          "description": "Subdivision level"
         },
         "metallic_resolution": {
           "type": "integer",
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked metallic (pixels)"
+          "description": "Metallic map (pixels per side)"
         },
         "normal_resolution": {
           "type": "integer",
           "default": 1024,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked normal (pixels)"
+          "description": "Normal map (pixels per side)"
         },
         "roughness_resolution": {
           "type": "integer",
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked roughness (pixels)"
+          "description": "Roughness map (pixels per side)"
         },
         "scale": {
           "type": "vector3",
@@ -336,7 +336,7 @@
             0.2,
             0.075
           ],
-          "description": "Bag dimensions in meters"
+          "description": "Bag dimensions (m)"
         }
       },
       "recipe": {
@@ -584,7 +584,7 @@
     },
     "bag_random_geo": {
       "kind": "geometry",
-      "description": "Bag mesh with random rock materials",
+      "description": "Bag with random rock materials",
       "randomizable": true,
       "tags": [
         "object"
@@ -594,7 +594,7 @@
           "type": "integer",
           "default": 3,
           "minimum": 1,
-          "description": "Subdivision detail level"
+          "description": "Subdivision level"
         },
         "scale": {
           "type": "vector3",
@@ -603,7 +603,7 @@
             0.2,
             0.075
           ],
-          "description": "Bag dimensions in meters"
+          "description": "Bag dimensions (m)"
         }
       },
       "recipe": {
@@ -817,7 +817,7 @@
     },
     "cubesat": {
       "kind": "model",
-      "description": "CubeSat with baked panel and frame materials",
+      "description": "CubeSat with baked panel and frame textures",
       "randomizable": true,
       "tags": [
         "object",
@@ -829,46 +829,46 @@
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked base color (pixels)"
+          "description": "Base color map (pixels per side)"
         },
         "border_size": {
           "type": "number",
           "default": 0.002,
           "exclusive_minimum": 0.0,
-          "description": "Panel border size"
+          "description": "Panel border size (m)"
         },
         "metallic_resolution": {
           "type": "integer",
           "default": 256,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked metallic (pixels)"
+          "description": "Metallic map (pixels per side)"
         },
         "normal_resolution": {
           "type": "integer",
           "default": 1024,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked normal (pixels)"
+          "description": "Normal map (pixels per side)"
         },
         "rail_end_length": {
           "type": "number",
           "default": 0.01,
           "minimum": 0.0,
-          "description": "Rail end extension length"
+          "description": "Rail end extension (m)"
         },
         "rail_size": {
           "type": "number",
           "default": 0.005,
           "exclusive_minimum": 0.0,
-          "description": "Rail cross-section size"
+          "description": "Rail cross-section size (m)"
         },
         "roughness_resolution": {
           "type": "integer",
           "default": 256,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked roughness (pixels)"
+          "description": "Roughness map (pixels per side)"
         }
       },
       "recipe": {
@@ -1172,19 +1172,19 @@
           "type": "number",
           "default": 0.002,
           "exclusive_minimum": 0.0,
-          "description": "Panel border size"
+          "description": "Panel border size (m)"
         },
         "rail_end_length": {
           "type": "number",
           "default": 0.01,
           "minimum": 0.0,
-          "description": "Rail end extension length"
+          "description": "Rail end extension (m)"
         },
         "rail_size": {
           "type": "number",
           "default": 0.005,
           "exclusive_minimum": 0.0,
-          "description": "Rail cross-section size"
+          "description": "Rail cross-section size (m)"
         }
       },
       "recipe": {
@@ -1443,7 +1443,7 @@
     },
     "hole_geo": {
       "kind": "geometry",
-      "description": "Module with random peg hole",
+      "description": "Module with randomized peg hole",
       "randomizable": true,
       "tags": [
         "object",
@@ -1465,12 +1465,12 @@
         "hole_insertion_angle_max": {
           "type": "number",
           "default": 6.283185307179586,
-          "description": "Maximum insertion angle in radians"
+          "description": "Maximum insertion angle (rad)"
         },
         "hole_insertion_angle_min": {
           "type": "number",
           "default": 0.0,
-          "description": "Minimum insertion angle in radians"
+          "description": "Minimum insertion angle (rad)"
         },
         "hole_orientation_offset_max": {
           "type": "vector3",
@@ -1479,7 +1479,7 @@
             0.3490658503988659,
             3.141592653589793
           ],
-          "description": "Maximum hole orientation offset in radians"
+          "description": "Maximum orientation offset (rad)"
         },
         "hole_orientation_offset_min": {
           "type": "vector3",
@@ -1488,7 +1488,7 @@
             -0.3490658503988659,
             -3.141592653589793
           ],
-          "description": "Minimum hole orientation offset in radians"
+          "description": "Minimum orientation offset (rad)"
         },
         "hole_position_offset_max": {
           "type": "vector3",
@@ -1497,7 +1497,7 @@
             0.05,
             0.05
           ],
-          "description": "Maximum hole position offset"
+          "description": "Maximum position offset (m)"
         },
         "hole_position_offset_min": {
           "type": "vector3",
@@ -1506,7 +1506,7 @@
             -0.05,
             -0.05
           ],
-          "description": "Minimum hole position offset"
+          "description": "Minimum position offset (m)"
         },
         "hole_size_tolerance": {
           "type": "number",
@@ -1518,7 +1518,7 @@
           "type": "number",
           "default": 0.0043,
           "exclusive_minimum": 0.0,
-          "description": "Mounting hole diameter"
+          "description": "Mount hole diameter (m)"
         },
         "holes_enable": {
           "type": "boolean",
@@ -1529,7 +1529,7 @@
           "type": "number",
           "default": 0.015,
           "exclusive_minimum": 0.0,
-          "description": "Mounting hole corner offset"
+          "description": "Mount hole corner offset (m)"
         },
         "holes_vertices": {
           "type": "integer",
@@ -1540,25 +1540,25 @@
         "module_centering": {
           "type": "boolean",
           "default": true,
-          "description": "Center the module at the origin"
+          "description": "Center on origin"
         },
         "module_count_x": {
           "type": "integer",
           "default": 1,
           "minimum": 1,
-          "description": "Module count along X"
+          "description": "Modules along X"
         },
         "module_count_y": {
           "type": "integer",
           "default": 1,
           "minimum": 1,
-          "description": "Module count along Y"
+          "description": "Modules along Y"
         },
         "module_size": {
           "type": "number",
           "default": 0.15,
           "exclusive_minimum": 0.0,
-          "description": "Module side length"
+          "description": "Module side length (m)"
         },
         "module_size_tolerance": {
           "type": "number",
@@ -1570,28 +1570,28 @@
           "type": "number",
           "default": 0.2,
           "exclusive_minimum": 0.0,
-          "description": "Module thickness"
+          "description": "Module thickness (m)"
         },
         "wall_enable": {
           "type": "boolean",
           "default": true,
-          "description": "Add a wall around the hole"
+          "description": "Add wall"
         },
         "wall_include_bottom": {
           "type": "boolean",
           "default": true,
-          "description": "Close the hole bottom"
+          "description": "Close hole bottom"
         },
         "wall_remove_inner_holes": {
           "type": "boolean",
           "default": false,
-          "description": "Remove inner holes from the wall"
+          "description": "Remove wall's inner holes"
         },
         "wall_thickness": {
           "type": "number",
           "default": 0.005,
           "exclusive_minimum": 0.0,
-          "description": "Wall thickness"
+          "description": "Wall thickness (m)"
         }
       },
       "recipe": {
@@ -1813,37 +1813,37 @@
           "default": 256,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked base color (pixels)"
+          "description": "Base color map (pixels per side)"
         },
         "detail": {
           "type": "integer",
           "default": 4,
           "minimum": 1,
-          "description": "Subdivision detail level"
+          "description": "Subdivision level"
         },
         "horizontal_cut_enable": {
           "type": "boolean",
           "default": false,
-          "description": "Cut the rock with a horizontal plane"
+          "description": "Enable horizontal cut"
         },
         "horizontal_cut_offset": {
           "type": "number",
           "default": 0.0,
-          "description": "Vertical offset of the horizontal cut"
+          "description": "Vertical offset of the horizontal cut (m)"
         },
         "normal_resolution": {
           "type": "integer",
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked normal (pixels)"
+          "description": "Normal map (pixels per side)"
         },
         "roughness_resolution": {
           "type": "integer",
           "default": 128,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked roughness (pixels)"
+          "description": "Roughness map (pixels per side)"
         },
         "scale": {
           "type": "vector3",
@@ -1853,7 +1853,7 @@
             0.04
           ],
           "exclusive_minimum": 0.0,
-          "description": "Mean rock dimensions in meters"
+          "description": "Mean size (m)"
         },
         "scale_std": {
           "type": "vector3",
@@ -1863,7 +1863,7 @@
             0.004
           ],
           "minimum": 0.0,
-          "description": "Dimension standard deviation"
+          "description": "Scale standard deviation (m)"
         }
       },
       "recipe": {
@@ -1999,7 +1999,7 @@
           "default": 1024,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked base color (pixels)"
+          "description": "Base color map (pixels per side)"
         },
         "density": {
           "type": "number",
@@ -2011,26 +2011,26 @@
           "type": "number",
           "default": 0.0,
           "minimum": 0.0,
-          "description": "Side length of the central flat area"
+          "description": "Central flat area side length (m)"
         },
         "normal_resolution": {
           "type": "integer",
           "default": 2048,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked normal (pixels)"
+          "description": "Normal map (pixels per side)"
         },
         "rock_mesh_boolean_enable": {
           "type": "boolean",
           "default": false,
-          "description": "Union scattered rocks into the mesh"
+          "description": "Union rocks with terrain"
         },
         "roughness_resolution": {
           "type": "integer",
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked roughness (pixels)"
+          "description": "Roughness map (pixels per side)"
         },
         "scale": {
           "type": "vector3",
@@ -2040,7 +2040,7 @@
             0.5
           ],
           "exclusive_minimum": 0.0,
-          "description": "Terrain extent and height in meters"
+          "description": "Terrain dimensions (m, XYZ)"
         }
       },
       "recipe": {
@@ -2158,7 +2158,7 @@
     },
     "mars_surface_geo": {
       "kind": "geometry",
-      "description": "Mars terrain mesh",
+      "description": "Mars terrain geometry",
       "randomizable": true,
       "tags": [
         "terrain",
@@ -2175,12 +2175,12 @@
           "type": "number",
           "default": 0.0,
           "minimum": 0.0,
-          "description": "Side length of the central flat area"
+          "description": "Central flat area side length (m)"
         },
         "rock_mesh_boolean_enable": {
           "type": "boolean",
           "default": false,
-          "description": "Union scattered rocks into the mesh"
+          "description": "Union rocks with terrain"
         },
         "scale": {
           "type": "vector3",
@@ -2190,7 +2190,7 @@
             0.5
           ],
           "exclusive_minimum": 0.0,
-          "description": "Terrain extent and height in meters"
+          "description": "Terrain dimensions (m, XYZ)"
         }
       },
       "recipe": {
@@ -2279,7 +2279,7 @@
           "type": "number",
           "default": 0.0043,
           "exclusive_minimum": 0.0,
-          "description": "Mounting hole diameter"
+          "description": "Mount hole diameter (m)"
         },
         "holes_enable": {
           "type": "boolean",
@@ -2290,7 +2290,7 @@
           "type": "number",
           "default": 0.015,
           "exclusive_minimum": 0.0,
-          "description": "Mounting hole corner offset"
+          "description": "Mount hole corner offset (m)"
         },
         "holes_vertices": {
           "type": "integer",
@@ -2301,25 +2301,25 @@
         "module_centering": {
           "type": "boolean",
           "default": true,
-          "description": "Center the module at the origin"
+          "description": "Center on origin"
         },
         "module_count_x": {
           "type": "integer",
           "default": 1,
           "minimum": 1,
-          "description": "Module count along X"
+          "description": "Modules along X"
         },
         "module_count_y": {
           "type": "integer",
           "default": 1,
           "minimum": 1,
-          "description": "Module count along Y"
+          "description": "Modules along Y"
         },
         "module_size": {
           "type": "number",
           "default": 0.15,
           "exclusive_minimum": 0.0,
-          "description": "Module side length"
+          "description": "Module side length (m)"
         },
         "module_size_tolerance": {
           "type": "number",
@@ -2331,7 +2331,7 @@
           "type": "number",
           "default": 0.2,
           "exclusive_minimum": 0.0,
-          "description": "Module thickness"
+          "description": "Module thickness (m)"
         }
       },
       "recipe": {
@@ -2455,37 +2455,37 @@
           "default": 256,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked base color (pixels)"
+          "description": "Base color map (pixels per side)"
         },
         "detail": {
           "type": "integer",
           "default": 4,
           "minimum": 1,
-          "description": "Subdivision detail level"
+          "description": "Subdivision level"
         },
         "horizontal_cut_enable": {
           "type": "boolean",
           "default": false,
-          "description": "Cut the rock with a horizontal plane"
+          "description": "Enable horizontal cut"
         },
         "horizontal_cut_offset": {
           "type": "number",
           "default": 0.0,
-          "description": "Vertical offset of the horizontal cut"
+          "description": "Vertical offset of the horizontal cut (m)"
         },
         "normal_resolution": {
           "type": "integer",
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked normal (pixels)"
+          "description": "Normal map (pixels per side)"
         },
         "roughness_resolution": {
           "type": "integer",
           "default": 128,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked roughness (pixels)"
+          "description": "Roughness map (pixels per side)"
         },
         "scale": {
           "type": "vector3",
@@ -2495,7 +2495,7 @@
             0.04
           ],
           "exclusive_minimum": 0.0,
-          "description": "Mean rock dimensions in meters"
+          "description": "Mean size (m)"
         },
         "scale_std": {
           "type": "vector3",
@@ -2505,7 +2505,7 @@
             0.004
           ],
           "minimum": 0.0,
-          "description": "Dimension standard deviation"
+          "description": "Scale standard deviation (m)"
         }
       },
       "recipe": {
@@ -2729,7 +2729,7 @@
           "default": 1024,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked base color (pixels)"
+          "description": "Base color map (pixels per side)"
         },
         "density": {
           "type": "number",
@@ -2741,26 +2741,26 @@
           "type": "number",
           "default": 0.0,
           "minimum": 0.0,
-          "description": "Side length of the central flat area"
+          "description": "Central flat area side length (m)"
         },
         "normal_resolution": {
           "type": "integer",
           "default": 2048,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked normal (pixels)"
+          "description": "Normal map (pixels per side)"
         },
         "rock_mesh_boolean_enable": {
           "type": "boolean",
           "default": false,
-          "description": "Union scattered rocks into the mesh"
+          "description": "Union rocks with terrain"
         },
         "roughness_resolution": {
           "type": "integer",
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked roughness (pixels)"
+          "description": "Roughness map (pixels per side)"
         },
         "scale": {
           "type": "vector3",
@@ -2770,7 +2770,7 @@
             0.5
           ],
           "exclusive_minimum": 0.0,
-          "description": "Terrain extent and height in meters"
+          "description": "Terrain dimensions (m, XYZ)"
         }
       },
       "recipe": {
@@ -2888,7 +2888,7 @@
     },
     "moon_surface_geo": {
       "kind": "geometry",
-      "description": "Moon terrain mesh",
+      "description": "Moon terrain geometry",
       "randomizable": true,
       "tags": [
         "terrain",
@@ -2905,12 +2905,12 @@
           "type": "number",
           "default": 0.0,
           "minimum": 0.0,
-          "description": "Side length of the central flat area"
+          "description": "Central flat area side length (m)"
         },
         "rock_mesh_boolean_enable": {
           "type": "boolean",
           "default": false,
-          "description": "Union scattered rocks into the mesh"
+          "description": "Union rocks with terrain"
         },
         "scale": {
           "type": "vector3",
@@ -2920,7 +2920,7 @@
             0.5
           ],
           "exclusive_minimum": 0.0,
-          "description": "Terrain extent and height in meters"
+          "description": "Terrain dimensions (m, XYZ)"
         }
       },
       "recipe": {
@@ -3021,49 +3021,49 @@
           "type": "number",
           "default": 0.08,
           "exclusive_minimum": 0.0,
-          "description": "Maximum height"
+          "description": "Maximum height (m)"
         },
         "height_min": {
           "type": "number",
           "default": 0.04,
           "exclusive_minimum": 0.0,
-          "description": "Minimum height"
+          "description": "Minimum height (m)"
         },
         "profile_n_vertices_circle": {
           "type": "integer",
           "default": 48,
           "minimum": 1,
-          "description": "Circular profile vertex count"
+          "description": "Circular profile vertices"
         },
         "profile_n_vertices_ngon_max": {
           "type": "integer",
           "default": 12,
           "minimum": 1,
-          "description": "Maximum polygon profile vertex count"
+          "description": "Maximum polygon vertices"
         },
         "profile_n_vertices_ngon_min": {
           "type": "integer",
           "default": 3,
           "minimum": 1,
-          "description": "Minimum polygon profile vertex count"
+          "description": "Minimum polygon vertices"
         },
         "profile_p_circle": {
           "type": "number",
           "default": 0.333,
           "exclusive_minimum": 0.0,
-          "description": "Probability of a circular profile"
+          "description": "Circle profile probability"
         },
         "radius_max": {
           "type": "number",
           "default": 0.025,
           "exclusive_minimum": 0.0,
-          "description": "Maximum radius"
+          "description": "Maximum radius (m)"
         },
         "radius_min": {
           "type": "number",
           "default": 0.01,
           "exclusive_minimum": 0.0,
-          "description": "Minimum radius"
+          "description": "Minimum radius (m)"
         },
         "taper_factor_max": {
           "type": "number",
@@ -3212,7 +3212,7 @@
     },
     "rock_geo": {
       "kind": "geometry",
-      "description": "Rock mesh",
+      "description": "Rock geometry",
       "randomizable": true,
       "tags": [
         "object",
@@ -3223,17 +3223,17 @@
           "type": "integer",
           "default": 4,
           "minimum": 1,
-          "description": "Subdivision detail level"
+          "description": "Subdivision level"
         },
         "horizontal_cut_enable": {
           "type": "boolean",
           "default": false,
-          "description": "Cut the rock with a horizontal plane"
+          "description": "Enable horizontal cut"
         },
         "horizontal_cut_offset": {
           "type": "number",
           "default": 0.0,
-          "description": "Vertical offset of the horizontal cut"
+          "description": "Vertical offset of the horizontal cut (m)"
         },
         "scale": {
           "type": "vector3",
@@ -3243,7 +3243,7 @@
             0.04
           ],
           "exclusive_minimum": 0.0,
-          "description": "Mean rock dimensions in meters"
+          "description": "Mean size (m)"
         },
         "scale_std": {
           "type": "vector3",
@@ -3253,7 +3253,7 @@
             0.004
           ],
           "minimum": 0.0,
-          "description": "Dimension standard deviation"
+          "description": "Scale standard deviation (m)"
         }
       },
       "recipe": {
@@ -3337,7 +3337,7 @@
     },
     "scoop_random": {
       "kind": "model",
-      "description": "Scoop with random materials",
+      "description": "Scoop with random materials and baked textures",
       "randomizable": true,
       "tags": [
         "object",
@@ -3349,20 +3349,20 @@
           "default": 1024,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked base color (pixels)"
+          "description": "Base color map (pixels per side)"
         },
         "metallic_resolution": {
           "type": "integer",
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked metallic (pixels)"
+          "description": "Metallic map (pixels per side)"
         },
         "mount_radius": {
           "type": "number",
           "default": 0.025,
           "exclusive_minimum": 0.0,
-          "description": "Mount radius in meters"
+          "description": "Mount radius (m)"
         },
         "mount_vertices_ratio": {
           "type": "number",
@@ -3375,14 +3375,14 @@
           "default": 1024,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked normal (pixels)"
+          "description": "Normal map (pixels per side)"
         },
         "roughness_resolution": {
           "type": "integer",
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked roughness (pixels)"
+          "description": "Roughness map (pixels per side)"
         },
         "subdivisions": {
           "type": "integer",
@@ -3775,7 +3775,7 @@
     },
     "scoop_random_geo": {
       "kind": "geometry",
-      "description": "Scoop mesh with random materials",
+      "description": "Scoop with random materials",
       "randomizable": true,
       "tags": [
         "object",
@@ -3786,7 +3786,7 @@
           "type": "number",
           "default": 0.025,
           "exclusive_minimum": 0.0,
-          "description": "Mount radius in meters"
+          "description": "Mount radius (m)"
         },
         "mount_vertices_ratio": {
           "type": "number",
@@ -4151,7 +4151,7 @@
     },
     "solar_panel_geo": {
       "kind": "geometry",
-      "description": "Solar panel mesh",
+      "description": "Solar panel",
       "randomizable": true,
       "tags": [
         "object",
@@ -4162,13 +4162,13 @@
           "type": "number",
           "default": 0.0,
           "minimum": 0.0,
-          "description": "Frame border size"
+          "description": "Frame border size (m)"
         },
         "panel_depth": {
           "type": "number",
           "default": 0.0,
           "minimum": 0.0,
-          "description": "Cell panel depth"
+          "description": "Cell panel depth (m)"
         },
         "scale": {
           "type": "vector3",
@@ -4178,7 +4178,7 @@
             0.05
           ],
           "exclusive_minimum": 0.0,
-          "description": "Panel dimensions in meters"
+          "description": "Panel dimensions (m)"
         }
       },
       "recipe": {

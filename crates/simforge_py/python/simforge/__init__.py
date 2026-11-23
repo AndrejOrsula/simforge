@@ -1,7 +1,7 @@
-"""Native recipe validation, analysis, generation and catalogs.
+"""Validate and analyze native recipes, generate assets, and inspect catalogs.
 
-Recipe, graph and mesh JSON is capped at 1 MiB. Batch JSON is capped at 8 MiB.
-Mapping encoding may hold one oversized chunk before rejection. Text limits count UTF-8 bytes.
+Recipe, graph and mesh JSON is limited to 1 MiB. Batch JSON is limited to 8 MiB. Text limits
+count UTF-8 bytes. Mapping encoding may hold one oversized chunk before rejection.
 """
 
 import os
@@ -68,7 +68,7 @@ def verify_artifacts(
     *,
     cancellation: CancellationToken | None = None,
 ) -> dict[str, Any]:
-    """Verify artifacts without modification. Requested formats require exact coverage."""
+    """Check artifacts without modifying them. Requested formats require exact coverage."""
     return _verify_artifacts(
         path,
         formats,
@@ -80,21 +80,21 @@ def verify_artifacts(
 def analyze_recipe(
     recipe: str | dict[str, Any], seed: int = 0, *, cancellation: CancellationToken | None = None
 ) -> dict[str, Any]:
-    """Analyze native geometry without exporting files."""
+    """Analyze native geometry without writing files."""
     return _analyze_recipe(recipe, _checked_u64(seed, "seed"), cancellation=cancellation)
 
 
 def mesh_quality(
     mesh: str | dict[str, Any], *, cancellation: CancellationToken | None = None
 ) -> dict[str, Any]:
-    """Report topology by vertex index and finite surface metrics."""
+    """Report index-based topology and finite surface metrics."""
     return _mesh_quality(mesh, cancellation=cancellation)
 
 
 def analyze_recipe_quality(
     recipe: str | dict[str, Any], seed: int = 0, *, cancellation: CancellationToken | None = None
 ) -> dict[str, Any]:
-    """Analyze native geometry and per-object mesh quality."""
+    """Analyze native geometry and each object's mesh quality."""
     return _analyze_recipe_quality(
         recipe, _checked_u64(seed, "seed"), cancellation=cancellation
     )
@@ -119,7 +119,7 @@ def catalog_recipe(
     asset: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Instantiate a catalog asset. Resolve paths beside the catalog."""
+    """Instantiate a catalog asset, resolving paths from its directory."""
     if params is not None and not isinstance(params, Mapping):
         raise InvalidRecipeError("params must be a mapping")
     return _catalog_recipe(path, asset, None if params is None else dict(params))

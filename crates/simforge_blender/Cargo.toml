@@ -39,7 +39,7 @@ edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/AndrejOrsula/simforge"
-description = "Optional Blender backend for SimForge and the Blender-capable simforge CLI"
+description = "Optional Blender backend and Blender-capable simforge CLI"
 publish = false
 
 [lints]

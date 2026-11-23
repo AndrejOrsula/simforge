@@ -472,7 +472,9 @@ fn new_commands_preserve_existing_help_and_default_output() {
         .find(|line| line.trim_start().starts_with("clean "))
         .expect("clean help");
     assert!(
-        clean.contains("--yes") && clean.contains("deletes"),
+        clean.contains("--yes")
+            && clean.contains("delete")
+            && clean.contains("after generation in this directory finishes"),
         "{clean}"
     );
 

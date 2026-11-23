@@ -35,10 +35,9 @@ pub struct VerificationReport {
     pub total_bytes: u64,
 }
 
-/// Verify a delivered directory or `manifest.json` without modifying it. Verification
-/// attests to integrity against manifest claims. Producer identity and geometry
-/// semantics require separate checks. It cannot provide snapshot consistency, so a
-/// change restored before the final read may go undetected.
+/// Check a delivered directory or `manifest.json` against the manifest without
+/// changing any files. Producer identity and geometry require separate checks.
+/// A concurrent change restored before the final read can go undetected.
 ///
 /// # Errors
 ///
@@ -51,8 +50,8 @@ pub fn verify_artifacts(
     verify_artifacts_cancellable(path, options, &CancellationToken::new())
 }
 
-/// Cancellable form of [`verify_artifacts`]. Manifest and artifact bytes use bounded
-/// streaming reads, with cancellation checks during both.
+/// Cancellable form of [`verify_artifacts`]. Checks cancellation during bounded
+/// streaming reads of the manifest and artifacts.
 ///
 /// # Errors
 ///

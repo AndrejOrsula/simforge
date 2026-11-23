@@ -105,7 +105,7 @@ enum Command {
     },
     /// Hash regular files with BLAKE3.
     Hash { files: Vec<PathBuf> },
-    /// List engine-owned outputs. Adding `--yes` deletes them.
+    /// List engine-owned outputs. Use --yes to delete them after generation in this directory finishes.
     Clean {
         out: PathBuf,
         /// Delete the listed entries.
@@ -326,10 +326,9 @@ fn list_catalog(catalog: &Path) -> Result<Value, Box<dyn Error>> {
 
 fn show_catalog_asset(catalog: &Path, asset: String) -> Result<Value, Box<dyn Error>> {
     let (catalog, _) = read_catalog(catalog)?;
-    let declaration = catalog
-        .assets
-        .get(&asset)
-        .ok_or_else(|| format!("catalog asset not found: {asset}"))?;
+    let declaration = catalog.assets.get(&asset).ok_or_else(|| {
+        format!("catalog asset not found: {asset}. Use `catalog list <catalog>` to see assets.")
+    })?;
     let mut value = serde_json::to_value(declaration)?;
     value
         .as_object_mut()

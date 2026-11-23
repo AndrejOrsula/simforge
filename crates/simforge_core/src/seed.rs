@@ -47,7 +47,7 @@ impl Seed {
         ((derived.0 >> 11) as f64) * (1.0 / ((1_u64 << 53) as f64))
     }
 
-    /// Add a variant offset, returning [`Error::InvalidRecipe`] on overflow.
+    /// Add a variant offset.
     ///
     /// # Errors
     ///

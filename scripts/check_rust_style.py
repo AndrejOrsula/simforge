@@ -1,25 +1,14 @@
 #!/usr/bin/env python3
-"""Check tracked Rust sources for Google Rust Style Guide rules that rustfmt and Clippy miss.
+"""Check tracked Rust sources for style rules rustfmt and Clippy miss.
 
-Stable rustfmt cannot enforce the guide's `imports_granularity = Module` and
-`hex_literal_case = Lower` settings, and Clippy has no lint for the remaining
-rules here, so this guard checks them on the source text after blanking
-comments, string literals and character literals:
+Checks one-module-per-use imports (no nested/full paths or adjacent duplicates
+with the same visibility), glob imports (except `use super::*` and BLR's PyO3
+prelude), lowercase hex, unstable features, `panic::catch_unwind`, and code
+before `main`. Comments and literals are ignored. Nightly rustfmt fixes import
+grouping and hex case.
 
-- use-granularity: a `use` statement imports items from one module, so its
-  braces hold no `::` paths and no nested braces, and adjacent statements
-  with the same visibility do not import from the same module.
-- glob-import: no glob imports except `use super::*` and the PyO3 prelude
-  re-exported by BLR.
-- hex-literal-case: hexadecimal literals use lowercase digits.
-- unstable-feature: no `#![feature(...)]`.
-- catch-unwind: no `panic::catch_unwind`.
-- before-main: no code that runs before `main` (`#[ctor]`, `link_section`).
-
-`rustfmt +nightly --config imports_granularity=Module,hex_literal_case=Lower`
-fixes the first and third. Usage: check_rust_style.py [FILE ...]; without
-files it checks every Rust file Git tracks, or, in a copy without .git, every Rust
-file outside target/, node_modules/ and hidden directories.
+Run `check_rust_style.py [FILE ...]` to check specific files. By default it checks
+tracked Rust files. Outside Git it skips hidden directories, target/ and node_modules/.
 """
 
 from __future__ import annotations

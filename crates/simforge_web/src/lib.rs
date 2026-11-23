@@ -1,8 +1,8 @@
-//! Bounded adapter from recipe JSON to native evaluation. It accepts at most 256 KiB of JSON and
-//! an exact decimal `u64` seed string. Limits are 128 graph nodes, 1,024 edges, depth 32, 16
-//! objects, 32,000 vertices, 64,000 triangles, and a 16 MiB GLB. It returns a schema-1 report and
-//! native GLB from one evaluation. It accepts recipes supported by native evaluation. The WebAssembly
-//! [`generate`] export converts adapter errors to JavaScript errors.
+//! Bounded WebAssembly adapter for native recipe generation. Input is limited to 256 KiB of JSON.
+//! Each seed uses decimal digits, has no leading zeros except `0`, and fits in `u64`. Generation
+//! limits are 128 graph nodes, 1,024 edges, depth 32, 16 objects, 32,000 vertices, 64,000
+//! triangles, and a 16 MiB GLB. Each call returns a schema-1 report and GLB from one evaluation.
+//! [`generate`] maps errors to JavaScript errors.
 
 use serde::Serialize;
 use simforge_core::{AssetRecipe, GenerationLimits, GeometryStats, Scene, Seed};
@@ -74,12 +74,13 @@ impl GeneratedAsset {
     }
 }
 
-/// Evaluates one bounded native recipe and returns its report and GLB. The seed must match
-/// `^(0|[1-9][0-9]*)$` and fit in `u64`. Parsing never passes through a JavaScript number.
+/// Evaluates one bounded native recipe and returns its report and GLB. The seed must use decimal
+/// digits with no leading zeros except `0` and fit in `u64`. It stays a string, never a JavaScript
+/// number.
 ///
 /// # Errors
 ///
-/// Returns an error for malformed input, unsupported recipes, native or quality failures, or
+/// Returns an error for invalid input, unsupported recipes, evaluation or quality failures, or
 /// report/GLB size limits. Native diagnostics are preserved.
 pub fn generate_asset(recipe_json: &str, seed: &str) -> Result<GeneratedAsset, String> {
     if recipe_json.len() > MAX_RECIPE_BYTES {
@@ -108,9 +109,8 @@ pub fn generate_asset(recipe_json: &str, seed: &str) -> Result<GeneratedAsset, S
     })
 }
 
-/// Evaluates the recipe once under the demo limits, so the report and the GLB share a
-/// scene. Native evaluation validates backend, extensions, imports, graph and all
-/// recipe and scene limits.
+/// Evaluates once under demo limits so the report and GLB use the same scene. Native evaluation
+/// validates the backend, extensions, imports, graph, recipe, and scene limits.
 fn build_report(recipe: &AssetRecipe, seed: u64) -> simforge_core::Result<AssetReport> {
     let limits = demo_limits();
     let scene = simforge_native::evaluate(recipe, Seed(seed), &limits)?;
@@ -135,7 +135,7 @@ fn build_report(recipe: &AssetRecipe, seed: u64) -> simforge_core::Result<AssetR
     })
 }
 
-/// WebAssembly entry point that maps adapter errors to JavaScript errors.
+/// WebAssembly entry point that returns adapter errors as JavaScript errors.
 ///
 /// # Errors
 ///

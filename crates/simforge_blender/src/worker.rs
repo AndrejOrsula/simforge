@@ -78,10 +78,11 @@ enum WorkerValue {
     Dependencies(Vec<PathBuf>),
 }
 
-/// Blender generator proxy. Construction gets its descriptor from a live worker. A generation
-/// error, cancellation, or timeout ends the worker. The next request starts a fresh worker using
-/// the executable resolved at construction. Every request, including construction, uses
-/// [`DEFAULT_REQUEST_TIMEOUT`] unless overridden.
+/// Blender generator proxy. Construction starts a worker and reads its descriptor. Lookup checks
+/// `SIMFORGE_WORKER_EXECUTABLE`, the running `simforge` executable, a sibling, then `PATH`. The
+/// selected worker initializes Blender through BLR. Request or response-validation errors,
+/// cancellation, and timeouts end the worker. The next request starts a new worker from the
+/// executable resolved at construction. Requests use [`DEFAULT_REQUEST_TIMEOUT`] unless overridden.
 #[derive(Debug)]
 pub struct IsolatedBlenderGenerator {
     descriptor: GeneratorDescriptor,

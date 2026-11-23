@@ -24,37 +24,37 @@ create_exception!(
     _simforge,
     SimForgeError,
     PyException,
-    "Base class of every SimForge error."
+    "Base class for SimForge errors."
 );
 create_exception!(
     _simforge,
     InvalidRecipeError,
     SimForgeError,
-    "A recipe, graph or JSON input failed validation."
+    "Recipe, graph, or JSON input failed validation."
 );
 create_exception!(
     _simforge,
     UnsupportedError,
     SimForgeError,
-    "The request needs a generator, format or feature this build does not support."
+    "Request requires a generator, format, or feature this build does not support."
 );
 create_exception!(
     _simforge,
     BackendError,
     SimForgeError,
-    "The generator backend failed, or the error has no more specific class."
+    "Generator backend failed or returned an unclassified error."
 );
 create_exception!(
     _simforge,
     CacheError,
     SimForgeError,
-    "A cache entry or delivered artifact failed its integrity checks."
+    "Cache entry or delivered artifact failed integrity checks."
 );
 create_exception!(
     _simforge,
     CancelledError,
     SimForgeError,
-    "Work observed its cancellation token."
+    "Work observed cancellation."
 );
 
 const MAX_JSON_INPUT_BYTES: usize = MAX_RECIPE_JSON_BYTES;
@@ -69,24 +69,24 @@ struct PyCancellationToken {
 #[pymethods]
 impl PyCancellationToken {
     #[new]
-    /// Create a cancellation token.
+    /// Create a token for cooperative cancellation.
     fn new() -> Self {
         Self {
             inner: CancellationToken::new(),
         }
     }
 
-    /// Cancel work using this token or a clone.
+    /// Cancel work using this token or any clone.
     fn cancel(&self) {
         self.inner.cancel();
     }
 
-    /// Check whether cancellation was requested.
+    /// Return whether cancellation was requested.
     fn is_cancelled(&self) -> bool {
         self.inner.is_cancelled()
     }
 
-    /// Clone the token, sharing cancellation state.
+    /// Clone the token and share its cancellation state.
     fn clone(&self) -> Self {
         Self {
             inner: self.inner.clone(),
@@ -219,7 +219,7 @@ fn read_catalog(path: &Path) -> PyResult<(AssetCatalog, PathBuf)> {
     Ok((catalog, parent))
 }
 
-/// Load catalog JSON (maximum 8 MiB).
+/// Load catalog JSON (up to 8 MiB).
 #[pyfunction]
 fn load_catalog(py: Python<'_>, path: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let path = path_buf(py, path)?;
@@ -375,7 +375,7 @@ fn evaluate_graph(
     Ok(json_value(py, &mesh)?.unbind())
 }
 
-/// Generate native assets. Formats default to OBJ. Seed defaults to 0 and count to 1.
+/// Generate native assets. Formats default to OBJ, seed to 0, and count to 1.
 #[pyfunction]
 #[pyo3(signature = (recipe, output_dir, formats=None, seed=0, count=1, use_cache=true, *, cancellation=None))]
 // Preserve every existing positional parameter; cancellation is keyword-only.

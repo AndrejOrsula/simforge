@@ -41,11 +41,8 @@ pub struct GeneratorDescriptor {
 }
 
 impl GeneratorDescriptor {
-    /// Create a generator identity and its advertised capabilities.
-    ///
-    /// This constructor does not validate the values. The engine checks the
-    /// ID and version during registration and checks identity and formats when
-    /// generating.
+    /// The engine checks ID and version during registration, then identity and
+    /// formats during generation.
     #[must_use]
     pub fn new(
         id: impl Into<String>,
@@ -74,10 +71,7 @@ pub struct ProducedArtifact {
 }
 
 impl ProducedArtifact {
-    /// Create a produced file declaration relative to the staging directory.
-    ///
-    /// This constructor does not validate the path or format. The engine checks
-    /// produced files and requested-format coverage before publication.
+    /// The engine validates this declaration and requested-format coverage before publication.
     #[must_use]
     pub fn new(path: impl Into<PathBuf>, format: OutputFormat) -> Self {
         Self {
@@ -101,11 +95,8 @@ pub struct GenerationOutput {
 }
 
 impl GenerationOutput {
-    /// Create a generation result with empty metadata.
-    ///
-    /// Assign [`GenerationOutput::metadata`] afterward when needed. This
-    /// constructor does not validate the result; the engine checks metrics and
-    /// artifacts before publication.
+    /// Initialize empty metadata. The engine validates metrics and artifacts
+    /// before publication.
     #[must_use]
     pub fn new(artifacts: Vec<ProducedArtifact>, metrics: GeometryStats) -> Self {
         Self {
@@ -137,10 +128,7 @@ pub struct GenerationRequest<'request> {
 }
 
 impl<'request> GenerationRequest<'request> {
-    /// Borrow the inputs and limits for one generator invocation.
-    ///
-    /// This constructor only groups borrowed values. The engine validates the
-    /// recipe and limits before invoking a generator.
+    /// The engine validates the recipe and limits before invoking a generator.
     #[must_use]
     pub fn new(
         recipe: &'request AssetRecipe,

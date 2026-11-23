@@ -18,22 +18,20 @@ const GENERATION_BATCH_SCHEMA_VERSION: u32 = 1;
 /// Maximum encoded manifest size accepted by cache and delivered-artifact verification.
 pub const MAX_MANIFEST_BYTES: usize = 8 * 1024 * 1024;
 
-/// Ordered explicit recipe/seed generation request.
+/// Ordered batch of recipe and seed pairs.
 #[non_exhaustive]
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GenerationBatch {
-    /// Batch schema version. Currently only version 1 is supported.
+    /// Batch schema version (currently 1).
     pub schema_version: u32,
-    /// Ordered recipe and seed pairs to generate.
+    /// Jobs in generation order.
     pub jobs: Vec<GenerationJob>,
 }
 
 impl GenerationBatch {
-    /// Create a schema-version 1 batch.
-    ///
-    /// This constructor does not validate jobs; call [`GenerationBatch::validate`]
-    /// before backend construction or generation.
+    /// Create a version 1 batch. Call [`GenerationBatch::validate`] before
+    /// backend construction or generation.
     #[must_use]
     pub fn new(jobs: Vec<GenerationJob>) -> Self {
         Self {
@@ -42,15 +40,13 @@ impl GenerationBatch {
         }
     }
 
-    /// Validate the batch schema, job count, and every embedded recipe.
-    ///
-    /// This structural preflight does not inspect registered generators, formats,
-    /// imports, or output paths, so callers can run it before constructing a backend.
+    /// Check the schema, job count, and recipes before backend construction.
+    /// This does not inspect generators, formats, imports, or output paths.
     ///
     /// # Errors
     ///
     /// Returns [`Error::InvalidRecipe`] for an unsupported schema, an empty or
-    /// over-limit job list, or any invalid recipe.
+    /// over-limit batch, or an invalid recipe.
     pub fn validate(&self, limits: &GenerationLimits) -> Result<()> {
         if self.schema_version != GENERATION_BATCH_SCHEMA_VERSION {
             return Err(Error::InvalidRecipe(format!(
@@ -77,37 +73,35 @@ impl GenerationBatch {
     }
 }
 
-/// One explicit recipe and seed in a [`GenerationBatch`].
+/// One recipe and seed in a [`GenerationBatch`].
 #[non_exhaustive]
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GenerationJob {
-    /// Recipe evaluated for this job.
+    /// Recipe to evaluate.
     pub recipe: AssetRecipe,
-    /// Explicit generation seed for this job.
+    /// Generation seed.
     pub seed: Seed,
 }
 
 impl GenerationJob {
-    /// Create a job from its recipe and explicit seed.
-    ///
-    /// This constructor does not validate the recipe; use
-    /// [`GenerationBatch::validate`] or [`AssetRecipe::validate`] before generation.
+    /// Create a job. Validate its recipe with [`AssetRecipe::validate`] or
+    /// validate the containing batch before generation.
     #[must_use]
     pub fn new(recipe: AssetRecipe, seed: Seed) -> Self {
         Self { recipe, seed }
     }
 }
 
-/// Options for ordered batch jobs. Defaults use `simforge-output`, GLB, cache reads,
-/// and [`GenerationLimits::default()`].
+/// Options for ordered batch jobs. Defaults use `simforge-output`, GLB, cache
+/// reads and writes, and [`GenerationLimits::default()`].
 #[derive(Clone, Debug)]
 pub struct BatchOptions {
     /// Root directory where each job's generated assets are published.
     pub output_dir: PathBuf,
     /// Distinct formats requested from every job's generator.
     pub formats: Vec<OutputFormat>,
-    /// Read and populate entries keyed by generation identity when true.
+    /// Read existing entries and cache successful outputs when true.
     pub use_cache: bool,
     /// Input, geometry, and artifact bounds for every job.
     pub limits: GenerationLimits,
@@ -135,17 +129,16 @@ pub struct GenerationJobResult {
     pub record: GenerationRecord,
 }
 
-/// Options for generating recipe variants.
+/// Options for recipe variants. CLI defaults use `simforge-output`, GLB, seed 0,
+/// one variant, cache reads and writes, and [`GenerationLimits::default()`].
+/// Formats must be nonempty and unique. Seeds increment by one without overflowing
+/// `u64`. A zero count returns no records after recipe, format, and generator checks.
+/// Limits cover recipes, declared inputs, geometry, artifact bytes, and variant count.
 ///
-/// CLI defaults are `simforge-output`, GLB, seed 0, one variant, cache reads, and
-/// [`GenerationLimits::default()`]. Formats must be nonempty and unique. Seeds
-/// increment by one, and the range must fit in `u64`. A zero count returns no records
-/// after recipe, format, and generator checks. Limits cover recipes, declared inputs,
-/// geometry, artifact bytes, and variant count.
-///
-/// With cache reads enabled, a corrupt entry returns [`Error::Cache`] and remains untouched.
-/// Without cache reads, each successful run uses a unique directory. Variants publish
-/// independently, so later failures leave earlier results available.
+/// With cache reads enabled, a corrupt entry returns [`Error::Cache`] and remains
+/// untouched. When cache reads are disabled, successful runs publish to unique
+/// directories. Variants publish independently, so a later failure can leave
+/// earlier results available.
 #[derive(Clone, Debug)]
 pub struct GenerateOptions {
     /// Output root. Published paths are returned in [`GenerationRecord::directory`].
@@ -156,7 +149,7 @@ pub struct GenerateOptions {
     pub seed: Seed,
     /// Number of variants to generate.
     pub count: u32,
-    /// Read and populate entries keyed by generation identity when true.
+    /// Read existing entries and cache successful outputs when true.
     pub use_cache: bool,
     /// Input and output bounds used for this batch.
     pub limits: GenerationLimits,
@@ -216,9 +209,9 @@ pub struct GenerationRecord {
     pub cache_hit: bool,
 }
 
-/// Explicit generator registry and batch engine. Generators run on the calling thread.
-/// Descriptor `ExecutionModel` does not start a process. The engine checks capabilities
-/// and declared inputs, stages and validates output, then publishes it.
+/// Generator registry and batch engine. Generators run on the calling thread.
+/// `ExecutionModel` does not start a process. The engine checks capabilities and
+/// declared inputs, stages and validates output, then publishes it.
 pub struct Engine {
     generators: BTreeMap<String, Box<dyn Generator>>,
     allowed_input_roots: Option<Vec<PathBuf>>,

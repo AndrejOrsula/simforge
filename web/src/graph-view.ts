@@ -1,4 +1,4 @@
-import { DIAGRAM, graphDiagram, type DiagramNode, type RecipeGraph } from './graph.ts';
+import { DIAGRAM, graphDiagram, operationLabel, type DiagramNode, type RecipeGraph } from './graph.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -19,7 +19,7 @@ function nodeElement(node: DiagramNode): SVGGElement {
     svg('title', {}, `${node.id}: ${node.op}${node.detail ? ` (${node.detail})` : ''}${node.output ? ', graph output' : ''}`),
     svg('rect', { width: DIAGRAM.nodeWidth, height: DIAGRAM.nodeHeight, rx: 8 }),
     svg('circle', { class: 'graph-node-dot', cx: 12, cy: 15, r: 3.5 }),
-    svg('text', { class: 'graph-node-op', x: 21, y: 18 }, fit(node.op, 18)),
+    svg('text', { class: 'graph-node-op', x: 21, y: 18 }, fit(operationLabel(node.op), 18)),
     svg('text', { class: 'graph-node-detail', x: 10, y: 33 }, fit(node.detail || node.id, 29)),
   );
   return group;

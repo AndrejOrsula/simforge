@@ -1,14 +1,14 @@
-//! Checked native exporters for OBJ, STL, PLY, glTF, GLB, and static SDF bundles.
-//! Formats retain different scene data. OBJ includes positions, supplied normals and
-//! UVs plus an MTL sidecar for color and opacity. Roughness becomes shininess, and
-//! metallic has no representation. STL stores binary f32 triangles and face normals.
-//! PLY stores ASCII positions and faces. Both omit names, materials, supplied normals,
-//! UVs, and recipe metadata. glTF/GLB store optional normals/UVs and basic PBR. They
-//! convert Z-up to Y-up and attributes to f32.
-//! SDF contains `model.sdf`, `model.config`, and `meshes/model.glb`. No format preserves
-//! the full scene contract. Exports validate inputs and bound bytes and cancellation.
-//! They write directly to `output_dir`, where failures can leave partial files. Use
-//! fresh staging storage when publication must be failure-safe.
+//! Checked exporters for OBJ, STL, PLY, glTF, GLB, and static SDF bundles.
+//! OBJ writes positions, supplied normals and UVs. Its MTL sidecar stores color,
+//! opacity, and roughness-derived shininess. OBJ has no metallic representation.
+//! STL stores binary f32 triangles and face normals. PLY stores ASCII positions
+//! and faces. Both omit names, materials, normals, UVs, and recipe metadata.
+//! glTF/GLB keep optional normals and UVs plus basic PBR, convert Z-up to Y-up,
+//! and encode attributes as f32.
+//! SDF writes `model.sdf`, `model.config`, and `meshes/model.glb`. No format preserves
+//! the full scene contract. Exports validate inputs, bound encoded bytes, and check
+//! cancellation. File exports write to `output_dir` and may leave partial files
+//! on failure. Use fresh staging when publication must be failure-safe.
 
 use std::fmt;
 use std::fs::{self, File};
@@ -24,10 +24,10 @@ const GLB_BIN_CHUNK: u32 = 0x004e_4942;
 const DEFAULT_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 const WRITE_CHUNK_BYTES: usize = 8 * 1024;
 
-/// Aggregate encoded-byte limit and cancellation signal for one export.
-/// The byte limit covers encoded output and sidecars. It gives no memory bound or
-/// atomicity guarantee.
-/// Cancellation after writing begins may leave partial files.
+/// Encoded-byte limit and cancellation signal for one export.
+/// The limit includes sidecars but does not bound memory. Options do not guarantee
+/// atomic writes.
+/// Cancellation after writing starts may leave partial files.
 #[derive(Clone, Debug)]
 pub struct ExportOptions {
     /// Maximum cumulative encoded-byte budget shared by all files produced by
@@ -181,10 +181,10 @@ impl fmt::Write for BudgetWriter<'_, '_> {
     }
 }
 
-/// Export a nonempty scene with positions and triangles to a native format, using
-/// default limits. Returned artifact paths are relative to `output_dir` and include
-/// sidecars. Errors can leave partial files. Use fresh staging for failure-safe
-/// publication. Existing artifact-path symlinks are followed.
+/// Export a nonempty scene with positions and triangles using default limits.
+/// Returned paths are relative to `output_dir` and include sidecars. Errors may
+/// leave partial files. Existing artifact-path symlinks are followed. Use fresh
+/// staging for failure-safe publication.
 ///
 /// # Errors
 ///
@@ -200,11 +200,10 @@ pub fn export_scene(
 }
 
 /// Export with a cumulative encoded-byte limit and cooperative cancellation.
-/// The stem may contain ASCII letters, digits, `_`, `-`, `.`, and `&`, except `.`
-/// and `..`. The limit includes sidecars and covers encoded output only. It gives no
-/// memory bound or atomicity guarantee. Files use predictable names. Existing files
-/// are truncated and artifact-path symlinks are followed. Use an output directory no
-/// other user can write. The engine exports into fresh private staging.
+/// The stem accepts ASCII letters, digits, `_`, `-`, `.`, and `&`, except `.` and
+/// `..`. The limit counts encoded bytes, including sidecars. Memory use can be
+/// higher. The exporter truncates existing files and follows symlinks at its
+/// predictable output paths. Use a private directory. The engine uses fresh staging.
 ///
 /// # Errors
 ///

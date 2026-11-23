@@ -72,7 +72,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .intro { padding: 28px 0 20px; }
 .live-dot { display: inline-block; width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--lab-accent); box-shadow: 0 0 0 3px var(--lab-accent-wash); }
 h1 { margin: 0 0 7px; color: var(--demo-text-strong); font-size: clamp(29px, 3.15vw, 41px); font-weight: 690; letter-spacing: -.055em; line-height: 1.1; }
-.intro-copy { max-width: 590px; margin: 0; color: var(--demo-muted); font-size: 13px; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 13px; border: 1px solid transparent; border-radius: var(--demo-radius-control); cursor: pointer; font-size: 12px; font-weight: 650; line-height: 1.2; text-decoration: none; transition: background-color .16s ease, border-color .16s ease, color .16s ease, transform .16s ease; }
 .button:hover:not(:disabled) { transform: translateY(-1px); }
 .button:disabled { cursor: not-allowed; opacity: .48; }
@@ -239,7 +238,6 @@ h1 { margin: 0 0 7px; color: var(--demo-text-strong); font-size: clamp(29px, 3.1
   .page-shell { width: calc(100% - 24px); }
   .intro { padding: 24px 0 20px; }
   h1 { font-size: clamp(27px, 8vw, 35px); }
-  .intro-copy { max-width: 36ch; font-size: 12px; }
   .preview-topline { min-height: 58px; gap: 7px; padding-inline: 10px; }
   .viewport-tools { gap: 1px; }
   .tool-button { padding-inline: 7px; font-size: 9px; }

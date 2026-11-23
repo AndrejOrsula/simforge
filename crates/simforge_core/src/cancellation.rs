@@ -24,11 +24,11 @@ impl CancellationToken {
     pub fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::Acquire)
     }
-    /// Return [`Error::Cancelled`] if cancellation has been requested.
+    /// Check for cancellation.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Cancelled`] when cancellation has been requested.
+    /// Returns [`Error::Cancelled`] if cancellation has been requested.
     pub fn check(&self) -> Result<()> {
         if self.is_cancelled() {
             Err(Error::Cancelled)

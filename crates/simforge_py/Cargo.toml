@@ -36,7 +36,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
-description = "Thin Python bindings for portable SimForge generation"
+description = "Native Python bindings for portable SimForge generation"
 publish = false
 
 [lib]

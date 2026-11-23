@@ -388,7 +388,7 @@ async function main() {
       headless: true,
       args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--disable-gpu-sandbox', '--no-sandbox'],
     });
-    results.browser = { executablePath, version: browser.version(), headless: true, rendererMode: 'SwiftShader requested' };
+    results.browser = { executablePath, version: browser.version(), headless: true, rendererMode: 'software WebGL required' };
     const context = await browser.newContext({
       viewport: { width: 1440, height: 1000 },
       deviceScaleFactor: 1,
@@ -550,6 +550,7 @@ async function main() {
       };
     });
     assert.equal(renderer.contextAvailable, true, 'WebGL context is available');
+    assert.match(renderer.renderer, /SwiftShader|llvmpipe|lavapipe/i, 'WebGL uses a software renderer');
     results.renderer = renderer;
     const contentSecurityPolicy = await page.evaluate(() =>
       document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? null,
@@ -562,12 +563,20 @@ async function main() {
     results.checks.push('Content-Security-Policy is delivered and generation runs under it');
     results.checks.push('default generation reports visible mesh and geometry statistics');
     const recipeGraph = await page.evaluate(() => ({
-      nodes: [...document.querySelectorAll('#graph-view .graph-node')].map((node) => node.getAttribute('class')),
+      nodes: [...document.querySelectorAll('#graph-view .graph-node')].map((node) => ({
+        className: node.getAttribute('class'),
+        operation: node.querySelector('title')?.textContent?.split(': ')[1].split(' (')[0] ?? '',
+        label: node.querySelector('.graph-node-op')?.textContent ?? '',
+      })),
       label: document.querySelector('#graph-view')?.getAttribute('aria-label') ?? '',
     }));
-    assert.deepEqual(recipeGraph.nodes, ['graph-node graph-op-uvsphere', 'graph-node graph-op-noisedisplace is-output'], 'default rock recipe graph is drawn with its output marked');
-    assert.match(recipeGraph.label, /rock: UvSphere, then NoiseDisplace \(output\)/, 'recipe graph has a text alternative');
-    results.checks.push('recipe graph of the generated recipe is drawn with a text alternative');
+    assert.deepEqual(recipeGraph.nodes, [
+      { className: 'graph-node graph-op-uvsphere', operation: 'UvSphere', label: 'Sphere' },
+      { className: 'graph-node graph-op-noisedisplace is-output', operation: 'NoiseDisplace', label: 'Surface noise' },
+    ], 'graph labels stay readable while retaining each recipe operation ID');
+    assert.ok(recipeGraph.label.includes(`${recipeGraph.nodes[0].label} (${recipeGraph.nodes[0].operation})`));
+    assert.ok(recipeGraph.label.includes(`${recipeGraph.nodes[1].label} (${recipeGraph.nodes[1].operation}) (final step)`));
+    results.checks.push('graph uses readable labels and preserves operation IDs in its text alternative');
 
     await page.locator('#inspector > summary').click();
     await page.locator('#summary-counts').waitFor({ state: 'visible' });

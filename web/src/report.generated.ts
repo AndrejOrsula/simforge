@@ -95,40 +95,42 @@ vertices: number,
  */
 triangles: number, 
 /**
- * Number of distinct undirected index pairs used as edges by nondegenerate triangles.
+ * Distinct undirected index pairs used by nondegenerate triangles.
  */
 unique_edges: number, 
 /**
- * Number of topology edges incident to exactly one nondegenerate triangle.
+ * Topology edges incident to one nondegenerate triangle.
  */
 boundary_edges: number, 
 /**
- * Number of topology edges incident to more than two nondegenerate triangles.
+ * Topology edges incident to more than two nondegenerate triangles.
  */
 nonmanifold_edges: number, 
 /**
- * Number of edges with exactly two incident triangles that traverse the edge in the same direction.
+ * Edges with two incident triangles traversing them in the same direction.
  */
 inconsistent_winding_edges: number, 
 /**
- * Number of edge-connected components among nondegenerate triangles.
+ * Edge-connected components of nondegenerate triangles.
  */
 connected_components: number, 
 /**
- * Number of vertex indices unused by every triangle, including degenerate triangles.
+ * Vertex indices unused by every triangle, including degenerate ones.
  */
 isolated_vertices: number, 
 /**
- * Number of repeated-index or geometrically zero-area triangles.
+ * Repeated-index or geometrically zero-area triangles.
  */
 degenerate_triangles: number, 
 /**
- * Sum of nondegenerate triangle areas, or `None` if the finite result is not representable as `f64`.
+ * Sum of nondegenerate triangle areas, or `None` when it cannot be represented
+ * as a finite `f64`.
  */
 surface_area: number | null, 
 /**
- * Algebraic signed volume, present only for a nonempty closed, consistently wound edge-manifold mesh
- * without degenerate triangles and when the finite result is representable as `f64`.
+ * Algebraic signed volume. Present only for a nonempty, closed, consistently
+ * wound edge-manifold without degenerate triangles and with a representable
+ * finite result.
  */
 signed_volume: number | null, };
 

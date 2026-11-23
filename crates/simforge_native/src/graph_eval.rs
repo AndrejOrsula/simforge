@@ -18,12 +18,11 @@ pub fn evaluate_graph(graph: &Graph, seed: Seed, limits: &GenerationLimits) -> R
     evaluate_graph_cancellable(graph, seed, limits, &CancellationToken::new())
 }
 
-/// Evaluate a graph, checking cancellation during graph geometry work.
+/// Evaluate a graph with cooperative cancellation.
 ///
-/// Graph and structural mesh validation are bounded by `limits` but are not interruptible.
-/// Cancellation is checked before validation, during geometry work, and after successful
-/// evaluation before this function returns. A request racing with the final check may still
-/// arrive after the function returns.
+/// Checks cancellation before validation, during geometry work, and after evaluation.
+/// Validation is bounded by `limits` but not interruptible. A request racing with
+/// the final check may arrive after return.
 ///
 /// # Errors
 ///
@@ -41,7 +40,7 @@ pub fn evaluate_graph_cancellable(
     Ok(mesh)
 }
 
-/// Evaluate the graph in a recipe object, preserving the public graph evaluation seam.
+/// Evaluate one recipe object's graph.
 ///
 /// # Errors
 ///
@@ -62,12 +61,11 @@ pub fn evaluate_recipe_graph(
     )
 }
 
-/// Evaluate a recipe object's graph, checking cancellation during bounded geometry work.
+/// Evaluate one recipe object's graph with cooperative cancellation.
 ///
-/// Cancellation is checked before recipe validation, during geometry work, and after
-/// successful evaluation before this function returns. Recipe, graph, and structural
-/// mesh validation are bounded by `limits` but are not interruptible. A request racing
-/// with the final check may still arrive after the function returns.
+/// Checks cancellation before recipe validation, during geometry work, and after
+/// evaluation. Recipe, graph, and structural mesh validation are bounded by `limits`
+/// but not interruptible. A request racing with the final check may arrive after return.
 ///
 /// # Errors
 ///

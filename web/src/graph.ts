@@ -51,13 +51,13 @@ function describeTransform(node: JsonObject): string {
   const parts: string[] = [];
   const translation = vector(node.translation);
   if (translation.some((value) => value !== 0)) parts.push(`move ${translation.map(number).join(', ')}`);
-  if (vector(node.rotation_xyz).some((value) => value !== 0)) parts.push('rotate');
+  if (vector(node.rotation_xyz).some((value) => value !== 0)) parts.push('turn');
   const scale = vector(node.scale);
   if (scale.some((value) => value !== 1)) {
     const distinct = [...new Set(scale)];
     parts.push(`scale ${(distinct.length === 1 ? distinct : scale).map(number).join('×')}`);
   }
-  return parts.join(' · ') || 'identity';
+  return parts.join(' · ') || 'unchanged';
 }
 
 function sizes(value: unknown, separator: string): string {
@@ -65,19 +65,30 @@ function sizes(value: unknown, separator: string): string {
 }
 
 function describePrism(node: JsonObject): string {
-  return `r ${number(node.radius)} · h ${number(node.depth)} · ${number(node.segments)} seg`;
+  return `radius ${number(node.radius)} · height ${number(node.depth)} · ${number(node.segments)} sides`;
 }
 
 const DESCRIBERS: Readonly<Record<string, (node: JsonObject) => string>> = {
   Cube: (node) => sizes(node.size, ' × '),
-  Grid: (node) => `${sizes(node.size, ' × ')} · ${sizes(node.subdivisions, '×')} cells`,
-  UvSphere: (node) => `r ${number(node.radius)} · ${number(node.segments)}×${number(node.rings)}`,
+  Grid: (node) => `${sizes(node.size, ' × ')} · ${sizes(node.subdivisions, ' × ')} cells`,
+  UvSphere: (node) => `radius ${number(node.radius)} · ${number(node.segments)} segments × ${number(node.rings)} rings`,
   Cylinder: describePrism,
   Cone: describePrism,
   Transform: describeTransform,
-  Join: (node) => `${inputsOf(node).length} inputs`,
-  NoiseDisplace: (node) => `amp ${number(node.amplitude)} · freq ${number(node.frequency)} · seed ${number(node.seed)}`,
+  Join: (node) => `joins ${inputsOf(node).length} shapes`,
+  NoiseDisplace: (node) => `relief ${number(node.amplitude)} · pattern ${number(node.frequency)} · seed ${number(node.seed)}`,
 };
+
+const OPERATION_LABELS = new Map([
+  ['UvSphere', 'Sphere'],
+  ['Join', 'Join shapes'],
+  ['NoiseDisplace', 'Surface noise'],
+]);
+
+/** Friendly diagram labels; the recipe operation ID remains in its text alternative. */
+export function operationLabel(operation: string): string {
+  return OPERATION_LABELS.get(operation) ?? operation;
+}
 
 /** A short, human summary of the parameters that shape one operation's output. */
 export function describeOperation(node: JsonObject): string {
@@ -155,10 +166,15 @@ export function recipeGraphs(recipe: string): RecipeGraph[] {
   return parseObjects(recipe).map(objectGraph).filter((graph): graph is RecipeGraph => graph !== null);
 }
 
-/** One sentence per object for assistive technology, e.g. "rock: UvSphere, then NoiseDisplace (output)". */
+/** Names each step in plain language and keeps its operation ID for recipe debugging. */
 export function describeGraphs(graphs: readonly RecipeGraph[]): string {
   return graphs.map(({ object, layout }) => {
-    const steps = layout.nodes.map((node) => `${node.op}${node.output ? ' (output)' : ''}`);
+    const steps = layout.nodes.map((node) => {
+      const label = operationLabel(node.op);
+      const operationId = label === node.op ? '' : ' (' + node.op + ')';
+      const finalStep = node.output ? ' (final step)' : '';
+      return label + operationId + finalStep;
+    });
     return `${object}: ${steps.join(', then ')}`;
   }).join('. ');
 }
@@ -219,11 +235,11 @@ export function graphDiagram(graphs: readonly RecipeGraph[]): Diagram {
 
 /** Visible summary and text alternative for the drawn graphs. */
 export function graphCaption(graphs: readonly RecipeGraph[]): { summary: string; label: string } {
-  if (!graphs.length) return { summary: 'No graph geometry.', label: 'No graph geometry.' };
+  if (!graphs.length) return { summary: 'No build steps to show.', label: 'No build steps available.' };
   const operations = graphs.reduce((total, { layout }) => total + layout.nodes.length, 0);
   const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
   return {
-    summary: `${plural(operations, 'operation')} · ${plural(graphs.length, 'object')}. Outputs are highlighted.`,
-    label: `Recipe graph. ${describeGraphs(graphs)}.`,
+    summary: `${plural(graphs.length, 'part')} · ${plural(operations, 'step')}. Final steps highlighted.`,
+    label: `Build steps. ${describeGraphs(graphs)}.`,
   };
 }

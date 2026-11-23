@@ -13,13 +13,12 @@ use simforge_core::{
 const SCHEMA_VERSION: u32 = 1;
 const CHECK_INTERVAL: usize = 1024;
 
-/// Topology and geometric diagnostics for one indexed mesh.
+/// Topology and geometric diagnostics for an indexed mesh.
 ///
-/// Vertex indices define connectivity; coincident positions with different
-/// indices remain separate. Repeated-index and zero-area triangles count as
-/// degenerate and do not contribute to edge topology, connected components,
-/// surface area, or signed volume. These counts describe the supplied mesh and
-/// do not certify that it is suitable for a particular application.
+/// Indices define connectivity, so coincident positions remain separate.
+/// Repeated-index and zero-area triangles count as degenerate and are excluded
+/// from topology, components, area, and volume. The report does not certify
+/// suitability for a particular application.
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -31,28 +30,30 @@ pub struct MeshQuality {
     pub vertices: usize,
     /// Number of triangles in the mesh, including degenerate triangles.
     pub triangles: usize,
-    /// Number of distinct undirected index pairs used as edges by nondegenerate triangles.
+    /// Distinct undirected index pairs used by nondegenerate triangles.
     pub unique_edges: usize,
-    /// Number of topology edges incident to exactly one nondegenerate triangle.
+    /// Topology edges incident to one nondegenerate triangle.
     pub boundary_edges: usize,
-    /// Number of topology edges incident to more than two nondegenerate triangles.
+    /// Topology edges incident to more than two nondegenerate triangles.
     pub nonmanifold_edges: usize,
-    /// Number of edges with exactly two incident triangles that traverse the edge in the same direction.
+    /// Edges with two incident triangles traversing them in the same direction.
     pub inconsistent_winding_edges: usize,
-    /// Number of edge-connected components among nondegenerate triangles.
+    /// Edge-connected components of nondegenerate triangles.
     pub connected_components: usize,
-    /// Number of vertex indices unused by every triangle, including degenerate triangles.
+    /// Vertex indices unused by every triangle, including degenerate ones.
     pub isolated_vertices: usize,
-    /// Number of repeated-index or geometrically zero-area triangles.
+    /// Repeated-index or geometrically zero-area triangles.
     pub degenerate_triangles: usize,
-    /// Sum of nondegenerate triangle areas, or `None` if the finite result is not representable as `f64`.
+    /// Sum of nondegenerate triangle areas, or `None` when it cannot be represented
+    /// as a finite `f64`.
     pub surface_area: Option<f64>,
-    /// Algebraic signed volume, present only for a nonempty closed, consistently wound edge-manifold mesh
-    /// without degenerate triangles and when the finite result is representable as `f64`.
+    /// Algebraic signed volume. Present only for a nonempty, closed, consistently
+    /// wound edge-manifold without degenerate triangles and with a representable
+    /// finite result.
     pub signed_volume: Option<f64>,
 }
 
-/// Quality report attached to a named scene object.
+/// Quality report for a named scene object.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
@@ -63,10 +64,8 @@ pub struct ObjectQuality {
     pub quality: MeshQuality,
 }
 
-/// Quality analysis identity and ordered per-object reports.
-///
-/// Recipe geometry is evaluated by the native backend before its object meshes
-/// are diagnosed. This report is separate from [`super::NativeAnalysis`].
+/// Native recipe identity, scene metrics, and ordered per-object quality reports.
+/// It adds diagnostics without changing [`super::NativeAnalysis`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
@@ -85,28 +84,26 @@ pub struct NativeQualityAnalysis {
     pub objects: Vec<ObjectQuality>,
 }
 
-/// Diagnose topology and geometric metrics without changing the mesh. Metric
-/// semantics are described on [`MeshQuality`].
+/// Diagnose topology and geometric metrics without changing the mesh.
 ///
 /// # Errors
 ///
-/// Returns existing mesh validation errors or `InvalidRecipe` when mesh counts
-/// exceed the supplied generation limits.
+/// Returns mesh validation errors or `InvalidRecipe` when counts exceed `limits`
+/// or the supported triangle-index range.
 pub fn mesh_quality(mesh: &Mesh, limits: &GenerationLimits) -> Result<MeshQuality> {
     mesh_quality_inner(mesh, limits, None)
 }
 
 /// Cancellable form of [`mesh_quality`].
 ///
-/// Cancellation is checked during topology and metric work. Structural mesh
-/// validation and the single sort of edge incidences are not interruptible, so
-/// cancellation latency includes the time spent in those steps and work since
-/// the most recent checkpoint.
+/// Checks cancellation periodically while scanning mesh values and triangle indices.
+/// Count and attribute-length checks do not poll the token. The edge sort also does
+/// not poll it, so cancellation during sorting waits for the sort to finish.
 ///
 /// # Errors
 ///
-/// Returns existing mesh validation errors, `InvalidRecipe` when mesh counts
-/// exceed generation limits, or `Cancelled` when the token is cancelled.
+/// Returns mesh validation errors or `InvalidRecipe` when counts exceed `limits`
+/// or the supported triangle-index range. Returns `Cancelled` when cancelled.
 pub fn mesh_quality_cancellable(
     mesh: &Mesh,
     limits: &GenerationLimits,
@@ -117,8 +114,8 @@ pub fn mesh_quality_cancellable(
 
 /// # Errors
 ///
-/// Returns existing mesh validation errors or `InvalidRecipe` when mesh counts
-/// exceed the supplied generation limits.
+/// Returns mesh validation errors or `InvalidRecipe` when counts exceed `limits`
+/// or the supported triangle-index range.
 #[allow(clippy::too_many_lines)] // One bounded pass keeps validation and topology state local.
 fn mesh_quality_inner(
     mesh: &Mesh,

@@ -1,4 +1,4 @@
-//! Generate, inspect and verify procedural 3D assets.
+//! Generate, analyze and verify procedural 3D assets.
 
 pub use simforge_agent as agent;
 pub use simforge_core as core;
@@ -7,7 +7,7 @@ pub use simforge_format as format;
 pub use simforge_graph as graph;
 pub use simforge_native as native;
 
-/// CLI library for builds that add generators.
+/// CLI entry point for builds with additional generators.
 pub mod cli;
 
 pub use simforge_core::{
