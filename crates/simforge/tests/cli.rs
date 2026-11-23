@@ -3,8 +3,8 @@
 use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs as unix_fs;
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 
 use serde_json::Value;
 use simforge::Engine;
@@ -13,6 +13,41 @@ use tempfile::tempdir;
 
 fn simforge() -> Command {
     Command::new(env!("CARGO_BIN_EXE_simforge"))
+}
+
+#[track_caller]
+fn run_json(command: &mut Command) -> Value {
+    let output = command
+        .output()
+        .unwrap_or_else(|error| panic!("could not run {command:?}: {error}"));
+    assert!(
+        output.status.success(),
+        "{command:?} failed with {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!(
+            "{command:?} returned invalid JSON ({error})\nstderr: {}\nstdout: {}",
+            String::from_utf8_lossy(&output.stderr),
+            String::from_utf8_lossy(&output.stdout)
+        )
+    })
+}
+
+#[track_caller]
+fn assert_cli_error(output: &Output, expected: &str) {
+    assert_eq!(output.status.code(), Some(2), "CLI error exit status");
+    assert_eq!(
+        output.stdout,
+        Vec::<u8>::new(),
+        "CLI errors leave stdout empty"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(expected),
+        "expected {expected:?} in {stderr:?}"
+    );
 }
 
 #[cfg(unix)]
@@ -83,13 +118,8 @@ fn format_help_and_parser_keep_canonical_lowercase_values_in_order() {
         .args(["verify", "missing-output", "--format", "GLB"])
         .output()
         .expect("parse uppercase format");
-    assert_eq!(uppercase.status.code(), Some(2));
-    assert_eq!(uppercase.stdout, Vec::<u8>::new());
+    assert_cli_error(&uppercase, "invalid value 'GLB'");
     let stderr = String::from_utf8_lossy(&uppercase.stderr);
-    assert!(
-        stderr.contains("invalid value 'GLB'"),
-        "unexpected error: {stderr}"
-    );
     assert!(
         stderr.contains("possible values: obj, stl, ply, glb"),
         "unexpected values: {stderr}"
@@ -111,54 +141,28 @@ fn missing_recipe_reports_path_and_preserves_error_output_contract() {
         .output()
         .expect("run missing-recipe validation command");
 
-    assert_eq!(output.status.code(), Some(2));
-    assert_eq!(output.stdout, Vec::<u8>::new());
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains(
-            missing_path
-                .to_str()
-                .expect("temporary recipe path is UTF-8")
-        ),
-        "stderr did not include requested path: {}",
-        String::from_utf8_lossy(&output.stderr)
+    assert_cli_error(
+        &output,
+        missing_path
+            .to_str()
+            .expect("temporary recipe path is UTF-8"),
     );
 }
 
-#[allow(clippy::too_many_lines)] // Keep this end-to-end CLI command sequence and its assertions together.
 #[test]
 fn example_validate_and_generate_emit_json_and_real_artifact() {
     let dir = tempdir().expect("create temporary directory for CLI workflow test");
     let recipe_path = dir.path().join("cube.json");
-    let example = simforge()
-        .args(["example", "cube"])
-        .output()
-        .expect("run cube example command");
-    assert!(
-        example.status.success(),
-        "{}",
-        String::from_utf8_lossy(&example.stderr)
-    );
-    let recipe: Value = serde_json::from_slice(&example.stdout).expect("parse cube example JSON");
+    let recipe = run_json(simforge().args(["example", "cube"]));
     fs::write(
         &recipe_path,
         serde_json::to_vec(&recipe).expect("serialize cube recipe JSON"),
     )
     .expect("write cube recipe fixture");
 
-    let validated = simforge()
-        .args([
-            "validate",
-            recipe_path.to_str().expect("cube recipe path is UTF-8"),
-        ])
-        .output()
-        .expect("run cube validation command");
+    let validated = run_json(simforge().arg("validate").arg(&recipe_path));
     assert!(
-        validated.status.success(),
-        "{}",
-        String::from_utf8_lossy(&validated.stderr)
-    );
-    assert!(
-        serde_json::from_slice::<Value>(&validated.stdout).expect("parse cube validation JSON")["valid"]
+        validated["valid"]
             .as_bool()
             .expect("validation report contains a boolean valid field")
     );
@@ -166,65 +170,83 @@ fn example_validate_and_generate_emit_json_and_real_artifact() {
     let terrain = simforge()
         .args(["example", "terrain"])
         .output()
-        .expect("run terrain example command");
-    assert!(terrain.status.success());
+        .expect("run terrain example");
+    assert!(
+        terrain.status.success(),
+        "{}",
+        String::from_utf8_lossy(&terrain.stderr)
+    );
     let terrain_path = dir.path().join("terrain.json");
     fs::write(&terrain_path, terrain.stdout).expect("write terrain recipe fixture");
-    let terrain_validation = simforge()
-        .args([
-            "validate",
-            terrain_path.to_str().expect("terrain recipe path is UTF-8"),
-        ])
-        .output()
-        .expect("run terrain validation command");
-    assert!(
-        terrain_validation.status.success(),
-        "{}",
-        String::from_utf8_lossy(&terrain_validation.stderr)
+    let terrain_validation = run_json(simforge().arg("validate").arg(&terrain_path));
+    assert_eq!(
+        terrain_validation["valid"], true,
+        "terrain example validates as printed"
     );
 
     let output_root = dir.path().join("out");
-    let generated = simforge()
-        .args([
-            "gen",
-            recipe_path
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--out",
-            output_root
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--seed",
-            "17",
-        ])
-        .output()
-        .expect("run initial artifact generation command");
-    assert!(
-        generated.status.success(),
-        "{}",
-        String::from_utf8_lossy(&generated.stderr)
+    let records = run_json(
+        simforge()
+            .arg("gen")
+            .arg(&recipe_path)
+            .arg("--out")
+            .arg(&output_root)
+            .args(["--seed", "17"]),
     );
-    let records: Value = serde_json::from_slice(&generated.stdout).expect("parse CLI JSON output");
-    let artifact = output_root
-        .join(
-            records[0]["directory"]
-                .as_str()
-                .expect("JSON path field is a string"),
-        )
-        .join(
-            records[0]["manifest"]["artifacts"][0]["path"]
-                .as_str()
-                .expect("JSON path field is a string"),
-        );
-    assert!(
-        artifact.is_file(),
-        "missing generated artifact: {artifact:?}"
+    let published_dir = assert_glb_artifact(&output_root, &records);
+
+    let cached = run_json(
+        simforge()
+            .arg("generate")
+            .arg(&recipe_path)
+            .arg("--out")
+            .arg(&output_root)
+            .args(["--seed", "17"]),
+    );
+    assert_eq!(
+        cached[0]["cache_hit"], true,
+        "cached repeat should report a cache hit"
+    );
+
+    let uncached = run_json(
+        simforge()
+            .arg("generate")
+            .arg(&recipe_path)
+            .arg("--out")
+            .arg(&output_root)
+            .args(["--seed", "17", "--no-cache"]),
+    );
+    assert_eq!(
+        uncached[0]["cache_hit"], false,
+        "--no-cache should skip cached outputs"
+    );
+
+    let inspected = run_json(simforge().arg("inspect").arg(&published_dir));
+    assert_eq!(inspected["type"], "manifest");
+}
+
+#[track_caller]
+fn assert_glb_artifact(output_root: &Path, records: &Value) -> PathBuf {
+    let directory = output_root.join(
+        records[0]["directory"]
+            .as_str()
+            .expect("JSON path field is a string"),
     );
     let artifacts = records[0]["manifest"]["artifacts"]
         .as_array()
         .expect("manifest artifacts field is an array");
     assert_eq!(artifacts.len(), 1, "default generation writes one GLB");
-    assert_eq!(artifacts[0]["format"], "glb");
+    assert_eq!(artifacts[0]["format"], "glb", "default artifact format");
+    let artifact = directory.join(
+        artifacts[0]["path"]
+            .as_str()
+            .expect("artifact path is a string"),
+    );
+    assert!(
+        artifact.is_file(),
+        "missing generated artifact: {}",
+        artifact.display()
+    );
     let glb = fs::read(&artifact).expect("read generated GLB");
     let header_word = |offset: usize| {
         u32::from_le_bytes(
@@ -237,84 +259,15 @@ fn example_validate_and_generate_emit_json_and_real_artifact() {
     assert_eq!(header_word(4), 2, "GLB container version");
     assert_eq!(
         usize::try_from(header_word(8)).expect("GLB length fits usize"),
-        glb.len()
-    );
-    assert_eq!(artifacts[0]["bytes"], serde_json::json!(glb.len()));
-
-    let cached = simforge()
-        .args([
-            "generate",
-            recipe_path
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--out",
-            output_root
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--seed",
-            "17",
-        ])
-        .output()
-        .expect("run cached artifact generation command");
-    assert!(
-        cached.status.success(),
-        "{}",
-        String::from_utf8_lossy(&cached.stderr)
+        glb.len(),
+        "GLB header length"
     );
     assert_eq!(
-        serde_json::from_slice::<Value>(&cached.stdout).expect("parse CLI JSON output")[0]["cache_hit"],
-        true
+        artifacts[0]["bytes"],
+        serde_json::json!(glb.len()),
+        "manifest byte count"
     );
-
-    let uncached = simforge()
-        .args([
-            "generate",
-            recipe_path
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--out",
-            output_root
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--seed",
-            "17",
-            "--no-cache",
-        ])
-        .output()
-        .expect("run uncached artifact generation command");
-    assert!(
-        uncached.status.success(),
-        "{}",
-        String::from_utf8_lossy(&uncached.stderr)
-    );
-    assert_eq!(
-        serde_json::from_slice::<Value>(&uncached.stdout).expect("parse CLI JSON output")[0]["cache_hit"],
-        false
-    );
-
-    let inspected = simforge()
-        .args([
-            "inspect",
-            output_root
-                .join(
-                    records[0]["directory"]
-                        .as_str()
-                        .expect("JSON path field is a string"),
-                )
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-        ])
-        .output()
-        .expect("inspect generated artifact directory");
-    assert!(
-        inspected.status.success(),
-        "{}",
-        String::from_utf8_lossy(&inspected.stderr)
-    );
-    assert_eq!(
-        serde_json::from_slice::<Value>(&inspected.stdout).expect("parse CLI JSON output")["type"],
-        "manifest"
-    );
+    directory
 }
 
 #[test]
@@ -324,30 +277,15 @@ fn generation_handles_zero_count_overflow_and_invalid_recipe() {
     fs::write(&recipe_path, include_str!("../examples/cube.json")).expect("write CLI test fixture");
 
     let zero_root = dir.path().join("zero");
-    let zero = simforge()
-        .args([
-            "generate",
-            recipe_path
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--out",
-            zero_root
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--count",
-            "0",
-        ])
-        .output()
-        .expect("run zero-count generation command");
-    assert!(
-        zero.status.success(),
-        "{}",
-        String::from_utf8_lossy(&zero.stderr)
+    let zero = run_json(
+        simforge()
+            .arg("generate")
+            .arg(&recipe_path)
+            .arg("--out")
+            .arg(&zero_root)
+            .args(["--count", "0"]),
     );
-    assert_eq!(
-        serde_json::from_slice::<Value>(&zero.stdout).expect("parse CLI JSON output"),
-        serde_json::json!([])
-    );
+    assert_eq!(zero, serde_json::json!([]));
     assert!(!zero_root.exists());
 
     let overflow = simforge()
@@ -368,8 +306,7 @@ fn generation_handles_zero_count_overflow_and_invalid_recipe() {
         ])
         .output()
         .expect("run overflowing-seed generation command");
-    assert!(!overflow.status.success());
-    assert!(String::from_utf8_lossy(&overflow.stderr).contains("overflows"));
+    assert_cli_error(&overflow, "overflows");
 
     let too_many = simforge()
         .args([
@@ -387,8 +324,7 @@ fn generation_handles_zero_count_overflow_and_invalid_recipe() {
         ])
         .output()
         .expect("run excessive-count generation command");
-    assert!(!too_many.status.success());
-    assert!(String::from_utf8_lossy(&too_many.stderr).contains("count exceeds"));
+    assert_cli_error(&too_many, "count exceeds");
     assert!(!dir.path().join("too-many").exists());
 
     let mut bad_recipe: Value = serde_json::from_str(include_str!("../examples/cube.json"))
@@ -408,8 +344,7 @@ fn generation_handles_zero_count_overflow_and_invalid_recipe() {
         ])
         .output()
         .expect("validate invalid recipe command");
-    assert!(!invalid.status.success());
-    assert!(String::from_utf8_lossy(&invalid.stderr).contains("invalid recipe"));
+    assert_cli_error(&invalid, "invalid recipe");
 
     fs::write(&recipe_path, vec![b' '; 1_048_577]).expect("write CLI test fixture");
     let oversized = simforge()
@@ -421,8 +356,7 @@ fn generation_handles_zero_count_overflow_and_invalid_recipe() {
         ])
         .output()
         .expect("validate oversized recipe command");
-    assert!(!oversized.status.success());
-    assert!(String::from_utf8_lossy(&oversized.stderr).contains("byte limit"));
+    assert_cli_error(&oversized, "byte limit");
 }
 
 #[cfg(unix)]
@@ -432,19 +366,13 @@ fn clean_lists_then_removes_only_engine_owned_entries() {
     let recipe_path = dir.path().join("cube.json");
     fs::write(&recipe_path, include_str!("../examples/cube.json")).expect("write CLI test fixture");
     let root = dir.path().join("out");
-    let generated = simforge()
-        .arg("generate")
-        .arg(&recipe_path)
-        .arg("--out")
-        .arg(&root)
-        .output()
-        .expect("generate into the output root");
-    assert!(
-        generated.status.success(),
-        "{}",
-        String::from_utf8_lossy(&generated.stderr)
+    let records = run_json(
+        simforge()
+            .arg("generate")
+            .arg(&recipe_path)
+            .arg("--out")
+            .arg(&root),
     );
-    let records: Value = serde_json::from_slice(&generated.stdout).expect("parse CLI JSON output");
     let published = records[0]["directory"]
         .as_str()
         .expect("published directory");
@@ -460,17 +388,7 @@ fn clean_lists_then_removes_only_engine_owned_entries() {
     fs::write(outside.join("manifest.json"), b"{}").expect("write symlink target manifest");
     unix_fs::symlink(&outside, root.join("b".repeat(64))).expect("create symlink");
 
-    let listed = simforge()
-        .arg("clean")
-        .arg(&root)
-        .output()
-        .expect("list engine-owned entries");
-    assert!(
-        listed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&listed.stderr)
-    );
-    let listed: Value = serde_json::from_slice(&listed.stdout).expect("parse clean listing");
+    let listed = run_json(simforge().arg("clean").arg(&root));
     assert_eq!(listed["removed"], false);
     let paths: Vec<&str> = listed["entries"]
         .as_array()
@@ -486,30 +404,18 @@ fn clean_lists_then_removes_only_engine_owned_entries() {
 
     assert_clean_lists_through_symlinked_root(&root, &dir.path().join("linked-out"), &listed);
 
-    let removed = simforge()
-        .args(["clean", "--yes"])
-        .arg(&root)
-        .output()
-        .expect("remove engine-owned entries");
-    assert!(
-        removed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&removed.stderr)
-    );
-    let removed: Value = serde_json::from_slice(&removed.stdout).expect("parse clean result");
+    let removed = run_json(simforge().args(["clean", "--yes"]).arg(&root));
     assert_eq!(removed["removed"], true);
     assert_eq!(removed["entries"], listed["entries"]);
     assert!(!stage.exists() && !Path::new(published).exists());
     assert!(keep_file.is_file() && keyless.is_dir());
     assert!(outside.join("manifest.json").is_file());
 
-    let missing = simforge()
-        .args(["clean", "-y"])
-        .arg(dir.path().join("missing"))
-        .output()
-        .expect("clean a missing root");
-    assert!(missing.status.success());
-    let missing: Value = serde_json::from_slice(&missing.stdout).expect("parse clean result");
+    let missing = run_json(
+        simforge()
+            .args(["clean", "-y"])
+            .arg(dir.path().join("missing")),
+    );
     assert_eq!(missing["entries"], serde_json::json!([]));
 
     let not_directory = simforge()
@@ -525,18 +431,7 @@ fn clean_lists_then_removes_only_engine_owned_entries() {
 #[cfg(unix)]
 fn assert_clean_lists_through_symlinked_root(root: &Path, linked: &Path, listed: &Value) {
     unix_fs::symlink(root, linked).expect("create root symlink");
-    let output = simforge()
-        .arg("clean")
-        .arg(linked)
-        .output()
-        .expect("list through a symlinked root");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let through_link: Value =
-        serde_json::from_slice(&output.stdout).expect("parse symlinked-root listing");
+    let through_link = run_json(simforge().arg("clean").arg(linked));
     let (root, linked) = (root.display().to_string(), linked.display().to_string());
     let paths = |report: &Value| -> Vec<String> {
         report["entries"]
@@ -588,20 +483,14 @@ fn max_artifact_bytes_bounds_generate_and_batch() {
             "{command}: {stderr}"
         );
 
-        let raised = simforge()
-            .arg(command)
-            .arg(input)
-            .arg("--out")
-            .arg(&out)
-            .args(["--max-artifact-bytes", "8589934592"])
-            .output()
-            .expect("run raised-bound generation command");
-        assert!(
-            raised.status.success(),
-            "{command}: {}",
-            String::from_utf8_lossy(&raised.stderr)
+        let records = run_json(
+            simforge()
+                .arg(command)
+                .arg(input)
+                .arg("--out")
+                .arg(&out)
+                .args(["--max-artifact-bytes", "8589934592"]),
         );
-        let records: Value = serde_json::from_slice(&raised.stdout).expect("parse CLI JSON output");
         assert_ne!(
             records.as_array().expect("record list").len(),
             0,
@@ -657,55 +546,31 @@ fn worker_timeout_must_be_positive_on_every_generation_command() {
     }
 }
 
-#[allow(clippy::too_many_lines)] // Keep artifact generation, corruption, and failure checks in one lifecycle test.
 #[test]
 fn verify_checks_real_artifacts_and_reports_manifest_failures() {
     let dir = tempdir().expect("create temporary directory for CLI test");
     let recipe_path = dir.path().join("cube.data");
     fs::write(&recipe_path, include_str!("../examples/cube.json")).expect("write CLI test fixture");
     let output_root = dir.path().join("out");
-    let generated = simforge()
-        .args([
-            "generate",
-            recipe_path
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--out",
-            output_root
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--no-cache",
-        ])
-        .output()
-        .expect("generate artifact for verification test");
-    assert!(
-        generated.status.success(),
-        "{}",
-        String::from_utf8_lossy(&generated.stderr)
+    let record = run_json(
+        simforge()
+            .arg("generate")
+            .arg(&recipe_path)
+            .arg("--out")
+            .arg(&output_root)
+            .arg("--no-cache"),
     );
-    let record: Value = serde_json::from_slice(&generated.stdout).expect("parse CLI JSON output");
     let directory = output_root.join(
         record[0]["directory"]
             .as_str()
             .expect("JSON path field is a string"),
     );
-    let valid = simforge()
-        .args([
-            "verify",
-            directory
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--format",
-            "glb",
-        ])
-        .output()
-        .expect("verify generated artifact command");
-    assert!(
-        valid.status.success(),
-        "{}",
-        String::from_utf8_lossy(&valid.stderr)
+    let report = run_json(
+        simforge()
+            .arg("verify")
+            .arg(&directory)
+            .args(["--format", "glb"]),
     );
-    let report: Value = serde_json::from_slice(&valid.stdout).expect("parse CLI JSON output");
     assert_eq!(
         report["manifest"]["artifacts"]
             .as_array()
@@ -728,8 +593,7 @@ fn verify_checks_real_artifacts_and_reports_manifest_failures() {
         ])
         .output()
         .expect("verify artifact over byte limit command");
-    assert_eq!(over_limit.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&over_limit.stderr).contains("byte limit"));
+    assert_cli_error(&over_limit, "byte limit");
 
     let manifest_path = directory.join("manifest.json");
     let manifest_bytes = fs::read(&manifest_path).expect("read generated manifest fixture");
@@ -750,9 +614,7 @@ fn verify_checks_real_artifacts_and_reports_manifest_failures() {
         ])
         .output()
         .expect("verify corrupted manifest artifact command");
-    assert_eq!(corrupt.status.code(), Some(2));
-    assert_eq!(corrupt.stdout, Vec::<u8>::new());
-    assert!(String::from_utf8_lossy(&corrupt.stderr).contains("digest"));
+    assert_cli_error(&corrupt, "digest");
 
     fs::remove_file(&artifact_path).expect("remove corrupted artifact fixture");
     let missing = simforge()
@@ -764,8 +626,7 @@ fn verify_checks_real_artifacts_and_reports_manifest_failures() {
         ])
         .output()
         .expect("verify missing artifact command");
-    assert_eq!(missing.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&missing.stderr).contains("artifact"));
+    assert_cli_error(&missing, "artifact");
 }
 
 #[test]
@@ -773,48 +634,22 @@ fn analyze_matches_generated_hash_seed_and_metrics_and_rejects_invalid_input() {
     let dir = tempdir().expect("create temporary directory for CLI test");
     let recipe_path = dir.path().join("cube.json");
     fs::write(&recipe_path, include_str!("../examples/cube.json")).expect("write CLI test fixture");
-    let analyzed = simforge()
-        .args([
-            "analyze",
-            recipe_path
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--seed",
-            "41",
-        ])
-        .output()
-        .expect("analyze native recipe command");
-    assert!(
-        analyzed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&analyzed.stderr)
+    let analysis = run_json(
+        simforge()
+            .arg("analyze")
+            .arg(&recipe_path)
+            .args(["--seed", "41"]),
     );
-    let analysis: Value = serde_json::from_slice(&analyzed.stdout).expect("parse CLI JSON output");
     assert!(!dir.path().join("out").exists());
 
-    let generated = simforge()
-        .args([
-            "generate",
-            recipe_path
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--out",
-            dir.path()
-                .join("out")
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--seed",
-            "41",
-            "--no-cache",
-        ])
-        .output()
-        .expect("generate recipe for analysis comparison");
-    assert!(
-        generated.status.success(),
-        "{}",
-        String::from_utf8_lossy(&generated.stderr)
+    let records = run_json(
+        simforge()
+            .arg("generate")
+            .arg(&recipe_path)
+            .arg("--out")
+            .arg(dir.path().join("out"))
+            .args(["--seed", "41", "--no-cache"]),
     );
-    let records: Value = serde_json::from_slice(&generated.stdout).expect("parse CLI JSON output");
     let manifest = &records[0]["manifest"];
     assert_eq!(analysis["recipe_hash"], manifest["recipe_hash"]);
     assert_eq!(analysis["generator"], manifest["generator"]);
@@ -840,9 +675,7 @@ fn analyze_matches_generated_hash_seed_and_metrics_and_rejects_invalid_input() {
         ])
         .output()
         .expect("analyze invalid recipe command");
-    assert_eq!(invalid.status.code(), Some(2));
-    assert_eq!(invalid.stdout, Vec::<u8>::new());
-    assert!(String::from_utf8_lossy(&invalid.stderr).contains("invalid recipe"));
+    assert_cli_error(&invalid, "invalid recipe");
 
     let missing = simforge()
         .args([
@@ -854,8 +687,7 @@ fn analyze_matches_generated_hash_seed_and_metrics_and_rejects_invalid_input() {
         ])
         .output()
         .expect("verify missing output path command");
-    assert_eq!(missing.status.code(), Some(2));
-    assert_eq!(missing.stdout, Vec::<u8>::new());
+    assert_cli_error(&missing, "failed to inspect input");
 }
 
 #[test]
@@ -863,27 +695,15 @@ fn inspect_uses_manifest_cap_without_raising_recipe_cap() {
     let dir = tempdir().expect("create temporary directory for CLI test");
     let recipe_path = dir.path().join("cube.json");
     fs::write(&recipe_path, include_str!("../examples/cube.json")).expect("write CLI test fixture");
-    let generated = simforge()
-        .args([
-            "generate",
-            recipe_path
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--out",
-            dir.path()
-                .join("out")
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--no-cache",
-        ])
-        .output()
-        .expect("generate artifact for manifest inspection test");
-    assert!(
-        generated.status.success(),
-        "{}",
-        String::from_utf8_lossy(&generated.stderr)
+    let output_root = dir.path().join("out");
+    let records = run_json(
+        simforge()
+            .arg("generate")
+            .arg(&recipe_path)
+            .arg("--out")
+            .arg(&output_root)
+            .arg("--no-cache"),
     );
-    let records: Value = serde_json::from_slice(&generated.stdout).expect("parse CLI JSON output");
     let manifest_path = dir
         .path()
         .join("out")
@@ -903,24 +723,8 @@ fn inspect_uses_manifest_cap_without_raising_recipe_cap() {
         serde_json::to_vec(&manifest).expect("serialize enlarged manifest fixture"),
     )
     .expect("write enlarged manifest fixture");
-    let large_manifest = simforge()
-        .args([
-            "inspect",
-            manifest_path
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-        ])
-        .output()
-        .expect("inspect enlarged manifest command");
-    assert!(
-        large_manifest.status.success(),
-        "{}",
-        String::from_utf8_lossy(&large_manifest.stderr)
-    );
-    assert_eq!(
-        serde_json::from_slice::<Value>(&large_manifest.stdout).expect("parse CLI JSON output")["type"],
-        "manifest"
-    );
+    let large_manifest = run_json(simforge().arg("inspect").arg(&manifest_path));
+    assert_eq!(large_manifest["type"], "manifest");
 
     fs::write(&manifest_path, vec![b' '; 8 * 1024 * 1024 + 1])
         .expect("write oversized manifest fixture");
@@ -933,8 +737,7 @@ fn inspect_uses_manifest_cap_without_raising_recipe_cap() {
         ])
         .output()
         .expect("inspect oversized manifest command");
-    assert_eq!(oversized_manifest.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&oversized_manifest.stderr).contains("byte limit"));
+    assert_cli_error(&oversized_manifest, "byte limit");
 
     let mut oversized_recipe: Value = serde_json::from_str(include_str!("../examples/cube.json"))
         .expect("parse cube recipe fixture JSON");
@@ -953,18 +756,7 @@ fn inspect_uses_manifest_cap_without_raising_recipe_cap() {
         ])
         .output()
         .expect("inspect oversized recipe command");
-    assert_eq!(oversized_recipe.status.code(), Some(2));
-    assert_eq!(oversized_recipe.stdout, Vec::<u8>::new());
-    assert!(String::from_utf8_lossy(&oversized_recipe.stderr).contains("not a valid manifest"));
-}
-
-fn run_cli(args: &[&str]) -> (bool, Value, String) {
-    let output = simforge().args(args).output().expect("run simforge");
-    (
-        output.status.success(),
-        serde_json::from_slice(&output.stdout).unwrap_or(Value::Null),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
+    assert_cli_error(&oversized_recipe, "not a valid manifest");
 }
 
 #[test]
@@ -977,13 +769,9 @@ fn inspect_reads_a_recipe_that_fills_the_recipe_cap_exactly() {
     padded.push_str(recipe);
     assert_eq!(padded.len(), 1024 * 1024, "fixture fills the 1 MiB cap");
     fs::write(&path, &padded).expect("write padded recipe");
-    let path = path.to_str().expect("temporary CLI path is valid UTF-8");
-
-    let (ok, value, stderr) = run_cli(&["inspect", path]);
-    assert!(ok, "{stderr}");
+    let value = run_json(simforge().arg("inspect").arg(&path));
     assert_eq!(value["type"], "recipe", "a recipe at the cap is a recipe");
-    let (ok, value, stderr) = run_cli(&["validate", path]);
-    assert!(ok, "{stderr}");
+    let value = run_json(simforge().arg("validate").arg(&path));
     assert_eq!(value["valid"], true, "a recipe at the cap validates");
 }
 
@@ -996,11 +784,14 @@ fn inspect_reads_a_document_with_only_a_recipe_hash_as_a_recipe() {
     recipe["recipe_hash"] = Value::String("0".repeat(64));
     fs::write(&path, recipe.to_string()).expect("write fixture");
 
-    let (ok, _, stderr) = run_cli(&[
-        "inspect",
-        path.to_str().expect("temporary CLI path is valid UTF-8"),
-    ]);
-    assert!(!ok, "a recipe has no recipe_hash field");
+    let output = simforge()
+        .arg("inspect")
+        .arg(&path)
+        .output()
+        .expect("inspect a recipe with only recipe_hash");
+    assert_eq!(output.status.code(), Some(2), "inspect {path:?}");
+    assert_eq!(output.stdout, Vec::<u8>::new(), "inspect {path:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("unknown field `recipe_hash`"),
         "rejected as a recipe, not as a manifest: {stderr}"
@@ -1015,20 +806,36 @@ fn the_variant_limit_itself_is_an_accepted_count() {
         serde_json::from_str(include_str!("../examples/cube.json")).expect("parse example");
     recipe["generator"] = Value::String("absent".into());
     fs::write(&path, recipe.to_string()).expect("write fixture");
-    let path = path.to_str().expect("temporary CLI path is valid UTF-8");
     let out = dir.path().join("out");
-    let out = out.to_str().expect("temporary CLI path is valid UTF-8");
 
     // An unknown generator fails before any variant is generated, so the count is only
     // checked against the limit.
-    let (ok, _, at_limit) = run_cli(&["generate", path, "--out", out, "--count", "10000"]);
-    assert!(!ok, "the generator does not exist");
+    let at_limit = simforge()
+        .arg("generate")
+        .arg(&path)
+        .arg("--out")
+        .arg(&out)
+        .args(["--count", "10000"])
+        .output()
+        .expect("generate with count at the CLI limit");
+    assert_eq!(at_limit.status.code(), Some(2), "count at limit");
+    assert_eq!(at_limit.stdout, Vec::<u8>::new(), "count at limit");
+    let at_limit = String::from_utf8_lossy(&at_limit.stderr);
     assert!(
         at_limit.contains("absent") && !at_limit.contains("count exceeds"),
         "10000 variants pass the count check: {at_limit}"
     );
-    let (ok, _, over_limit) = run_cli(&["generate", path, "--out", out, "--count", "10001"]);
-    assert!(!ok, "one more than the limit is rejected");
+    let over_limit = simforge()
+        .arg("generate")
+        .arg(&path)
+        .arg("--out")
+        .arg(&out)
+        .args(["--count", "10001"])
+        .output()
+        .expect("generate one above the CLI limit");
+    assert_eq!(over_limit.status.code(), Some(2), "count over limit");
+    assert_eq!(over_limit.stdout, Vec::<u8>::new(), "count over limit");
+    let over_limit = String::from_utf8_lossy(&over_limit.stderr);
     assert!(
         over_limit.contains("count exceeds CLI limit of 10000"),
         "{over_limit}"
@@ -1037,8 +844,7 @@ fn the_variant_limit_itself_is_an_accepted_count() {
 
 #[test]
 fn generators_lists_the_native_generator_and_its_formats() {
-    let (ok, value, stderr) = run_cli(&["generators"]);
-    assert!(ok, "{stderr}");
+    let value = run_json(simforge().arg("generators"));
     let generators = value.as_array().expect("generators is an array");
     assert_eq!(generators.len(), 1, "the portable build has one generator");
     assert_eq!(generators[0]["id"], "native");
@@ -1083,12 +889,7 @@ fn clean_never_touches_directories_the_engine_did_not_name() {
         fs::write(path.join("manifest.json"), "{}").expect("write foreign manifest");
     }
 
-    let (ok, value, stderr) = run_cli(&[
-        "clean",
-        root.to_str().expect("temporary CLI path is valid UTF-8"),
-        "--yes",
-    ]);
-    assert!(ok, "{stderr}");
+    let value = run_json(simforge().arg("clean").arg(&root).arg("--yes"));
     assert_eq!(
         value["entries"],
         serde_json::json!([]),

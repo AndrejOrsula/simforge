@@ -85,12 +85,11 @@ const OPERATION_LABELS = new Map([
   ['NoiseDisplace', 'Surface noise'],
 ]);
 
-/** Friendly diagram labels; the recipe operation ID remains in its text alternative. */
+/** The diagram uses these labels. Its text alternative also includes the operation ID. */
 export function operationLabel(operation: string): string {
   return OPERATION_LABELS.get(operation) ?? operation;
 }
 
-/** A short, human summary of the parameters that shape one operation's output. */
 export function describeOperation(node: JsonObject): string {
   const describe = typeof node.op === 'string' && Object.hasOwn(DESCRIBERS, node.op) ? DESCRIBERS[node.op] : undefined;
   return describe ? describe(node) : '';
@@ -121,11 +120,7 @@ function columnsOf(nodes: JsonObject): Map<string, number> | null {
   return columns;
 }
 
-/**
- * Lays a graph out left to right: every node sits one column after its deepest input,
- * and rows keep the recipe's node order within a column. Returns null for any graph
- * native validation would reject structurally (missing nodes or references, cycles).
- */
+/** Place each node one column after its deepest input. Ties keep recipe order. */
 export function layoutGraph(graph: unknown): GraphLayout | null {
   if (!isObject(graph) || !isObject(graph.nodes) || typeof graph.output !== 'string') return null;
   const nodes = graph.nodes;
@@ -161,12 +156,11 @@ function objectGraph(object: unknown): RecipeGraph | null {
   return layout && { object: typeof object.name === 'string' ? object.name : 'object', layout };
 }
 
-/** Graphs of a recipe's graph objects, in object order; anything unparseable is skipped. */
+/** Read graph objects in recipe order, skipping malformed graphs. */
 export function recipeGraphs(recipe: string): RecipeGraph[] {
   return parseObjects(recipe).map(objectGraph).filter((graph): graph is RecipeGraph => graph !== null);
 }
 
-/** Names each step in plain language and keeps its operation ID for recipe debugging. */
 export function describeGraphs(graphs: readonly RecipeGraph[]): string {
   return graphs.map(({ object, layout }) => {
     const steps = layout.nodes.map((node) => {
@@ -175,7 +169,7 @@ export function describeGraphs(graphs: readonly RecipeGraph[]): string {
       const finalStep = node.output ? ' (final step)' : '';
       return label + operationId + finalStep;
     });
-    return `${object}: ${steps.join(', then ')}`;
+    return `${object}: ${steps.join(', ')}`;
   }).join('. ');
 }
 
@@ -190,7 +184,7 @@ export interface DiagramLane {
   object: string;
   top: number;
   nodes: DiagramNode[];
-  /** SVG path data, one cubic curve per edge, from the input's right side to the consumer's left side. */
+  /** One SVG curve per edge, from input to consumer. */
   edges: string[];
 }
 
@@ -220,7 +214,7 @@ function diagramLane(object: string, layout: GraphLayout, top: number): DiagramL
   return { object, top, nodes, edges };
 }
 
-/** Pixel geometry for stacked graph lanes: one lane per object, columns left to right. */
+/** Stack one diagram lane per object. */
 export function graphDiagram(graphs: readonly RecipeGraph[]): Diagram {
   const { nodeWidth, nodeHeight, columnGap, rowGap, laneLabel, laneGap } = DIAGRAM;
   const lanes: DiagramLane[] = [];
@@ -233,7 +227,6 @@ export function graphDiagram(graphs: readonly RecipeGraph[]): Diagram {
   return { width: Math.max(0, columns * (nodeWidth + columnGap) - columnGap), height: Math.max(0, top - laneGap), lanes };
 }
 
-/** Visible summary and text alternative for the drawn graphs. */
 export function graphCaption(graphs: readonly RecipeGraph[]): { summary: string; label: string } {
   if (!graphs.length) return { summary: 'No build steps to show.', label: 'No build steps available.' };
   const operations = graphs.reduce((total, { layout }) => total + layout.nodes.length, 0);

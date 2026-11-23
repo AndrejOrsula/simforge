@@ -203,7 +203,7 @@ test('invalid or out-of-range query values fall back safely to defaults', () => 
 test('settings validation rejects nonfinite, malformed, and out-of-range values', () => {
   assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, amplitude: Number.NaN }), /amplitude must be finite/);
   assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, detail: 6 }), /detail must be finite/);
-  assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, seed: '01' }), /decimal unsigned 64-bit integer/);
+  assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, seed: '01' }), /leading zeros/);
   assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, color: '#abc' }), /#RRGGBB/);
 });
 

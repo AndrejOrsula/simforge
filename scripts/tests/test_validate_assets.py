@@ -288,9 +288,16 @@ class MainTests(unittest.TestCase):
     def test_a_manifest_without_native_meshes_fails(self) -> None:
         status, report = self.run_main([{"format": "obj", "path": "material.mtl"}])
         self.assertEqual(status, 1)
-        self.assertEqual([failure["error"] for failure in report["failures"]], [
-            "no native mesh artifact was decoded", "manifest contains no supported mesh artifact to validate",
-        ])
+        self.assertEqual(report["failures"], [{"path": str(self.root), "error": "manifest lists no supported meshes"}])
+
+    def test_a_failed_native_mesh_reports_its_error_once(self) -> None:
+        for fmt, data in (("glb", b"not a GLB"), ("sdf", b"<sdf/>")):
+            name = f"model.{fmt}"
+            with self.subTest(name=name):
+                (self.root / name).write_bytes(data)
+                status, report = self.run_main([{"format": fmt, "path": name}])
+                self.assertEqual((status, self.failed_paths(report)), (1, [name]))
+                self.assertIn(name, report["failures"][0]["error"])
 
     @unittest.skipUnless(HAS_OPENUSD, "OpenUSD (pxr) is not installed")
     def test_a_blender_layout_usdz_passes_with_its_reference_composition(self) -> None:
@@ -312,6 +319,9 @@ class MainTests(unittest.TestCase):
             self.assertEqual((summary["bounds_min"], summary["bounds_max"]), ([-3.5, -1.5, -5.0], [2.0, 4.0, 4.75]))
         self.assertEqual(usdz["reference_composition"]["result"], "passed")
         self.assertEqual(usdz["reference_composition"]["paths"], [f"/Asset/{name}/{name}_mesh" for name in sorted(EXPECTED_COLORS)])
+        status, report = self.run_main([], "--usdz", str(self.root / "model.usdz"))
+        self.assertEqual((status, self.failed_paths(report)), (1, [self.root.name]))
+        self.assertEqual(report["usdz"]["reference_composition"]["result"], "passed")
 
     @unittest.skipUnless(HAS_OPENUSD, "OpenUSD (pxr) is not installed")
     def test_a_usdz_that_differs_from_the_fixture_fails(self) -> None:
@@ -341,9 +351,12 @@ class MainTests(unittest.TestCase):
 
     def test_a_requested_usdz_without_openusd_fails(self) -> None:
         with mock.patch.dict(sys.modules, {"pxr": None}):
-            status, report = self.run_main(write_fixture(self.root), "--usdz", str(self.root / "model.usdz"))
-        self.assertEqual((status, self.failed_paths(report)), (1, ["model.usdz"]))
-        self.assertIn("pxr/OpenUSD is unavailable", report["failures"][0]["error"])
+            for artifacts, paths in ((write_fixture(self.root), ["model.usdz"]), ([], ["model.usdz", self.root.name])):
+                with self.subTest(paths=paths):
+                    status, report = self.run_main(artifacts, "--usdz", str(self.root / "model.usdz"))
+                    self.assertEqual((status, self.failed_paths(report)), (1, paths))
+                    self.assertIsNone(report["usdz"])
+                    self.assertIn("pxr/OpenUSD is unavailable", report["failures"][0]["error"])
 
 
 if __name__ == "__main__":

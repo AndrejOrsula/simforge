@@ -43,6 +43,7 @@ test('layout rows follow node order within a column and never overlap', () => {
   assert.ok(multi);
   assert.deepEqual(multi.nodes.map(({ id, column, row }) => [id, column, row]), [['a', 0, 0], ['b', 0, 1], ['c', 1, 0]]);
   assert.equal(multi.rows, 2);
+  assert.match(describeGraphs([{ object: 'pair', layout: multi }]), /Cube, Cube, Join shapes \(Join\)/);
 });
 
 test('layout rejects graphs that generation would reject', () => {

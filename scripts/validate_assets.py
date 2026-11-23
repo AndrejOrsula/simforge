@@ -395,19 +395,17 @@ def main() -> int:
 
     root, manifest = read_manifest(args.manifest_or_directory)
     artifacts = artifact_paths(root, manifest)
-    summaries, failures, checked = validate_native_meshes(artifacts)
-    sdf_summaries, sdf_failures, sdf_checked = validate_sdf_bundles(root, artifacts)
+    summaries, failures, _ = validate_native_meshes(artifacts)
+    sdf_summaries, sdf_failures, _ = validate_sdf_bundles(root, artifacts)
     summaries += sdf_summaries
     failures += sdf_failures
-    checked |= sdf_checked
+    missing_mesh = not summaries and not failures
     optional = None
     if args.usdz:
         optional, usdz_failures = validate_optional_usdz(args.usdz)
         failures += usdz_failures
-    if not checked:
-        failures.append({"path": str(root), "error": "no native mesh artifact was decoded"})
-    if not summaries:
-        failures.append({"path": str(root), "error": "manifest contains no supported mesh artifact to validate"})
+    if missing_mesh:
+        failures.append({"path": str(root), "error": "manifest lists no supported meshes"})
     result = "failed" if failures else "passed"
     print(json.dumps({"result": result, "manifest": str(root / "manifest.json"), "native_artifacts": summaries, "usdz": optional, "failures": failures}, indent=2, sort_keys=True))
     return 1 if failures else 0

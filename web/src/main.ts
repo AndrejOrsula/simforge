@@ -88,7 +88,7 @@ function setStatus(text: string, state: 'idle' | 'working' | 'error' = 'idle'): 
 
 function setShareAvailability(): void {
   shareButton.disabled = customRecipe;
-  shareButton.title = customRecipe ? 'Share a custom recipe by downloading its JSON.' : 'Copy a link with your preset settings.';
+  shareButton.title = customRecipe ? 'Download the last successful recipe JSON to share it.' : 'Copy a link with your preset settings.';
   shareNote.textContent = shareButton.title;
 }
 
@@ -118,7 +118,7 @@ function syncControls(): void {
     button.setAttribute('aria-pressed', String(button.dataset.preset === settings.preset));
   }
   if (!lastResult) {
-    byId<HTMLParagraphElement>('asset-title').textContent = `${describeSettings(settings)} study`;
+    byId<HTMLParagraphElement>('asset-title').textContent = describeSettings(settings);
   }
 }
 
@@ -185,8 +185,8 @@ function changeSettings(next: Settings): void {
 }
 
 function describeDraft(): void {
-  if (customRecipe) setStatus('Custom recipe. Apply it to preview; download its JSON to share.');
-  else setStatus(lastResult ? 'Settings changed. Generate to update the preview.' : 'Ready to make a model.');
+  if (customRecipe) setStatus('Apply edits to preview. Downloads use the last successful result.');
+  else setStatus(lastResult ? 'Settings changed. Generate again.' : 'Ready to generate.');
 }
 
 function setLive(enabled: boolean): void {
@@ -214,7 +214,7 @@ function currentSeedForGeneration(): string | null {
     seedHelp.textContent = error instanceof Error ? error.message : String(error);
     seedHelp.hidden = false;
     seedInput.setAttribute('aria-invalid', 'true');
-    setStatus('Enter a valid seed before generating.', 'error');
+    setStatus('Enter a valid seed to generate.', 'error');
     seedInput.focus();
     return null;
   }
@@ -324,15 +324,15 @@ function updateReport(report: AssetReport, snapshot: Settings, custom: boolean):
     stat('Vertices', formatCount(report.stats.vertices)),
     stat('Triangles', formatCount(report.stats.triangles)),
     stat('Bounds · X/Y/Z', report.stats.bounds ? 'Available' : 'Unavailable', report.stats.bounds ? displayBounds(report.stats.bounds) : undefined),
-    stat('Recipe hash', hash, 'Short fingerprint of this recipe'),
-    stat('Seed', report.seed, 'Number used to repeat this shape'),
+    stat('Recipe hash', hash),
+    stat('Seed', report.seed),
   );
   const isTerrain = snapshot.preset === 'terrain';
   qualityList.replaceChildren(...report.quality.map((entry) => qualityCard(entry, isTerrain)));
   byId<HTMLElement>('quality-badge').textContent = report.quality.length ? `${report.quality.length} object${report.quality.length === 1 ? '' : 's'} checked` : 'No objects';
   byId<HTMLElement>('quality-badge').dataset.state = report.quality.length ? 'good' : '';
-  byId<HTMLParagraphElement>('quality-note').textContent = `Points at the same position count separately. Volume is shown only for a closed mesh with consistent face directions and no zero-area triangles. Bounds: ${displayBounds(report.stats.bounds)}.`;
-  byId<HTMLParagraphElement>('asset-title').textContent = custom ? 'Custom recipe' : `${describeSettings(snapshot)} study`;
+  byId<HTMLParagraphElement>('quality-note').textContent = 'Vertices at the same position count separately. Volume requires a closed mesh with consistent face directions and no zero-area triangles.';
+  byId<HTMLParagraphElement>('asset-title').textContent = custom ? 'Custom recipe' : describeSettings(snapshot);
 }
 
 /** Draws the graphs of the recipe that produced the shown result, never a draft. */
@@ -408,7 +408,7 @@ function variationItem(seed: string): HTMLLIElement {
   button.className = 'variation';
   button.disabled = true;
   button.dataset.seed = seed;
-  button.setAttribute('aria-label', `Seed ${seed}, generating`);
+  button.setAttribute('aria-label', `Generating seed ${seed}`);
   const image = document.createElement('img');
   image.alt = '';
   image.width = 240;
@@ -460,7 +460,7 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
   clearRecipeError();
   generateButton.disabled = true;
   cancelButton.hidden = false;
-  setStatus(lastResult ? 'Generating… previous model stays visible.' : 'Making the first model…', 'working');
+  setStatus(lastResult ? 'Generating. Last preview remains visible.' : 'Generating first model…', 'working');
   const started = performance.now();
   try {
     const result = await generator.generate(source, snapshot.seed);
@@ -582,7 +582,7 @@ seedInput.addEventListener('change', () => {
     seedHelp.textContent = error instanceof Error ? error.message : String(error);
     seedHelp.hidden = false;
     seedInput.setAttribute('aria-invalid', 'true');
-    setStatus('Enter a valid seed before generating.', 'error');
+    setStatus('Enter a valid seed to generate.', 'error');
   }
 });
 seedInput.addEventListener('keydown', (event) => {
@@ -619,7 +619,7 @@ cancelButton.addEventListener('click', () => {
 editor.addEventListener('input', () => {
   customRecipe = true;
   stopObsoleteRun('Recipe edited.');
-  setStatus('Apply your edits to preview. Download the resulting JSON to share.');
+  describeDraft();
   setShareAvailability();
   clearRecipeError();
 });
@@ -685,7 +685,7 @@ shareButton.addEventListener('click', async () => {
 
 window.addEventListener('pagehide', (event) => {
   if (event.persisted) {
-    stopObsoleteRun('Generation cancelled while the page was cached; last valid mesh kept.');
+    stopObsoleteRun('Generation cancelled while the page was cached. Last valid mesh kept.');
     variations.stop();
   } else {
     variations.stop();

@@ -8,8 +8,8 @@
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#1f1f1f" />
-    <meta name="description" content="Generate and download 3D models in your browser." />
-    <title>SimForge — 3D model maker</title>
+    <meta name="description" content="Make and download 3D models in your browser." />
+    <title>SimForge 3D model maker</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <script src="./demo-kit/theme.js"></script>
     <link rel="stylesheet" href="./demo-kit/tokens.css" />
@@ -48,13 +48,13 @@
             <div class="preview-title-wrap">
               <span class="live-dot" aria-hidden="true"></span>
               <div>
-                <p id="asset-title" class="asset-title">Rock study</p>
+                <p id="asset-title" class="asset-title">Weathered rock</p>
               </div>
             </div>
             <div class="viewport-tools" role="group" aria-label="Preview options">
               <button id="spin-toggle" class="tool-button" type="button" aria-pressed="false" title="Rotate the model automatically; dragging stops it">Spin</button>
               <button id="wireframe-toggle" class="tool-button" type="button" aria-pressed="false" title="Show wireframe">Wireframe</button>
-              <button id="grid-toggle" class="tool-button" type="button" aria-pressed="true" title="Toggle ground grid">Grid</button>
+              <button id="grid-toggle" class="tool-button" type="button" aria-pressed="true" title="Show ground grid">Grid</button>
               <button id="fit-button" class="tool-button tool-square" type="button" aria-label="Fit model in view" title="Fit model">⌗</button>
             </div>
           </div>
@@ -79,7 +79,7 @@
           <section id="variations" class="graph-strip variations-strip" aria-labelledby="variations-heading">
             <div class="graph-heading">
               <div><h2 id="variations-heading">Seed variations</h2></div>
-              <p id="variations-summary" class="graph-summary">Select to preview.</p>
+              <p id="variations-summary" class="graph-summary">Choose a seed to preview.</p>
             </div>
             <ul id="variation-list" class="variation-list" aria-label="Seed variations"></ul>
           </section>
@@ -98,14 +98,14 @@
           </div>
 
           <fieldset class="control-group preset-group">
-            <legend>Starting shape</legend>
-            <div id="preset-list" class="preset-list" aria-label="Choose a starting shape"></div>
+            <legend>Preset</legend>
+            <div id="preset-list" class="preset-list" aria-label="Choose a preset"></div>
           </fieldset>
 
           <fieldset class="control-group">
             <legend>Shape</legend>
             <div class="field seed-field">
-              <label for="seed-input">Seed <span>Whole number. Reuse to repeat.</span></label>
+              <label for="seed-input">Seed <span>Same seed repeats the shape.</span></label>
               <div class="seed-control">
                 <input id="seed-input" name="seed" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="seed-help" />
                 <button id="random-seed" class="button button-quiet random-button" type="button" aria-label="Choose a random seed">Random</button>
@@ -133,7 +133,7 @@
       <details class="inspector" id="inspector">
         <summary>
           <strong>Recipe and mesh checks</strong>
-          <span class="inspector-summary"><span id="summary-counts">Waiting for first generation</span><span class="summary-chevron" aria-hidden="true">⌄</span></span>
+          <span class="inspector-summary"><span id="summary-counts">No mesh report yet</span><span class="summary-chevron" aria-hidden="true">⌄</span></span>
         </summary>
         <div class="inspector-content">
           <section class="recipe-pane" aria-labelledby="recipe-heading">
@@ -144,7 +144,7 @@
             <p id="recipe-error" class="error-line" role="alert" hidden></p>
           </section>
           <section class="quality-pane" aria-labelledby="quality-heading">
-            <div class="pane-heading"><h2 id="quality-heading">Mesh checks</h2><span id="quality-badge" class="quality-badge">No result yet</span></div>
+            <div class="pane-heading"><h2 id="quality-heading">Mesh checks</h2><span id="quality-badge" class="quality-badge">No checks yet</span></div>
             <p id="quality-note" class="pane-note quality-intro"></p>
             <div id="stats-grid" class="stats-grid" aria-live="polite"></div>
             <div id="quality-list" class="quality-list"></div>

@@ -24,7 +24,6 @@ class StageLighting {
   private readonly environment: THREE.Texture;
   private readonly key = new THREE.DirectionalLight(0xfff3e2, 1.9);
   private readonly catcher = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.28, depthWrite: false }));
-  // Key light direction relative to the content.
   private readonly keyDirection = new THREE.Vector3(-0.45, -0.6, 0.9).normalize();
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
@@ -42,7 +41,7 @@ class StageLighting {
     this.key.castShadow = true;
     this.key.shadow.mapSize.set(2048, 2048);
     this.key.shadow.bias = -0.0004;
-    // Floating assets still read as resting somewhere.
+    // Keep a shadow beneath floating assets.
     this.catcher.receiveShadow = true;
     this.catcher.visible = false;
     scene.add(ambient, fill, this.key, this.key.target, this.catcher);
@@ -213,17 +212,17 @@ function startRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
     context = canvas.getContext('webgl2', { antialias: true, alpha: true });
   } catch (error) {
     const reason = error instanceof Error ? `: ${error.message}` : '';
-    throw new Error(`3D preview requires WebGL 2, which could not be started${reason}`);
+    throw new Error(`Could not start WebGL 2 for the preview${reason}`);
   }
   if (!context) {
-    throw new Error('3D preview requires WebGL 2. Enable WebGL or use a supported browser, then retry.');
+    throw new Error('3D preview needs WebGL 2. Enable it in a supported browser, then retry.');
   }
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, context: context as unknown as WebGLRenderingContext, antialias: true, alpha: true });
   } catch (error) {
     const reason = error instanceof Error ? `: ${error.message}` : '';
-    throw new Error(`3D preview is unavailable because WebGL could not be started${reason}`);
+    throw new Error(`Could not start WebGL for the preview${reason}`);
   }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -252,7 +251,6 @@ class Preview implements Viewer {
   private disposed = false;
   private contextLost = false;
 
-  // Listeners keep stable identities so dispose can remove them.
   private readonly onRender = (): void => this.render();
   private readonly onResize = (): void => this.resize();
   private readonly onTheme = (): void => this.refreshTheme();
@@ -373,7 +371,7 @@ class Preview implements Viewer {
   private loseContext(event: Event): void {
     event.preventDefault();
     this.contextLost = true;
-    this.notifyError('3D preview lost its WebGL context. Trying to restore it; select Retry preview if it stays unavailable.');
+    this.notifyError('Preview lost its WebGL context. Retrying now. Select Retry preview if needed.');
   }
 
   private restoreContext(): void {

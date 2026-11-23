@@ -177,6 +177,20 @@ async function generateCurrent(page) {
   await waitForReady(page);
 }
 
+async function applyRecipe(page, recipe) {
+  await page.locator('#recipe-editor').fill(recipe);
+  await page.locator('#apply-recipe').click();
+}
+
+async function saveDownload(page, selector, getPath) {
+  const downloadReady = page.waitForEvent('download');
+  await page.locator(selector).click();
+  const download = await downloadReady;
+  const outputPath = getPath(download);
+  await download.saveAs(outputPath);
+  return outputPath;
+}
+
 async function currentReport(page) {
   return page.evaluate(() => window.__browserAcceptanceReport ?? null);
 }
@@ -676,8 +690,7 @@ async function main() {
     results.checks.push('invalid seed blocks both generation actions and valid seed recovers');
 
     const validRecipe = await page.locator('#recipe-editor').inputValue();
-    await page.locator('#recipe-editor').fill('{ invalid json');
-    await page.locator('#apply-recipe').click();
+    await applyRecipe(page, '{ invalid json');
     // Editing alone already sets a status naming the recipe, so require Apply's own parse failure.
     await page.waitForFunction(() => {
       const error = document.querySelector('#recipe-error');
@@ -685,8 +698,7 @@ async function main() {
       return error instanceof HTMLElement && !error.hidden && /json|unexpected|expected/i.test(error.textContent ?? '') &&
         /could not be applied/i.test(status);
     }, undefined, { timeout: timeoutMs });
-    await page.locator('#recipe-editor').fill(validRecipe);
-    await page.locator('#apply-recipe').click();
+    await applyRecipe(page, validRecipe);
     await waitForReady(page);
     results.checks.push('invalid recipe edit reports error and recovers');
 
@@ -696,18 +708,15 @@ async function main() {
     const graph = graphObject.geometry.graph;
     const outputNode = graph.nodes[graph.output];
     graph.nodes[graph.output] = { ...outputNode, op: 'UnknownOperation' };
-    await page.locator('#recipe-editor').fill(JSON.stringify(validValue));
-    await page.locator('#apply-recipe').click();
+    await applyRecipe(page, JSON.stringify(validValue));
     await waitForFailure(page, /unknown|operation|graph|invalid/i);
     graph.nodes[graph.output] = outputNode;
     const capRecipe = JSON.parse(validRecipe);
     const capGraph = capRecipe.objects.find((object) => object.geometry?.kind === 'graph').geometry.graph;
     for (let index = 0; index < 129; index += 1) capGraph.nodes[`cap_${index}`] = { op: 'Cube', size: [1, 1, 1] };
-    await page.locator('#recipe-editor').fill(JSON.stringify(capRecipe));
-    await page.locator('#apply-recipe').click();
+    await applyRecipe(page, JSON.stringify(capRecipe));
     await waitForFailure(page, /limit|node|128|graph/i);
-    await page.locator('#recipe-editor').fill(validRecipe);
-    await page.locator('#apply-recipe').click();
+    await applyRecipe(page, validRecipe);
     await waitForReady(page);
     assert.equal(await page.locator('#share-button').isDisabled(), true, 'custom recipe disables share links');
     await page.locator('[data-preset="terrain"]').click();
@@ -719,17 +728,11 @@ async function main() {
     await page.goto(`${origin}${basePath}?preset=rock&seed=987654321#dark`, { waitUntil: 'networkidle' });
     await waitForReady(page);
     const successfulRecipe = JSON.parse(await page.locator('#recipe-editor').inputValue());
-    const downloadGlb = page.waitForEvent('download');
-    await page.locator('#download-glb').click();
-    const glbDownload = await downloadGlb;
-    const glbPath = path.join(options.output, glbDownload.suggestedFilename() || 'simforge.glb');
-    await glbDownload.saveAs(glbPath);
+    const glbPath = await saveDownload(page, '#download-glb', (download) =>
+      path.join(options.output, download.suggestedFilename() || 'simforge.glb'));
     const glbInfo = parseGlb(await readFile(glbPath));
-    const recipeDownloadWait = page.waitForEvent('download');
-    await page.locator('#download-recipe').click();
-    const recipeDownload = await recipeDownloadWait;
-    const recipePath = path.join(options.output, recipeDownload.suggestedFilename() || 'simforge-recipe.json');
-    await recipeDownload.saveAs(recipePath);
+    const recipePath = await saveDownload(page, '#download-recipe', (download) =>
+      path.join(options.output, download.suggestedFilename() || 'simforge-recipe.json'));
     const downloadedRecipe = JSON.parse(await readFile(recipePath, 'utf8'));
     assert.deepEqual(downloadedRecipe, successfulRecipe, 'downloaded recipe matches the recipe used by the successful generation');
     results.artifacts.glb = path.basename(glbPath);
@@ -745,17 +748,11 @@ async function main() {
       control.value = String(next === Number(control.value) ? Number(control.value) - step : next);
       control.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    const draftGlbWait = page.waitForEvent('download');
-    await page.locator('#download-glb').click();
-    const draftGlbDownload = await draftGlbWait;
-    const draftGlbPath = path.join(options.output, 'draft-last-result.glb');
-    await draftGlbDownload.saveAs(draftGlbPath);
+    const draftGlbPath = await saveDownload(page, '#download-glb', () =>
+      path.join(options.output, 'draft-last-result.glb'));
     assert.deepEqual(await readFile(draftGlbPath), previousGlbBytes, 'settings draft keeps the successful GLB downloadable unchanged');
-    const draftRecipeWait = page.waitForEvent('download');
-    await page.locator('#download-recipe').click();
-    const draftRecipeDownload = await draftRecipeWait;
-    const draftRecipePath = path.join(options.output, 'draft-recipe.json');
-    await draftRecipeDownload.saveAs(draftRecipePath);
+    const draftRecipePath = await saveDownload(page, '#download-recipe', () =>
+      path.join(options.output, 'draft-recipe.json'));
     assert.deepEqual(JSON.parse(await readFile(draftRecipePath, 'utf8')), successfulRecipe, 'recipe download stays paired with the successful GLB after settings draft edit');
     results.checks.push('settings draft preserves paired successful GLB and recipe downloads');
 

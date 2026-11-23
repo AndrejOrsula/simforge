@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import { wasmNoticesPlugin } from './scripts/wasm-notices.ts';
 
 export default defineConfig({
-  // Relative URLs keep the built demo working below a nested static path.
+  // Support deployment under a nested static path.
   base: './',
   build: {
     assetsInlineLimit: 0,

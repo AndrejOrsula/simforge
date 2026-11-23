@@ -315,9 +315,8 @@ def check_wheel(path: str) -> bytes:
     check_wheel_metadata(metadata)
     notice_digest = files[_WHEEL_PYTHON_NOTICES]
     print(
-        "wheel: passed; native extension, metadata and Python dependency notice present; "
-        "Python sources/types and MIT/Apache licenses present; no caches; "
-        "only the optional pytest test extra is declared"
+        "wheel: passed. Found the native extension, Python files and types, metadata, and MIT and Apache licenses. "
+        "No Python runtime dependencies or cache files."
     )
     return notice_digest
 
@@ -431,12 +430,10 @@ def check_sdist(path: str) -> bytes:
         )
     notice_digest = files[_SDIST_PYTHON_NOTICES]
     print(
-        "sdist: passed; root workspace, standalone lock, Python types, dependency notice, licenses, "
-        f"and expected native crates present (crates/{', crates/'.join(_SDIST_NATIVE_CRATES)}); no caches"
+        "sdist: passed. Found the workspace, Python crate lockfile, Python files and types, licenses "
+        f"and required sources for {len(_SDIST_NATIVE_CRATES)} native crates. No cache files."
     )
-    print(
-        "sdist scope: checks the declared native crate manifests and src/lib.rs files, plus core catalog.rs/cancellation.rs/error.rs/generation.rs/recipe.rs/scene.rs/seed.rs, engine engine.rs/verify.rs and native graph_eval.rs/native_generator.rs/quality.rs; does not resolve Cargo dependencies or inspect other Rust module/include! references; agent modules are excluded"
-    )
+    print("Build a wheel from the sdist to check Cargo dependencies and other Rust source paths.")
     return notice_digest
 
 
@@ -445,7 +442,7 @@ def check_package(wheel: str, sdist: str) -> None:
     sdist_notice_digest = check_sdist(sdist)
     if wheel_notice_digest != sdist_notice_digest:
         fail("wheel and sdist Python dependency notices differ")
-    print("Python dependency notices: wheel and sdist contents match (SHA-256)")
+    print("Wheel and sdist dependency notices match (SHA-256).")
 
 
 def main() -> int:

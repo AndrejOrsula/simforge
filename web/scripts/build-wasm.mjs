@@ -27,8 +27,8 @@ function run(program, args, options = {}) {
   return result;
 }
 
-// Inherited compiler flags would change the release WASM bytes, and CARGO_ENCODED_RUSTFLAGS would
-// replace the path remaps below, so only warning denial passes through.
+// Allow warning-denial flags through. Other RUSTFLAGS can change WASM bytes, and
+// CARGO_ENCODED_RUSTFLAGS would replace the path remaps.
 function inheritedRustFlags() {
   if (process.env.CARGO_ENCODED_RUSTFLAGS !== undefined) {
     throw new Error('CARGO_ENCODED_RUSTFLAGS would override the reproducible WASM flags; unset it');

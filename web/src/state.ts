@@ -25,7 +25,7 @@ export function validateSettings(settings: Settings): Settings {
     throw new TypeError(`preset must be one of ${[...PRESET_IDS].join(', ')}`);
   }
   if (settings.seed.length > 20 || !/^(0|[1-9][0-9]*)$/.test(settings.seed)) {
-    throw new TypeError('seed must be a decimal unsigned 64-bit integer');
+    throw new TypeError('Use 1 to 20 digits for the seed, with no leading zeros.');
   }
   if (BigInt(settings.seed) > UINT64_MAX) {
     throw new RangeError(`seed must be between ${CONTROL_LIMITS.seed.min} and ${CONTROL_LIMITS.seed.max}`);

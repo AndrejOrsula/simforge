@@ -30,6 +30,49 @@ def cube_recipe():
     }
 
 
+def _assert_thread_progress(call):
+    ready = threading.Event()
+    start = threading.Event()
+    progressed = threading.Event()
+
+    def heartbeat():
+        ready.set()
+        start.wait()
+        progressed.set()
+
+    worker = threading.Thread(target=heartbeat)
+    worker.start()
+    previous_interval = sys.getswitchinterval()
+    try:
+        assert ready.wait(timeout=2)
+        sys.setswitchinterval(10.0)
+        start.set()
+        assert not progressed.is_set()
+        result = call()
+        # Check before any wait/yield can let a GIL-holding implementation pass.
+        assert progressed.is_set()
+        return result
+    finally:
+        start.set()
+        sys.setswitchinterval(previous_interval)
+        worker.join(timeout=2)
+        assert not worker.is_alive()
+
+
+def _grid_graph():
+    return {
+        "schema_version": 1,
+        "nodes": {
+            "grid": {
+                "op": "Grid",
+                "size": [1, 1],
+                "subdivisions": [320, 320],
+            }
+        },
+        "output": "grid",
+    }
+
+
 def test_recipe_json_and_mapping_roundtrip():
     recipe = cube_recipe()
     mapping_result = simforge.validate_recipe(recipe)
@@ -106,45 +149,10 @@ def test_capabilities_and_graph_evaluation():
 
 
 def test_evaluate_graph_allows_python_thread_progress():
-    graph = {
-        "schema_version": 1,
-        "nodes": {
-            "grid": {
-                "op": "Grid",
-                "size": [1, 1],
-                "subdivisions": [320, 320],
-            }
-        },
-        "output": "grid",
-    }
-    ready = threading.Event()
-    start = threading.Event()
-    progressed = threading.Event()
-
-    def heartbeat():
-        ready.set()
-        start.wait()
-        progressed.set()
-
-    worker = threading.Thread(target=heartbeat)
-    worker.start()
-    previous_interval = sys.getswitchinterval()
-    try:
-        assert ready.wait(timeout=2)
-        sys.setswitchinterval(10.0)
-        start.set()
-        assert not progressed.is_set()
-        mesh = simforge.evaluate_graph(graph, seed=5)
-
-        # Check before any wait/yield can let a GIL-holding implementation pass.
-        assert progressed.is_set()
-        assert len(mesh["positions"]) == 321 * 321
-        assert len(mesh["triangles"]) == 2 * 320 * 320
-    finally:
-        start.set()
-        sys.setswitchinterval(previous_interval)
-        worker.join(timeout=2)
-        assert not worker.is_alive()
+    graph = _grid_graph()
+    mesh = _assert_thread_progress(lambda: simforge.evaluate_graph(graph, seed=5))
+    assert len(mesh["positions"]) == 321 * 321
+    assert len(mesh["triangles"]) == 2 * 320 * 320
 
 
 def test_verify_generated_single_and_multifile_outputs_without_mutation(tmp_path):
@@ -263,38 +271,7 @@ def test_analysis_rejects_invalid_inputs_and_preserves_native_backend_errors():
 
 def test_analysis_allows_python_thread_progress():
     recipe = cube_recipe()
-    graph = recipe["objects"][0]["geometry"]["graph"]
-    graph["nodes"] = {
-        "grid": {
-            "op": "Grid",
-            "size": [1, 1],
-            "subdivisions": [320, 320],
-        }
-    }
-    graph["output"] = "grid"
-    ready = threading.Event()
-    start = threading.Event()
-    progressed = threading.Event()
-
-    def heartbeat():
-        ready.set()
-        start.wait()
-        progressed.set()
-
-    worker = threading.Thread(target=heartbeat)
-    worker.start()
-    previous_interval = sys.getswitchinterval()
-    try:
-        assert ready.wait(timeout=2)
-        sys.setswitchinterval(10.0)
-        start.set()
-        assert not progressed.is_set()
-        analysis = simforge.analyze_recipe(recipe)
-        assert progressed.is_set()
-        assert analysis["metrics"]["vertices"] == 321 * 321
-        assert analysis["metrics"]["triangles"] == 2 * 320 * 320
-    finally:
-        start.set()
-        sys.setswitchinterval(previous_interval)
-        worker.join(timeout=2)
-        assert not worker.is_alive()
+    recipe["objects"][0]["geometry"]["graph"] = _grid_graph()
+    analysis = _assert_thread_progress(lambda: simforge.analyze_recipe(recipe))
+    assert analysis["metrics"]["vertices"] == 321 * 321
+    assert analysis["metrics"]["triangles"] == 2 * 320 * 320

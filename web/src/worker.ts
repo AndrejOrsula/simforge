@@ -42,7 +42,7 @@ function getWasm(url: string): Promise<SimForgeWasm> {
         return module;
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
-        throw new Error(`Could not load the SimForge WASM module at ${url}. Check that the web build includes public/wasm/simforge_web.js and its .wasm file. ${detail}`);
+        throw new Error(`Could not load SimForge WASM from ${url}. Serve simforge_web.js and its .wasm file together. ${detail}`);
       }
     })();
   }
@@ -54,7 +54,7 @@ function validateRequest(request: GenerateRequest): void {
     throw new RangeError(`Recipe JSON must be at most ${MAX_RECIPE_BYTES} bytes`);
   }
   if (request.seed.length > 20 || !/^(0|[1-9][0-9]*)$/.test(request.seed) || BigInt(request.seed) > MAX_UINT64) {
-    throw new RangeError('Seed must be a decimal unsigned 64-bit integer');
+    throw new RangeError(`Use a seed from 0 to ${MAX_UINT64} with no leading zeros.`);
   }
   const url = new URL(request.wasmUrl);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {

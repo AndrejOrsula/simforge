@@ -7,13 +7,13 @@ export const PRESETS: readonly Preset[] = [
   {
     id: 'rock',
     title: 'Weathered rock',
-    description: 'Rounded rock with a rough surface.',
+    description: 'Rounded, rough rock.',
     look: { color: '#8b8274', roughness: 0.82, amplitude: 0.18, frequency: 2.4 },
   },
   {
     id: 'asteroid',
     title: 'Asteroid',
-    description: 'Stretched rock with three ridges.',
+    description: 'Stretched, uneven rock.',
     look: { color: '#6f6a64', roughness: 0.9, amplitude: 0.3, frequency: 1.8 },
   },
   {
@@ -25,7 +25,7 @@ export const PRESETS: readonly Preset[] = [
   {
     id: 'rover',
     title: 'Planetary rover',
-    description: 'Six wheels, an arm and a mast.',
+    description: 'Six wheels, arm and mast.',
     look: { color: '#dcd6c8', roughness: 0.45, amplitude: 0.16, frequency: 1.4 },
   },
   {
@@ -37,13 +37,13 @@ export const PRESETS: readonly Preset[] = [
   {
     id: 'assembly',
     title: 'Signal tower',
-    description: 'Tower built from stacked shapes.',
+    description: 'Tower of stacked shapes.',
     look: { color: '#8f9bab', roughness: 0.4 },
   },
   {
     id: 'primitives',
     title: 'Primitive study',
-    description: 'Cube, cylinder and cone together.',
+    description: 'Cube, cylinder and cone.',
     look: { color: '#b3a48c', roughness: 0.55 },
   },
 ];
