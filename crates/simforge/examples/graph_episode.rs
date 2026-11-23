@@ -1,5 +1,4 @@
-//! Runs a graph-editing episode on a validated proposal with a native evaluator that scores
-//! triangle count and extents against a target.
+//! Runs a graph-editing episode that scores triangle count and extents against targets.
 
 use simforge::agent::{
     EpisodeStatus, Evaluation, GraphAction, GraphEnvironment, GraphEvaluator, Proposal,

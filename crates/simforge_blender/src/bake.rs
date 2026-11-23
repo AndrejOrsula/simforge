@@ -28,22 +28,19 @@ const LEGACY_UV_ANGLE_LIMIT: f64 = 0.785_398;
 /// Spacing between packed UV islands, the legacy baker's `pack_islands` margin.
 const PACK_ISLAND_MARGIN: f64 = 0.01;
 
-/// A material channel that can be baked to a PNG texture.
-///
-/// The serialized values are `base_color`, `roughness`, `normal`, `metallic`, and `emission`.
+/// Material channel baked to a PNG. Serialized values: `base_color`, `roughness`, `normal`,
+/// `metallic`, and `emission`.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BakeMap {
-    /// Base color, baked from the diffuse color pass with metallic, coat, and sheen weights
-    /// temporarily zeroed, and saved as sRGB.
+    /// Diffuse color with metallic, coat, and sheen weights zeroed. Saved as sRGB.
     BaseColor,
     /// Roughness, saved as Non-Color data.
     Roughness,
     /// Tangent-space normal, saved as Non-Color data.
     Normal,
-    /// Metallic, baked by temporarily routing each Principled BSDF's metallic value through an
-    /// emission shader, and saved as Non-Color data.
+    /// Metallic value routed through an emission shader. Saved as Non-Color data.
     Metallic,
     /// Emission color times strength from the emission pass, saved as sRGB.
     Emission,
@@ -76,7 +73,7 @@ impl BakeMap {
     }
 }
 
-/// How a bake treats linked Principled inputs that no requested map replaces.
+/// How baking handles linked Principled inputs not replaced by a requested map.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -84,8 +81,7 @@ pub enum UnbakedLinks {
     /// Fail before baking. This is the default.
     #[default]
     Reject,
-    /// Deliver the input's unlinked default value instead, losing the linked variation. The
-    /// legacy Python package baked this way.
+    /// Use the unlinked default, losing the linked variation.
     UseDefault,
 }
 
@@ -98,11 +94,8 @@ impl UnbakedLinks {
     }
 }
 
-/// One requested bake map with its own texture size, samples, and margin.
-///
-/// Resolution is square and ranges from 16 through 16384 pixels per side; samples range from 1
-/// through 4096. `margin` is the bake margin in pixels, defaults to `max(1, resolution / 128)`,
-/// and must be less than half the resolution.
+/// Bake settings for one map. Resolution is 16–16384 pixels per side. Samples are 1–4096. The
+/// optional pixel margin defaults to `max(1, resolution / 128)` and must be below half the size.
 #[non_exhaustive]
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -113,7 +106,7 @@ pub struct BakeMapSpec {
     pub resolution: u32,
     /// Cycles CPU bake samples (1–4096).
     pub samples: u32,
-    /// Optional bake margin in pixels; defaults to `max(1, resolution / 128)`.
+    /// Optional bake margin in pixels. Defaults to `max(1, resolution / 128)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub margin: Option<u32>,
 }
@@ -138,23 +131,17 @@ impl BakeMapSpec {
     }
 }
 
-/// Schema-2 request for the `blender:bake` recipe extension.
-///
-/// The extension value must be an object containing exactly these fields. `maps` is nonempty,
-/// contains each channel at most once, and is baked in the listed order for every recipe object.
-/// Unknown fields and schema versions other than 2, including 1, are rejected. Version 2 added
-/// per-map resolution, samples and margin, the `metallic` and `emission` maps, materials whose
-/// surface mixes several Principled BSDFs through Mix Shader or Add Shader nodes, and
-/// `unbaked_links`.
+/// Schema-2 `blender:bake` request. Unknown fields and other versions are rejected. `maps` must be
+/// nonempty and duplicate-free. Maps run in listed order for every recipe object.
 #[non_exhaustive]
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BakeSpec {
-    /// Extension schema version; currently must be `2`.
+    /// Extension schema version. Must be `2`.
     pub schema_version: u32,
     /// Nonempty, duplicate-free ordered list of channels to bake for each object.
     pub maps: Vec<BakeMapSpec>,
-    /// Treatment of linked Principled inputs that no requested map replaces; defaults to
+    /// Treatment of linked Principled inputs that no requested map replaces. Defaults to
     /// [`UnbakedLinks::Reject`].
     #[serde(default)]
     pub unbaked_links: UnbakedLinks,
@@ -186,21 +173,17 @@ impl BakeSpec {
     }
 }
 
-/// Image artifacts and manifest metadata produced by a bake request.
-///
-/// Textures are written beneath `textures/` as
-/// `object_<zero-padded object index>_<map slug>.png`, in recipe-object and
-/// requested-map order. Metadata records `blender_bake_engine=cycles_cpu`,
-/// `blender_bake_schema_version=2`, `blender_bake_unbaked_links` (`reject` or
-/// `use_default`), and `blender_bake_maps` as comma-separated
-/// `<slug>:<resolution>:<samples>:<margin>` entries in requested order.
+/// Bake artifacts and manifest metadata. PNGs use
+/// `textures/object_<zero-padded object index>_<map slug>.png`, ordered by recipe object and map.
+/// Metadata records `blender_bake_engine=cycles_cpu`, `blender_bake_schema_version=2`,
+/// `blender_bake_unbaked_links`, and comma-separated `blender_bake_maps` entries as
+/// `<slug>:<resolution>:<samples>:<margin>`.
 #[non_exhaustive]
 #[derive(Clone, Debug, Default)]
 pub struct BakeOutput {
-    /// Produced texture artifacts; each output object/channel pair contributes
-    /// one PNG artifact.
+    /// One PNG artifact per object and requested map.
     pub artifacts: Vec<ProducedArtifact>,
-    /// String-valued `blender_bake_*` metadata entries described above.
+    /// String-valued `blender_bake_*` metadata.
     pub metadata: BTreeMap<String, String>,
 }
 
@@ -1588,12 +1571,8 @@ fn bake_buffer_estimate(spec: &BakeSpec, mesh_count: usize) -> Result<u64> {
         .ok_or_else(|| invalid("bake image memory estimate overflow"))
 }
 
-/// Bake requested material maps and return their delivered image artifacts.
-///
-/// Temporary bake changes are restored on every exit. Preparation (realized modifiers,
-/// generated UVs, default surfaces) and delivery (baked images, delivered materials and their
-/// renamed sources) change the scene for good, also when a later step fails, so a caller
-/// discards the scene after an error, as the generator does.
+/// Bake requested maps and return their image artifacts. Temporary changes are restored on every
+/// exit. Preparation and delivery mutate the scene even on failure, so callers must discard it.
 ///
 /// # Errors
 ///

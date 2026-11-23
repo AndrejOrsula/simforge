@@ -11,10 +11,7 @@ use simforge_core::{
 
 use super::engine::{self, ByteBudget, MANIFEST_FILE, MANIFEST_SCHEMA_VERSION};
 
-/// Bounds and optional exact format coverage for delivered-artifact verification.
-///
-/// Use [`Default`] and functional record update to set only the options that differ
-/// from their defaults.
+/// Bounds and optional exact format coverage for artifact verification.
 #[derive(Clone, Debug, Default)]
 pub struct VerifyOptions {
     /// Geometry and aggregate artifact bounds applied to the manifest.
@@ -38,11 +35,10 @@ pub struct VerificationReport {
     pub total_bytes: u64,
 }
 
-/// Verify a delivered directory or `manifest.json` without modifying it.
-///
-/// Verification checks integrity against manifest claims, not producer identity,
-/// geometry semantics, or a filesystem snapshot. Keep files stable throughout
-/// the call: a concurrent change restored before the final read may go undetected.
+/// Verify a delivered directory or `manifest.json` without modifying it. Verification
+/// attests to integrity against manifest claims. Producer identity and geometry
+/// semantics require separate checks. It cannot provide snapshot consistency, so a
+/// change restored before the final read may go undetected.
 ///
 /// # Errors
 ///
@@ -55,8 +51,8 @@ pub fn verify_artifacts(
     verify_artifacts_cancellable(path, options, &CancellationToken::new())
 }
 
-/// Cancellable form of [`verify_artifacts`]. Artifact contents are hashed with
-/// bounded streaming reads; cancellation is checked during manifest and artifact reads.
+/// Cancellable form of [`verify_artifacts`]. Manifest and artifact bytes use bounded
+/// streaming reads, with cancellation checks during both.
 ///
 /// # Errors
 ///

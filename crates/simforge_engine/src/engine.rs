@@ -99,11 +99,8 @@ impl GenerationJob {
     }
 }
 
-/// Shared options for ordered recipe/seed batch generation.
-///
-/// The default output root is `simforge-output`, with GLB output, cache reads
-/// enabled, and [`GenerationLimits::default()`]. This options bag intentionally
-/// supports struct update syntax from `Default` for caller customization.
+/// Options for ordered batch jobs. Defaults use `simforge-output`, GLB, cache reads,
+/// and [`GenerationLimits::default()`].
 #[derive(Clone, Debug)]
 pub struct BatchOptions {
     /// Root directory where each job's generated assets are published.
@@ -138,23 +135,17 @@ pub struct GenerationJobResult {
     pub record: GenerationRecord,
 }
 
-/// Inputs controlling one batch.
+/// Options for generating recipe variants.
 ///
-/// Defaults match the CLI generation defaults: output root `simforge-output`,
-/// GLB format, seed zero, one variant, cache enabled, and
-/// [`GenerationLimits::default()`].
+/// CLI defaults are `simforge-output`, GLB, seed 0, one variant, cache reads, and
+/// [`GenerationLimits::default()`]. Formats must be nonempty and unique. Seeds
+/// increment by one, and the range must fit in `u64`. A zero count returns no records
+/// after recipe, format, and generator checks. Limits cover recipes, declared inputs,
+/// geometry, artifact bytes, and variant count.
 ///
-/// `formats` must be nonempty and contain no duplicates. The seed is incremented
-/// by one per variant, and the complete range must fit in `u64`. A zero `count`
-/// returns an empty vector after recipe, format, and generator capability
-/// validation. `limits` apply to recipe validation, declared inputs, generated
-/// metrics, artifact bytes, and variant count. This options bag intentionally
-/// supports struct update syntax from `Default` for caller customization.
-///
-/// With `use_cache`, a corrupt entry for the expected key returns [`Error::Cache`]
-/// and remains untouched. Without cache reads, each successful run is published
-/// in a unique directory. Batch variants publish independently, so a later
-/// failure can leave directories published by earlier variants.
+/// With cache reads enabled, a corrupt entry returns [`Error::Cache`] and remains untouched.
+/// Without cache reads, each successful run uses a unique directory. Variants publish
+/// independently, so later failures leave earlier results available.
 #[derive(Clone, Debug)]
 pub struct GenerateOptions {
     /// Output root. Published paths are returned in [`GenerationRecord::directory`].
@@ -225,13 +216,9 @@ pub struct GenerationRecord {
     pub cache_hit: bool,
 }
 
-/// Explicit generator registry and batch generation engine.
-///
-/// Registered generator objects are stored and invoked on the thread that calls
-/// [`generate`](Self::generate); `ExecutionModel` in a descriptor does not cause
-/// this engine to spawn a process. The engine checks recipe and generator
-/// capabilities, hashes declared inputs, stages each variant, validates its
-/// output, then publishes it. Errors are returned as [`Error`].
+/// Explicit generator registry and batch engine. Generators run on the calling thread.
+/// Descriptor `ExecutionModel` does not start a process. The engine checks capabilities
+/// and declared inputs, stages and validates output, then publishes it.
 pub struct Engine {
     generators: BTreeMap<String, Box<dyn Generator>>,
     allowed_input_roots: Option<Vec<PathBuf>>,

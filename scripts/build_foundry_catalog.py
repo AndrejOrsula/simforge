@@ -1,36 +1,31 @@
-"""Build the simforge-foundry 0.3.1 asset catalog pack in `catalogs/foundry/`.
+"""Build the simforge-foundry 0.3.1 pack in `catalogs/foundry/`.
 
-The pack replaces the legacy `simforge_foundry` Python package for the Blender backend: node-group
-blends converted from the foundry's CC0 node scripts, `provenance.json`, the foundry license, and
-an asset catalog (`catalog.json`) whose recipes rebuild every foundry model and geometry with the
-legacy defaults. Three stages, each run where its interpreter lives:
+The pack contains node-group blends, provenance, a license and a catalog with
+legacy defaults. Run each stage with its required interpreter.
 
-1. `author` runs the foundry node scripts and writes node-group-only blends. The scripts use
-   Blender 4.x node APIs, so this stage runs inside Blender 4.5.8:
+`author` runs foundry node scripts and writes node-group-only blends in Blender
+4.5.8, which supplies the required Blender 4.x node APIs.
 
-       blender --background --factory-startup --python-exit-code 1 \
-           --python scripts/build_foundry_catalog.py -- author SITE_DIR STAGE_DIR
+    blender --background --factory-startup --python-exit-code 1 \
+        --python scripts/build_foundry_catalog.py -- author SITE_DIR STAGE_DIR
 
-   SITE_DIR holds the installed `simforge_foundry/` package and its
-   `simforge_foundry-<version>.dist-info/`; every script must match its RECORD hash.
-2. `resave` appends each main group with the pinned Blender 5.2.2 `bpy` module, restores three
-   Blender 4.5 Geometry Nodes behaviors that 5.x changed without versioning older files
-   (integer Random Value, Subdivision Surface refinement and tiny Transform Geometry
-   rotations, see `legacy_integer_random`, `legacy_subdivision_quality` and
-   `legacy_transform_rotation`), and writes the compressed pack blends, `provenance.json` and
-   the license:
+`SITE_DIR` contains the installed package and `.dist-info`. Each selected script
+must match its RECORD hash.
 
-       python3 scripts/build_foundry_catalog.py resave STAGE_DIR catalogs/foundry
+`resave` runs with Blender 5.2.2 `bpy`. It appends each group, restores Blender
+4.5 behavior for integer Random Value, Subdivision Surface refinement and tiny
+Transform Geometry rotations, then writes compressed blends, provenance and the
+license.
 
-3. `catalog` writes `catalog.json` from `provenance.json`, pinning every blend by BLAKE3 through
-   the SimForge CLI, then validates the result with `simforge catalog list`. `--check` fails on
-   drift instead of writing:
+    python3 scripts/build_foundry_catalog.py resave STAGE_DIR catalogs/foundry
 
-       python3 scripts/build_foundry_catalog.py catalog catalogs/foundry --simforge PATH [--check]
+`catalog` writes `catalog.json`, pins blends by BLAKE3 with the SimForge CLI and
+validates it with `simforge catalog list`. `--check` detects drift without writing.
 
-Recipe values follow the legacy pydantic model defaults, which differ from several node-group
-socket defaults. Texture bake maps, samples and margins follow the legacy `BlModel` baker, and
-`unbaked_links` is `use_default` because the legacy baker never rejects unbaked shader links.
+    python3 scripts/build_foundry_catalog.py catalog catalogs/foundry --simforge PATH [--check]
+
+Recipes retain legacy model defaults, bake settings and
+`unbaked_links: use_default` behavior.
 """
 
 from __future__ import annotations
@@ -680,41 +675,41 @@ TRIANGULATE = ({"kind": "triangulate"}, [])
 # (asset id, kind, description, randomizable, tags, modifiers, object material, named materials,
 #  legacy texture resolutions or None for geometry-only assets)
 ASSETS = [
-    ("asteroid", "model", "Asteroid with a baked asteroid material", True, ["object", "rock"],
+    ("asteroid", "model", "Asteroid with baked textures", True, ["object", "rock"],
      [ASTEROID], shader("AsteroidShader", ASTEROID_SHADER), [], {"base_color": 256, "normal": 1024}),
-    ("asteroid_geo", "geometry", "Asteroid geometry", True, ["object", "rock"], [ASTEROID], None, [], None),
-    ("bag_random", "model", "Random bag with randomly assigned rock materials", True, ["object"],
+    ("asteroid_geo", "geometry", "Asteroid mesh", True, ["object", "rock"], [ASTEROID], None, [], None),
+    ("bag_random", "model", "Bag with random rock materials", True, ["object"],
      [BAG, TRIANGULATE, random_material(BAG_MATERIALS)], None, BAG_MATERIALS,
      {"base_color": 1024, "metallic": 512, "normal": 1024, "roughness": 512}),
-    ("bag_random_geo", "geometry", "Random bag geometry with randomly assigned rock materials", True, ["object"],
+    ("bag_random_geo", "geometry", "Bag mesh with random rock materials", True, ["object"],
      [BAG, TRIANGULATE, random_material(BAG_MATERIALS)], None, BAG_MATERIALS, None),
-    ("cubesat", "model", "CubeSat with baked solar panel and frame materials", True, ["object", "spacecraft"],
+    ("cubesat", "model", "CubeSat with baked panel and frame materials", True, ["object", "spacecraft"],
      [CUBESAT], None, CUBESAT_MATERIALS, {"base_color": 512, "metallic": 256, "normal": 1024, "roughness": 256}),
-    ("cubesat_geo", "geometry", "CubeSat geometry with procedural materials", True, ["object", "spacecraft"],
+    ("cubesat_geo", "geometry", "CubeSat with procedural materials", True, ["object", "spacecraft"],
      [CUBESAT], None, CUBESAT_MATERIALS, None),
-    ("hole_geo", "geometry", "Module with a randomized peg hole", True, ["object", "peg_in_hole"],
+    ("hole_geo", "geometry", "Module with random peg hole", True, ["object", "peg_in_hole"],
      [MODULE, HOLE, TRIANGULATE], None, [], None),
-    ("mars_rock", "model", "Rock with a baked Mars rock material", True, ["object", "rock", "mars"],
+    ("mars_rock", "model", "Mars rock with baked textures", True, ["object", "rock", "mars"],
      [ROCK], shader("MarsRockShader"), [], {"base_color": 256, "normal": 512, "roughness": 128}),
-    ("mars_surface", "model", "Mars terrain with a baked surface material", True, ["terrain", "mars"],
+    ("mars_surface", "model", "Mars terrain with baked textures", True, ["terrain", "mars"],
      [surface("MarsSurface")], shader("MarsSurfaceShader"), [], {"base_color": 1024, "normal": 2048, "roughness": 512}),
-    ("mars_surface_geo", "geometry", "Mars terrain geometry", True, ["terrain", "mars"],
+    ("mars_surface_geo", "geometry", "Mars terrain mesh", True, ["terrain", "mars"],
      [surface("MarsSurface")], None, [], None),
-    ("module_geo", "geometry", "Peg-in-hole module geometry", False, ["object", "peg_in_hole"], [MODULE], None, [], None),
-    ("moon_rock", "model", "Rock with a baked Moon rock material", True, ["object", "rock", "moon"],
+    ("module_geo", "geometry", "Peg-in-hole module", False, ["object", "peg_in_hole"], [MODULE], None, [], None),
+    ("moon_rock", "model", "Moon rock with baked textures", True, ["object", "rock", "moon"],
      [ROCK], shader("MoonRockShader", MOON_ROCK_SHADER), [], {"base_color": 256, "normal": 512, "roughness": 128}),
-    ("moon_surface", "model", "Moon terrain with a baked surface material", True, ["terrain", "moon"],
+    ("moon_surface", "model", "Moon terrain with baked textures", True, ["terrain", "moon"],
      [surface("MoonSurface")], shader("MoonSurfaceShader"), [], {"base_color": 1024, "normal": 2048, "roughness": 512}),
-    ("moon_surface_geo", "geometry", "Moon terrain geometry", True, ["terrain", "moon"],
+    ("moon_surface_geo", "geometry", "Moon terrain mesh", True, ["terrain", "moon"],
      [surface("MoonSurface")], None, [], None),
-    ("peg_geo", "geometry", "Randomized peg geometry", True, ["object", "peg_in_hole"], [PEG], None, [], None),
-    ("rock_geo", "geometry", "Rock geometry", True, ["object", "rock"], [ROCK], None, [], None),
-    ("scoop_random", "model", "Random scoop with randomly assigned materials", True, ["object", "tool"],
+    ("peg_geo", "geometry", "Randomized peg", True, ["object", "peg_in_hole"], [PEG], None, [], None),
+    ("rock_geo", "geometry", "Rock mesh", True, ["object", "rock"], [ROCK], None, [], None),
+    ("scoop_random", "model", "Scoop with random materials", True, ["object", "tool"],
      [SCOOP, random_material(SCOOP_MATERIALS)], None, SCOOP_MATERIALS,
      {"base_color": 1024, "metallic": 512, "normal": 1024, "roughness": 512}),
-    ("scoop_random_geo", "geometry", "Random scoop geometry with randomly assigned materials", True, ["object", "tool"],
+    ("scoop_random_geo", "geometry", "Scoop mesh with random materials", True, ["object", "tool"],
      [SCOOP, random_material(SCOOP_MATERIALS)], None, SCOOP_MATERIALS, None),
-    ("solar_panel_geo", "geometry", "Solar panel geometry", True, ["object", "spacecraft"], [SOLAR_PANEL], None, [], None),
+    ("solar_panel_geo", "geometry", "Solar panel mesh", True, ["object", "spacecraft"], [SOLAR_PANEL], None, [], None),
 ]
 
 
@@ -760,7 +755,7 @@ def asset_entry(asset_id, kind, description, randomizable, tags, modifiers, mate
                 "default": resolution,
                 "minimum": 16,
                 "maximum": 16384,
-                "description": f"Baked {bake_map.replace('_', ' ')} texture resolution in pixels",
+                "description": f"Baked {bake_map.replace('_', ' ')} (pixels)",
             }
             maps.append({"map": bake_map, "resolution": {"$param": name}, "samples": BAKE_SAMPLES[bake_map]})
         extensions["blender:bake"] = {"schema_version": 2, "maps": maps, "unbaked_links": "use_default"}
@@ -817,10 +812,7 @@ def render(provenance, digests: dict[str, str]) -> str:
         "name": CATALOG_NAME,
         "version": source["version"],
         "license": source["license"],
-        "description": (
-            f"Procedural space assets converted from {source['distribution']} {source['version']} "
-            "for the SimForge Blender backend"
-        ),
+        "description": "Procedural space assets for the SimForge Blender backend",
         "metadata": {
             "source_distribution": source["distribution"],
             "source_version": source["version"],

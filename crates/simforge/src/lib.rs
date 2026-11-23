@@ -1,7 +1,4 @@
-//! Public `SimForge` facade.
-//!
-//! The portable crates are re-exported as modules so applications can start
-//! with `simforge` and add narrower crate dependencies only when useful.
+//! Generate, inspect and verify procedural 3D assets.
 
 pub use simforge_agent as agent;
 pub use simforge_core as core;
@@ -10,7 +7,7 @@ pub use simforge_format as format;
 pub use simforge_graph as graph;
 pub use simforge_native as native;
 
-/// The `simforge` command line as a library, so other builds can add generators.
+/// CLI library for builds that add generators.
 pub mod cli;
 
 pub use simforge_core::{

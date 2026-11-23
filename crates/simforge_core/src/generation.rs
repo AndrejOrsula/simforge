@@ -62,7 +62,7 @@ impl GeneratorDescriptor {
     }
 }
 
-/// A requested file and its declared output format, relative to the staging directory.
+/// A generated file's staging-relative path and declared format.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -87,7 +87,7 @@ impl ProducedArtifact {
     }
 }
 
-/// Result returned by a generator after writing artifacts to its staging directory.
+/// Generator output written to its staging directory.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -116,11 +116,9 @@ impl GenerationOutput {
     }
 }
 
-/// Borrowed inputs for one generator invocation.
-///
-/// The engine owns the request data and staging directory for the duration of
-/// [`Generator::generate`]. A backend should check `cancellation` during long
-/// work; the engine also checks it between its own stages.
+/// Borrowed inputs for one generator call. The engine owns the fresh staging
+/// directory through [`Generator::generate`]. Backends should check
+/// `cancellation` during long work.
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct GenerationRequest<'request> {
@@ -163,36 +161,28 @@ impl<'request> GenerationRequest<'request> {
     }
 }
 
-/// Backend interface registered with the generation engine.
-///
-/// Implementations run on the caller thread. They receive a fresh staging
+/// Caller-thread backend interface. Implementations receive a fresh staging
 /// directory and must declare every external input that can affect output.
 pub trait Generator {
-    /// Return this generator's current identity and advertised formats.
-    ///
-    /// The engine normalizes duplicate format entries during registration and
-    /// generation. The descriptor ID must match the recipe's `generator` field.
+    /// Return identity and advertised formats. The descriptor ID must match
+    /// the recipe's `generator`. The engine removes duplicate formats.
     fn descriptor(&self) -> GeneratorDescriptor;
 
-    /// Generate one variant into the supplied fresh staging directory.
-    ///
-    /// Return every produced artifact as a relative path and declared format.
-    /// The engine checks paths, requested formats, file sizes, metrics, and
-    /// cancellation before publishing the result. Errors are propagated and
-    /// the staging directory is discarded.
+    /// Generate one variant in the fresh staging directory and return every
+    /// artifact as a relative path with its format. The engine validates paths,
+    /// format coverage, sizes, metrics, and cancellation before publication.
+    /// Errors discard staging.
     ///
     /// # Errors
     ///
     /// Returns a backend-specific error when generation fails.
     fn generate(&self, request: &GenerationRequest<'_>) -> Result<GenerationOutput>;
 
-    /// List every file that may affect this recipe's output.
-    ///
-    /// The default includes direct geometry imports. Backends that read sidecars,
-    /// compound formats, or extension-referenced files must override this method
-    /// and return the complete transitive dependency closure. Paths are resolved
-    /// from the process working directory by the engine and must identify regular
-    /// files. Omitted dependencies are absent from cache identity.
+    /// List every file that may affect output. The default includes direct
+    /// geometry imports. Override it for sidecars, compound formats, or
+    /// extension resources and return the full dependency closure. The engine
+    /// resolves paths from the process working directory and requires regular
+    /// files. Omitted files do not contribute to cache identity.
     ///
     /// # Errors
     ///
@@ -208,11 +198,9 @@ pub trait Generator {
             .collect())
     }
 
-    /// List input files while allowing cancellation during backend discovery.
-    ///
-    /// The compatibility implementation checks cancellation before and after
-    /// `input_files`. Backends with long-running discovery should override this
-    /// method and check the token while doing that work.
+    /// List inputs with cancellation checks. The default checks before and
+    /// after [`Generator::input_files`]. Long-running discovery should override
+    /// this method and check the token during enumeration.
     ///
     /// # Errors
     ///
@@ -230,7 +218,7 @@ pub trait Generator {
     }
 }
 
-/// One generated file recorded in a manifest with its format, size, and digest.
+/// Manifest entry for one generated file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -246,11 +234,7 @@ pub struct Artifact {
 }
 
 impl Artifact {
-    /// Create a manifest entry for one generated file.
-    ///
-    /// This constructor does not check the path, byte length, or digest. The
-    /// engine derives these values from staged files and verifies them when
-    /// reusing cached output.
+    /// Create a manifest entry without validating its path, size, or digest.
     #[must_use]
     pub fn new(
         path: impl Into<PathBuf>,
@@ -267,12 +251,9 @@ impl Artifact {
     }
 }
 
-/// Versioned record describing one published generation variant.
-///
-/// `key` is derived by the engine from the recipe, normalized generator
-/// descriptor, variant seed, requested formats, limits, and declared input
-/// paths and contents. The manifest also records artifact sizes and BLAKE3
-/// digests, which are checked when a cache entry is reused.
+/// Versioned record for one published variant. The engine derives `key` from
+/// the recipe, generator, seed, formats, limits, and declared input paths and
+/// contents. Cached artifact sizes and BLAKE3 digests are rechecked.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -296,10 +277,8 @@ pub struct AssetManifest {
 }
 
 impl AssetManifest {
-    /// Create a schema-version 1 manifest with empty metadata.
-    ///
-    /// Assign [`AssetManifest::metadata`] afterward when needed. This
-    /// constructor does not establish engine identity or validate its fields.
+    /// Create a schema-version 1 manifest with empty metadata. This does not
+    /// establish engine identity or validate fields.
     #[must_use]
     pub fn new(
         key: impl Into<String>,
@@ -322,11 +301,8 @@ impl AssetManifest {
     }
 }
 
-/// Compute a canonical, domain-separated digest for versioned serialized data.
-///
-/// `domain` and `version` distinguish the contract from other serialized data.
-/// Structs should use stable field ordering when their serialized representation
-/// is used as an identity.
+/// Hash serialized data with a domain and version prefix. Use stable field
+/// ordering when the serialization defines identity.
 ///
 /// # Errors
 ///

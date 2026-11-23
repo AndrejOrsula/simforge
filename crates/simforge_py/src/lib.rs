@@ -1,5 +1,4 @@
-//! Native-only Python extension `simforge._simforge`: validation, evaluation, generation,
-//! verification, analysis and catalogs over JSON contracts, with cooperative cancellation.
+//! Native Python extension with cooperative cancellation.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -70,20 +69,24 @@ struct PyCancellationToken {
 #[pymethods]
 impl PyCancellationToken {
     #[new]
+    /// Create a cancellation token.
     fn new() -> Self {
         Self {
             inner: CancellationToken::new(),
         }
     }
 
+    /// Cancel work using this token or a clone.
     fn cancel(&self) {
         self.inner.cancel();
     }
 
+    /// Check whether cancellation was requested.
     fn is_cancelled(&self) -> bool {
         self.inner.is_cancelled()
     }
 
+    /// Clone the token, sharing cancellation state.
     fn clone(&self) -> Self {
         Self {
             inner: self.inner.clone(),
@@ -174,7 +177,6 @@ fn path_buf(py: Python<'_>, path: &Bound<'_, PyAny>) -> PyResult<PathBuf> {
     Ok(PathBuf::from(value))
 }
 
-/// Read and validate a catalog without touching Python objects, so callers can detach.
 fn read_catalog(path: &Path) -> PyResult<(AssetCatalog, PathBuf)> {
     let canonical =
         fs::canonicalize(path).map_err(|error| PyIOError::new_err(error.to_string()))?;
@@ -217,7 +219,7 @@ fn read_catalog(path: &Path) -> PyResult<(AssetCatalog, PathBuf)> {
     Ok((catalog, parent))
 }
 
-/// Load and validate a versioned catalog from a bounded regular JSON file.
+/// Load catalog JSON (maximum 8 MiB).
 #[pyfunction]
 fn load_catalog(py: Python<'_>, path: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let path = path_buf(py, path)?;
@@ -225,7 +227,7 @@ fn load_catalog(py: Python<'_>, path: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> 
     Ok(json_value(py, &catalog)?.unbind())
 }
 
-/// List catalog assets in the same stable shape and order as `simforge catalog list`.
+/// List catalog assets in stable order.
 #[pyfunction]
 fn catalog_assets(py: Python<'_>, path: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let path = path_buf(py, path)?;
@@ -247,7 +249,6 @@ fn catalog_assets(py: Python<'_>, path: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>
     Ok(json_value(py, &assets)?.unbind())
 }
 
-/// Instantiate one catalog asset, resolving `$path` against the catalog's canonical parent.
 #[pyfunction]
 #[pyo3(signature = (path, asset, params=None))]
 fn catalog_recipe(
@@ -317,7 +318,7 @@ fn verify_formats(formats: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<Out
         .map(Some)
 }
 
-/// Validate a versioned recipe supplied as JSON text or a JSON-compatible mapping.
+/// Validate versioned recipe JSON text or a mapping.
 #[pyfunction]
 #[pyo3(signature = (recipe))]
 fn validate_recipe(py: Python<'_>, recipe: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
@@ -339,7 +340,7 @@ fn validate_recipe(py: Python<'_>, recipe: &Bound<'_, PyAny>) -> PyResult<Py<PyA
     Ok(json_value(py, &result)?.unbind())
 }
 
-/// Return capabilities registered by the portable Python package.
+/// List available native generators and backends.
 #[pyfunction]
 fn capabilities(py: Python<'_>) -> PyResult<Py<PyAny>> {
     let generator = NativeGenerator::new();
@@ -354,7 +355,7 @@ fn capabilities(py: Python<'_>) -> PyResult<Py<PyAny>> {
     .unbind())
 }
 
-/// Evaluate a portable geometry graph and return the shared mesh JSON contract.
+/// Evaluate a graph.
 #[pyfunction]
 #[pyo3(signature = (graph, seed=0, *, cancellation=None))]
 fn evaluate_graph(
@@ -374,7 +375,7 @@ fn evaluate_graph(
     Ok(json_value(py, &mesh)?.unbind())
 }
 
-/// Generate a batch of native assets and return their verified manifests.
+/// Generate native assets. Formats default to OBJ. Seed defaults to 0 and count to 1.
 #[pyfunction]
 #[pyo3(signature = (recipe, output_dir, formats=None, seed=0, count=1, use_cache=true, *, cancellation=None))]
 // Preserve every existing positional parameter; cancellation is keyword-only.
@@ -423,7 +424,6 @@ fn generate(
     Ok(json_value(py, &records)?.unbind())
 }
 
-/// Verify a delivered directory or manifest without modifying its files.
 #[pyfunction(name = "_verify_artifacts")]
 #[pyo3(signature = (path, formats=None, max_bytes=4_294_967_296, *, cancellation=None))]
 fn py_verify_artifacts(
@@ -451,7 +451,6 @@ fn py_verify_artifacts(
     Ok(json_value(py, &report)?.unbind())
 }
 
-/// Analyze a native recipe without exporting artifacts or writing files.
 #[pyfunction(name = "_analyze_recipe")]
 #[pyo3(signature = (recipe, seed=0, *, cancellation=None))]
 fn py_analyze_recipe(

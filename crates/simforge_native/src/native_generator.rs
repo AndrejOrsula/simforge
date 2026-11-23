@@ -144,7 +144,7 @@ fn subtract_artifact_bytes(remaining: u64, used: u64) -> Result<u64> {
         .ok_or_else(|| Error::InvalidRecipe("generated artifacts exceed byte limit".into()))
 }
 
-/// Evaluate a recipe into a scene using deterministic streams derived from `seed`.
+/// Evaluate a native recipe into a scene using deterministic streams derived from `seed`.
 ///
 /// # Errors
 ///
@@ -155,13 +155,10 @@ pub fn evaluate(recipe: &AssetRecipe, seed: Seed, limits: &GenerationLimits) -> 
     evaluate_cancellable(recipe, seed, limits, &CancellationToken::new())
 }
 
-/// Evaluate a recipe into a scene while checking cooperative cancellation.
-///
-/// Cancellation is checked before recipe validation and during bounded geometry work.
-/// Recipe and structural mesh/scene validation, and cloning a recipe's raw mesh, are
-/// bounded by `limits` but are not interruptible. A final check rejects cancellation
-/// observed after successful evaluation and before this function returns; a request racing
-/// with the final check may still arrive after the function returns.
+/// Cancellable form of [`evaluate`]. Checks cancellation before validation, during
+/// geometry work, and before return. Recipe/mesh/scene validation and cloning raw mesh
+/// data are bounded by `limits` but cannot be interrupted. A cancellation request after
+/// the final check may arrive after return.
 ///
 /// # Errors
 ///
@@ -181,7 +178,7 @@ pub fn evaluate_cancellable(
     Ok(scene)
 }
 
-/// Analyze a native recipe without exporting artifacts or writing files.
+/// Analyze native recipe geometry without exporting files.
 ///
 /// # Errors
 ///
@@ -194,10 +191,8 @@ pub fn analyze(
     analyze_cancellable(recipe, seed, limits, &CancellationToken::new())
 }
 
-/// Analyze a native recipe, checking cancellation during bounded geometry work.
-///
-/// Cancellation is checked before and after canonical recipe hashing. The
-/// serialization and hashing operation itself is not interruptible.
+/// Cancellable form of [`analyze`]. Hashing cannot be interrupted. Cancellation is
+/// checked before and after hashing and during bounded evaluation.
 ///
 /// # Errors
 ///
@@ -224,10 +219,8 @@ pub fn analyze_cancellable(
     })
 }
 
-/// Analyze native recipe geometry and its per-object mesh quality.
-///
-/// The existing [`NativeAnalysis`] report remains unchanged; this opt-in report adds
-/// ordered quality diagnostics for each evaluated object.
+/// Analyze native geometry and add ordered quality diagnostics per evaluated object.
+/// This opt-in report leaves [`NativeAnalysis`] unchanged.
 ///
 /// # Errors
 ///
@@ -240,10 +233,8 @@ pub fn analyze_quality(
     analyze_quality_cancellable(recipe, seed, limits, &CancellationToken::new())
 }
 
-/// Analyze native recipe geometry and per-object mesh quality with cooperative cancellation.
-///
-/// Recipe validation and canonical hashing are not interruptible. Evaluation and quality
-/// analysis check the token during bounded geometry work.
+/// Cancellable form of [`analyze_quality`]. Recipe validation and hashing are not
+/// interruptible. Evaluation and quality analysis check cancellation during bounded work.
 ///
 /// # Errors
 ///

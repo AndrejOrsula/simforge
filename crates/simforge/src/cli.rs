@@ -91,56 +91,56 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Generate recipe variants into a directory.
+    /// Generate recipe variants.
     #[command(alias = "gen")]
     Generate {
         recipe: PathBuf,
         #[command(flatten)]
         generation: GenerationArgs,
     },
-    /// Work with a bounded catalog of parameterized recipe templates.
+    /// Browse or generate catalog assets.
     Catalog {
         #[command(subcommand)]
         command: CatalogCommand,
     },
     /// Hash regular files with BLAKE3.
     Hash { files: Vec<PathBuf> },
-    /// List, or with `--yes` remove, the engine-owned entries of an output root.
+    /// List engine-owned outputs. Adding `--yes` deletes them.
     Clean {
         out: PathBuf,
-        /// Remove the listed entries instead of only listing them.
+        /// Delete the listed entries.
         #[arg(short, long)]
         yes: bool,
     },
-    /// Parse and validate a recipe without generating files.
+    /// Validate a recipe without generating files.
     Validate { recipe: PathBuf },
     /// Print a recipe or manifest as normalized JSON.
     Inspect { path: PathBuf },
-    /// Verify delivered artifacts against their manifest.
+    /// Verify artifacts against their manifest.
     Verify {
         path: PathBuf,
-        /// Require exactly these formats. Repeat to specify multiple formats.
+        /// Require exactly these formats. Repeat for each format.
         #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
         format: Vec<OutputFormat>,
         /// Maximum aggregate artifact bytes.
         #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
         max_bytes: u64,
     },
-    /// Analyze native recipe geometry without writing artifacts.
+    /// Report native recipe geometry without exporting.
     Analyze {
         recipe: PathBuf,
         #[arg(long, default_value_t = 0)]
         seed: u64,
     },
-    /// Analyze native recipe geometry and per-object mesh quality.
+    /// Report native geometry and per-object mesh quality.
     Quality {
         recipe: PathBuf,
         #[arg(long, default_value_t = 0)]
         seed: u64,
     },
-    /// Analyze topology and surface quality of a raw mesh JSON file.
+    /// Report mesh topology and surface metrics.
     MeshQuality { mesh: PathBuf },
-    /// Generate an ordered batch of explicit recipe/seed jobs.
+    /// Generate explicit recipe/seed jobs from a batch file.
     Batch(BatchArgs),
     /// List generators and their advertised formats.
     Generators,
@@ -220,16 +220,15 @@ struct GenerationArgs {
 /// Artifact and backend options shared by generation commands.
 #[derive(Debug, Args)]
 struct ArtifactGenerationArgs {
-    /// Output format. Repeat to request multiple formats.
+    /// Repeat for each output format.
     #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
     format: Vec<OutputFormat>,
     #[arg(long)]
     no_cache: bool,
-    /// Maximum aggregate artifact bytes; also bounds the Blender bake buffer estimate.
+    /// Total artifact bytes. Also limits estimated Blender bake buffers.
     #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
     max_artifact_bytes: u64,
-    /// Deadline in seconds for each Blender worker request (startup, one dependency discovery
-    /// or one variant); full-resolution texture bakes can need more than the default.
+    /// Blender request timeout. The first includes startup. Raise for long bakes.
     #[arg(long, value_name = "SECONDS", default_value_t = DEFAULT_WORKER_TIMEOUT_SECONDS,
           value_parser = clap::value_parser!(u64).range(1..))]
     worker_timeout: u64,
@@ -246,8 +245,7 @@ enum ExampleName {
     Terrain,
 }
 
-/// Runs the `simforge` command line with `backends`: JSON on stdout; on error, prints
-/// `simforge: <error>` on stderr and exits with status 2.
+/// Prints JSON to stdout. Errors go to stderr with a `simforge:` prefix and exit status 2.
 pub fn main(backends: &dyn Backends) {
     if let Err(error) = run(backends) {
         eprintln!("simforge: {error}");
@@ -255,7 +253,6 @@ pub fn main(backends: &dyn Backends) {
     }
 }
 
-/// Dispatches one parsed command. Each arm names the function that implements it.
 fn run(backends: &dyn Backends) -> Result<(), Box<dyn Error>> {
     match Cli::parse().command {
         Command::Generate { recipe, generation } => generate_file(backends, &recipe, generation),
@@ -279,7 +276,7 @@ fn run(backends: &dyn Backends) -> Result<(), Box<dyn Error>> {
     }
 }
 
-/// Writes a command's JSON result to stdout, or passes its error on.
+/// Writes successful command results as JSON and propagates errors.
 fn print(value: Result<Value, Box<dyn Error>>) -> Result<(), Box<dyn Error>> {
     write_json(&value?)
 }
@@ -540,7 +537,6 @@ fn register_generator(
     if generator_id == "native" {
         engine.register(Box::new(NativeGenerator::new()))?;
     } else {
-        // An unknown generator is left unregistered; the engine reports it.
         backends.register(engine, generator_id, worker_timeout)?;
     }
     Ok(())

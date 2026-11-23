@@ -1,4 +1,4 @@
-"""Small stdlib wrapper around the SimForge Blender-capable CLI."""
+"""Python wrapper for the Blender-capable SimForge CLI."""
 
 from __future__ import annotations
 
@@ -43,11 +43,7 @@ def find_executable(executable: str | os.PathLike[str] | None = None) -> str:
 
 
 def without_bake(recipe: Mapping[str, object]) -> dict[str, object]:
-    """Return a shallow copy of a recipe without its texture-bake extension.
-
-    Generating the copy exports the unbaked Blender materials. The recipe hash, and therefore
-    the cache entry, differs from the baked recipe's.
-    """
+    """Shallow-copy a recipe without baking. Unbaked output has a different cache key."""
     copied = dict(recipe)
     extensions = recipe.get("extensions")
     if isinstance(extensions, Mapping) and BAKE_EXTENSION in extensions:
@@ -87,7 +83,6 @@ def _write_recipe(recipe: Mapping[str, object], path: Path) -> None:
 
 @contextlib.contextmanager
 def _recipe_path(recipe: Mapping[str, object] | str | os.PathLike[str]) -> Iterator[Path]:
-    """Yield a caller path or a temporary file containing a bounded recipe mapping."""
     if isinstance(recipe, Mapping):
         with tempfile.TemporaryDirectory(prefix="simforge-") as temporary:
             path = Path(temporary) / "recipe.json"
@@ -138,10 +133,9 @@ def generate(
 ) -> list[dict[str, Any]]:
     """Generate assets through the CLI and return its JSON result.
 
-    ``max_artifact_bytes`` replaces the CLI's 4 GiB aggregate artifact bound, which also bounds
-    the Blender bake buffer estimate. ``worker_timeout`` replaces the CLI's 1200-second deadline
-    for each Blender worker request (one variant); full-resolution bakes can need more.
-    ``timeout`` bounds the whole call.
+    ``max_artifact_bytes`` sets the 4 GiB aggregate limit and bake-buffer estimate.
+    ``worker_timeout`` sets the 1200-second per-request deadline. Full-resolution bakes may need more.
+    Recipe mappings are limited to 1 MiB. ``timeout`` bounds the whole call.
     """
     seed = _checked_int(seed, "seed")
     count = _checked_int(count, "count", minimum=1)
@@ -192,9 +186,9 @@ def generate_catalog_asset(
     executable: str | os.PathLike[str] | None = None,
     timeout: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Instantiate one catalog asset with the native package, then generate it.
+    """Instantiate a catalog asset, then run Blender.
 
-    ``bake=False`` drops the recipe's texture-bake extension (see :func:`without_bake`).
+    Baking defaults on; ``bake=False`` exports unbaked materials under a different cache key.
     """
     from . import catalog_recipe
 

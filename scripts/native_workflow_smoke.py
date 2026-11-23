@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-"""Cross-interface native analyze, generate, and verify smoke.
+"""Compare native CLI and Python analyze, generate, and verify results.
 
-Run from an installed simforge Python environment with a built CLI:
+Run in an installed SimForge Python environment with a built CLI.
     python scripts/native_workflow_smoke.py /path/to/simforge /owned/new/output-dir
 
-The output directory must not already exist. The smoke uses the repository's
-bounded asymmetric fixture and writes all generated and corrupted copies below
-that directory. Hash comparisons establish interface parity and integrity
-against manifest claims; they do not decode or semantically validate formats.
+The output directory must be new. Generated and corrupted fixtures stay below it.
+Hash comparisons check interface parity and manifest integrity, not format semantics.
 """
 
 from __future__ import annotations

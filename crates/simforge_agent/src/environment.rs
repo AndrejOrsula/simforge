@@ -54,14 +54,9 @@ impl<O> Evaluation<O> {
     }
 }
 
-/// Caller-owned graph evaluator used by a [`GraphEnvironment`].
-///
-/// The environment owns one mutable evaluator instance and reuses it for every
-/// reset and step. A step evaluates the candidate graph before committing the
-/// environment's graph, step count, or status. An evaluator error or non-finite
-/// reward therefore leaves those environment fields unchanged, but cannot undo
-/// evaluator state changes or external side effects. Panics are not caught and
-/// have no rollback guarantee. The seed is stable for a given episode step.
+/// Caller-owned evaluator reused for every reset and step. The seed is stable per
+/// episode step. Evaluation precedes environment-state commits. Errors cannot roll
+/// back evaluator state or external effects. Panics are not caught.
 pub trait GraphEvaluator {
     /// What one evaluation reports about the graph, returned with each reset and step.
     type Observation;
@@ -98,11 +93,8 @@ pub trait GraphEvaluator {
     }
 }
 
-/// Distinguishes natural completion from a step-budget cutoff.
-///
-/// `Terminated` is reported when the evaluator marks an evaluation as naturally
-/// complete. `Truncated` is reported when a successful step reaches the
-/// environment's step limit without natural termination.
+/// Distinguishes evaluator-reported completion (`Terminated`) from reaching the
+/// step limit first (`Truncated`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -129,19 +121,13 @@ pub struct StepOutcome<O> {
     pub step: usize,
 }
 
-/// A bounded graph-edit episode that commits environment state after evaluation.
-///
-/// Construction validates the initial graph and requires a nonzero step limit.
-/// Each step applies the whole edit batch to a candidate graph, checks graph
-/// limits and the per-action edit limit, and evaluates that candidate before
-/// updating the graph, step count, or status. Validation failures, evaluator
-/// errors, and non-finite rewards leave those fields unchanged. The evaluator
-/// itself may have changed state or caused external effects before an error;
-/// panics are not caught. A finished episode rejects further steps. Reset
-/// evaluates the original graph before restoring episode state, so a failed
-/// evaluation leaves the current environment state in place; a successful
-/// reset may itself report `Terminated`. Reset and step reuse the same evaluator
-/// instance.
+/// Bounded graph-edit episode. Construction validates the initial graph and requires
+/// a nonzero step limit. Each step applies edits to a candidate, checks graph and
+/// action limits, then evaluates before committing graph, step, or status. Failures
+/// and non-finite rewards leave those fields unchanged. Evaluator state and external
+/// effects cannot be rolled back. Panics are not caught. Finished episodes
+/// reject steps. Reset evaluates the initial graph before restoring state, so failure
+/// preserves the current episode. Reset may return `Terminated`.
 pub struct GraphEnvironment<E: GraphEvaluator> {
     initial_graph: Graph,
     graph: Graph,
@@ -426,11 +412,8 @@ fn validate_reward<E>(reward: f64) -> Result<(), EnvironmentError<E>> {
     }
 }
 
-/// Failure to construct or operate a graph episode.
-///
-/// Errors include invalid limits or edits, cancellation, finished or
-/// overflowing episodes, and evaluator failures or non-finite rewards. Only a
-/// wrapped graph error is exposed through [`std::error::Error::source`].
+/// Episode construction or operation failure. Only wrapped graph errors are exposed
+/// through [`std::error::Error::source`].
 #[must_use]
 #[derive(Debug)]
 #[non_exhaustive]

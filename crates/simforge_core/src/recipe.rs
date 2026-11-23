@@ -131,10 +131,9 @@ pub struct ParseOutputFormatError {
     input: String,
 }
 
-/// Translation, XYZ Euler rotation in radians, and nonzero scale applied to geometry.
-///
-/// This fixed value record intentionally supports struct update syntax with
-/// [`Default`]. Call [`Transform::validate`] before using caller-supplied values.
+/// Translation in meters, XYZ Euler rotation in radians, and nonzero scale.
+/// Supports `..Default::default()`. Validate caller-supplied values with
+/// [`Transform::validate`].
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Transform {
@@ -349,7 +348,7 @@ pub enum GeometrySource {
     },
 }
 
-/// Named recipe object with geometry and optional transform and material reference.
+/// Named recipe object with geometry, transform, and optional material key.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -367,10 +366,8 @@ pub struct ObjectSpec {
 }
 
 impl ObjectSpec {
-    /// Create an object with the identity transform and no material reference.
-    ///
-    /// This constructor does not validate the data; call
-    /// [`AssetRecipe::validate`] after assembling the recipe.
+    /// Create an object with identity transform and no material. Validate the
+    /// assembled recipe with [`AssetRecipe::validate`].
     #[must_use]
     pub fn new(name: impl Into<String>, geometry: GeometrySource) -> Self {
         Self {
@@ -439,7 +436,7 @@ impl Material {
     }
 }
 
-/// Versioned asset recipe with geometry, material references, and metadata.
+/// Versioned asset recipe with ordered objects, materials, metadata, and extensions.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -471,11 +468,8 @@ impl AssetRecipe {
     /// Current recipe schema version.
     pub const SCHEMA_VERSION: u32 = 1;
 
-    /// Create a schema-version 1 recipe with empty material, metadata, and
-    /// extension maps.
-    ///
-    /// This constructor does not validate the data; call [`Self::validate`]
-    /// before passing externally supplied parameters to a generator.
+    /// Create a schema-version 1 recipe with empty maps. Validate it with
+    /// [`Self::validate`] before passing external data to a generator.
     #[must_use]
     pub fn new(
         name: impl Into<String>,
@@ -496,9 +490,6 @@ impl AssetRecipe {
     }
 
     /// Create a schema-version 1 recipe containing one native cube graph.
-    ///
-    /// This constructs a recipe; call [`validate`](Self::validate) before
-    /// passing externally supplied parameters to a generator.
     ///
     /// ```
     /// use simforge_core::{AssetRecipe, GenerationLimits};
@@ -532,10 +523,9 @@ impl AssetRecipe {
         }
     }
 
-    /// Validate the recipe and its declared graph or mesh geometry under `limits`.
-    ///
-    /// Import paths are checked for non-emptiness here. The engine resolves and
-    /// reads declared files when generating.
+    /// Validate recipe data and graph or mesh geometry under `limits`.
+    /// Import paths must be nonempty; the engine resolves and reads them during
+    /// generation.
     ///
     /// # Errors
     ///
@@ -699,7 +689,7 @@ fn validate_recipe_extensions(recipe: &AssetRecipe) -> Result<()> {
 }
 
 impl AssetRecipe {
-    /// Reject extension entries not explicitly claimed by the selected generator.
+    /// Reject extensions not claimed by the selected generator.
     ///
     /// # Errors
     ///
@@ -719,11 +709,9 @@ impl AssetRecipe {
         Ok(())
     }
 
-    /// Return a versioned digest of this recipe's serialized JSON.
-    ///
-    /// The digest uses the recipe schema version and stable map key ordering.
-    /// It does not include generator implementation files or imported file
-    /// contents; the engine adds its own declared-input identity to cache keys.
+    /// Return a versioned digest of serialized recipe JSON using the schema
+    /// version and stable map ordering. The digest excludes generator files and
+    /// imported contents. The engine adds declared-input identity to cache keys.
     ///
     /// # Errors
     ///

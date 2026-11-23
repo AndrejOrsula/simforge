@@ -204,7 +204,8 @@ h1 { margin: 0 0 7px; color: var(--demo-text-strong); font-size: clamp(29px, 3.1
 .quality-interpretation { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--demo-border); color: var(--demo-muted); font-size: 9px; }
 .page-footer { display: flex; justify-content: space-between; gap: 16px; padding: 20px 0 24px; color: var(--demo-muted); font-size: 10px; }
 .footer-separator { padding: 0 4px; color: var(--lab-accent-strong); }
-.visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; overflow: hidden !important; clip: rect(1px, 1px, 1px, 1px) !important; white-space: nowrap !important; }
+.visually-hidden,
+.preset-option[aria-pressed='false']:not(:hover):not(:focus-visible) span { position: absolute !important; width: 1px !important; height: 1px !important; overflow: hidden !important; clip: rect(1px, 1px, 1px, 1px) !important; white-space: nowrap !important; }
 
 @keyframes pulse { 50% { opacity: .35; box-shadow: 0 0 0 5px var(--lab-accent-wash); } }
 

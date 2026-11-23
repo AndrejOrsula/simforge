@@ -219,11 +219,11 @@ export function graphDiagram(graphs: readonly RecipeGraph[]): Diagram {
 
 /** Visible summary and text alternative for the drawn graphs. */
 export function graphCaption(graphs: readonly RecipeGraph[]): { summary: string; label: string } {
-  if (!graphs.length) return { summary: 'This recipe has no graph geometry to draw.', label: 'This recipe has no graph geometry.' };
+  if (!graphs.length) return { summary: 'No graph geometry.', label: 'No graph geometry.' };
   const operations = graphs.reduce((total, { layout }) => total + layout.nodes.length, 0);
   const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
   return {
-    summary: `${plural(operations, 'native operation')} across ${plural(graphs.length, 'object')}; the highlighted node of each lane is its output.`,
+    summary: `${plural(operations, 'operation')} · ${plural(graphs.length, 'object')}. Outputs are highlighted.`,
     label: `Recipe graph. ${describeGraphs(graphs)}.`,
   };
 }

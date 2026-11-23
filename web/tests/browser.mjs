@@ -600,6 +600,39 @@ async function main() {
     const presetButtons = page.locator('[data-preset]');
     const presetIds = ['rock', 'asteroid', 'boulders', 'rover', 'terrain', 'assembly', 'primitives'];
     assert.equal(await presetButtons.count(), presetIds.length, 'all seven preset choices are exposed');
+    await page.locator('#generate-button').focus();
+    await page.mouse.move(0, 0);
+    const selectedPreset = page.locator('#preset-list [data-preset][aria-pressed="true"]');
+    assert.equal(await selectedPreset.count(), 1, 'one preset is selected');
+    const otherPreset = page.locator('#preset-list [data-preset][aria-pressed="false"]').first();
+    const visibleText = (button, selector) => button.locator(selector).evaluate((text) => {
+      const { width, height } = text.getBoundingClientRect();
+      return width > 1 && height > 1;
+    });
+    const checkAccessiblePresetName = async (button) => {
+      const [title, description] = await button.evaluate((element) => [
+        element.querySelector('strong')?.textContent?.trim() ?? '',
+        element.querySelector('span')?.textContent?.trim() ?? '',
+      ]);
+      const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const fullName = new RegExp(`${escape(title)}[\\s\\S]*${escape(description)}`);
+      assert.equal(await page.getByRole('button', { name: fullName }).count(), 1, 'preset accessible name includes its description');
+    };
+    assert.equal(await visibleText(selectedPreset, 'span'), true, 'selected preset description is visible');
+    assert.equal(await visibleText(otherPreset, 'strong'), true, 'unselected preset name stays visible');
+    assert.equal(await visibleText(otherPreset, 'span'), false, 'unselected preset description is visually hidden at rest');
+    await checkAccessiblePresetName(selectedPreset);
+    await checkAccessiblePresetName(otherPreset);
+    await otherPreset.hover();
+    assert.equal(await visibleText(otherPreset, 'span'), true, 'hovered preset description is visible');
+    await page.mouse.move(0, 0);
+    await presetButtons.first().focus();
+    await page.keyboard.press('Tab');
+    const keyboardPreset = page.locator('#preset-list [data-preset]:focus-visible');
+    assert.equal(await keyboardPreset.count(), 1, 'keyboard focus reaches a preset choice');
+    assert.equal(await keyboardPreset.getAttribute('aria-pressed'), 'false', 'keyboard focus reaches an unselected preset');
+    assert.equal(await visibleText(keyboardPreset, 'span'), true, 'keyboard-focused preset description is visible');
+    results.checks.push('preset captions show for selection, hover and keyboard focus; all descriptions stay in accessible names');
     for (const preset of presetIds) {
       await page.locator(`[data-preset="${preset}"]`).click();
       await generateCurrent(page);

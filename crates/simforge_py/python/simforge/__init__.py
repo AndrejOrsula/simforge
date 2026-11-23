@@ -1,4 +1,8 @@
-"""Thin Python API for portable SimForge recipes and native generation."""
+"""Native recipe validation, analysis, generation and catalogs.
+
+Recipe, graph and mesh JSON is capped at 1 MiB. Batch JSON is capped at 8 MiB.
+Mapping encoding may hold one oversized chunk before rejection. Text limits count UTF-8 bytes.
+"""
 
 import os
 from typing import Any
@@ -64,7 +68,7 @@ def verify_artifacts(
     *,
     cancellation: CancellationToken | None = None,
 ) -> dict[str, Any]:
-    """Verify a delivered directory or manifest without modifying its files."""
+    """Verify artifacts without modification. Requested formats require exact coverage."""
     return _verify_artifacts(
         path,
         formats,
@@ -76,21 +80,21 @@ def verify_artifacts(
 def analyze_recipe(
     recipe: str | dict[str, Any], seed: int = 0, *, cancellation: CancellationToken | None = None
 ) -> dict[str, Any]:
-    """Analyze a native recipe without exporting artifacts or writing files."""
+    """Analyze native geometry without exporting files."""
     return _analyze_recipe(recipe, _checked_u64(seed, "seed"), cancellation=cancellation)
 
 
 def mesh_quality(
     mesh: str | dict[str, Any], *, cancellation: CancellationToken | None = None
 ) -> dict[str, Any]:
-    """Report index-based mesh topology and finite surface metrics."""
+    """Report topology by vertex index and finite surface metrics."""
     return _mesh_quality(mesh, cancellation=cancellation)
 
 
 def analyze_recipe_quality(
     recipe: str | dict[str, Any], seed: int = 0, *, cancellation: CancellationToken | None = None
 ) -> dict[str, Any]:
-    """Analyze native recipe geometry and report per-object mesh quality."""
+    """Analyze native geometry and per-object mesh quality."""
     return _analyze_recipe_quality(
         recipe, _checked_u64(seed, "seed"), cancellation=cancellation
     )
@@ -104,7 +108,7 @@ def generate_batch(
     *,
     cancellation: CancellationToken | None = None,
 ) -> list[dict[str, Any]]:
-    """Generate ordered explicit recipe/seed jobs using the native backend."""
+    """Generate native batch jobs in input order."""
     return _generate_batch(
         batch, output_dir, formats, use_cache, cancellation=cancellation
     )
@@ -115,7 +119,7 @@ def catalog_recipe(
     asset: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Instantiate a validated catalog asset relative to its catalog file."""
+    """Instantiate a catalog asset. Resolve paths beside the catalog."""
     if params is not None and not isinstance(params, Mapping):
         raise InvalidRecipeError("params must be a mapping")
     return _catalog_recipe(path, asset, None if params is None else dict(params))

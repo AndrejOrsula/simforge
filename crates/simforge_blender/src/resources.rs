@@ -1,7 +1,5 @@
-//! Versioned, data-only Blender resource operations.
-//!
-//! This extension deliberately accepts Blender datablock references and typed values only. It
-//! never evaluates recipe-provided Python or command text.
+//! Versioned Blender resource operations using datablock references and typed values. Recipe
+//! extensions never execute Python or command text.
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,13 +35,9 @@ pub const OPERATIONS_EXTENSION: &str = "blender:operations";
 pub const OPERATIONS_SCHEMA_VERSION: u32 = 2;
 const MAX_RESOURCE_BYTES: u64 = 1024 * 1024 * 1024;
 
-/// A Blender resource file and its caller-declared external dependencies.
-///
-/// Paths are absolute or relative to the process working directory. `blake3` identifies the
-/// resource file at `path`; it is 64 hexadecimal digits, compared without regard to hex case.
-/// `dependencies` lists the resource's external files so generation can include them in the
-/// declared input closure. The resource file is limited to 1 GiB; dependencies are bounded by
-/// the engine's input limit.
+/// Blender resource file and its declared external dependencies. Relative paths use the process
+/// working directory. The BLAKE3 digest has 64 hexadecimal digits. The file limit is 1 GiB.
+/// Dependencies join the engine's bounded input closure.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -58,10 +52,7 @@ pub struct BlendResource {
 }
 
 impl BlendResource {
-    /// Creates a resource with no caller-declared external dependencies.
-    ///
-    /// This constructor does not validate the path or digest. Use [`validate`] to validate the
-    /// resource as part of a recipe.
+    /// Creates a resource without external dependencies. Validation occurs with the recipe.
     #[must_use]
     pub fn new(path: impl Into<PathBuf>, blake3: impl Into<String>) -> Self {
         Self {
@@ -72,27 +63,20 @@ impl BlendResource {
     }
 }
 
-/// Versioned `blender:operations` extension data.
-///
-/// Schema version 2 accepts only the fields shown here; unknown fields and every other schema
-/// version, including 1, are rejected. All maps default to empty when omitted. Resource and
-/// dependency paths use the process working directory for relative paths.
-///
-/// Version 2 added named operation materials, the `request_seed` and `named_material` node
-/// inputs, the `named` material source, and geometry node groups without a Geometry input.
+/// Schema-2 `blender:operations` data. Unknown fields and other versions are rejected. Omitted
+/// maps default to empty. Relative resource and dependency paths use the process working directory.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct BlenderOperations {
     /// Extension schema version. The only supported value is `2`.
     pub schema_version: u32,
-    /// Named Blender files referenced by operations. Defaults to an empty map.
+    /// Named Blender files. Defaults to an empty map.
     #[serde(default)]
     pub resources: BTreeMap<String, BlendResource>,
-    /// Named materials shared by node inputs and object material sources. A shader-group entry
-    /// creates a new material named after its key (Blender adds a numeric suffix if that name is
-    /// taken); a library entry uses the appended material with its own datablock name. Each entry
-    /// must be referenced at least once. Defaults to an empty map.
+    /// Materials shared by node inputs and objects. Shader-group entries use their key as the
+    /// material name, with Blender's suffix if taken. Library entries keep their datablock name.
+    /// Each entry must be referenced. Defaults to an empty map.
     #[serde(default)]
     pub materials: BTreeMap<String, MaterialSource>,
     /// Operations keyed by recipe object name. Defaults to an empty map.
@@ -101,10 +85,7 @@ pub struct BlenderOperations {
 }
 
 impl BlenderOperations {
-    /// Creates operations using schema version 2 with no named materials.
-    ///
-    /// This constructor does not validate the operations. Use [`validate`] to validate them as
-    /// part of a recipe.
+    /// Creates schema-2 operations without named materials. Validation occurs with the recipe.
     #[must_use]
     pub fn new(
         resources: BTreeMap<String, BlendResource>,
@@ -119,11 +100,8 @@ impl BlenderOperations {
     }
 }
 
-/// Ordered Blender changes for one recipe object.
-///
-/// Modifier entries are applied in vector order. An optional material source is applied after
-/// those modifiers and overrides the evaluated faces' material. Its `Default` and functional
-/// record update construction are intentional for configuring partial object operations.
+/// Ordered Blender changes for one recipe object. Modifiers run in vector order. The optional
+/// material source runs last and overrides evaluated face materials.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObjectOperations {
@@ -135,14 +113,9 @@ pub struct ObjectOperations {
     pub material: Option<MaterialSource>,
 }
 
-/// A supported Blender modifier operation.
-///
-/// The serialized `kind` is the snake-case variant name. Geometry node inputs use interface
-/// socket identifiers where possible; a display name is accepted only when it is unique. A
-/// geometry node group must expose Geometry as its first output socket. A group with a Geometry
-/// input must expose it as its first input socket and modifies the object's geometry; a group
-/// without one is a generator whose output replaces the object's geometry, so generator groups
-/// are usually applied to an object with an empty mesh.
+/// Supported Blender modifier. Serialized `kind` uses the snake-case variant name. Geometry-node
+/// sockets resolve by identifier or an unambiguous display name. Groups output Geometry first.
+/// Geometry input must also be first when present. Without that input, the group replaces geometry.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
@@ -176,17 +149,12 @@ pub enum ModifierSpec {
     },
 }
 
-/// A typed value for a Blender node-group input socket.
-///
-/// The value kind must match the Blender socket type. Integers accept integer sockets, floats
-/// accept float sockets, vectors accept vector sockets, and colors, materials, objects, and
-/// booleans require their matching socket types. A material names a recipe material, a named
-/// material names an entry of [`BlenderOperations::materials`], and an object names a recipe
-/// object. Seed values accept integer or float sockets and derive a repeatable value from the
-/// request seed and `stream`: integer sockets receive a value in `0..=2^31-1`, float sockets a
-/// value in `[0, 1)`. A request seed passes the generation request's seed unchanged to an
-/// integer socket, which matches legacy Python seeding; generation fails before scene mutation
-/// when that seed exceeds `2^31-1`, Blender's integer socket range.
+/// Typed value for a Blender node-group input. Values must match socket types. Material and object
+/// values name recipe entries. `named_material` refers to an entry in
+/// [`BlenderOperations::materials`].
+/// `seed` derives a repeatable value from the request seed and stream (`0..=2^31-1` for integer
+/// sockets, `[0, 1)` for float sockets). `request_seed` passes the seed unchanged to an integer
+/// socket and fails before scene mutation above `2^31-1`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
@@ -240,12 +208,8 @@ pub enum NodeInput {
     },
 }
 
-/// Source for the final material assigned to a recipe object.
-///
-/// A shader group must expose exactly one shader output. Shader-group inputs cannot use material
-/// or named-material values; other input values follow [`NodeInput`] socket compatibility rules.
-/// `named` refers to an entry of [`BlenderOperations::materials`] and is valid only as an object
-/// material source, not as such an entry itself.
+/// Final material source for a recipe object. Shader groups require one shader output and cannot
+/// take material inputs. `named` refers to [`BlenderOperations::materials`] and is object-only.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]

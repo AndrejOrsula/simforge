@@ -1,10 +1,8 @@
 //! Process boundary for Blender's Python-owning generator.
 //!
-//! One worker process serves a session of requests, so Blender and Python start once per
-//! [`IsolatedBlenderGenerator`] rather than once per request. The parent writes
-//! `request-<n>.json` into a private session directory and sends `<n>` on the worker's stdin;
-//! the worker answers with `response-<n>.json`, written under a temporary name and renamed.
-//! Closing stdin ends the session; on Unix the worker also ends itself when its parent exits.
+//! One worker serves each generator session. The parent and worker exchange numbered JSON files in
+//! a private directory. Closing stdin ends the session. On Unix the worker also exits with its
+//! parent.
 
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -80,13 +78,10 @@ enum WorkerValue {
     Dependencies(Vec<PathBuf>),
 }
 
-/// Blender generator proxy. Its descriptor is obtained from a live worker at construction.
-///
-/// The worker that answered the descriptor request serves later requests too. Any failed
-/// request, including a generator error, cancellation or timeout, ends that worker; the next
-/// request starts a fresh one from the executable resolved at construction. Each request,
-/// including the descriptor request during construction, is bounded by
-/// [`DEFAULT_REQUEST_TIMEOUT`] unless [`Self::try_with_request_timeout`] replaces it.
+/// Blender generator proxy. Construction gets its descriptor from a live worker. A generation
+/// error, cancellation, or timeout ends the worker. The next request starts a fresh worker using
+/// the executable resolved at construction. Every request, including construction, uses
+/// [`DEFAULT_REQUEST_TIMEOUT`] unless overridden.
 #[derive(Debug)]
 pub struct IsolatedBlenderGenerator {
     descriptor: GeneratorDescriptor,
@@ -98,16 +93,14 @@ pub struct IsolatedBlenderGenerator {
 impl IsolatedBlenderGenerator {
     /// Compatibility alias for [`Self::try_new`].
     ///
-    /// Prefer [`Self::try_new`] to make the fallible construction explicit.
-    ///
     /// # Errors
     ///
-    /// Same as [`Self::try_new`].
+    /// Returns an error if the worker cannot start, respond, or report its generator identity.
     pub fn new() -> Result<Self> {
         Self::try_new()
     }
 
-    /// Probe Blender in the child process so cache identity includes live runtime identity.
+    /// Starts a worker and obtains the live Blender descriptor for cache identity.
     ///
     /// # Errors
     ///
@@ -117,13 +110,11 @@ impl IsolatedBlenderGenerator {
         Self::try_with_request_timeout(DEFAULT_REQUEST_TIMEOUT)
     }
 
-    /// Like [`Self::try_new`], but bounds every request, starting with the descriptor request
-    /// made here, by `timeout`. The clock starts once the request file is written and synced and
-    /// its sequence number is sent, and stops when the response file appears; serialization and
-    /// reading the response are outside it. A freshly spawned worker starts Blender before it
-    /// reads its first request, so that startup counts against the first request's deadline. A
-    /// request that exceeds it fails and its worker is killed and reaped. A full-resolution
-    /// texture bake can need more than [`DEFAULT_REQUEST_TIMEOUT`] on few CPUs.
+    /// Like [`Self::try_new`], with `timeout` applied to every request, including construction.
+    /// Timing starts after the request is written, synced, and sent. It ends when the response
+    /// appears. Serialization and response reading are outside the deadline. Blender startup
+    /// counts against the first request. On timeout, the worker is killed and reaped. Full-size
+    /// CPU bakes may need more than [`DEFAULT_REQUEST_TIMEOUT`].
     ///
     /// # Errors
     ///

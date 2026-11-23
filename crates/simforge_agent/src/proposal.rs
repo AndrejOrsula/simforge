@@ -11,12 +11,7 @@ use simforge_core::{AssetRecipe, Error as CoreError, GenerationLimits, GeometryS
 /// Current version of the proposal envelope.
 pub const PROPOSAL_SCHEMA_VERSION: u32 = 1;
 
-/// Provenance describes where a proposal came from. Credential screening checks
-/// metadata key names only; metadata values are not screened. Callers must not
-/// put secrets in metadata values.
-///
-/// This is an extensible record. Use [`Default`] or functional record update
-/// syntax when constructing it so future fields can retain their defaults.
+/// Provider metadata associated with a proposal.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProposalProvenance {
@@ -32,11 +27,7 @@ pub struct ProposalProvenance {
     pub metadata: BTreeMap<String, String>,
 }
 
-/// A versioned recipe plus optional provenance. Credential screening checks
-/// metadata key names only, not values; callers must not put secrets in values.
-///
-/// This public record is non-exhaustive. Use [`Proposal::new`] to create a
-/// proposal with the current schema version and no provenance.
+/// Versioned asset recipe with optional provenance.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
@@ -51,22 +42,13 @@ pub struct Proposal {
     pub provenance: Option<ProposalProvenance>,
 }
 
-/// Trust and resource bounds applied before a proposal can be accepted.
-///
-/// The defaults accept only the `native` generator, deny imports, and allow no
-/// extensions. Callers choose the generator and extension allowlists; accepting
-/// an extension grants the selected generator/backend authority to interpret
-/// it. `allowed_import_roots` confines direct imports only. Blender confines
-/// discovered import dependencies to import directories by default, but approved
-/// Blender resource extensions have no directory restriction in that backend.
-/// Call `Engine::restrict_inputs_to_roots` with the same roots to confine the
-/// complete generator-declared closure, including plugin and resource files.
-/// Discovery can read files before reporting them; these checks do not sandbox
-/// trusted generator code or freeze input files after validation.
-///
-/// This policy record intentionally supports [`Default`] and functional record
-/// update syntax so callers can override selected bounds while retaining the
-/// other defaults.
+/// Trust and resource bounds checked before accepting a proposal. Defaults allow only
+/// `native`, deny imports, and allow no extensions. Allowing an extension grants the
+/// backend authority to interpret it. `allowed_import_roots` confines direct imports.
+/// Use `Engine::restrict_inputs_to_roots` to confine the full declared input closure,
+/// including plugin and Blender resource files. Discovery may read files before
+/// reporting them. These checks leave generator code unsandboxed and inputs mutable
+/// after validation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProposalPolicy {
@@ -285,11 +267,8 @@ fn visit_import_paths(
     Ok(())
 }
 
-/// Failure to decode a proposal or validate it against a policy.
-///
-/// Errors include oversized or malformed JSON, unsupported versions, invalid
-/// recipes, disallowed generators or imports, and invalid or oversized
-/// provenance. Wrapped JSON and recipe errors are exposed as error sources.
+/// Proposal decoding or policy-validation failure. Wrapped JSON and recipe errors
+/// are exposed as error sources.
 #[must_use]
 #[derive(Debug)]
 #[non_exhaustive]

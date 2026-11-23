@@ -1,12 +1,8 @@
-//! Bounded adapter between browser recipe JSON and `SimForge`'s native evaluator.
-//!
-//! Protocol: pass a recipe JSON string (at most 256 KiB) and an exact base-10
-//! `u64` seed string without leading zeros. The adapter applies demo limits (128 graph nodes, 1,024
-//! graph edges, depth 32, 16 objects, 32,000 vertices, 64,000 triangles, and a
-//! 16 MiB GLB), evaluates once, and returns a fixed schema-1 JSON report plus
-//! the actual native GLB bytes. It accepts only the native generator and the
-//! recipe forms supported by native evaluation. The WebAssembly `generate`
-//! export is a thin string/error conversion over [`generate_asset`].
+//! Bounded adapter from recipe JSON to native evaluation. It accepts at most 256 KiB of JSON and
+//! an exact decimal `u64` seed string. Limits are 128 graph nodes, 1,024 edges, depth 32, 16
+//! objects, 32,000 vertices, 64,000 triangles, and a 16 MiB GLB. It returns a schema-1 report and
+//! native GLB from one evaluation. It accepts recipes supported by native evaluation. The WebAssembly
+//! [`generate`] export converts adapter errors to JavaScript errors.
 
 use serde::Serialize;
 use simforge_core::{AssetRecipe, GenerationLimits, GeometryStats, Scene, Seed};
@@ -18,7 +14,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 const MAX_RECIPE_BYTES: usize = 256 * 1024;
 const MAX_GLB_BYTES: u64 = 16 * 1024 * 1024;
 
-/// Fixed JSON report contract returned with each generated asset.
+/// Schema-1 JSON report returned with each asset.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Serialize)]
 struct AssetReport {
@@ -38,7 +34,7 @@ struct ObjectQualityReport {
     metrics: MeshQuality,
 }
 
-/// Generated report and encoded GLB held by the host or transferred to JS.
+/// Generated report and GLB bytes.
 #[wasm_bindgen]
 #[derive(Debug)]
 #[must_use]
@@ -78,18 +74,13 @@ impl GeneratedAsset {
     }
 }
 
-/// Evaluate one bounded native recipe and produce its report and actual GLB.
-///
-/// The seed must contain only ASCII decimal digits, have no leading zero unless
-/// it is `0`, and fit in `u64`, matching the browser's `^(0|[1-9][0-9]*)$`
-/// grammar; parsing never passes through a JavaScript number. Input and geometry limits apply
-/// before or during native evaluation. Errors retain the native diagnostic.
+/// Evaluates one bounded native recipe and returns its report and GLB. The seed must match
+/// `^(0|[1-9][0-9]*)$` and fit in `u64`. Parsing never passes through a JavaScript number.
 ///
 /// # Errors
 ///
-/// Returns an error when the input or seed is malformed, the recipe requires
-/// unsupported behavior, native validation or evaluation fails, quality
-/// analysis fails, or report/GLB encoding exceeds its bounds.
+/// Returns an error for malformed input, unsupported recipes, native or quality failures, or
+/// report/GLB size limits. Native diagnostics are preserved.
 pub fn generate_asset(recipe_json: &str, seed: &str) -> Result<GeneratedAsset, String> {
     if recipe_json.len() > MAX_RECIPE_BYTES {
         return Err(format!(
@@ -144,12 +135,11 @@ fn build_report(recipe: &AssetRecipe, seed: u64) -> simforge_core::Result<AssetR
     })
 }
 
-/// WebAssembly entry point; maps native error strings to JavaScript errors.
+/// WebAssembly entry point that maps adapter errors to JavaScript errors.
 ///
 /// # Errors
 ///
-/// Returns a JavaScript error containing the native diagnostic when
-/// [`generate_asset`] rejects the input or cannot produce the report and GLB.
+/// Returns a JavaScript error when [`generate_asset`] rejects input or fails to produce output.
 #[wasm_bindgen]
 pub fn generate(recipe_json: &str, seed: &str) -> Result<GeneratedAsset, JsValue> {
     generate_asset(recipe_json, seed).map_err(|error| JsValue::from_str(&error))

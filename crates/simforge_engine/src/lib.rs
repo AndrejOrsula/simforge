@@ -1,10 +1,6 @@
-//! Generator registration, deterministic batches, and validated artifact caching.
-//!
-//! Register generators explicitly, then call [`Engine::generate`] or
-//! [`Engine::generate_cancellable`]. A successful call returns one
-//! [`GenerationRecord`] per requested variant. Each variant is staged and
-//! published independently; an error on a later variant can leave earlier
-//! records published.
+//! Generator registry, bounded batches, staged publication, and cache validation.
+//! Variants publish independently. A later batch failure can leave earlier results
+//! available.
 
 mod engine;
 mod verify;

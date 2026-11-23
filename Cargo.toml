@@ -14,9 +14,8 @@ resolver = "3"
 [workspace.package]
 authors = ["Andrej Orsula <orsula.andrej@gmail.com>"]
 categories = ["science::robotics", "simulation", "graphics"]
-description = "Modular procedural asset generation for simulation and learning"
 edition = "2024"
-homepage = "https://github.com/AndrejOrsula/simforge"
+homepage = "https://andrejorsula.github.io/simforge-demo/"
 keywords = ["procedural", "simulation", "robotics", "geometry", "mesh"]
 license = "MIT OR Apache-2.0"
 readme = "README.md"

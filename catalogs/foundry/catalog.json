@@ -3,7 +3,7 @@
   "name": "simforge-foundry",
   "version": "0.3.1",
   "license": "CC0-1.0",
-  "description": "Procedural space assets converted from simforge_foundry 0.3.1 for the SimForge Blender backend",
+  "description": "Procedural space assets for the SimForge Blender backend",
   "metadata": {
     "source_distribution": "simforge_foundry",
     "source_version": "0.3.1",
@@ -13,7 +13,7 @@
   "assets": {
     "asteroid": {
       "kind": "model",
-      "description": "Asteroid with a baked asteroid material",
+      "description": "Asteroid with baked textures",
       "randomizable": true,
       "tags": [
         "object",
@@ -25,7 +25,7 @@
           "default": 256,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked base color texture resolution in pixels"
+          "description": "Baked base color (pixels)"
         },
         "detail": {
           "type": "integer",
@@ -38,7 +38,7 @@
           "default": 1024,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked normal texture resolution in pixels"
+          "description": "Baked normal (pixels)"
         },
         "scale": {
           "type": "vector3",
@@ -186,7 +186,7 @@
     },
     "asteroid_geo": {
       "kind": "geometry",
-      "description": "Asteroid geometry",
+      "description": "Asteroid mesh",
       "randomizable": true,
       "tags": [
         "object",
@@ -289,7 +289,7 @@
     },
     "bag_random": {
       "kind": "model",
-      "description": "Random bag with randomly assigned rock materials",
+      "description": "Bag with random rock materials",
       "randomizable": true,
       "tags": [
         "object"
@@ -300,7 +300,7 @@
           "default": 1024,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked base color texture resolution in pixels"
+          "description": "Baked base color (pixels)"
         },
         "detail": {
           "type": "integer",
@@ -313,21 +313,21 @@
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked metallic texture resolution in pixels"
+          "description": "Baked metallic (pixels)"
         },
         "normal_resolution": {
           "type": "integer",
           "default": 1024,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked normal texture resolution in pixels"
+          "description": "Baked normal (pixels)"
         },
         "roughness_resolution": {
           "type": "integer",
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked roughness texture resolution in pixels"
+          "description": "Baked roughness (pixels)"
         },
         "scale": {
           "type": "vector3",
@@ -584,7 +584,7 @@
     },
     "bag_random_geo": {
       "kind": "geometry",
-      "description": "Random bag geometry with randomly assigned rock materials",
+      "description": "Bag mesh with random rock materials",
       "randomizable": true,
       "tags": [
         "object"
@@ -817,7 +817,7 @@
     },
     "cubesat": {
       "kind": "model",
-      "description": "CubeSat with baked solar panel and frame materials",
+      "description": "CubeSat with baked panel and frame materials",
       "randomizable": true,
       "tags": [
         "object",
@@ -829,7 +829,7 @@
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked base color texture resolution in pixels"
+          "description": "Baked base color (pixels)"
         },
         "border_size": {
           "type": "number",
@@ -842,14 +842,14 @@
           "default": 256,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked metallic texture resolution in pixels"
+          "description": "Baked metallic (pixels)"
         },
         "normal_resolution": {
           "type": "integer",
           "default": 1024,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked normal texture resolution in pixels"
+          "description": "Baked normal (pixels)"
         },
         "rail_end_length": {
           "type": "number",
@@ -868,7 +868,7 @@
           "default": 256,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked roughness texture resolution in pixels"
+          "description": "Baked roughness (pixels)"
         }
       },
       "recipe": {
@@ -1161,7 +1161,7 @@
     },
     "cubesat_geo": {
       "kind": "geometry",
-      "description": "CubeSat geometry with procedural materials",
+      "description": "CubeSat with procedural materials",
       "randomizable": true,
       "tags": [
         "object",
@@ -1443,7 +1443,7 @@
     },
     "hole_geo": {
       "kind": "geometry",
-      "description": "Module with a randomized peg hole",
+      "description": "Module with random peg hole",
       "randomizable": true,
       "tags": [
         "object",
@@ -1800,7 +1800,7 @@
     },
     "mars_rock": {
       "kind": "model",
-      "description": "Rock with a baked Mars rock material",
+      "description": "Mars rock with baked textures",
       "randomizable": true,
       "tags": [
         "object",
@@ -1813,7 +1813,7 @@
           "default": 256,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked base color texture resolution in pixels"
+          "description": "Baked base color (pixels)"
         },
         "detail": {
           "type": "integer",
@@ -1836,14 +1836,14 @@
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked normal texture resolution in pixels"
+          "description": "Baked normal (pixels)"
         },
         "roughness_resolution": {
           "type": "integer",
           "default": 128,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked roughness texture resolution in pixels"
+          "description": "Baked roughness (pixels)"
         },
         "scale": {
           "type": "vector3",
@@ -1987,7 +1987,7 @@
     },
     "mars_surface": {
       "kind": "model",
-      "description": "Mars terrain with a baked surface material",
+      "description": "Mars terrain with baked textures",
       "randomizable": true,
       "tags": [
         "terrain",
@@ -1999,7 +1999,7 @@
           "default": 1024,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked base color texture resolution in pixels"
+          "description": "Baked base color (pixels)"
         },
         "density": {
           "type": "number",
@@ -2018,7 +2018,7 @@
           "default": 2048,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked normal texture resolution in pixels"
+          "description": "Baked normal (pixels)"
         },
         "rock_mesh_boolean_enable": {
           "type": "boolean",
@@ -2030,7 +2030,7 @@
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked roughness texture resolution in pixels"
+          "description": "Baked roughness (pixels)"
         },
         "scale": {
           "type": "vector3",
@@ -2158,7 +2158,7 @@
     },
     "mars_surface_geo": {
       "kind": "geometry",
-      "description": "Mars terrain geometry",
+      "description": "Mars terrain mesh",
       "randomizable": true,
       "tags": [
         "terrain",
@@ -2268,7 +2268,7 @@
     },
     "module_geo": {
       "kind": "geometry",
-      "description": "Peg-in-hole module geometry",
+      "description": "Peg-in-hole module",
       "randomizable": false,
       "tags": [
         "object",
@@ -2442,7 +2442,7 @@
     },
     "moon_rock": {
       "kind": "model",
-      "description": "Rock with a baked Moon rock material",
+      "description": "Moon rock with baked textures",
       "randomizable": true,
       "tags": [
         "object",
@@ -2455,7 +2455,7 @@
           "default": 256,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked base color texture resolution in pixels"
+          "description": "Baked base color (pixels)"
         },
         "detail": {
           "type": "integer",
@@ -2478,14 +2478,14 @@
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked normal texture resolution in pixels"
+          "description": "Baked normal (pixels)"
         },
         "roughness_resolution": {
           "type": "integer",
           "default": 128,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked roughness texture resolution in pixels"
+          "description": "Baked roughness (pixels)"
         },
         "scale": {
           "type": "vector3",
@@ -2717,7 +2717,7 @@
     },
     "moon_surface": {
       "kind": "model",
-      "description": "Moon terrain with a baked surface material",
+      "description": "Moon terrain with baked textures",
       "randomizable": true,
       "tags": [
         "terrain",
@@ -2729,7 +2729,7 @@
           "default": 1024,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked base color texture resolution in pixels"
+          "description": "Baked base color (pixels)"
         },
         "density": {
           "type": "number",
@@ -2748,7 +2748,7 @@
           "default": 2048,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked normal texture resolution in pixels"
+          "description": "Baked normal (pixels)"
         },
         "rock_mesh_boolean_enable": {
           "type": "boolean",
@@ -2760,7 +2760,7 @@
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked roughness texture resolution in pixels"
+          "description": "Baked roughness (pixels)"
         },
         "scale": {
           "type": "vector3",
@@ -2888,7 +2888,7 @@
     },
     "moon_surface_geo": {
       "kind": "geometry",
-      "description": "Moon terrain geometry",
+      "description": "Moon terrain mesh",
       "randomizable": true,
       "tags": [
         "terrain",
@@ -2998,7 +2998,7 @@
     },
     "peg_geo": {
       "kind": "geometry",
-      "description": "Randomized peg geometry",
+      "description": "Randomized peg",
       "randomizable": true,
       "tags": [
         "object",
@@ -3212,7 +3212,7 @@
     },
     "rock_geo": {
       "kind": "geometry",
-      "description": "Rock geometry",
+      "description": "Rock mesh",
       "randomizable": true,
       "tags": [
         "object",
@@ -3337,7 +3337,7 @@
     },
     "scoop_random": {
       "kind": "model",
-      "description": "Random scoop with randomly assigned materials",
+      "description": "Scoop with random materials",
       "randomizable": true,
       "tags": [
         "object",
@@ -3349,14 +3349,14 @@
           "default": 1024,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked base color texture resolution in pixels"
+          "description": "Baked base color (pixels)"
         },
         "metallic_resolution": {
           "type": "integer",
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked metallic texture resolution in pixels"
+          "description": "Baked metallic (pixels)"
         },
         "mount_radius": {
           "type": "number",
@@ -3375,14 +3375,14 @@
           "default": 1024,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked normal texture resolution in pixels"
+          "description": "Baked normal (pixels)"
         },
         "roughness_resolution": {
           "type": "integer",
           "default": 512,
           "minimum": 16,
           "maximum": 16384,
-          "description": "Baked roughness texture resolution in pixels"
+          "description": "Baked roughness (pixels)"
         },
         "subdivisions": {
           "type": "integer",
@@ -3775,7 +3775,7 @@
     },
     "scoop_random_geo": {
       "kind": "geometry",
-      "description": "Random scoop geometry with randomly assigned materials",
+      "description": "Scoop mesh with random materials",
       "randomizable": true,
       "tags": [
         "object",
@@ -4151,7 +4151,7 @@
     },
     "solar_panel_geo": {
       "kind": "geometry",
-      "description": "Solar panel geometry",
+      "description": "Solar panel mesh",
       "randomizable": true,
       "tags": [
         "object",

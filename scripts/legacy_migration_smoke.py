@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""Produce real SimForge Python 0.4.0 output or independently compare GLBs.
+"""Generate legacy SimForge 0.4.0 output or compare it with native GLBs.
 
-Legacy API anchors are in a read-only checkout of the legacy SimForge repository (`validate --reference`):
-simforge/generators/blender/procgen/proc_op.py (BlGeometryOp),
-asset/geometry.py (BlGeometry), asset/model.py (BlModel),
-generators/blender/generator.py (BlGenerator), and
-core/generator/generator.py (static seed-zero collapse and output paths).
-The reference pyproject.toml pins version 0.4.0. Blender 5.2.2 is the
-requested runtime; this script makes no Blender 4.x compatibility claim.
+`--reference` must point to a read-only legacy 0.4.0 checkout. API anchors include
+`simforge/generators/blender/procgen/proc_op.py`, `asset/geometry.py`,
+`asset/model.py`, `generators/blender/generator.py` and
+`core/generator/generator.py`. Run with Blender 5.2.2. Blender 4.x is unsupported.
 """
 
 from __future__ import annotations

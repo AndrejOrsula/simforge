@@ -21,7 +21,6 @@ const generateButton = byId<HTMLButtonElement>('generate-button');
 const cancelButton = byId<HTMLButtonElement>('cancel-button');
 const editor = byId<HTMLTextAreaElement>('recipe-editor');
 const recipeError = byId<HTMLParagraphElement>('recipe-error');
-const recipeHelp = byId<HTMLParagraphElement>('recipe-help');
 const shareButton = byId<HTMLButtonElement>('share-button');
 const shareNote = byId<HTMLParagraphElement>('share-note');
 const seedInput = byId<HTMLInputElement>('seed-input');
@@ -89,10 +88,8 @@ function setStatus(text: string, state: 'idle' | 'working' | 'error' = 'idle'): 
 
 function setShareAvailability(): void {
   shareButton.disabled = customRecipe;
-  shareButton.title = customRecipe ? 'Custom recipe links are not supported. Download the recipe JSON to share it.' : 'Copy a link to this preset and its controls.';
-  shareNote.textContent = customRecipe
-    ? 'Custom recipe links are not supported. Download the recipe JSON to share this asset.'
-    : 'Copies a link to the current preset and controls.';
+  shareButton.title = customRecipe ? 'Share a custom recipe by downloading its JSON.' : 'Copy a link with your preset settings.';
+  shareNote.textContent = shareButton.title;
 }
 
 function updateQuery(): void {
@@ -152,7 +149,6 @@ function refreshRecipeForSettings(): void {
     recipeText = buildRecipe(settings);
     editor.value = JSON.stringify(JSON.parse(recipeText) as unknown, null, 2);
     recipeError.hidden = true;
-    recipeHelp.textContent = 'Edit the recipe, then apply it to generate a new preview. Invalid JSON stays here so you can correct it.';
   } catch (error) {
     setRecipeError(error);
   }
@@ -179,7 +175,7 @@ function changeSettings(next: Settings): void {
       setStatus('Updating the preview…', 'working');
       live.request();
     } else {
-      stopObsoleteRun('Settings changed. Generate to update the preview; the last valid mesh is kept.');
+      stopObsoleteRun('Settings changed.');
       describeDraft();
     }
     setShareAvailability();
@@ -189,8 +185,8 @@ function changeSettings(next: Settings): void {
 }
 
 function describeDraft(): void {
-  if (customRecipe) setStatus('Custom recipe and last mesh kept. Seed applies on generate; download JSON to share.');
-  else setStatus(lastResult ? 'Settings changed. Generate to update the preview; the last valid mesh is kept.' : 'Ready to generate this recipe.');
+  if (customRecipe) setStatus('Generate to apply the seed. Download the resulting JSON to share.');
+  else setStatus(lastResult ? 'Settings changed. Generate to update the preview.' : 'Ready to generate.');
 }
 
 function setLive(enabled: boolean): void {
@@ -274,13 +270,13 @@ function stat(label: string, value: string, detail?: string): HTMLDivElement {
 function qualityInterpretation(metrics: MeshQuality, isTerrain: boolean): string {
   const notes: string[] = [];
   if (metrics.boundary_edges > 0) {
-    notes.push(isTerrain ? 'Boundary edges are expected on an open terrain surface.' : 'Boundary edges mark open edges in this surface.');
+    notes.push(isTerrain ? 'Open terrain surfaces can have boundary edges.' : 'Boundary edges mark open edges in this surface.');
   }
   if (metrics.nonmanifold_edges > 0) notes.push('Nonmanifold edges have more than two incident faces.');
-  if (metrics.inconsistent_winding_edges > 0) notes.push('Winding conflicts have two faces traversing a shared edge in the same direction.');
-  if (metrics.degenerate_triangles > 0) notes.push('Degenerate triangles are excluded from topology and area calculations.');
-  if (metrics.isolated_vertices > 0) notes.push('Isolated vertices are unused by all triangle indices.');
-  if (!notes.length) return 'No boundary, nonmanifold, winding, degenerate, or isolated-index findings.';
+  if (metrics.inconsistent_winding_edges > 0) notes.push('Winding conflicts mean two faces traverse a shared edge in the same direction.');
+  if (metrics.degenerate_triangles > 0) notes.push('Degenerate triangles are excluded from topology and area.');
+  if (metrics.isolated_vertices > 0) notes.push('Isolated vertices are unused by triangle indices.');
+  if (!notes.length) return 'Topology checks passed.';
   return notes.join(' ');
 }
 
@@ -335,7 +331,7 @@ function updateReport(report: AssetReport, snapshot: Settings, custom: boolean):
   qualityList.replaceChildren(...report.quality.map((entry) => qualityCard(entry, isTerrain)));
   byId<HTMLElement>('quality-badge').textContent = report.quality.length ? `${report.quality.length} object${report.quality.length === 1 ? '' : 's'} checked` : 'No objects';
   byId<HTMLElement>('quality-badge').dataset.state = report.quality.length ? 'good' : '';
-  byId<HTMLParagraphElement>('quality-note').textContent = `Counts use triangle indices; coincident positions are not welded. Open boundaries can be expected for surface terrain. Signed volume requires a closed, consistently wound manifold without degenerate faces. Bounds: ${displayBounds(report.stats.bounds)}.`;
+  byId<HTMLParagraphElement>('quality-note').textContent = `Counts use triangle indices, so coincident positions stay separate. Signed volume needs a closed, consistently wound manifold without degenerate faces. Bounds: ${displayBounds(report.stats.bounds)}.`;
   byId<HTMLParagraphElement>('asset-title').textContent = custom ? 'Custom recipe' : `${describeSettings(snapshot)} study`;
 }
 
@@ -464,7 +460,7 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
   clearRecipeError();
   generateButton.disabled = true;
   cancelButton.hidden = false;
-  setStatus(lastResult ? 'Generating… the last valid mesh stays visible.' : 'Generating the first mesh…', 'working');
+  setStatus(lastResult ? 'Generating… last mesh stays visible.' : 'Generating the first mesh…', 'working');
   const started = performance.now();
   try {
     const result = await generator.generate(source, snapshot.seed);
@@ -496,7 +492,7 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
     const name = error instanceof Error ? error.name : '';
     if (name !== 'AbortError') {
       const detail = error instanceof Error ? error.message : String(error);
-      setStatus(`Generation failed; last valid mesh kept. ${detail}`, 'error');
+      setStatus(`Generation failed. Preview unchanged. ${detail}`, 'error');
       if (custom) setRecipeError(error);
     }
   } finally {
@@ -586,7 +582,7 @@ seedInput.addEventListener('change', () => {
     seedHelp.textContent = error instanceof Error ? error.message : String(error);
     seedHelp.hidden = false;
     seedInput.setAttribute('aria-invalid', 'true');
-    setStatus('Seed is invalid. Correct it before generating.', 'error');
+    setStatus('Correct the seed before generating.', 'error');
   }
 });
 seedInput.addEventListener('keydown', (event) => {
@@ -617,13 +613,13 @@ cancelButton.addEventListener('click', () => {
   generator.cancel();
   generateButton.disabled = false;
   cancelButton.hidden = true;
-  setStatus('Generation cancelled. The last valid mesh is kept.');
+  setStatus('Generation cancelled. Preview unchanged.');
 });
 
 editor.addEventListener('input', () => {
   customRecipe = true;
-  stopObsoleteRun('Recipe edited. Apply it to generate; the last valid mesh is kept.');
-  setStatus('Recipe edited; last mesh kept. Apply to generate. Custom links unavailable; download JSON to share.');
+  stopObsoleteRun('Recipe edited.');
+  setStatus('Apply your edits to preview. Download the resulting JSON to share.');
   setShareAvailability();
   clearRecipeError();
 });
@@ -679,7 +675,7 @@ shareButton.addEventListener('click', async () => {
   url.search = settingsQuery(settings);
   try {
     await navigator.clipboard.writeText(url.toString());
-    shareNote.textContent = 'Link copied. It restores the current preset and controls.';
+    shareNote.textContent = 'Preset link copied.';
   } catch {
     shareNote.textContent = url.toString();
   }

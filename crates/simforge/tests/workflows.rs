@@ -467,6 +467,14 @@ fn new_commands_preserve_existing_help_and_default_output() {
     ] {
         assert!(help.contains(command), "help omitted {command}: {help}");
     }
+    let clean = help
+        .lines()
+        .find(|line| line.trim_start().starts_with("clean "))
+        .expect("clean help");
+    assert!(
+        clean.contains("--yes") && clean.contains("deletes"),
+        "{clean}"
+    );
 
     let dir = tempdir().expect("temporary workflow directory");
     let recipe_path = dir.path().join("recipe.json");

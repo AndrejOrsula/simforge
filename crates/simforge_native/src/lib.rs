@@ -1,4 +1,4 @@
-//! Deterministic native geometry evaluation and asset generation.
+//! Deterministic CPU evaluation, generation, analysis, and mesh diagnostics.
 
 mod graph_eval;
 mod native_generator;

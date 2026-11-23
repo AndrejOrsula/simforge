@@ -134,10 +134,10 @@ test('operation summaries ignore inherited and non-string operation names', () =
 test('graph caption counts operations and objects and carries the text alternative', () => {
   const one = recipeGraphs(JSON.stringify({ objects: [{ name: 'cube', geometry: { kind: 'graph', graph: { nodes: { c: { op: 'Cube' } }, output: 'c' } } }] }));
   assert.deepEqual(graphCaption(one), {
-    summary: '1 native operation across 1 object; the highlighted node of each lane is its output.',
+    summary: '1 operation · 1 object. Outputs are highlighted.',
     label: 'Recipe graph. cube: Cube (output).',
   });
   const two = recipeGraphs(JSON.stringify({ objects: [{ name: 'a', geometry: { kind: 'graph', graph: rock } }, { name: 'b', geometry: { kind: 'graph', graph: rock } }] }));
-  assert.match(graphCaption(two).summary, /^4 native operations across 2 objects;/);
-  assert.deepEqual(graphCaption([]), { summary: 'This recipe has no graph geometry to draw.', label: 'This recipe has no graph geometry.' });
+  assert.match(graphCaption(two).summary, /^4 operations · 2 objects\./);
+  assert.deepEqual(graphCaption([]), { summary: 'No graph geometry.', label: 'No graph geometry.' });
 });

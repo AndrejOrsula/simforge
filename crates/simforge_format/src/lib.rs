@@ -1,22 +1,14 @@
-//! Checked native mesh exporters for portable `SimForge` scenes.
-//!
-//! The native exporters support OBJ, STL, PLY, glTF, GLB, and a static SDF
-//! bundle. Their retained data differs: OBJ writes positions, supplied normals
-//! and UVs plus an MTL sidecar (base color and opacity, with roughness mapped
-//! to shininess; metallic is not represented); STL writes triangle positions
-//! as binary `f32` plus per-face normals; PLY writes ASCII positions and faces;
-//! glTF/GLB write positions, optional normals/UVs, and basic metallic-roughness
-//! material factors, converting coordinates from Z-up to Y-up and positions
-//! and attributes to `f32`; SDF writes `model.sdf`, `model.config`, and
-//! `meshes/model.glb` as a static mesh bundle. STL and PLY omit object names,
-//! materials, normals supplied by the scene, UVs, and recipe metadata. No
-//! exporter promises lossless preservation of the full scene contract.
-//!
-//! Export calls validate the scene and output stem and bound encoded bytes and
-//! cancellation. They write directly below the caller'state `output_dir`; an
-//! error during writing can leave directories or partial artifacts there.
-//! Callers that need failure-safe publication should export into fresh staging
-//! storage and publish only after success, as the generation engine does.
+//! Checked native exporters for OBJ, STL, PLY, glTF, GLB, and static SDF bundles.
+//! Formats retain different scene data. OBJ includes positions, supplied normals and
+//! UVs plus an MTL sidecar for color and opacity. Roughness becomes shininess, and
+//! metallic has no representation. STL stores binary f32 triangles and face normals.
+//! PLY stores ASCII positions and faces. Both omit names, materials, supplied normals,
+//! UVs, and recipe metadata. glTF/GLB store optional normals/UVs and basic PBR. They
+//! convert Z-up to Y-up and attributes to f32.
+//! SDF contains `model.sdf`, `model.config`, and `meshes/model.glb`. No format preserves
+//! the full scene contract. Exports validate inputs and bound bytes and cancellation.
+//! They write directly to `output_dir`, where failures can leave partial files. Use
+//! fresh staging storage when publication must be failure-safe.
 
 use std::fmt;
 use std::fs::{self, File};
@@ -32,15 +24,10 @@ const GLB_BIN_CHUNK: u32 = 0x004e_4942;
 const DEFAULT_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 const WRITE_CHUNK_BYTES: usize = 8 * 1024;
 
-/// Aggregate artifact and cancellation limits for one export operation.
-///
-/// `max_bytes` bounds the total encoded bytes written by one export call,
-/// including sidecars. It does not limit temporary in-memory allocations or
-/// guarantee atomic output. Cancellation is checked during encoding and file
-/// writes; cancellation after output begins may leave partial files. This
-/// options record intentionally supports functional record update from its
-/// [`Default`] value so callers can override one limit while keeping the
-/// default cancellation token, or vice versa.
+/// Aggregate encoded-byte limit and cancellation signal for one export.
+/// The byte limit covers encoded output and sidecars. It gives no memory bound or
+/// atomicity guarantee.
+/// Cancellation after writing begins may leave partial files.
 #[derive(Clone, Debug)]
 pub struct ExportOptions {
     /// Maximum cumulative encoded-byte budget shared by all files produced by
@@ -194,16 +181,10 @@ impl fmt::Write for BudgetWriter<'_, '_> {
     }
 }
 
-/// Export a scene into the requested native format.
-///
-/// Validates the scene, requires at least one object, and requires each object
-/// to contain positions and triangles. Returned paths are relative to
-/// `output_dir`; OBJ lists its MTL sidecar, glTF lists its binary buffer, and
-/// SDF lists its metadata and GLB mesh. This convenience function uses default
-/// byte and cancellation options. An I/O, encoding, or cancellation error can
-/// leave partial files in `output_dir`; use fresh staging storage when the
-/// caller needs failure-safe publication. Artifact paths are opened as
-/// [`export_scene_with_options`] describes, following an existing symlink.
+/// Export a nonempty scene with positions and triangles to a native format, using
+/// default limits. Returned artifact paths are relative to `output_dir` and include
+/// sidecars. Errors can leave partial files. Use fresh staging for failure-safe
+/// publication. Existing artifact-path symlinks are followed.
 ///
 /// # Errors
 ///
@@ -218,17 +199,12 @@ pub fn export_scene(
     export_scene_with_options(scene, format, output_dir, stem, &ExportOptions::default())
 }
 
-/// Export a scene while bounding aggregate encoded bytes and checking cancellation.
-///
-/// The output stem is restricted to ASCII letters, digits, `_`, `-`, `.`, and
-/// `&` (except `.` and `..`). Unsupported native formats return an error. The
-/// byte limit covers all encoded files from this call, including sidecars, but
-/// is not a memory-allocation or atomicity guarantee. If a failure occurs after
-/// files are created, this direct API may leave partial output in `output_dir`.
-/// Files are created at predictable names like [`std::fs::File::create`] does:
-/// an existing file is truncated and a symlink already at an artifact path is
-/// followed, so `output_dir` must be a directory no other user can write. The
-/// engine always exports into fresh private staging.
+/// Export with a cumulative encoded-byte limit and cooperative cancellation.
+/// The stem may contain ASCII letters, digits, `_`, `-`, `.`, and `&`, except `.`
+/// and `..`. The limit includes sidecars and covers encoded output only. It gives no
+/// memory bound or atomicity guarantee. Files use predictable names. Existing files
+/// are truncated and artifact-path symlinks are followed. Use an output directory no
+/// other user can write. The engine exports into fresh private staging.
 ///
 /// # Errors
 ///
@@ -277,13 +253,9 @@ fn export_format(
     }
 }
 
-/// Encode a scene as a binary glTF (GLB) document in memory.
-///
-/// The returned vector contains one complete GLB file. `options.max_bytes`
-/// limits its encoded length, and cancellation is checked during geometry
-/// encoding and at the return boundary. The limit bounds the returned bytes;
-/// it is not a peak-allocation or process-memory bound because geometry,
-/// document metadata, and the final vector may coexist during encoding.
+/// Encode one complete GLB in memory. `options.max_bytes` bounds its encoded length.
+/// Geometry, metadata, and output may coexist, so peak memory can exceed that limit.
+/// Cancellation is checked during encoding and before return.
 ///
 /// # Errors
 ///

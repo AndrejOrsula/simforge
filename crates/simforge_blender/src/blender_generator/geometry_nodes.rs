@@ -56,7 +56,6 @@ impl BlenderGenerator {
     }
 }
 
-/// Builds the object, Geometry Nodes tree, nodes, material, and modifier in Blender.
 fn build_geometry_nodes(
     access: SessionAccess<'_, '_>,
     name: &str,
@@ -247,14 +246,12 @@ fn build_operation_node(
     }
 }
 
-/// Builds a `GeometryNodeMeshCube` node and returns its `Mesh` output socket.
 fn build_cube_node(nodes: &Bound<'_, PyAny>, size: [f64; 3]) -> PyResult<Py<PyAny>> {
     let node = new_node(nodes, "GeometryNodeMeshCube")?;
     set_vector(&node.getattr("inputs")?, "Size", size)?;
     output_socket(&node, "Mesh")
 }
 
-/// Builds a `GeometryNodeMeshGrid` node and returns its `Mesh` output socket.
 fn build_grid_node(
     nodes: &Bound<'_, PyAny>,
     size: [f64; 2],
@@ -269,7 +266,6 @@ fn build_grid_node(
     output_socket(&node, "Mesh")
 }
 
-/// Builds a `GeometryNodeMeshUVSphere` node and returns its `Mesh` output socket.
 fn build_uv_sphere_node(
     nodes: &Bound<'_, PyAny>,
     radius: f64,
@@ -284,7 +280,6 @@ fn build_uv_sphere_node(
     output_socket(&node, "Mesh")
 }
 
-/// Builds a `GeometryNodeMeshCylinder` node and returns its `Mesh` output socket.
 fn build_cylinder_node(
     nodes: &Bound<'_, PyAny>,
     radius: f64,
@@ -317,7 +312,6 @@ fn build_cone_node(
     output_socket(&center_base, "Geometry")
 }
 
-/// Configures the inputs and fill type on a `GeometryNodeMeshCone` node.
 fn configure_cone_inputs(
     node: &Bound<'_, PyAny>,
     radius: f64,
@@ -334,7 +328,6 @@ fn configure_cone_inputs(
     set_primitive_fill_type(node)
 }
 
-/// Builds a `GeometryNodeTransform` node linked from `input` and returns its `Geometry` socket.
 fn build_transform_node(
     ctx: &TreeContext<'_, '_>,
     input: &Py<PyAny>,
@@ -351,7 +344,6 @@ fn build_transform_node(
     output_socket(&node, "Geometry")
 }
 
-/// Builds a `GeometryNodeJoinGeometry` node linked from `input_ids` and returns its `Geometry` socket.
 fn build_join_node(
     ctx: &TreeContext<'_, '_>,
     input_ids: &[String],
@@ -420,7 +412,6 @@ fn build_seeded_noise_node<'py>(
     Ok(noise)
 }
 
-/// Adds a `ShaderNodeMath` node applying `operation` to `lhs` and scalar `rhs`.
 fn add_scalar_math_node<'py>(
     ctx: &TreeContext<'_, 'py>,
     operation: &str,
@@ -480,22 +471,18 @@ fn finalize_modifier(
     generator::set_object_transform(obj, transform)
 }
 
-/// Creates a new node of `node_type` inside `nodes`.
 fn new_node<'py>(nodes: &Bound<'py, PyAny>, node_type: &str) -> PyResult<Bound<'py, PyAny>> {
     nodes.call_method1("new", (node_type,))
 }
 
-/// Returns the unbound indexed input socket on `node`.
 fn input_socket_at(node: &Bound<'_, PyAny>, index: usize) -> PyResult<Py<PyAny>> {
     Ok(node.getattr("inputs")?.get_item(index)?.unbind())
 }
 
-/// Returns the unbound named input socket on `node`.
 fn input_socket(node: &Bound<'_, PyAny>, name: &str) -> PyResult<Py<PyAny>> {
     Ok(node.getattr("inputs")?.get_item(name)?.unbind())
 }
 
-/// Returns the unbound named output socket on `node`.
 fn output_socket(node: &Bound<'_, PyAny>, name: &str) -> PyResult<Py<PyAny>> {
     Ok(node.getattr("outputs")?.get_item(name)?.unbind())
 }

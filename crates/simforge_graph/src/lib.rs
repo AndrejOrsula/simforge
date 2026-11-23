@@ -1,13 +1,8 @@
-//! Versioned, portable geometry graphs with bounded validation and atomic edits.
+//! Versioned, bounded geometry DAGs with transactional edits.
 //!
-//! Schema version 1 is a directed acyclic graph of [`Operation`]s whose node
-//! identifiers are stable map keys. Validation checks the entire graph,
-//! including nodes that cannot be reached from [`Graph::output`]: references,
-//! operation parameters, cycles, node and edge counts, and maximum depth all
-//! apply globally. In contrast, geometry estimates cover only the output node
-//! and its transitive inputs. The native evaluator likewise evaluates only
-//! that reachable output closure. Serialized graph, operation, edit, and limit
-//! objects reject unknown fields; only schema version 1 is accepted.
+//! Validation checks every node, including unreachable nodes. Geometry
+//! estimates and native evaluation cover only the output's input closure.
+//! Readers accept schema version 1 and reject unknown fields.
 
 use serde::{Deserialize, Serialize};
 use std::collections::btree_map::Entry;
@@ -23,19 +18,13 @@ fn default_max_edges() -> usize {
     DEFAULT_MAX_EDGES
 }
 
-/// Limits applied during graph validation.
-///
-/// Defaults are 100,000 nodes, 1,000,000 input references (edges), depth
-/// 100,000, 10,000,000 estimated vertices, and 20,000,000 estimated triangles.
-/// Node, edge, and depth limits apply to the entire graph. Geometry limits
-/// apply to the estimated output closure, with [`GraphAnalysis`] describing
-/// the deterministic topological order and the two output estimates. The
-/// estimates are conservative resource bounds for this graph's primitive
-/// expansion rules; they are not a promise that a backend will produce exactly
-/// that geometry. Cylinder and cone estimates use the larger cylinder topology
-/// (`2 * segments + 2` vertices and `4 * segments` triangles) for both shapes.
-/// This limit record intentionally supports functional update syntax with
-/// [`Default`], for example `GraphLimits { max_nodes: 1, ..Default::default() }`.
+/// Defaults are 100,000 nodes, 1,000,000 input references, depth 100,000,
+/// 10,000,000 estimated vertices, and 20,000,000 estimated triangles. Node,
+/// edge, and depth limits cover the whole graph. Geometry limits cover the
+/// output closure. Estimates conservatively bound primitive
+/// expansion. Backend output counts may differ. Cylinder and cone both use
+/// `2 * segments + 2` vertices and `4 * segments` triangles. Supports struct
+/// update syntax with [`Default`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GraphLimits {
@@ -68,12 +57,11 @@ impl Default for GraphLimits {
     }
 }
 
-/// A versioned geometry DAG. Node keys are stable identifiers.
+/// Versioned geometry DAG with stable node identifiers.
 ///
-/// The output must name a node in the graph. Every node must have a nonempty
-/// identifier, valid parameters, and existing inputs, and the whole graph must
-/// be acyclic and within [`GraphLimits`]. Unreachable nodes are still subject
-/// to those structural and resource checks.
+/// The output must exist. All nodes, including unreachable ones, need nonempty
+/// identifiers, valid parameters and inputs, and an acyclic structure within
+/// [`GraphLimits`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -87,21 +75,14 @@ pub struct Graph {
     pub output: String,
 }
 
-/// Operations supported by the portable graph contract.
-///
-/// Primitive dimensions must be finite and positive; grid subdivisions must
-/// be nonzero; sphere, cylinder, and cone segments must be at least 3, and
-/// sphere rings at least 2. Cylinders and cones are closed and centered on the
-/// Z axis; a cone has a bottom rim of `radius` and a top apex. Their graph
-/// estimates both use `2 * segments + 2` vertices and `4 * segments` triangles
-/// as a conservative bound across backends. Validation does not guarantee
-/// that every finite positive dimension is numerically representable by a
-/// backend; evaluation can fail for extremely small or large dimensions.
-/// Transforms require finite values and nonzero scale components. Join needs
-/// at least one input. Noise displacement parameters must be finite. Inputs
-/// reference node identifiers; a graph can repeat an input, and each
-/// reference counts toward the edge limit. Coordinates use right-handed,
-/// Z-up meters; XYZ rotation values are radians.
+/// Portable geometry operations. Coordinates use right-handed Z-up meters.
+/// Rotations are XYZ Euler radians. Dimensions must be finite and positive,
+/// subdivisions nonzero, sphere/cylinder/cone segments at least 3, sphere
+/// rings at least 2, and transform scales nonzero. Joins need an input. Noise
+/// parameters must be finite. Repeated inputs count separately toward the edge
+/// limit. Cylinders and cones are closed and centered on Z. Cone `radius` is
+/// its bottom rim, with an apex at the top. Finite dimensions may still be too
+/// small or large for a backend.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", deny_unknown_fields)]
 #[non_exhaustive]
@@ -163,7 +144,7 @@ pub enum Operation {
         /// limit.
         inputs: Vec<String>,
     },
-    /// Moves the input's positions along their normals by a seeded noise field bounded
+    /// Displaces input positions along their normals by seeded noise bounded
     /// by `amplitude`.
     NoiseDisplace {
         /// Identifier of the input node.
@@ -277,13 +258,9 @@ fn round_primitive<const N: usize>(
     Ok(())
 }
 
-/// Validation results in deterministic node order.
-///
-/// [`Self::order`] contains every graph node in stable topological order, and
-/// [`Self::depth`] is the maximum depth across every node (primitive depth is
-/// one). [`Self::estimated_vertices`] and [`Self::estimated_triangles`] count
-/// only the output node's reachable input closure. Estimates use the graph's
-/// primitive expansion rules and do not guarantee backend output geometry.
+/// Deterministic topological order, maximum graph depth, and estimated output
+/// geometry. Order and depth include unreachable nodes. Backend output counts
+/// may differ from the geometry estimates.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct GraphAnalysis {
@@ -411,12 +388,7 @@ pub enum GraphEdit {
     },
 }
 
-/// Graph structure, numeric, and resource-bound failures.
-///
-/// Validation rejects unsupported schema versions, empty graphs or
-/// identifiers, missing output/input references, cycles, invalid or
-/// non-finite operation parameters, arithmetic overflow, and configured
-/// node, edge, depth, or reachable-output geometry limits.
+/// Graph schema, structure, parameter, arithmetic, and limit failures.
 #[must_use]
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 #[non_exhaustive]
@@ -567,18 +539,14 @@ impl Graph {
         }
     }
 
-    /// Validate the entire graph, then estimate expanded geometry at its output.
-    ///
-    /// Structural checks, node/edge limits, and depth limits include
-    /// unreachable nodes. Geometry estimates include only nodes reachable
-    /// from `self.output`. Edges count every input reference, including
-    /// repeated inputs to a [`Operation::Join`].
+    /// Validate all nodes and estimate geometry reachable from the output.
+    /// Structural and depth limits include unreachable nodes. Each input
+    /// reference, including repeated join inputs, counts as an edge.
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError`] when the schema, graph structure, operation
-    /// parameters, configured resource limits, or checked geometry estimates
-    /// are invalid or exceed their bounds.
+    /// Returns [`GraphError`] for invalid schema, structure, parameters,
+    /// estimates, or configured limits.
     ///
     /// # Panics
     ///

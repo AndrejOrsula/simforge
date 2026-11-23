@@ -85,13 +85,8 @@ pub struct NativeQualityAnalysis {
     pub objects: Vec<ObjectQuality>,
 }
 
-/// Diagnose topology and finite surface metrics without changing the mesh.
-///
-/// Vertex indices define topology; positions are never welded. Repeated-index
-/// and geometrically zero-area triangles are excluded from topology and area.
-/// The signed volume is reported only when the mesh is nonempty, closed,
-/// consistently wound, edge-manifold, and has no degenerate triangles. Either
-/// metric is `None` if its finite result cannot be represented as an `f64`.
+/// Diagnose topology and geometric metrics without changing the mesh. Metric
+/// semantics are described on [`MeshQuality`].
 ///
 /// # Errors
 ///
