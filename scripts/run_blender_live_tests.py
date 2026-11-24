@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run each ignored Blender test in its own process and require real execution."""
+"""Run each ignored Blender test in a separate process."""
 
 import json
 import os
@@ -137,8 +137,7 @@ for target_name, name, executable in tests:
     if result.returncode != 0:
         failures.append(f"{target_name}::{name}: exit {result.returncode}")
         continue
-    # Native Blender logging can interrupt libtest's `test ... ok` line.
-    # Require the selected name and the exact executed-pass summary instead.
+    # Blender logs can split libtest's pass line. Match the name and summary.
     if not re.search(rf"^test\s+{re.escape(name)}\s+\.\.\.", result.stdout, re.MULTILINE):
         failures.append(f"{target_name}::{name}: selected test name was not reported")
         continue

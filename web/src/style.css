@@ -192,8 +192,7 @@ h1 { margin: 0 0 7px; color: var(--demo-text-strong); font-size: clamp(29px, 3.1
 .stats-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .stat-cell { min-width: 0; padding: 10px 9px; border: 1px solid var(--demo-border); border-radius: 8px; }
 .stat-cell span { display: block; color: var(--demo-muted); font-size: 9px; }
-.stat-cell strong { display: block; overflow: hidden; margin-top: 3px; color: var(--demo-text-strong); font-family: var(--demo-mono); font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.stat-cell small { display: block; overflow: hidden; margin-top: 2px; color: var(--demo-muted); font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.stat-cell strong { display: block; margin-top: 3px; color: var(--demo-text-strong); font-family: var(--demo-mono); font-size: 13px; font-weight: 650; white-space: pre-line; overflow-wrap: anywhere; }
 .quality-list { display: grid; gap: 8px; margin-top: 12px; }
 .quality-object { padding: 11px; border: 1px solid var(--demo-border); border-radius: 8px; }
 .quality-object h3 { overflow: hidden; margin: 0 0 8px; color: var(--demo-text-strong); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
@@ -227,6 +226,8 @@ h1 { margin: 0 0 7px; color: var(--demo-text-strong); font-size: clamp(29px, 3.1
   .control-group:nth-of-type(2) { border-bottom: 0; }
   .control-group:nth-of-type(3) { border-bottom: 0; }
   .inspector-content { grid-template-columns: minmax(0, 1fr); }
+  .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats-grid .stat-cell:first-child { grid-column: 1 / -1; }
   .recipe-pane { border-right: 0; border-bottom: 1px solid var(--demo-border); }
   .page-shell { width: calc(100% - 28px); }
 }

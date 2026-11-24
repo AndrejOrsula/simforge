@@ -20,10 +20,7 @@ pub enum ExecutionModel {
     IsolatedProcess,
 }
 
-/// Stable identity and advertised capabilities of a generator.
-///
-/// Change `version` when output behavior changes. `formats` lists encodings the
-/// generator accepts; it does not certify compatibility with every consumer.
+/// Generator identity and advertised capabilities.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -32,7 +29,7 @@ pub struct GeneratorDescriptor {
     pub id: String,
     /// Version changed when output behavior changes.
     pub version: String,
-    /// Formats accepted by this generator.
+    /// Accepted formats do not guarantee consumer compatibility.
     pub formats: Vec<OutputFormat>,
     /// Declared process model.
     pub execution: ExecutionModel,
@@ -57,7 +54,7 @@ impl GeneratorDescriptor {
     }
 }
 
-/// A generated file's staging-relative path and declared format.
+/// A generated file's path inside the staging directory and its format.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -79,7 +76,7 @@ impl ProducedArtifact {
     }
 }
 
-/// Generator output written to its staging directory.
+/// Results from one generator call.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -147,8 +144,9 @@ impl<'request> GenerationRequest<'request> {
     }
 }
 
-/// Caller-thread backend interface. Implementations receive a fresh staging
-/// directory and must declare every external input that can affect output.
+/// Backend called on the caller's thread. The engine provides a fresh staging
+/// directory for each call. Implementations must declare every external input
+/// that can affect output.
 pub trait Generator {
     /// Return identity and advertised formats. The descriptor ID must match
     /// the recipe's `generator`. The engine removes duplicate formats.
@@ -164,11 +162,11 @@ pub trait Generator {
     /// Returns a backend-specific error when generation fails.
     fn generate(&self, request: &GenerationRequest<'_>) -> Result<GenerationOutput>;
 
-    /// List every file that may affect output. The default includes direct
-    /// geometry imports. Override it for sidecars, compound formats, or
-    /// extension resources and return the full dependency closure. The engine
-    /// resolves paths from the process working directory and requires regular
-    /// files. Omitted files do not contribute to cache identity.
+    /// List all files that may affect output. By default, this returns direct
+    /// geometry imports. Include sidecars and other files needed by compound
+    /// formats or extension resources. The engine resolves paths from the
+    /// process working directory and requires regular files. Unlisted files do
+    /// not contribute to cache identity.
     ///
     /// # Errors
     ///

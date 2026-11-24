@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and inspect a SimForge sdist and wheel from the project Git source."""
+"""Build and inspect the sdist and wheel from Git."""
 
 from __future__ import annotations
 

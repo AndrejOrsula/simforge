@@ -7,13 +7,13 @@ export const PRESETS: readonly Preset[] = [
   {
     id: 'rock',
     title: 'Weathered rock',
-    description: 'Rounded, rough rock.',
+    description: 'Rounded, rough.',
     look: { color: '#8b8274', roughness: 0.82, amplitude: 0.18, frequency: 2.4 },
   },
   {
     id: 'asteroid',
     title: 'Asteroid',
-    description: 'Stretched, uneven rock.',
+    description: 'Stretched, uneven.',
     look: { color: '#6f6a64', roughness: 0.9, amplitude: 0.3, frequency: 1.8 },
   },
   {
@@ -37,7 +37,7 @@ export const PRESETS: readonly Preset[] = [
   {
     id: 'assembly',
     title: 'Signal tower',
-    description: 'Tower of stacked shapes.',
+    description: 'Stacked shapes.',
     look: { color: '#8f9bab', roughness: 0.4 },
   },
   {

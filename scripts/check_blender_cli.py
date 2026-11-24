@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the feature-enabled CLI and isolated Blender worker end to end."""
+"""Check Blender CLI output and isolated worker behavior."""
 
 import json
 import os

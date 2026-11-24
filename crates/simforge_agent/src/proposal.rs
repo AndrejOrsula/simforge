@@ -21,8 +21,7 @@ pub struct ProposalProvenance {
     /// Model that produced the proposal, when known.
     #[serde(default)]
     pub model: Option<String>,
-    /// Provenance metadata. Credential screening checks key names only, not
-    /// values; callers must not put secrets in values.
+    /// Credential screening checks key names only. Keep secrets out of values.
     #[serde(default)]
     pub metadata: BTreeMap<String, String>,
 }
@@ -36,19 +35,18 @@ pub struct Proposal {
     pub schema_version: u32,
     /// Asset recipe described by this proposal.
     pub recipe: AssetRecipe,
-    /// Optional provenance. Metadata key names are screened for credential-like
-    /// terms, but values are not; callers must not put secrets in values.
+    /// Optional provenance. Keep secrets out of [`ProposalProvenance::metadata`] values.
     #[serde(default)]
     pub provenance: Option<ProposalProvenance>,
 }
 
-/// Trust and resource bounds checked before accepting a proposal. Defaults allow only
-/// `native`, deny imports, and allow no extensions. Allowing an extension grants the
-/// backend authority to interpret it. `allowed_import_roots` confines direct imports.
-/// Use `Engine::restrict_inputs_to_roots` to confine the full declared input closure,
-/// including plugin and Blender resource files. Discovery may read files before
-/// reporting them. These checks leave generator code unsandboxed and inputs mutable
-/// after validation.
+/// Trust and resource limits. By default, only `native` is allowed; imports and
+/// extensions are denied. Allowing an extension lets the backend interpret it.
+///
+/// `allowed_import_roots` confines direct imports only. To confine all declared
+/// inputs, including plugin and Blender resources, use
+/// `Engine::restrict_inputs_to_roots`. Discovery may read files before reporting
+/// them. Generators are unsandboxed, and inputs may change after validation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProposalPolicy {
@@ -99,18 +97,15 @@ impl Proposal {
     /// Parse an untrusted proposal, validate it against `policy`, and store
     /// permitted imports as checked canonical paths.
     ///
-    /// Parsing rejects oversized or malformed JSON, unsupported schema
-    /// versions, disallowed generators or extensions, invalid recipes,
-    /// disallowed imports, and invalid or oversized provenance. An import must
-    /// resolve to an existing file under a configured import root. It is stored
-    /// by its canonical path, so later retargeting of the source symlink cannot
-    /// redirect this parsed proposal. This does not snapshot the file contents;
-    /// they may still change after parsing.
+    /// Imports must resolve to existing files under an allowed root. Storing
+    /// canonical paths prevents later symlink changes from redirecting them.
+    /// File contents can still change.
     ///
     /// # Errors
     ///
-    /// Returns an error when the JSON exceeds the configured bound, cannot be
-    /// parsed, or violates the schema, recipe, provenance, or import policy.
+    /// Returns an error when the JSON exceeds `max_json_bytes`, cannot be
+    /// parsed, or violates the schema, recipe, provenance, generator,
+    /// extension, or import policy.
     pub fn parse_json(bytes: &[u8], policy: &ProposalPolicy) -> Result<Self, ProposalError> {
         if bytes.len() > policy.max_json_bytes {
             return Err(ProposalError::JsonTooLarge {
@@ -133,18 +128,15 @@ impl Proposal {
 
     /// Apply policy to the proposal's current paths without changing the proposal.
     ///
-    /// This is a read-only, point-in-time check: permitted imports are resolved
-    /// and checked, but their paths are not rewritten. The filesystem, including
-    /// import contents, may change after validation. [`Self::parse_json`] stores
-    /// permitted imports as canonical paths so later source-symlink changes do
-    /// not redirect an already parsed proposal.
+    /// Checks resolved imports at validation time. The filesystem may change afterward.
+    /// Use [`Self::parse_json`] to store canonical paths.
     ///
-    /// Roots check direct imports only; paths are literal filesystem paths,
-    /// never percent-decoded. To confine the complete declared input closure,
+    /// Roots cover direct imports and treat percent escapes literally.
+    /// To confine the complete declared input closure,
     /// pass `policy.allowed_import_roots` to `Engine::restrict_inputs_to_roots`
     /// before generation. Blender additionally confines discovered import
     /// dependencies to import directories by default. Metadata-parsed and
-    /// nested-library references are checked before Blender loads them; USD
+    /// nested-library references are checked before Blender loads them. USD
     /// layers and importer-resolved files may be read during discovery but are
     /// rejected before generation, hashing, and output if outside those directories.
     ///

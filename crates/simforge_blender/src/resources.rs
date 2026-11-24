@@ -1,5 +1,5 @@
-//! Versioned Blender resource operations using datablock references and typed values. Recipe
-//! extensions never execute Python or command text.
+//! Versioned Blender operations use datablock references and typed values. Recipe extensions never
+//! execute Python or command text.
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,18 +35,16 @@ pub const OPERATIONS_EXTENSION: &str = "blender:operations";
 pub const OPERATIONS_SCHEMA_VERSION: u32 = 2;
 const MAX_RESOURCE_BYTES: u64 = 1024 * 1024 * 1024;
 
-/// Blender resource file and its declared external dependencies. Relative paths use the process
-/// working directory. The BLAKE3 digest has 64 hexadecimal digits. The file limit is 1 GiB.
-/// Dependencies join the engine's bounded input closure.
+/// Blender resource and its dependencies. Relative paths use the process working directory.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct BlendResource {
-    /// Path to the Blender resource file.
+    /// Resource file, limited to 1 GiB.
     pub path: PathBuf,
-    /// BLAKE3 digest of the resource file, encoded as 64 hexadecimal digits.
+    /// File digest in 64 hexadecimal digits.
     pub blake3: String,
-    /// External files required by this resource. Defaults to an empty list.
+    /// External inputs for this resource. Defaults to empty.
     #[serde(default)]
     pub dependencies: Vec<PathBuf>,
 }
@@ -63,23 +61,21 @@ impl BlendResource {
     }
 }
 
-/// Schema-2 `blender:operations` data. Unknown fields and other versions are rejected. Omitted
-/// maps default to empty. Relative resource and dependency paths use the process working directory.
+/// Schema-2 `blender:operations`. Rejects unknown fields and other versions. Omitted maps are empty.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct BlenderOperations {
-    /// Extension schema version. The only supported value is `2`.
+    /// Must equal [`OPERATIONS_SCHEMA_VERSION`].
     pub schema_version: u32,
-    /// Named Blender files. Defaults to an empty map.
+    /// Named Blender resources.
     #[serde(default)]
     pub resources: BTreeMap<String, BlendResource>,
-    /// Materials shared by node inputs and objects. Shader-group entries use their key as the
-    /// material name, with Blender's suffix if taken. Library entries keep their datablock name.
-    /// Each entry must be referenced. Defaults to an empty map.
+    /// Shared materials. Shader groups use the key as their name, with a Blender suffix if needed.
+    /// Libraries keep their datablock names. Every entry must be referenced.
     #[serde(default)]
     pub materials: BTreeMap<String, MaterialSource>,
-    /// Operations keyed by recipe object name. Defaults to an empty map.
+    /// Operations by recipe object name.
     #[serde(default)]
     pub objects: BTreeMap<String, ObjectOperations>,
 }
@@ -100,22 +96,22 @@ impl BlenderOperations {
     }
 }
 
-/// Ordered Blender changes for one recipe object. Modifiers run in vector order. The optional
-/// material source runs last and overrides evaluated face materials.
+/// Ordered modifiers for one object, followed by an optional material source that overrides
+/// evaluated face materials.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObjectOperations {
-    /// Modifiers to append and apply in order. Defaults to an empty list.
+    /// Modifiers in execution order. Defaults to empty.
     #[serde(default)]
     pub modifiers: Vec<ModifierSpec>,
-    /// Optional material source applied after all listed modifiers.
+    /// Final override for evaluated face materials.
     #[serde(default)]
     pub material: Option<MaterialSource>,
 }
 
-/// Supported Blender modifier. Serialized `kind` uses the snake-case variant name. Geometry-node
-/// sockets resolve by identifier or an unambiguous display name. Groups output Geometry first.
-/// Geometry input must also be first when present. Without that input, the group replaces geometry.
+/// Supported Blender modifier. `kind` uses snake case. Geometry-node sockets resolve by identifier
+/// or unique display name. Geometry output must be first, as must Geometry input when present. Without
+/// that input, the group replaces geometry.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
@@ -149,12 +145,10 @@ pub enum ModifierSpec {
     },
 }
 
-/// Typed value for a Blender node-group input. Values must match socket types. Material and object
-/// values name recipe entries. `named_material` refers to an entry in
-/// [`BlenderOperations::materials`].
-/// `seed` derives a repeatable value from the request seed and stream (`0..=2^31-1` for integer
-/// sockets, `[0, 1)` for float sockets). `request_seed` passes the seed unchanged to an integer
-/// socket and fails before scene mutation above `2^31-1`.
+/// Typed node-group input. Values must match socket types. Material and object values name recipe
+/// entries. `named_material` refers to [`BlenderOperations::materials`]. `seed` derives an integer
+/// (`0..=2^31-1`) or float (`[0, 1)`) from the request seed and stream. `request_seed` passes the
+/// seed unchanged to an integer socket and fails before scene mutation above `2^31-1`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
@@ -208,8 +202,8 @@ pub enum NodeInput {
     },
 }
 
-/// Final material source for a recipe object. Shader groups require one shader output and cannot
-/// take material inputs. `named` refers to [`BlenderOperations::materials`] and is object-only.
+/// Final object material. Shader groups need one shader output and cannot take material inputs.
+/// `named` refers to [`BlenderOperations::materials`] and is object-only.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]

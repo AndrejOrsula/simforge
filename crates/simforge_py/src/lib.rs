@@ -1,4 +1,4 @@
-//! Native Python extension with cooperative cancellation.
+//! Python bindings for native generation and cancellation.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -30,31 +30,31 @@ create_exception!(
     _simforge,
     InvalidRecipeError,
     SimForgeError,
-    "Recipe, graph, or JSON input failed validation."
+    "Recipe, graph, or JSON input is invalid."
 );
 create_exception!(
     _simforge,
     UnsupportedError,
     SimForgeError,
-    "Request requires a generator, format, or feature this build does not support."
+    "This build does not support the requested generator, format, or feature."
 );
 create_exception!(
     _simforge,
     BackendError,
     SimForgeError,
-    "Generator backend failed or returned an unclassified error."
+    "The generator failed or returned an unknown error."
 );
 create_exception!(
     _simforge,
     CacheError,
     SimForgeError,
-    "Cache entry or delivered artifact failed integrity checks."
+    "A cache entry or output file failed integrity checks."
 );
 create_exception!(
     _simforge,
     CancelledError,
     SimForgeError,
-    "Work observed cancellation."
+    "Work was cancelled."
 );
 
 const MAX_JSON_INPUT_BYTES: usize = MAX_RECIPE_JSON_BYTES;
@@ -76,17 +76,17 @@ impl PyCancellationToken {
         }
     }
 
-    /// Cancel work using this token or any clone.
+    /// Cancel work that uses this token or a clone.
     fn cancel(&self) {
         self.inner.cancel();
     }
 
-    /// Return whether cancellation was requested.
+    /// Check whether cancellation was requested.
     fn is_cancelled(&self) -> bool {
         self.inner.is_cancelled()
     }
 
-    /// Clone the token and share its cancellation state.
+    /// Clone the token. Copies share cancellation state.
     fn clone(&self) -> Self {
         Self {
             inner: self.inner.clone(),
@@ -219,7 +219,7 @@ fn read_catalog(path: &Path) -> PyResult<(AssetCatalog, PathBuf)> {
     Ok((catalog, parent))
 }
 
-/// Load catalog JSON (up to 8 MiB).
+/// Load a catalog from JSON (up to 8 MiB).
 #[pyfunction]
 fn load_catalog(py: Python<'_>, path: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let path = path_buf(py, path)?;
@@ -227,7 +227,7 @@ fn load_catalog(py: Python<'_>, path: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> 
     Ok(json_value(py, &catalog)?.unbind())
 }
 
-/// List catalog assets in stable order.
+/// List catalog assets in name order.
 #[pyfunction]
 fn catalog_assets(py: Python<'_>, path: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let path = path_buf(py, path)?;
@@ -318,7 +318,7 @@ fn verify_formats(formats: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<Out
         .map(Some)
 }
 
-/// Validate versioned recipe JSON text or a mapping.
+/// Check recipe JSON or a mapping.
 #[pyfunction]
 #[pyo3(signature = (recipe))]
 fn validate_recipe(py: Python<'_>, recipe: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
@@ -340,7 +340,7 @@ fn validate_recipe(py: Python<'_>, recipe: &Bound<'_, PyAny>) -> PyResult<Py<PyA
     Ok(json_value(py, &result)?.unbind())
 }
 
-/// List available native generators and backends.
+/// List native generators and backends.
 #[pyfunction]
 fn capabilities(py: Python<'_>) -> PyResult<Py<PyAny>> {
     let generator = NativeGenerator::new();
@@ -355,7 +355,7 @@ fn capabilities(py: Python<'_>) -> PyResult<Py<PyAny>> {
     .unbind())
 }
 
-/// Evaluate a graph.
+/// Evaluate a graph into a mesh.
 #[pyfunction]
 #[pyo3(signature = (graph, seed=0, *, cancellation=None))]
 fn evaluate_graph(
@@ -375,7 +375,7 @@ fn evaluate_graph(
     Ok(json_value(py, &mesh)?.unbind())
 }
 
-/// Generate native assets. Formats default to OBJ, seed to 0, and count to 1.
+/// Generate native assets. Defaults to OBJ format.
 #[pyfunction]
 #[pyo3(signature = (recipe, output_dir, formats=None, seed=0, count=1, use_cache=true, *, cancellation=None))]
 // Preserve every existing positional parameter; cancellation is keyword-only.

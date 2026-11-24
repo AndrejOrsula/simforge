@@ -594,7 +594,17 @@ async function main() {
 
     await page.locator('#inspector > summary').click();
     await page.locator('#summary-counts').waitFor({ state: 'visible' });
-    assert.match(await page.locator('#summary-counts').innerText(), /\d+.*vertex|\d+.*triangle/i);
+    const { stats } = await currentReport(page);
+    const counts = new Intl.NumberFormat(await page.evaluate(() => navigator.language));
+    const totals = (await page.locator('#summary-counts').innerText()).split(' · ');
+    assert.deepEqual(totals, [
+      `${counts.format(stats.objects)} object${stats.objects === 1 ? '' : 's'}`,
+      `${counts.format(stats.vertices)} vertices`,
+      `${counts.format(stats.triangles)} triangles`,
+    ]);
+    const inspectorFields = await page.locator('#stats-grid .stat-cell > span').allTextContents();
+    assert.deepEqual(inspectorFields, ['Bounds (m)', 'Recipe hash', 'Seed']);
+    assert.match(await page.locator('#stats-grid .stat-cell strong').first().innerText(), /^X .+\nY .+\nZ .+$/);
     results.screenshots = {};
     results.skipLink = await page.locator('.skip-link').evaluate((element) => {
       const rect = element.getBoundingClientRect();
@@ -779,9 +789,7 @@ async function main() {
     assert.equal(Number(params.get('scale')), settingsBeforeShare.scale);
     assert.equal(params.get('color'), settingsBeforeShare.color);
     assert.equal(Number(params.get('roughness')), settingsBeforeShare.roughness);
-    // Settings edits replace the URL with the share URL; force a new document so
-    // startup parses the query and generates that recipe instead of retaining
-    // the current page's last successful result.
+    // Reload so startup reads the new share URL and generates its recipe.
     await page.goto('about:blank');
     await page.goto(shareText, { waitUntil: 'networkidle' });
     await waitForReady(page);
@@ -868,6 +876,20 @@ async function main() {
     results.checks.push('390px download is enabled beside the preview, before optional sections, and initially visible');
     results.screenshots.mobile = await screenshotCanvas(page, path.join(options.output, 'mobile.png'));
     results.artifacts.mobile = 'mobile.png';
+    await page.locator('#inspector > summary').click();
+    const axisLineCounts = await page.locator('#stats-grid .stat-cell strong').first().evaluate((cell) => {
+      const text = cell.firstChild;
+      const range = document.createRange();
+      let start = 0;
+      return text.textContent.split('\n').map((axis) => {
+        range.setStart(text, start);
+        range.setEnd(text, start + axis.length);
+        start += axis.length + 1;
+        return range.getClientRects().length;
+      });
+    });
+    assert.deepEqual(axisLineCounts, [1, 1, 1], 'each bounds axis fits on one line at 390px');
+    await page.locator('#inspector > summary').click();
     await page.setViewportSize({ width: 320, height: 844 });
     const narrowWidth = await page.evaluate(() => ({ viewport: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
     assert.ok(narrowWidth.scroll <= narrowWidth.viewport, `320px has no horizontal document overflow`);
@@ -945,7 +967,7 @@ async function main() {
     await writeFile(reportOutputPath, `${reportBytes}\n`);
     results.report = { summary: reports.summary, status: reports.status, recipe: path.basename(reportOutputPath) };
 
-    // Optional host-native parity is tied to the exact downloaded recipe and its successful browser result.
+    // Compare this recipe and its downloaded GLB with the native result.
     const finalGlbWait = page.waitForEvent('download');
     await page.locator('#download-glb').click();
     const finalGlbDownload = await finalGlbWait;
@@ -1041,7 +1063,7 @@ async function main() {
     results.checks.push('no external runtime requests, uncaught errors, console errors, three.js Color warnings, or unexpected HTTP failures');
     results.requests = requests;
     await writeFile(path.join(options.output, 'report.json'), `${JSON.stringify(results, null, 2)}\n`);
-    process.stdout.write(`Browser acceptance passed: ${results.checks.length} checks; results ${options.output}\n`);
+    process.stdout.write(`Passed ${results.checks.length} browser checks. Results in ${options.output}\n`);
   } catch (error) {
     results.failure = error.stack ?? String(error);
     if (page && !page.isClosed()) {

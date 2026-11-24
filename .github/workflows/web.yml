@@ -58,7 +58,7 @@ jobs:
         working-directory: 'SimForge checkout/web'
         run: ./node_modules/.bin/playwright-core install --with-deps chromium
 
-      - name: Check browser version and run acceptance
+      - name: Check Chromium and test the demo
         working-directory: 'SimForge checkout/web'
         run: |
           browser="$(node --input-type=module -e "import { chromium } from 'playwright-core'; process.stdout.write(chromium.executablePath())")"

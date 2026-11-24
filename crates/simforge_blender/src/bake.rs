@@ -18,17 +18,15 @@ pub const BAKE_EXTENSION: &str = "blender:bake";
 pub const BAKE_SCHEMA_VERSION: u32 = 2;
 const MAX_RESOLUTION: u32 = 16_384;
 const MAX_SAMPLES: u32 = 4096;
-/// Principled inputs zeroed while baking base color, so the diffuse color pass is not darkened
-/// by metallic, coat, or sheen layers.
+/// Inputs zeroed for base-color baking to avoid darkening by metallic, coat, or sheen.
 const BASE_COLOR_ZEROED_INPUTS: [&str; 3] = ["Metallic", "Coat Weight", "Sheen Weight"];
-/// Smart UV Project angle limit of the legacy baker, in radians (its literal, just under π/4).
-// Keep the legacy literal rather than `FRAC_PI_4`, so the fallback unwrap matches legacy exactly.
+/// Legacy Smart UV Project angle limit, in radians. Keep its literal for matching unwrap results.
 #[allow(clippy::approx_constant)]
 const LEGACY_UV_ANGLE_LIMIT: f64 = 0.785_398;
-/// Spacing between packed UV islands, the legacy baker's `pack_islands` margin.
+/// Legacy spacing between packed UV islands.
 const PACK_ISLAND_MARGIN: f64 = 0.01;
 
-/// Material channel baked to a PNG. Serialized values: `base_color`, `roughness`, `normal`,
+/// Material channel baked to PNG. Serialized names are `base_color`, `roughness`, `normal`,
 /// `metallic`, and `emission`.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
@@ -40,9 +38,9 @@ pub enum BakeMap {
     Roughness,
     /// Tangent-space normal, saved as Non-Color data.
     Normal,
-    /// Metallic value routed through an emission shader. Saved as Non-Color data.
+    /// Metallic value routed through emission. Saved as Non-Color data.
     Metallic,
-    /// Emission color times strength from the emission pass, saved as sRGB.
+    /// Emission color times strength. Saved as sRGB.
     Emission,
 }
 
@@ -94,8 +92,7 @@ impl UnbakedLinks {
     }
 }
 
-/// Bake settings for one map. Resolution is 16–16384 pixels per side. Samples are 1–4096. The
-/// optional pixel margin defaults to `max(1, resolution / 128)` and must be below half the size.
+/// Settings for one map. The margin must be less than half the resolution.
 #[non_exhaustive]
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -131,8 +128,7 @@ impl BakeMapSpec {
     }
 }
 
-/// Schema-2 `blender:bake` request. Unknown fields and other versions are rejected. `maps` must be
-/// nonempty and duplicate-free. Maps run in listed order for every recipe object.
+/// Schema-2 `blender:bake` request. Rejects unknown fields and other versions.
 #[non_exhaustive]
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -173,10 +169,10 @@ impl BakeSpec {
     }
 }
 
-/// Bake artifacts and manifest metadata. PNGs use
-/// `textures/object_<zero-padded object index>_<map slug>.png`, ordered by recipe object and map.
-/// Metadata records `blender_bake_engine=cycles_cpu`, `blender_bake_schema_version=2`,
-/// `blender_bake_unbaked_links`, and comma-separated `blender_bake_maps` entries as
+/// Bake artifacts and manifest metadata. PNGs are ordered by recipe object then map at
+/// `textures/object_<zero-padded object index>_<map slug>.png`. Metadata keys are
+/// `blender_bake_engine=cycles_cpu`, `blender_bake_schema_version=2`,
+/// `blender_bake_unbaked_links`, and `blender_bake_maps`. Comma-separated map entries use
 /// `<slug>:<resolution>:<samples>:<margin>`.
 #[non_exhaustive]
 #[derive(Clone, Debug, Default)]
@@ -203,7 +199,7 @@ struct PreparedObject {
     plans: Vec<MaterialPlan>,
 }
 
-/// A temporary Blender change, undone after each map and on every error exit.
+/// A temporary Blender change, undone after each map and on error.
 enum Mutation {
     /// Restore a socket's scalar default value.
     Default { socket: Py<PyAny>, value: f64 },
@@ -1571,14 +1567,13 @@ fn bake_buffer_estimate(spec: &BakeSpec, mesh_count: usize) -> Result<u64> {
         .ok_or_else(|| invalid("bake image memory estimate overflow"))
 }
 
-/// Bake requested maps and return their image artifacts. Temporary changes are restored on every
-/// exit. Preparation and delivery mutate the scene even on failure, so callers must discard it.
+/// Bake requested maps to PNG artifacts. Temporary shader edits are restored on exit; preparation
+/// or delivery failure can leave scene changes, so discard the scene.
 ///
 /// # Errors
 ///
-/// Returns an error when cancellation is requested, the bake exceeds recipe or
-/// artifact limits, Blender rejects an operation, or an output file cannot be
-/// created or validated.
+/// Returns an error on cancellation, estimated bake buffers above the artifact-byte limit, a
+/// rejected Blender operation, or an output file that cannot be created or validated.
 ///
 /// # Panics
 ///

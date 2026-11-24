@@ -13,7 +13,7 @@
   "assets": {
     "asteroid": {
       "kind": "model",
-      "description": "Asteroid with baked textures",
+      "description": "Asteroid, baked textures",
       "randomizable": true,
       "tags": [
         "object",
@@ -186,7 +186,7 @@
     },
     "asteroid_geo": {
       "kind": "geometry",
-      "description": "Asteroid geometry",
+      "description": "Asteroid",
       "randomizable": true,
       "tags": [
         "object",
@@ -289,7 +289,7 @@
     },
     "bag_random": {
       "kind": "model",
-      "description": "Bag with random rock materials and baked textures",
+      "description": "Bag, random rock materials, baked textures",
       "randomizable": true,
       "tags": [
         "object"
@@ -584,7 +584,7 @@
     },
     "bag_random_geo": {
       "kind": "geometry",
-      "description": "Bag with random rock materials",
+      "description": "Bag, random rock materials",
       "randomizable": true,
       "tags": [
         "object"
@@ -817,7 +817,7 @@
     },
     "cubesat": {
       "kind": "model",
-      "description": "CubeSat with baked panel and frame textures",
+      "description": "CubeSat, baked panel and frame textures",
       "randomizable": true,
       "tags": [
         "object",
@@ -1161,7 +1161,7 @@
     },
     "cubesat_geo": {
       "kind": "geometry",
-      "description": "CubeSat with procedural materials",
+      "description": "CubeSat, procedural materials",
       "randomizable": true,
       "tags": [
         "object",
@@ -1800,7 +1800,7 @@
     },
     "mars_rock": {
       "kind": "model",
-      "description": "Mars rock with baked textures",
+      "description": "Mars rock, baked textures",
       "randomizable": true,
       "tags": [
         "object",
@@ -1987,7 +1987,7 @@
     },
     "mars_surface": {
       "kind": "model",
-      "description": "Mars terrain with baked textures",
+      "description": "Mars terrain, baked textures",
       "randomizable": true,
       "tags": [
         "terrain",
@@ -2158,7 +2158,7 @@
     },
     "mars_surface_geo": {
       "kind": "geometry",
-      "description": "Mars terrain geometry",
+      "description": "Mars terrain",
       "randomizable": true,
       "tags": [
         "terrain",
@@ -2442,7 +2442,7 @@
     },
     "moon_rock": {
       "kind": "model",
-      "description": "Moon rock with baked textures",
+      "description": "Moon rock, baked textures",
       "randomizable": true,
       "tags": [
         "object",
@@ -2717,7 +2717,7 @@
     },
     "moon_surface": {
       "kind": "model",
-      "description": "Moon terrain with baked textures",
+      "description": "Moon terrain, baked textures",
       "randomizable": true,
       "tags": [
         "terrain",
@@ -2888,7 +2888,7 @@
     },
     "moon_surface_geo": {
       "kind": "geometry",
-      "description": "Moon terrain geometry",
+      "description": "Moon terrain",
       "randomizable": true,
       "tags": [
         "terrain",
@@ -3212,7 +3212,7 @@
     },
     "rock_geo": {
       "kind": "geometry",
-      "description": "Rock geometry",
+      "description": "Rock",
       "randomizable": true,
       "tags": [
         "object",
@@ -3337,7 +3337,7 @@
     },
     "scoop_random": {
       "kind": "model",
-      "description": "Scoop with random materials and baked textures",
+      "description": "Scoop, random materials, baked textures",
       "randomizable": true,
       "tags": [
         "object",
@@ -3775,7 +3775,7 @@
     },
     "scoop_random_geo": {
       "kind": "geometry",
-      "description": "Scoop with random materials",
+      "description": "Scoop, random materials",
       "randomizable": true,
       "tags": [
         "object",

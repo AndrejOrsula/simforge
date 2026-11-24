@@ -14,7 +14,7 @@ use super::engine::{self, ByteBudget, MANIFEST_FILE, MANIFEST_SCHEMA_VERSION};
 /// Bounds and optional exact format coverage for artifact verification.
 #[derive(Clone, Debug, Default)]
 pub struct VerifyOptions {
-    /// Geometry and aggregate artifact bounds applied to the manifest.
+    /// Geometry and artifact limits for verification.
     pub limits: GenerationLimits,
     /// When present, require these formats exactly and reject duplicate requests.
     pub expected_formats: Option<Vec<OutputFormat>>,
@@ -50,13 +50,11 @@ pub fn verify_artifacts(
     verify_artifacts_cancellable(path, options, &CancellationToken::new())
 }
 
-/// Cancellable form of [`verify_artifacts`]. Checks cancellation during bounded
-/// streaming reads of the manifest and artifacts.
+/// Like [`verify_artifacts`], checking cancellation while streaming the manifest and artifacts.
 ///
 /// # Errors
 ///
-/// Returns [`Error::InvalidRecipe`] for invalid format options, [`Error::Cache`]
-/// when delivered data fails verification, and [`Error::Cancelled`] when cancelled.
+/// Adds [`Error::Cancelled`] to the errors from [`verify_artifacts`].
 pub fn verify_artifacts_cancellable(
     path: impl AsRef<Path>,
     options: &VerifyOptions,

@@ -200,10 +200,9 @@ pub struct Mesh {
 }
 
 impl Mesh {
-    /// Create a mesh without optional normals or texture coordinates.
-    ///
-    /// Assign [`Mesh::normals`] or [`Mesh::uvs`] afterward when needed. This
-    /// constructor does not validate the data; call [`Mesh::validate`].
+    /// Create a mesh without optional normals or texture coordinates. Assign
+    /// [`Mesh::normals`] or [`Mesh::uvs`] afterward if needed, then validate with
+    /// [`Mesh::validate`].
     #[must_use]
     pub fn new(positions: Vec<[f64; 3]>, triangles: Vec<[u32; 3]>) -> Self {
         Self {
@@ -379,7 +378,7 @@ impl ObjectSpec {
     }
 }
 
-/// Bounded base color and metallic/roughness material parameters.
+/// Base color, metallic, and roughness values, each bounded to `[0, 1]`.
 ///
 /// Defaults are opaque light gray (`[0.8, 0.8, 0.8, 1.0]`), nonmetallic
 /// (`0.0`), and medium roughness (`0.5`).

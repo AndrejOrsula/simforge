@@ -1,4 +1,4 @@
-//! Bounded graph-edit episodes and caller-owned evaluators.
+//! Bounded graph-edit episodes with caller-supplied evaluators.
 
 use std::error::Error as StdError;
 use std::fmt;
@@ -48,9 +48,9 @@ impl<O> Evaluation<O> {
     }
 }
 
-/// Caller-owned evaluator reused for every reset and step. Seeds are stable per
-/// episode operation. Evaluation runs before state commits. Evaluator state and
-/// external effects cannot be rolled back. Panics are not caught.
+/// Caller-supplied evaluator reused for every reset and step. Seeds stay stable
+/// for each operation. Evaluation happens before state is committed; evaluator
+/// state and external effects cannot be rolled back. Panics are not caught.
 pub trait GraphEvaluator {
     /// Observation returned by each reset or step.
     type Observation;
@@ -114,12 +114,10 @@ pub struct StepOutcome<O> {
     pub step: usize,
 }
 
-/// Bounded graph-edit episode. Construction validates the initial graph and requires
-/// a nonzero step limit. Steps validate and evaluate a candidate before committing.
-/// Errors leave graph, step, and status unchanged. Evaluator state and external
-/// effects cannot be rolled back. Panics are not caught. Finished episodes reject
-/// steps. Reset restores state only after successful evaluation and may return
-/// `Terminated`.
+/// Graph-edit episode with a valid initial graph and nonzero step limit. A step
+/// commits only after validation and evaluation succeed. Errors preserve graph,
+/// step, and status; evaluator effects persist and panics propagate. Finished
+/// episodes reject steps. A successful reset may return `Terminated`.
 pub struct GraphEnvironment<E: GraphEvaluator> {
     initial_graph: Graph,
     graph: Graph,
@@ -233,9 +231,8 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
     /// Evaluate the original graph with cooperative cancellation before
     /// restoring environment state.
     ///
-    /// Cancellation before or after evaluation leaves environment state unchanged.
-    /// The default evaluator hook cannot interrupt a running call. Evaluator
-    /// state and external effects cannot be rolled back.
+    /// Cancellation before or after evaluation preserves episode state. The default
+    /// evaluator finishes its current call. Its state and external effects persist.
     ///
     /// # Errors
     ///
@@ -263,14 +260,11 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
         })
     }
 
-    /// On failure, graph, step, and status stay unchanged. Evaluator state and
-    /// external effects do not roll back.
+    /// Apply and evaluate an action.
     ///
     /// # Errors
     ///
-    /// Returns an error if cancellation is observed, the episode has finished,
-    /// the action exceeds its edit bound, graph validation fails, the step counter
-    /// overflows, evaluation fails, or the reward is non-finite.
+    /// See [`Self::step_cancellable`] for errors and rollback guarantees.
     pub fn step(
         &mut self,
         action: &GraphAction,
@@ -278,10 +272,9 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
         self.step_cancellable(action, &CancellationToken::new())
     }
 
-    /// Cancellation is checked before action validation and after evaluation.
-    /// Observed cancellation leaves graph, step, and status unchanged. The
-    /// default evaluator hook cannot interrupt a running `evaluate` call.
-    /// Evaluator state and external effects are outside the rollback guarantee.
+    /// Check cancellation before action validation and after evaluation. Cancellation
+    /// preserves the graph, step and status. The default evaluator finishes its
+    /// current call. Its state and external effects persist.
     ///
     /// # Errors
     ///
@@ -347,8 +340,8 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
     }
 }
 
-/// Evaluate a graph, reporting cancellation seen before the call or once it returns
-/// ahead of the evaluator's own result, and rejecting a non-finite reward.
+/// Cancellation before or after evaluation takes precedence over the result.
+/// Reject non-finite rewards.
 fn evaluate<E: GraphEvaluator>(
     evaluator: &mut E,
     graph: &Graph,
@@ -375,8 +368,8 @@ fn validate_reward<E>(reward: f64) -> Result<(), EnvironmentError<E>> {
     }
 }
 
-/// Episode construction or operation failure. Only wrapped graph errors are exposed
-/// through [`std::error::Error::source`].
+/// Episode construction or operation failure. Only wrapped graph errors are
+/// returned by [`std::error::Error::source`].
 #[must_use]
 #[derive(Debug)]
 #[non_exhaustive]

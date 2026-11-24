@@ -105,12 +105,12 @@ impl AssetCatalog {
     /// Current catalog schema version.
     pub const SCHEMA_VERSION: u32 = 1;
 
-    /// Parse a bounded JSON catalog and validate all declarations and templates.
+    /// Parse bounded JSON and validate declarations and templates.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidRecipe`] for oversized or invalid catalogs and
-    /// [`Error::Json`] when the input is not valid JSON for this schema.
+    /// Returns [`Error::InvalidRecipe`] for oversized or invalid catalogs, or
+    /// [`Error::Json`] when input is not valid JSON for this schema.
     pub fn from_json_slice(bytes: &[u8]) -> Result<Self> {
         if bytes.len() > MAX_CATALOG_JSON_BYTES {
             return Err(Error::InvalidRecipe(format!(
@@ -122,12 +122,12 @@ impl AssetCatalog {
         Ok(catalog)
     }
 
-    /// Validate catalog identity, parameters, placeholders, and default recipes.
+    /// Validate identity, parameters, placeholders, and default recipes.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidRecipe`] when the schema, declarations, placeholders,
-    /// or any default recipe is invalid.
+    /// Returns [`Error::InvalidRecipe`] for an invalid schema, declaration,
+    /// placeholder, or default recipe.
     pub fn validate(&self) -> Result<()> {
         validate_catalog_header(self)?;
         for (asset_id, asset) in &self.assets {
@@ -136,12 +136,13 @@ impl AssetCatalog {
         Ok(())
     }
 
-    /// Instantiate one asset with supplied values and resolve relative paths against `base_dir`.
+    /// Instantiate an asset with supplied values, resolving relative paths
+    /// against `base_dir`.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidRecipe`] for unknown assets or parameters, invalid values,
-    /// invalid templates, or an invalid instantiated recipe.
+    /// Returns [`Error::InvalidRecipe`] for unknown assets or parameters, invalid
+    /// values or templates, or an invalid instantiated recipe.
     pub fn instantiate(
         &self,
         asset: &str,

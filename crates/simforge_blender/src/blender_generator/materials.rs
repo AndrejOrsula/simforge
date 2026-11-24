@@ -46,7 +46,6 @@ pub(super) fn read_material(material: &Bound<'_, PyAny>) -> PyResult<Material> {
     })
 }
 
-/// Returns the `inputs` collection of a material's `Principled BSDF` shader node.
 fn principled_bsdf_inputs<'py>(material: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     material
         .getattr("node_tree")?
@@ -55,7 +54,6 @@ fn principled_bsdf_inputs<'py>(material: &Bound<'py, PyAny>) -> PyResult<Bound<'
         .getattr("inputs")
 }
 
-/// Populates the `Principled BSDF` input sockets from a recipe [`Material`].
 fn set_principled_inputs(mat: &Bound<'_, PyAny>, material: Material) -> PyResult<()> {
     let inputs = principled_bsdf_inputs(mat)?;
     set_input(&inputs, "Base Color", material.base_color)?;
@@ -69,7 +67,6 @@ fn set_principled_inputs(mat: &Bound<'_, PyAny>, material: Material) -> PyResult
     Ok(())
 }
 
-/// Sets the `default_value` of a named shader node input socket.
 fn set_input<'py, V>(inputs: &Bound<'py, PyAny>, name: &str, value: V) -> PyResult<()>
 where
     V: IntoPyObject<'py>,
@@ -77,7 +74,6 @@ where
     inputs.get_item(name)?.setattr("default_value", value)
 }
 
-/// Extracts the `default_value` of a named shader node input socket.
 fn get_input<'py, T>(inputs: &Bound<'py, PyAny>, name: &str) -> PyResult<T>
 where
     T: FromPyObjectOwned<'py>,

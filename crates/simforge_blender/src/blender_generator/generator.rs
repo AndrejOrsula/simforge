@@ -81,7 +81,6 @@ impl BlenderGenerator {
         operation
     }
 
-    /// Populates, evaluates, bakes, snapshots, and exports a fresh Blender project.
     fn generate_project(
         &self,
         project: &BlendProject,
@@ -107,7 +106,6 @@ impl BlenderGenerator {
         Ok(output)
     }
 
-    /// Evaluates and inserts each recipe object into the active Blender scene.
     fn populate_project_objects(
         &self,
         project: &BlendProject,
@@ -120,7 +118,6 @@ impl BlenderGenerator {
         Ok(())
     }
 
-    /// Adds one recipe object to the Blender project according to its geometry source.
     fn add_recipe_object(
         &self,
         project: &BlendProject,
@@ -156,7 +153,6 @@ impl BlenderGenerator {
         }
     }
 
-    /// Imports an external asset file into the Blender scene and configures it as one object.
     fn import_recipe_object(
         &self,
         project: &BlendProject,
@@ -256,7 +252,6 @@ impl BlenderGenerator {
         collector.push_new_in_dir(request.output_dir, &before, format)
     }
 
-    /// Invokes the Blender exporter corresponding to `format`.
     fn run_blender_exporter(
         &self,
         project: &BlendProject,
@@ -512,7 +507,6 @@ struct ArtifactCollector {
 }
 
 impl ArtifactCollector {
-    /// Initializes an artifact collector from pre-existing baked artifacts.
     fn new(artifacts: Vec<ProducedArtifact>) -> Self {
         let paths = artifacts
             .iter()
@@ -521,7 +515,6 @@ impl ArtifactCollector {
         Self { artifacts, paths }
     }
 
-    /// Appends exported artifacts whose relative path has not yet been recorded.
     fn push_unique(&mut self, exported: Vec<ProducedArtifact>) {
         for artifact in exported {
             if self.paths.insert(artifact.path.clone()) {
@@ -530,7 +523,6 @@ impl ArtifactCollector {
         }
     }
 
-    /// Records any files newly created under `output_dir` since `before` for `format`.
     fn push_new_in_dir(
         &mut self,
         output_dir: &Path,
@@ -552,7 +544,6 @@ struct ClassifiedImports<'a, 'py> {
     empties: Vec<&'a Bound<'py, PyAny>>,
 }
 
-/// Validates recipe fields, Blender capabilities, requested formats, kind, and generator ID.
 fn validate_recipe_capabilities(request: &GenerationRequest<'_>) -> Result<()> {
     request.recipe.validate(request.limits)?;
     validation::validate_blender_recipe(request.recipe)?;
@@ -587,12 +578,10 @@ fn prepare_blender_extensions(request: &GenerationRequest<'_>) -> Result<Option<
     bake::parse_bake(request.recipe)
 }
 
-/// Looks up an optional material definition in `recipe` by ID.
 fn recipe_material(recipe: &AssetRecipe, material_id: Option<&str>) -> Option<Material> {
     material_id.and_then(|id| recipe.materials.get(id).copied())
 }
 
-/// Executes the Blender bake pass when a bake specification is present.
 fn run_bake_stage(
     session: &BlenderSession,
     request: &GenerationRequest<'_>,
@@ -620,7 +609,6 @@ fn build_generation_metadata(
     metadata
 }
 
-/// Verifies evaluated scene counts against generation limits.
 fn validate_scene_metrics(metrics: &GeometryStats, limits: &GenerationLimits) -> Result<()> {
     if metrics.objects > limits.max_objects
         || metrics.vertices > limits.max_vertices
@@ -633,7 +621,6 @@ fn validate_scene_metrics(metrics: &GeometryStats, limits: &GenerationLimits) ->
     Ok(())
 }
 
-/// Sums the byte lengths of all regular files currently under `output_dir`.
 fn directory_artifact_bytes(output_dir: &Path, overflow_message: &str) -> Result<u64> {
     files_under(output_dir)?
         .iter()
@@ -849,12 +836,10 @@ fn read_object_material(object: &Bound<'_, PyAny>) -> Option<Material> {
     }
 }
 
-/// Returns the active Blender scene's `objects` collection.
 fn scene_objects<'py>(bpy: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     bpy.getattr("context")?.getattr("scene")?.getattr("objects")
 }
 
-/// Sets the active view-layer object in Blender.
 fn set_active_object(bpy: &Bound<'_, PyAny>, object: &Bound<'_, PyAny>) -> PyResult<()> {
     bpy.getattr("context")?
         .getattr("view_layer")?
@@ -862,7 +847,6 @@ fn set_active_object(bpy: &Bound<'_, PyAny>, object: &Bound<'_, PyAny>) -> PyRes
         .setattr("active", object)
 }
 
-/// Invokes a `bpy.ops.object.<op>` operator with optional keyword arguments.
 fn call_object_operator(
     bpy: &Bound<'_, PyAny>,
     op: &str,
@@ -916,7 +900,6 @@ fn classify_imported_objects<'a, 'py>(
     Ok(ClassifiedImports { meshes, empties })
 }
 
-/// Clears selection across all objects in the active scene.
 fn deselect_scene_objects(objects: &Bound<'_, PyAny>) -> PyResult<()> {
     for object in objects.try_iter()? {
         object?.call_method1("select_set", (false,))?;
@@ -1008,7 +991,6 @@ fn apply_imported_world_transform(
     call_object_operator(bpy, "transform_apply", Some(&kwargs))
 }
 
-/// Unlinks and removes empty helper objects created during import.
 fn remove_imported_empties(
     py: Python<'_>,
     bpy: &Bound<'_, PyAny>,
@@ -1049,7 +1031,6 @@ fn files_under(root: &Path) -> Result<BTreeSet<PathBuf>> {
     Ok(files)
 }
 
-/// Recursively walks `directory` and inserts regular-file paths relative to `root`.
 fn visit_output_dir(root: &Path, directory: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
@@ -1058,7 +1039,6 @@ fn visit_output_dir(root: &Path, directory: &Path, files: &mut BTreeSet<PathBuf>
     Ok(())
 }
 
-/// Processes one directory entry under `root`, recursing into subdirectories or recording files.
 fn visit_output_entry(
     root: &Path,
     entry: &fs::DirEntry,

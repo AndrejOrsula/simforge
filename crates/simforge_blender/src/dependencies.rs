@@ -1,8 +1,7 @@
-//! Input closure discovery for Blender imports.
+//! Finds every file that can affect a Blender import.
 //!
-//! The source file and parseable sidecars are resolved without invoking external
-//! loaders. Blender then imports each source in its owning session so file paths
-//! resolved by Blender (notably images and cache files) join the closure.
+//! Parsers reject supported sidecar escapes before Blender imports each source to find dependencies
+//! such as images and caches.
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
@@ -40,13 +39,8 @@ struct OperationResources {
     materials: BTreeSet<(PathBuf, String)>,
 }
 
-/// Return canonical regular files that may affect a Blender recipe.
-///
-/// Metadata parsers cover glTF URIs and OBJ/MTL texture references. Blender's
-/// own importer resolves the remaining supported formats and contributes paths
-/// from images, libraries, movie clips, sounds, fonts, volumes, and caches.
-/// Sidecar formats are parsed with bounded metadata reads. Blender-resolved
-/// datablocks and `OpenUSD`'s resolver discover transitive references.
+/// Return canonical regular files affecting a recipe: bounded glTF and OBJ/MTL parsers find
+/// sidecars; Blender and `OpenUSD` find transitive dependencies.
 pub(crate) fn input_files(session: &BlenderSession, recipe: &AssetRecipe) -> Result<Vec<PathBuf>> {
     blender_generator::disable_scripts_auto_execute(session)?;
     resources::validate(recipe)?;

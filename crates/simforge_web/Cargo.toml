@@ -11,7 +11,6 @@ missing_debug_implementations = "warn"
 rust_2018_idioms = { level = "warn", priority = -1 }
 unused_qualifications = "warn"
 unsafe_code = "forbid"
-# Google Rust Style Guide: document public APIs.
 missing_docs = "warn"
 
 [workspace.lints.clippy]
@@ -21,9 +20,6 @@ todo = "warn"
 unimplemented = "warn"
 unwrap_used = "warn"
 use_self = "warn"
-# Google Rust Style Guide rules that Clippy can enforce: import types and modules instead of
-# spelling long paths, prefer format!/write! to concatenation, give assertions context, and
-# avoid deep copies.
 absolute_paths = "warn"
 format_push_string = "warn"
 missing_assert_message = "warn"
@@ -36,7 +32,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
-description = "Generate SimForge demo models with native Rust or WebAssembly"
+description = "SimForge demo generation for native Rust and WebAssembly"
 publish = false
 
 [lib]

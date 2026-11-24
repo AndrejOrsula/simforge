@@ -10,11 +10,8 @@ use blr::pyo3::types::PyDict;
 use simforge_core::{Error, OutputFormat, Result};
 
 impl BlenderGenerator {
-    /// Runs a Blender exporter on realized meshes named `<object>_mesh`.
-    ///
-    /// Each scene mesh object temporarily takes a copy of its evaluated mesh and its modifiers
-    /// are hidden, so every exporter writes the evaluated geometry under a name that does not
-    /// depend on how Blender built it. The scene is restored afterwards, also on failure.
+    /// Exports evaluated scene meshes as `<object>_mesh`, hiding modifiers so output is independent
+    /// of how Blender built each object. Scene state is restored even on failure.
     pub(super) fn with_export_meshes<T>(&self, export: impl FnOnce() -> Result<T>) -> Result<T> {
         let mut state = ExportMeshes::default();
         let prepared = self
@@ -33,16 +30,12 @@ impl BlenderGenerator {
     }
 }
 
-/// Scene changes made for an export by [`prepare_export_meshes`], in the order they were made.
+/// Export mutations in application order, for reverse-order rollback.
 #[derive(Default)]
 struct ExportMeshes {
-    /// Meshes moved off a target name, with the names they held.
     renamed: Vec<(Py<PyAny>, String)>,
-    /// Objects whose data was replaced, with their original data.
     swapped: Vec<(Py<PyAny>, Py<PyAny>)>,
-    /// Hidden modifiers, with their viewport and render visibility.
     hidden: Vec<(Py<PyAny>, bool, bool)>,
-    /// Realized meshes created for the export.
     created: Vec<Py<PyAny>>,
 }
 
@@ -58,7 +51,6 @@ fn prepare_export_meshes(py: Python<'_>, state: &mut ExportMeshes) -> PyResult<(
     Ok(())
 }
 
-/// Realizes evaluated meshes for all mesh objects in the Blender scene.
 fn realize_export_meshes<'py>(
     py: Python<'py>,
     context: &Bound<'py, PyAny>,
@@ -76,7 +68,6 @@ fn realize_export_meshes<'py>(
     Ok(realized)
 }
 
-/// Realizes the evaluated mesh of a single Blender object if its type is mesh.
 fn realize_object_mesh<'py>(
     py: Python<'py>,
     meshes: &Bound<'py, PyAny>,
@@ -98,7 +89,6 @@ fn realize_object_mesh<'py>(
     Ok(Some(mesh))
 }
 
-/// Replaces each object's mesh data with its realized copy and hides its modifiers.
 fn install_export_meshes(
     meshes: &Bound<'_, PyAny>,
     realized: &[(Bound<'_, PyAny>, Bound<'_, PyAny>)],
@@ -110,7 +100,6 @@ fn install_export_meshes(
     Ok(())
 }
 
-/// Installs a realized export mesh onto an object and hides its modifiers.
 fn install_export_mesh(
     meshes: &Bound<'_, PyAny>,
     object: &Bound<'_, PyAny>,
@@ -133,7 +122,6 @@ fn install_export_mesh(
     hide_object_modifiers(object, state)
 }
 
-/// Records and disables viewport and render visibility for an object's modifiers.
 fn hide_object_modifiers(object: &Bound<'_, PyAny>, state: &mut ExportMeshes) -> PyResult<()> {
     for modifier in object.getattr("modifiers")?.try_iter()? {
         hide_modifier(&modifier?, state)?;
@@ -141,7 +129,6 @@ fn hide_object_modifiers(object: &Bound<'_, PyAny>, state: &mut ExportMeshes) ->
     Ok(())
 }
 
-/// Records and disables viewport and render visibility for a single modifier.
 fn hide_modifier(modifier: &Bound<'_, PyAny>, state: &mut ExportMeshes) -> PyResult<()> {
     state.hidden.push((
         modifier.clone().unbind(),
@@ -231,7 +218,6 @@ pub(super) fn normalize_zip_timestamps(path: &Path) -> Result<()> {
     write_normalized_timestamps(&mut file, &locals, dir.offset, &directory)
 }
 
-/// Builds a backend layout error for an unexpected USDZ archive structure.
 fn zip_layout_error(path: &Path, reason: &str) -> Error {
     Error::Backend(format!(
         "USDZ archive {} has an unexpected ZIP layout: {reason}",
@@ -239,24 +225,20 @@ fn zip_layout_error(path: &Path, reason: &str) -> Error {
     ))
 }
 
-/// Reads a little-endian 16-bit integer from `bytes` at `at`.
 fn u16_at(bytes: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([bytes[at], bytes[at + 1]])
 }
 
-/// Reads a little-endian 32-bit integer from `bytes` at `at`.
 fn u32_at(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
 }
 
-/// Reads and validates the non-ZIP64 central directory location from `file`.
 fn read_zip_directory(file: &mut fs::File, path: &Path) -> Result<Option<ZipDirectory>> {
     let (tail_start, tail) = read_zip_tail(file, path)?;
     let end = find_zip_end_record(&tail, path)?;
     parse_zip_directory(&tail, tail_start, end, path)
 }
 
-/// Reads the end-of-central-directory search window from `file`.
 fn read_zip_tail(file: &mut fs::File, path: &Path) -> Result<(u64, Vec<u8>)> {
     let length = file.metadata()?.len();
     let tail_length = length.min((ZIP_END_LENGTH + usize::from(u16::MAX)) as u64);
@@ -268,7 +250,6 @@ fn read_zip_tail(file: &mut fs::File, path: &Path) -> Result<(u64, Vec<u8>)> {
     Ok((tail_start, tail))
 }
 
-/// Locates the end-of-central-directory signature within `tail`.
 fn find_zip_end_record(tail: &[u8], path: &Path) -> Result<usize> {
     (0..=tail.len().saturating_sub(ZIP_END_LENGTH))
         .rev()
@@ -280,7 +261,6 @@ fn find_zip_end_record(tail: &[u8], path: &Path) -> Result<usize> {
         .ok_or_else(|| zip_layout_error(path, "no end of central directory record"))
 }
 
-/// Parses the non-ZIP64 central directory metadata from an end record.
 fn parse_zip_directory(
     tail: &[u8],
     tail_start: u64,
@@ -310,7 +290,6 @@ fn parse_zip_directory(
     }))
 }
 
-/// Rewrites central directory timestamps to the ZIP epoch and collects local header offsets.
 fn normalize_central_directory(
     directory: &mut [u8],
     entries: u16,
@@ -342,7 +321,6 @@ fn normalize_central_directory(
     Ok(Some(locals))
 }
 
-/// Verifies that every central directory entry points to a valid local file header.
 fn verify_local_headers(
     file: &mut fs::File,
     locals: &[u64],
@@ -369,7 +347,6 @@ fn verify_local_headers(
     Ok(())
 }
 
-/// Writes the ZIP epoch timestamp to every local file header and updates the central directory.
 fn write_normalized_timestamps(
     file: &mut fs::File,
     locals: &[u64],

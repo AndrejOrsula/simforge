@@ -211,7 +211,7 @@ def validate_file(path: Path, sdf_root: Path | None = None) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("manifest_or_directory", type=Path, help="manifest.json or generation result directory")
+    parser.add_argument("manifest_or_directory", type=Path, help="manifest or output directory")
     args = parser.parse_args()
     root, artifacts = manifest_artifacts(args.manifest_or_directory)
     validate_coverage(artifacts)

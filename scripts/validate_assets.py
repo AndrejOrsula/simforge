@@ -389,8 +389,8 @@ def validate_optional_usdz(path: Path) -> tuple[dict | None, list[dict]]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("manifest_or_directory", type=Path, help="manifest.json or generation result directory")
-    parser.add_argument("--usdz", type=Path, help="optional Blender-produced USDZ file to inspect with OpenUSD")
+    parser.add_argument("manifest_or_directory", type=Path, help="manifest or output directory")
+    parser.add_argument("--usdz", type=Path, help="Blender USDZ to inspect (requires OpenUSD)")
     args = parser.parse_args()
 
     root, manifest = read_manifest(args.manifest_or_directory)

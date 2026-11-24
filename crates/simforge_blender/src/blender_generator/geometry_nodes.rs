@@ -107,7 +107,6 @@ fn create_geometry_object<'py>(bpy: &Bound<'py, PyAny>, name: &str) -> PyResult<
     Ok(obj)
 }
 
-/// Creates a `GeometryNodeTree` and adds its geometry input and output interface sockets.
 fn create_geometry_tree(
     access: SessionAccess<'_, '_>,
     name: &str,
@@ -120,7 +119,6 @@ fn create_geometry_tree(
     Ok(tree)
 }
 
-/// Initializes the Geometry Nodes tree and its `NodeGroupInput` and `NodeGroupOutput` nodes.
 fn setup_geometry_tree<'py>(
     access: SessionAccess<'_, '_>,
     py: Python<'py>,
@@ -195,7 +193,6 @@ fn build_reachable_nodes(
     Ok(outputs)
 }
 
-/// Builds the Geometry Nodes subgraph for `op` and returns its output socket.
 fn build_operation_node(
     ctx: &TreeContext<'_, '_>,
     node_key: &str,
@@ -356,7 +353,6 @@ fn build_join_node(
     output_socket(&node, "Geometry")
 }
 
-/// Builds a `GeometryNodeSetPosition` noise displacement subgraph and returns its `Geometry` socket.
 fn build_noise_displace_node(
     ctx: &TreeContext<'_, '_>,
     input: &Py<PyAny>,
@@ -487,7 +483,6 @@ fn output_socket(node: &Bound<'_, PyAny>, name: &str) -> PyResult<Py<PyAny>> {
     Ok(node.getattr("outputs")?.get_item(name)?.unbind())
 }
 
-/// Links a named output socket on `from_node` to a named input socket on `to_node`.
 fn link_named_sockets(
     ctx: &TreeContext<'_, '_>,
     from_node: &Bound<'_, PyAny>,
@@ -500,7 +495,6 @@ fn link_named_sockets(
     link_socket(ctx.py, ctx.links, &output, input)
 }
 
-/// Links an existing unbound `output` socket to a named input socket on `to_node`.
 fn link_output_to_input(
     ctx: &TreeContext<'_, '_>,
     output: &Py<PyAny>,

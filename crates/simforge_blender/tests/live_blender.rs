@@ -1,5 +1,5 @@
-//! Live Blender generation contract: portable primitive parity, Geometry Nodes, imports
-//! and directory confinement, in the pinned runtime (ignored elsewhere).
+//! Pinned-runtime checks for primitive parity, Geometry Nodes, imports, and imported-file
+//! confinement to allowed directories (ignored elsewhere).
 
 use std::collections::BTreeMap;
 use std::fs;

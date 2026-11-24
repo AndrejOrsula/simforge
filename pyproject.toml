@@ -5,7 +5,7 @@ requires = ["maturin>=1.1,<2.0"]
 [project]
 name = "simforge"
 dynamic = ["version"]
-description = "Native 3D asset generation for Python"
+description = "Generate 3D assets natively in Python"
 readme = "README.md"
 authors = [{ name = "Andrej Orsula", email = "orsula.andrej@gmail.com" }]
 keywords = ["procedural", "simulation", "robotics", "geometry", "mesh"]

@@ -4,7 +4,7 @@ use std::{io, result};
 
 use thiserror::Error as ThisError;
 
-/// Errors returned by portable validation and generation contracts.
+/// Errors from validation and generation.
 #[must_use]
 #[non_exhaustive]
 #[derive(Debug, ThisError)]
@@ -35,5 +35,5 @@ pub enum Error {
     Graph(#[from] simforge_graph::GraphError),
 }
 
-/// Result type used by the core contracts, defaulting to [`Error`].
+/// Result type for core operations, defaulting to [`Error`].
 pub type Result<T, E = Error> = result::Result<T, E>;

@@ -28,16 +28,13 @@ const DEFAULT_MAX_ARTIFACT_BYTES: u64 = 4_294_967_296;
 pub const DEFAULT_WORKER_TIMEOUT: Duration = Duration::from_secs(DEFAULT_WORKER_TIMEOUT_SECONDS);
 const DEFAULT_WORKER_TIMEOUT_SECONDS: u64 = 1200;
 
-/// Extra generators for the `simforge` CLI.
-///
-/// The portable binary passes [`NativeOnly`] to [`main`]. The Blender binary supplies its own backends.
+/// Extra CLI generators. The portable binary uses [`NativeOnly`].
 pub trait Backends {
-    /// Registers `id` and returns `true`, or `false` for an unknown generator.
-    /// `worker_timeout` applies to each isolated worker request.
+    /// Registers `id`. Returns `false` for unknown IDs. Each worker request gets `worker_timeout`.
     ///
     /// # Errors
     ///
-    /// Returns an error when the generator exists but cannot be constructed or registered.
+    /// A known generator could not be constructed or registered.
     fn register(
         &self,
         engine: &mut Engine,
@@ -56,7 +53,7 @@ pub trait Backends {
     ///
     /// # Errors
     ///
-    /// Returns an error when this build has no worker or the session fails.
+    /// The worker is unavailable or the session failed.
     fn run_worker(&self, session: &Path) -> Result<(), Box<dyn Error>>;
 }
 
@@ -85,7 +82,7 @@ impl Backends for NativeOnly {
 #[command(
     name = "simforge",
     version,
-    about = "Build 3D models from JSON recipes"
+    about = "Generate 3D models from JSON recipes"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -94,19 +91,19 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Generate assets from a recipe.
+    /// Build models from a recipe.
     #[command(alias = "gen")]
     Generate {
         recipe: PathBuf,
         #[command(flatten)]
         generation: GenerationArgs,
     },
-    /// Browse or generate catalog assets.
+    /// List or generate catalog assets.
     Catalog {
         #[command(subcommand)]
         command: CatalogCommand,
     },
-    /// Hash regular files with BLAKE3.
+    /// Hash files with BLAKE3.
     Hash { files: Vec<PathBuf> },
     /// List outputs, or delete with --yes after generation in this directory finishes.
     Clean {
@@ -115,17 +112,17 @@ enum Command {
         #[arg(short, long)]
         yes: bool,
     },
-    /// Check a recipe without writing files.
+    /// Check a recipe.
     Validate { recipe: PathBuf },
-    /// Print normalized recipe or manifest JSON.
+    /// Show recipe or manifest JSON, including defaults.
     Inspect { path: PathBuf },
     /// Check output files against their manifest.
     Verify {
         path: PathBuf,
-        /// Require exactly these formats. Repeat for each.
+        /// Require an exact format set. Repeat per format.
         #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
         format: Vec<OutputFormat>,
-        /// Maximum total output size in bytes.
+        /// Total output byte limit.
         #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
         max_bytes: u64,
     },
@@ -135,19 +132,19 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         seed: u64,
     },
-    /// Measure native geometry and check each mesh.
+    /// Measure native geometry and mesh quality.
     Quality {
         recipe: PathBuf,
         #[arg(long, default_value_t = 0)]
         seed: u64,
     },
-    /// Check mesh edges, area and volume.
+    /// Report mesh quality.
     MeshQuality { mesh: PathBuf },
-    /// Generate recipes from a batch file.
+    /// Run a batch file.
     Batch(BatchArgs),
-    /// List generators and supported formats.
+    /// List generators and formats.
     Generators,
-    /// Print an example JSON recipe.
+    /// Print a recipe example.
     Example { name: ExampleName },
     /// Internal Blender worker command.
     #[command(name = "__worker", hide = true)]
@@ -159,11 +156,11 @@ enum Command {
 
 #[derive(Debug, Subcommand)]
 enum CatalogCommand {
-    /// List catalog assets in name order.
+    /// List assets by ID.
     List { catalog: PathBuf },
-    /// Show one catalog asset.
+    /// Show asset details.
     Show { catalog: PathBuf, asset: String },
-    /// Create a recipe from a catalog asset.
+    /// Print an asset recipe.
     Recipe(CatalogRecipeArgs),
     /// Generate a catalog asset.
     Generate {
@@ -178,8 +175,10 @@ enum CatalogCommand {
 struct CatalogRecipeArgs {
     catalog: PathBuf,
     asset: String,
+    /// Override --params with JSON. Use each name once.
     #[arg(long = "set", value_name = "NAME=JSON", action = clap::ArgAction::Append)]
     set: Vec<String>,
+    /// Read parameters from JSON.
     #[arg(long, value_name = "FILE")]
     params: Option<PathBuf>,
 }
@@ -224,10 +223,10 @@ struct ArtifactGenerationArgs {
     format: Vec<OutputFormat>,
     #[arg(long)]
     no_cache: bool,
-    /// Total artifact bytes. Also limits estimated Blender bake buffers.
+    /// Limit output bytes and estimated Blender bake buffers.
     #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
     max_artifact_bytes: u64,
-    /// Blender request timeout. The first includes startup. Raise for long bakes.
+    /// Blender request timeout, including first startup. Raise for long bakes.
     #[arg(long, value_name = "SECONDS", default_value_t = DEFAULT_WORKER_TIMEOUT_SECONDS,
           value_parser = clap::value_parser!(u64).range(1..))]
     worker_timeout: u64,
@@ -358,7 +357,7 @@ fn validate_recipe(recipe: &Path) -> Result<Value, Box<dyn Error>> {
     }))
 }
 
-/// Read a recipe, manifest or output directory as normalized JSON.
+/// Read a recipe, manifest or output directory and fill in defaults.
 /// Inputs over the recipe cap must be manifests.
 fn inspect(path: PathBuf) -> Result<Value, Box<dyn Error>> {
     let path = if path.is_dir() {

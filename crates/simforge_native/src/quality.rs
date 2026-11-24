@@ -78,7 +78,7 @@ pub struct NativeQualityAnalysis {
     pub generator: GeneratorDescriptor,
     /// Seed used to evaluate the recipe.
     pub seed: Seed,
-    /// Aggregate geometry metrics for the evaluated scene.
+    /// Geometry metrics for the evaluated scene.
     pub metrics: GeometryStats,
     /// Per-object quality reports in evaluated scene order.
     pub objects: Vec<ObjectQuality>,
@@ -96,14 +96,12 @@ pub fn mesh_quality(mesh: &Mesh, limits: &GenerationLimits) -> Result<MeshQualit
 
 /// Cancellable form of [`mesh_quality`].
 ///
-/// Checks cancellation periodically while scanning mesh values and triangle indices.
-/// Count and attribute-length checks do not poll the token. The edge sort also does
-/// not poll it, so cancellation during sorting waits for the sort to finish.
+/// Polls while scanning mesh values and triangle indices. Count checks,
+/// attribute-length checks and edge sorting run to completion.
 ///
 /// # Errors
 ///
-/// Returns mesh validation errors or `InvalidRecipe` when counts exceed `limits`
-/// or the supported triangle-index range. Returns `Cancelled` when cancelled.
+/// Adds [`Error::Cancelled`] to the errors from [`mesh_quality`].
 pub fn mesh_quality_cancellable(
     mesh: &Mesh,
     limits: &GenerationLimits,
@@ -112,10 +110,6 @@ pub fn mesh_quality_cancellable(
     mesh_quality_inner(mesh, limits, Some(cancellation))
 }
 
-/// # Errors
-///
-/// Returns mesh validation errors or `InvalidRecipe` when counts exceed `limits`
-/// or the supported triangle-index range.
 #[allow(clippy::too_many_lines)] // One bounded pass keeps validation and topology state local.
 fn mesh_quality_inner(
     mesh: &Mesh,

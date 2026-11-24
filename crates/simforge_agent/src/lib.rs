@@ -1,5 +1,5 @@
-//! Validated asset proposals and bounded graph-edit episodes. Proposal JSON is
-//! untrusted input. This crate loads no model providers or scripts.
+//! Validates asset proposals and runs bounded graph-edit episodes. Proposal
+//! JSON is untrusted input. This crate loads no model providers or scripts.
 
 mod environment;
 mod proposal;

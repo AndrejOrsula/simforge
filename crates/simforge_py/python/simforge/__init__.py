@@ -1,7 +1,7 @@
-"""Generate native assets, check recipes and browse catalogs.
+"""Generate native assets, check recipes, and browse catalogs.
 
 UTF-8 JSON limits are 1 MiB per recipe, graph or mesh and 8 MiB per batch.
-Encoding a mapping may allocate one oversized chunk before checking its size.
+Encoding a mapping can exceed the limit before the check.
 """
 
 import os
@@ -68,7 +68,7 @@ def verify_artifacts(
     *,
     cancellation: CancellationToken | None = None,
 ) -> dict[str, Any]:
-    """Check files without changing them. If given, ``formats`` must match exactly."""
+    """Check output files without writing. Listed formats must match exactly."""
     return _verify_artifacts(
         path,
         formats,
@@ -80,21 +80,21 @@ def verify_artifacts(
 def analyze_recipe(
     recipe: str | dict[str, Any], seed: int = 0, *, cancellation: CancellationToken | None = None
 ) -> dict[str, Any]:
-    """Analyze native geometry without writing files."""
+    """Measure geometry without writing files."""
     return _analyze_recipe(recipe, _checked_u64(seed, "seed"), cancellation=cancellation)
 
 
 def mesh_quality(
     mesh: str | dict[str, Any], *, cancellation: CancellationToken | None = None
 ) -> dict[str, Any]:
-    """Check mesh topology by vertex index and report finite surface measurements."""
+    """Check mesh connections by vertex index. Report finite area and volume when available."""
     return _mesh_quality(mesh, cancellation=cancellation)
 
 
 def analyze_recipe_quality(
     recipe: str | dict[str, Any], seed: int = 0, *, cancellation: CancellationToken | None = None
 ) -> dict[str, Any]:
-    """Analyze native geometry and each object's mesh quality."""
+    """Measure native geometry and mesh quality."""
     return _analyze_recipe_quality(
         recipe, _checked_u64(seed, "seed"), cancellation=cancellation
     )
@@ -108,7 +108,7 @@ def generate_batch(
     *,
     cancellation: CancellationToken | None = None,
 ) -> list[dict[str, Any]]:
-    """Run native jobs in order. Failed batches keep completed outputs."""
+    """Run native jobs in order. A failure keeps completed outputs."""
     return _generate_batch(
         batch, output_dir, formats, use_cache, cancellation=cancellation
     )
@@ -119,7 +119,7 @@ def catalog_recipe(
     asset: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build a recipe. Resolve ``$path`` from its catalog directory."""
+    """Build a recipe with ``$path`` relative to its catalog."""
     if params is not None and not isinstance(params, Mapping):
         raise InvalidRecipeError("params must be a mapping")
     return _catalog_recipe(path, asset, None if params is None else dict(params))

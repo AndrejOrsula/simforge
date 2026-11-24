@@ -86,7 +86,7 @@ function setStatus(text: string, state: 'idle' | 'working' | 'error' = 'idle'): 
 
 function setShareAvailability(): void {
   shareButton.disabled = customRecipe;
-  shareButton.title = customRecipe ? 'Share the last generated recipe as JSON.' : 'Copy a settings link.';
+  shareButton.title = customRecipe ? 'Download Recipe JSON to share.' : 'Copy a settings link.';
   shareNote.textContent = shareButton.title;
 }
 
@@ -183,8 +183,8 @@ function changeSettings(next: Settings): void {
 }
 
 function describeDraft(): void {
-  if (customRecipe) setStatus('Apply edits to preview. Downloads use the last generated model.');
-  else setStatus(lastResult ? 'Settings changed. Generate to update.' : 'Ready to generate.');
+  if (customRecipe) setStatus('Apply edits to update the preview and downloads.');
+  else setStatus(lastResult ? 'Generate to apply settings.' : 'Ready to generate.');
 }
 
 function setLive(enabled: boolean): void {
@@ -212,7 +212,7 @@ function currentSeedForGeneration(): string | null {
     seedHelp.textContent = error instanceof Error ? error.message : String(error);
     seedHelp.hidden = false;
     seedInput.setAttribute('aria-invalid', 'true');
-    setStatus('Enter a valid seed to generate.', 'error');
+    setStatus('Invalid seed.', 'error');
     seedInput.focus();
     return null;
   }
@@ -230,8 +230,8 @@ function clearRecipeError(): void {
 }
 
 function describeRunSuccess(result: GenerationResult, snapshot: Settings): string {
-  if (customRecipe) return `Custom recipe generated · seed ${result.report.seed}`;
-  if (JSON.stringify(snapshot) !== JSON.stringify(settings)) return `Generated ${describeSettings(snapshot)} · current settings changed`;
+  if (customRecipe) return `Generated custom recipe · seed ${result.report.seed}`;
+  if (JSON.stringify(snapshot) !== JSON.stringify(settings)) return `Generated ${describeSettings(snapshot)} · settings changed`;
   return `Generated ${describeSettings(snapshot)} · seed ${result.report.seed}`;
 }
 
@@ -244,12 +244,12 @@ function safeNumber(value: number | null, digits = 2): string {
 }
 
 function displayBounds(bounds: AssetReport['stats']['bounds']): string {
-  if (!bounds || bounds.min.length < 3 || bounds.max.length < 3) return 'Bounds unavailable';
+  if (!bounds || bounds.min.length < 3 || bounds.max.length < 3) return 'Unavailable';
   const axis = ['X', 'Y', 'Z'];
-  return axis.map((label, index) => `${label} ${safeNumber(bounds.min[index])}…${safeNumber(bounds.max[index])}`).join('   ');
+  return axis.map((label, index) => `${label} ${safeNumber(bounds.min[index])}…${safeNumber(bounds.max[index])}`).join('\n');
 }
 
-function stat(label: string, value: string, detail?: string): HTMLDivElement {
+function stat(label: string, value: string): HTMLDivElement {
   const cell = document.createElement('div');
   cell.className = 'stat-cell';
   const name = document.createElement('span');
@@ -257,11 +257,6 @@ function stat(label: string, value: string, detail?: string): HTMLDivElement {
   const count = document.createElement('strong');
   count.textContent = value;
   cell.append(name, count);
-  if (detail) {
-    const note = document.createElement('small');
-    note.textContent = detail;
-    cell.append(note);
-  }
   return cell;
 }
 
@@ -270,11 +265,11 @@ function qualityInterpretation(metrics: MeshQuality, isTerrain: boolean): string
   if (metrics.boundary_edges > 0) {
     notes.push(isTerrain ? 'Open edges are expected on terrain.' : 'Open edges touch one face.');
   }
-  if (metrics.nonmanifold_edges > 0) notes.push('Some edges join three or more faces.');
+  if (metrics.nonmanifold_edges > 0) notes.push('Three or more faces share an edge.');
   if (metrics.inconsistent_winding_edges > 0) notes.push('Two faces follow an edge in the same direction.');
   if (metrics.degenerate_triangles > 0) notes.push('Edge and area checks skip zero-area triangles.');
-  if (metrics.isolated_vertices > 0) notes.push('Some points belong to no triangle.');
-  if (!notes.length) return 'No topology issues.';
+  if (metrics.isolated_vertices > 0) notes.push('Some vertices belong to no triangle.');
+  if (!notes.length) return 'These checks passed.';
   return notes.join(' ');
 }
 
@@ -291,7 +286,7 @@ function qualityCard(entry: ObjectQualityReport, isTerrain: boolean): HTMLElemen
     ['Boundary edges', formatCount(metrics.boundary_edges)],
     ['Edges with 3+ faces', formatCount(metrics.nonmanifold_edges)],
     ['Face direction conflicts', formatCount(metrics.inconsistent_winding_edges)],
-    ['Connected parts', formatCount(metrics.connected_components)],
+    ['Edge-connected parts', formatCount(metrics.connected_components)],
     ['Zero-area triangles', formatCount(metrics.degenerate_triangles)],
     ['Unused points', formatCount(metrics.isolated_vertices)],
     ['Surface area', `${safeNumber(metrics.surface_area)} m²`],
@@ -318,10 +313,7 @@ function updateReport(report: AssetReport, snapshot: Settings, custom: boolean):
   byId<HTMLElement>('summary-counts').textContent = counts;
   const hash = report.recipe_hash.length > 16 ? `${report.recipe_hash.slice(0, 12)}…${report.recipe_hash.slice(-4)}` : report.recipe_hash;
   statsGrid.replaceChildren(
-    stat('Objects', formatCount(report.stats.objects)),
-    stat('Vertices', formatCount(report.stats.vertices)),
-    stat('Triangles', formatCount(report.stats.triangles)),
-    stat('Bounds · X/Y/Z', report.stats.bounds ? 'Available' : 'Unavailable', report.stats.bounds ? displayBounds(report.stats.bounds) : undefined),
+    stat('Bounds (m)', displayBounds(report.stats.bounds)),
     stat('Recipe hash', hash),
     stat('Seed', report.seed),
   );
@@ -329,11 +321,11 @@ function updateReport(report: AssetReport, snapshot: Settings, custom: boolean):
   qualityList.replaceChildren(...report.quality.map((entry) => qualityCard(entry, isTerrain)));
   byId<HTMLElement>('quality-badge').textContent = report.quality.length ? `${report.quality.length} object${report.quality.length === 1 ? '' : 's'} checked` : 'No objects';
   byId<HTMLElement>('quality-badge').dataset.state = report.quality.length ? 'good' : '';
-  byId<HTMLParagraphElement>('quality-note').textContent = 'Overlapping vertices count separately. Volume needs nonzero-area triangles and two faces going opposite ways along each edge.';
+  byId<HTMLParagraphElement>('quality-note').textContent = 'Overlapping vertices count separately. Volume needs triangles with area and two faces following each edge in opposite directions.';
   byId<HTMLParagraphElement>('asset-title').textContent = custom ? 'Custom recipe' : describeSettings(snapshot);
 }
 
-// Show the last generated recipe even while the editor holds a draft.
+// Show the last generated recipe while editing.
 function showRecipeGraph(source: string): void {
   const graphs = recipeGraphs(source);
   renderGraphs(graphView, graphs);
@@ -411,7 +403,7 @@ function variationItem(seed: string): HTMLLIElement {
   image.height = 180;
   const label = document.createElement('span');
   label.className = 'variation-seed';
-  label.textContent = `seed ${seed}`;
+  label.textContent = seed;
   button.append(image, label);
   button.addEventListener('click', () => adoptSeed(seed));
   item.append(button);
@@ -441,7 +433,7 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
   const bytes = new TextEncoder().encode(source).byteLength;
   if (bytes > MAX_RECIPE_BYTES) {
     setRecipeError(new RangeError(`Recipe exceeds the ${MAX_RECIPE_BYTES.toLocaleString()} byte limit.`));
-    setStatus('Recipe is too large to generate.', 'error');
+    setStatus('Recipe too large.', 'error');
     return;
   }
   stopObsoleteRun('Previous generation replaced.');
@@ -454,7 +446,7 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
   clearRecipeError();
   generateButton.disabled = true;
   cancelButton.hidden = false;
-  setStatus(lastResult ? 'Generating. Showing the last preview.' : 'Generating first model…', 'working');
+  setStatus(lastResult ? 'Generating…' : 'Generating first model…', 'working');
   const started = performance.now();
   try {
     const result = await generator.generate(source, snapshot.seed);
@@ -486,7 +478,7 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
     const name = error instanceof Error ? error.name : '';
     if (name !== 'AbortError') {
       const detail = error instanceof Error ? error.message : String(error);
-      setStatus(`Generation failed. Preview unchanged. ${detail}`, 'error');
+      setStatus(`Generation failed. ${detail}`, 'error');
       if (custom) setRecipeError(error);
     }
   } finally {
@@ -526,7 +518,7 @@ function initializeViewer(): void {
 
 canvas.addEventListener('simforge-viewer-error', (event) => {
   const detail = (event as CustomEvent<{ message?: string }>).detail;
-  showViewerError(detail?.message ?? 'The preview stopped responding. Your generated data is still available.');
+  showViewerError(detail?.message ?? 'Preview stopped. Downloads still work.');
 });
 canvas.addEventListener('simforge-viewer-spin', () => setSpinning(false));
 canvas.addEventListener('simforge-viewer-restored', () => {
@@ -576,7 +568,7 @@ seedInput.addEventListener('change', () => {
     seedHelp.textContent = error instanceof Error ? error.message : String(error);
     seedHelp.hidden = false;
     seedInput.setAttribute('aria-invalid', 'true');
-    setStatus('Enter a valid seed to generate.', 'error');
+    setStatus('Invalid seed.', 'error');
   }
 });
 seedInput.addEventListener('keydown', (event) => {
@@ -607,7 +599,7 @@ cancelButton.addEventListener('click', () => {
   generator.cancel();
   generateButton.disabled = false;
   cancelButton.hidden = true;
-  setStatus('Generation cancelled. Preview unchanged.');
+  setStatus('Cancelled. Preview unchanged.');
 });
 
 editor.addEventListener('input', () => {
@@ -679,7 +671,7 @@ shareButton.addEventListener('click', async () => {
 
 window.addEventListener('pagehide', (event) => {
   if (event.persisted) {
-    stopObsoleteRun('Generation cancelled while the page was cached. Last valid mesh kept.');
+    stopObsoleteRun('Cancelled while the page was cached. Last mesh kept.');
     variations.stop();
   } else {
     variations.stop();

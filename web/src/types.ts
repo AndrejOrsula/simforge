@@ -13,7 +13,6 @@ export interface Settings {
   roughness: number;
 }
 
-// Report types come from the Rust types that serialize them (`crates/simforge_web`), which generates this module.
 export type { AssetReport, Material, Mesh, MeshObject, MeshQuality, ObjectQualityReport, Scene } from './report.generated.ts';
 
 export interface GenerationResult {
@@ -41,7 +40,6 @@ export const CONTROL_LIMITS = {
   roughness: { min: 0, max: 1, step: 0.01 },
 } as const;
 
-// Demo limits come from the Rust adapter (`crates/simforge_web`), which generates this module.
 export {
   MAX_GLB_BYTES,
   MAX_GRAPH_DEPTH,

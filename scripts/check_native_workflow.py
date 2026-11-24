@@ -1,11 +1,7 @@
 #!/usr/bin/env python3
-"""Compare CLI and Python results for analysis, generation and verification.
+"""Compare CLI and Python analysis, files, and artifact checks.
 
-Install the SimForge Python package and build the CLI first.
-    python scripts/check_native_workflow.py /path/to/simforge /owned/new/output-dir
-
-Use a new output directory for generated and altered files.
-Hashes check file integrity. Format checks run separately.
+Install SimForge and build the CLI first. Run format checks separately.
 """
 
 from __future__ import annotations
@@ -135,8 +131,8 @@ def package_provenance() -> dict[str, str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("cli", type=Path, help="built simforge CLI executable")
-    parser.add_argument("output_dir", type=Path, help="new directory for test outputs")
+    parser.add_argument("cli", type=Path, help="simforge executable")
+    parser.add_argument("output_dir", type=Path, help="output directory to create")
     args = parser.parse_args()
 
     global simforge

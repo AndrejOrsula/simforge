@@ -3,8 +3,7 @@
 use simforge_core::{AssetRecipe, Error, GeometrySource, Result};
 use simforge_graph::{Graph, Operation};
 
-/// Blender keeps at most this many bytes of an ID name and cuts longer names, so a recipe object
-/// name beyond it would no longer find its object by name (observed with Blender 5.2.2).
+// Blender 5.2.2 truncates longer IDs, breaking later object lookups.
 const MAX_ID_NAME_BYTES: usize = 255;
 
 fn check_object_name(name: &str) -> Result<()> {
@@ -34,7 +33,6 @@ pub(super) fn validate_blender_recipe(recipe: &AssetRecipe) -> Result<()> {
     Ok(())
 }
 
-/// Rejects graph operations the Geometry Nodes translation does not know.
 fn check_graph_operations(graph: &Graph) -> Result<()> {
     for operation in graph.nodes.values() {
         match operation {

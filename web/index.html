@@ -52,21 +52,21 @@
               </div>
             </div>
             <div class="viewport-tools" role="group" aria-label="Preview options">
-              <button id="spin-toggle" class="tool-button" type="button" aria-pressed="false" title="Spin until you drag">Spin</button>
-              <button id="wireframe-toggle" class="tool-button" type="button" aria-pressed="false" title="Show wireframe">Wireframe</button>
-              <button id="grid-toggle" class="tool-button" type="button" aria-pressed="true" title="Show ground grid">Grid</button>
+              <button id="spin-toggle" class="tool-button" type="button" aria-pressed="false" title="Drag to stop spinning">Spin</button>
+              <button id="wireframe-toggle" class="tool-button" type="button" aria-pressed="false">Wireframe</button>
+              <button id="grid-toggle" class="tool-button" type="button" aria-pressed="true">Grid</button>
               <button id="fit-button" class="tool-button tool-square" type="button" aria-label="Fit model in view" title="Fit view">⌗</button>
             </div>
           </div>
           <div class="canvas-wrap">
             <canvas id="asset-canvas" aria-label="Interactive 3D preview" aria-describedby="canvas-help" tabindex="0"></canvas>
             <div id="preview-message" class="preview-message" role="status" hidden></div>
-            <p id="canvas-help" class="canvas-hint"><span>Drag to rotate · scroll to zoom</span><span class="keyboard-hint">Arrow keys rotate · +/− zoom · Home fit</span></p>
+            <p id="canvas-help" class="canvas-hint"><span>Drag to rotate · scroll to zoom</span><span class="keyboard-hint">Arrows rotate · +/− zoom · Home fit</span></p>
           </div>
           <div class="preview-foot">
             <p id="generation-status" class="status-line" role="status" aria-live="polite">Loading…</p>
             <div class="preview-actions">
-              <button id="live-toggle" class="button button-quiet live-toggle" type="button" aria-pressed="true" title="Update the preview when settings change">Live</button>
+              <button id="live-toggle" class="button button-quiet live-toggle" type="button" aria-pressed="true" title="Auto-update preview">Live</button>
               <button id="cancel-button" class="button button-quiet" type="button" hidden>Cancel</button>
               <button id="generate-button" class="button button-primary" type="button">Generate <span aria-hidden="true">↗</span></button>
             </div>
@@ -74,12 +74,11 @@
           <div class="download-row">
             <button id="download-glb" class="button button-download" type="button" disabled><span aria-hidden="true">↓</span> Download GLB</button>
             <button id="download-recipe" class="button button-text" type="button">Recipe JSON</button>
-            <button id="share-button" class="button button-text" type="button" aria-describedby="share-note">Share setup</button>
+            <button id="share-button" class="button button-text" type="button" aria-describedby="share-note">Share</button>
           </div>
           <section id="variations" class="graph-strip variations-strip" aria-labelledby="variations-heading">
             <div class="graph-heading">
-              <div><h2 id="variations-heading">Seed variations</h2></div>
-              <p id="variations-summary" class="graph-summary">Choose a seed.</p>
+              <div id="variations-summary"><h2 id="variations-heading">Seed variations</h2></div>
             </div>
             <ul id="variation-list" class="variation-list" aria-label="Seed variations"></ul>
           </section>
@@ -105,7 +104,7 @@
           <fieldset class="control-group">
             <legend>Shape</legend>
             <div class="field seed-field">
-              <label for="seed-input">Seed <span>Same seed, same shape.</span></label>
+              <label for="seed-input">Seed <span>Replay a variation</span></label>
               <div class="seed-control">
                 <input id="seed-input" name="seed" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="seed-help" />
                 <button id="random-seed" class="button button-quiet random-button" type="button" aria-label="Random seed">Random</button>
@@ -114,8 +113,8 @@
             </div>
             <label class="range-field" for="detail-input"><span>Detail <output id="detail-value" for="detail-input"></output></span><input id="detail-input" type="range" min="1" max="5" step="1" /></label>
             <label class="range-field" for="amplitude-input"><span>Relief <output id="amplitude-value" for="amplitude-input"></output></span><input id="amplitude-input" type="range" min="0" max="0.45" step="0.01" /></label>
-            <label class="range-field" for="frequency-input"><span>Surface pattern <output id="frequency-value" for="frequency-input"></output></span><input id="frequency-input" type="range" min="0.1" max="8" step="0.1" /></label>
-            <label class="range-field" for="scale-input"><span>Model scale <output id="scale-value" for="scale-input"></output></span><input id="scale-input" type="range" min="0.25" max="3" step="0.05" /></label>
+            <label class="range-field" for="frequency-input"><span>Pattern <output id="frequency-value" for="frequency-input"></output></span><input id="frequency-input" type="range" min="0.1" max="8" step="0.1" /></label>
+            <label class="range-field" for="scale-input"><span>Scale <output id="scale-value" for="scale-input"></output></span><input id="scale-input" type="range" min="0.25" max="3" step="0.05" /></label>
           </fieldset>
 
           <fieldset class="control-group material-group">
@@ -133,17 +132,16 @@
       <details class="inspector" id="inspector">
         <summary>
           <strong>Recipe and mesh</strong>
-          <span class="inspector-summary"><span id="summary-counts">No report yet</span><span class="summary-chevron" aria-hidden="true">⌄</span></span>
+          <span class="inspector-summary"><span id="summary-counts" aria-live="polite">No report</span><span class="summary-chevron" aria-hidden="true">⌄</span></span>
         </summary>
         <div class="inspector-content">
           <section class="recipe-pane" aria-labelledby="recipe-heading">
             <div class="pane-heading"><h2 id="recipe-heading">Recipe JSON</h2><button id="apply-recipe" class="button button-small" type="button">Apply recipe</button></div>
-            <label class="visually-hidden" for="recipe-editor">Edit recipe JSON</label>
-            <textarea id="recipe-editor" rows="15" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+            <textarea id="recipe-editor" rows="15" aria-labelledby="recipe-heading" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
             <p id="recipe-error" class="error-line" role="alert" hidden></p>
           </section>
           <section class="quality-pane" aria-labelledby="quality-heading">
-            <div class="pane-heading"><h2 id="quality-heading">Mesh checks</h2><span id="quality-badge" class="quality-badge">No checks yet</span></div>
+            <div class="pane-heading"><h2 id="quality-heading">Mesh checks</h2><span id="quality-badge" class="quality-badge">No checks</span></div>
             <p id="quality-note" class="pane-note quality-intro"></p>
             <div id="stats-grid" class="stats-grid" aria-live="polite"></div>
             <div id="quality-list" class="quality-list"></div>

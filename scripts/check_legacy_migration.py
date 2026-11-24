@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
-"""Generate legacy SimForge 0.4.0 output or compare it with native GLBs.
+"""Generate SimForge 0.4.0 fixtures in Blender 5.2.2 or compare them with native GLBs.
 
-`--reference` must point to a read-only legacy 0.4.0 checkout. API anchors include
-`simforge/generators/blender/procgen/proc_op.py`, `asset/geometry.py`,
-`asset/model.py`, `generators/blender/generator.py` and
-`core/generator/generator.py`. Run with Blender 5.2.2. Blender 4.x is unsupported.
+`--reference` needs a read-only 0.4.0 checkout. Blender 4.x is unsupported.
 """
 
 from __future__ import annotations

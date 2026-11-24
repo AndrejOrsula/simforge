@@ -161,10 +161,9 @@ fn include_scene_positions(
     }
 }
 
-/// Per-generation bounds applied by recipe validation and the engine.
-///
-/// Defaults cap graph size, geometry counts, artifacts, declared input bytes,
-/// and batch variants. They do not cap backend memory or disk use.
+/// Per-generation bounds applied by recipe validation and the engine. Defaults
+/// cap graph and geometry counts, artifact bytes, declared-input bytes, and
+/// batch variants. They do not cap backend memory or disk use.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GenerationLimits {

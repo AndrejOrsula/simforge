@@ -1,8 +1,6 @@
-//! Versioned, bounded geometry DAGs with transactional edits.
-//!
-//! Validation checks every node, including unreachable nodes. Geometry
-//! estimates and native evaluation cover only nodes reachable from the output.
-//! Readers accept schema version 1 and reject unknown fields.
+//! Versioned geometry graphs with validation, estimates, and edits. Readers
+//! accept schema version 1 and reject unknown fields. Validation checks every
+//! node; estimates and native evaluation use nodes reachable from the output.
 
 use serde::{Deserialize, Serialize};
 use std::collections::btree_map::Entry;
@@ -18,13 +16,12 @@ fn default_max_edges() -> usize {
     DEFAULT_MAX_EDGES
 }
 
-/// Defaults are 100,000 nodes, 1,000,000 input references, depth 100,000,
+/// Defaults: 100,000 nodes, 1,000,000 input references, depth 100,000,
 /// 10,000,000 estimated vertices, and 20,000,000 estimated triangles. Node,
-/// edge, and depth limits cover the whole graph. Geometry limits cover the
-/// nodes used to produce the output. Estimates conservatively bound primitive
-/// expansion. Backend output counts may differ. Cylinder and cone both use
-/// `2 * segments + 2` vertices and `4 * segments` triangles. Supports struct
-/// update syntax with [`Default`].
+/// edge, and depth limits cover all nodes; geometry limits cover nodes reachable
+/// from the output. Estimates conservatively bound primitive expansion, but
+/// backend counts may differ. Cylinders and cones use `2 * segments + 2`
+/// vertices and `4 * segments` triangles. Supports [`Default`] update syntax.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GraphLimits {
@@ -55,10 +52,10 @@ impl Default for GraphLimits {
     }
 }
 
-/// Versioned geometry DAG with stable node identifiers.
+/// Versioned geometry graph with stable node identifiers.
 ///
-/// The output must exist. All nodes, including unreachable ones, need nonempty
-/// identifiers, valid parameters and inputs, and an acyclic structure within
+/// The output must exist. All nodes, including unreachable ones, need a nonempty
+/// identifier, valid parameters and inputs. The graph must be acyclic and within
 /// [`GraphLimits`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -73,7 +70,7 @@ pub struct Graph {
     pub output: String,
 }
 
-/// Portable geometry operations. Coordinates use right-handed Z-up meters.
+/// Geometry operations. Coordinates use right-handed Z-up meters.
 /// Rotations are XYZ Euler radians. Dimensions must be finite and positive,
 /// subdivisions nonzero, sphere/cylinder/cone segments at least 3, sphere
 /// rings at least 2, and transform scales nonzero. Joins need an input. Noise
@@ -252,9 +249,8 @@ fn round_primitive<const N: usize>(
     Ok(())
 }
 
-/// Deterministic topological order, maximum graph depth, and estimated output
-/// geometry. Order and depth include unreachable nodes. Backend output counts
-/// may differ from the geometry estimates.
+/// Topological order, maximum depth, and estimated output geometry.
+/// Backend output counts may differ from the estimates.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct GraphAnalysis {
@@ -345,7 +341,7 @@ fn estimate_operation(
     estimate.ok_or_else(|| GraphError::Overflow(id.to_owned()))
 }
 
-/// A transactional graph mutation.
+/// A graph edit applied transactionally.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "edit", deny_unknown_fields)]
 #[non_exhaustive]
@@ -710,18 +706,14 @@ impl Graph {
         })
     }
 
-    /// Apply edits to a clone and validate the result.
-    ///
-    /// Returns the edited graph only if every edit and full-graph validation
-    /// succeeds. The original graph is never mutated, including when an edit
-    /// or validation fails.
+    /// Apply edits to a clone and validate. Return the candidate only if all
+    /// edits and validation succeed. The original graph is never changed.
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError`] when an edit references a missing or duplicate
-    /// node, or the final candidate graph is invalid or outside the configured
-    /// limits. The output may be removed when another edit selects a valid
-    /// output before final validation.
+    /// Returns [`GraphError`] for missing or duplicate edit targets, or when the
+    /// final graph is invalid or exceeds configured limits. An edit may remove
+    /// the current output if another selects a valid output before final validation.
     pub fn apply(&self, edits: &[GraphEdit], limits: &GraphLimits) -> Result<Self, GraphError> {
         let mut candidate = self.clone();
         for edit in edits {

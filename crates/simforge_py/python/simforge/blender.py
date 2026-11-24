@@ -1,4 +1,4 @@
-"""Run Blender generation through the SimForge CLI."""
+"""Generate Blender assets with the SimForge CLI."""
 
 from __future__ import annotations
 
@@ -89,7 +89,7 @@ def _recipe_path(recipe: Mapping[str, object] | str | os.PathLike[str]) -> Itera
 
 
 def _run(argv: Sequence[str], timeout: float | None) -> subprocess.CompletedProcess[str]:
-    """Timeouts and interrupts kill the POSIX group or only the CLI elsewhere."""
+    """Timeouts and interrupts kill the POSIX process group or the CLI elsewhere."""
     posix = os.name == "posix"
     with subprocess.Popen(
         argv,
@@ -124,7 +124,7 @@ def generate(
     executable: str | os.PathLike[str] | None = None,
     timeout: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Return CLI generation records. Recipe mappings can use up to 1 MiB.
+    """Return generation records. Recipe mappings can use up to 1 MiB.
 
     ``max_artifact_bytes`` caps output and estimated bake buffers (default 4 GiB).
     ``worker_timeout`` limits each request (default 1200 s). ``timeout`` limits the whole call.
@@ -178,7 +178,7 @@ def generate_catalog_asset(
     executable: str | os.PathLike[str] | None = None,
     timeout: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Generate a catalog asset; ``bake=False`` removes baking and changes the cache key."""
+    """Generate a catalog asset. Skipping its bake changes the cache key."""
     from . import catalog_recipe
 
     recipe = catalog_recipe(catalog, asset, params)

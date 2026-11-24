@@ -1,9 +1,7 @@
-//! Portable contracts shared by `SimForge` generators and orchestration crates.
-//!
-//! Recipes and generated data are validated against [`GenerationLimits`]. A
-//! [`Generator`] declares its formats and version through [`GeneratorDescriptor`]
-//! and receives a [`GenerationRequest`] for each variant. The engine uses the
-//! descriptor and declared input files when identifying cached output.
+//! Shared types for recipes, generators, and generated data. The engine checks
+//! recipes and outputs against [`GenerationLimits`], then calls each
+//! [`Generator`] with a [`GenerationRequest`] for each variant. The descriptor
+//! and declared inputs contribute to cached output identity.
 
 mod cancellation;
 mod catalog;
@@ -34,7 +32,7 @@ pub const MAX_BATCH_JSON_BYTES: usize = 8_388_608;
 /// Maximum JSON bytes accepted for asset catalogs.
 pub const MAX_CATALOG_JSON_BYTES: usize = 8_388_608;
 
-/// Re-export of the portable graph contract types and validation API.
+/// Re-exports the graph types and validation API.
 pub use simforge_graph;
 
 #[cfg(test)]

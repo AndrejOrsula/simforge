@@ -54,7 +54,7 @@ function completeWorker(worker: FakeWorker): void {
   worker.onmessage?.({ data: { type: 'result', id: message.id, report, glb } } as MessageEvent);
 }
 
-test('seven deterministic presets cover the native graph v1 operation set', () => {
+test('all presets use native graph v1 operations', () => {
   assert.deepEqual(PRESETS.map(({ id }) => id), ['rock', 'asteroid', 'boulders', 'rover', 'terrain', 'assembly', 'primitives']);
   const operations = new Set<string>();
   for (const preset of PRESETS) {
@@ -74,7 +74,7 @@ test('seven deterministic presets cover the native graph v1 operation set', () =
   ]);
 });
 
-test('every object references a declared material and every declared material is used', () => {
+test('objects use declared materials, and every material is used', () => {
   for (const preset of PRESETS) {
     const recipe = JSON.parse(buildRecipe({ ...DEFAULT_SETTINGS, preset: preset.id })) as {
       objects: { name: string; material: string }[];
@@ -279,7 +279,7 @@ test('generator timeout terminates the worker and permits recovery', async () =>
   }
 });
 
-test('share links accept each control limit itself and fall back just outside it', () => {
+test('share links accept control limits and default out-of-range values', () => {
   for (const key of ['detail', 'amplitude', 'frequency', 'scale', 'roughness'] as const) {
     const { min, max } = CONTROL_LIMITS[key];
     assert.equal(parseSettings(`?${key}=${min}`)[key], min, `${key} minimum`);

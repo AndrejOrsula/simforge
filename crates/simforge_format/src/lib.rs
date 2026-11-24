@@ -1,4 +1,4 @@
-//! Checked exporters for OBJ, STL, PLY, glTF, GLB, and static SDF bundles.
+//! Exporters for OBJ, STL, PLY, glTF, GLB, and static SDF bundles.
 //! OBJ writes positions, supplied normals and UVs. Its MTL sidecar stores color,
 //! opacity, and roughness-derived shininess. OBJ has no metallic representation.
 //! STL stores binary f32 triangles and face normals. PLY stores ASCII positions
@@ -6,8 +6,8 @@
 //! glTF/GLB keep optional normals and UVs plus basic PBR, convert Z-up to Y-up,
 //! and encode attributes as f32.
 //! SDF writes `model.sdf`, `model.config`, and `meshes/model.glb`. No format preserves
-//! the full scene contract. Exports validate inputs, bound encoded bytes, and check
-//! cancellation. File exports write to `output_dir` and may leave partial files
+//! the full scene contract. Exports validate inputs, enforce encoded-byte limits,
+//! and check cancellation. File exports write to `output_dir` and may leave partial files
 //! on failure. Use fresh staging when publication must be failure-safe.
 
 use std::fmt;
@@ -30,9 +30,8 @@ const WRITE_CHUNK_BYTES: usize = 8 * 1024;
 /// Cancellation after writing starts may leave partial files.
 #[derive(Clone, Debug)]
 pub struct ExportOptions {
-    /// Maximum cumulative encoded-byte budget shared by all files produced by
-    /// one export call, including sidecars. Files from earlier calls and
-    /// temporary in-memory allocations do not count toward this budget.
+    /// Maximum encoded bytes written by one export call, including sidecars.
+    /// Files from earlier calls and temporary in-memory data do not count.
     pub max_bytes: u64,
     /// Shared cooperative cancellation signal checked during export. Clone
     /// this token and call [`CancellationToken::cancel`] to request cancellation
@@ -181,15 +180,12 @@ impl fmt::Write for BudgetWriter<'_, '_> {
     }
 }
 
-/// Export a nonempty scene with positions and triangles using default limits.
-/// Returned paths are relative to `output_dir` and include sidecars. Errors may
-/// leave partial files. Existing artifact-path symlinks are followed. Use fresh
-/// staging for failure-safe publication.
+/// Export a nonempty triangle scene with default limits. Returns relative paths including sidecars.
+/// Use a fresh output directory. Writes follow symlinks and errors may leave partial files.
 ///
 /// # Errors
 ///
-/// Returns an error when scene validation, format support, cancellation,
-/// output limits, encoding, or filesystem operations fail.
+/// See [`export_scene_with_options`].
 pub fn export_scene(
     scene: &Scene,
     format: OutputFormat,
@@ -252,9 +248,8 @@ fn export_format(
     }
 }
 
-/// Encode one complete GLB in memory. `options.max_bytes` bounds its encoded length.
-/// Geometry, metadata, and output may coexist, so peak memory can exceed that limit.
-/// Cancellation is checked during encoding and before return.
+/// Encode a GLB in memory. `options.max_bytes` limits the output. Peak memory
+/// includes geometry and metadata. Checks cancellation during encoding and before return.
 ///
 /// # Errors
 ///
@@ -344,9 +339,7 @@ fn validate_export_geometry(scene: &Scene) -> Result<()> {
 }
 
 fn checked_f32(value: f64, label: &str) -> Result<f32> {
-    // glTF and STL encode f32 values. Range checks below reject overflow and
-    // nonzero underflow; precision loss within the format'state f32 range is part
-    // of the existing wire representation.
+    // glTF and STL allow f32 rounding within range, but reject overflow and underflow to zero.
     #[allow(clippy::cast_possible_truncation)]
     let converted = value as f32;
     if !converted.is_finite() || (value != 0.0 && converted == 0.0) {
@@ -811,8 +804,7 @@ fn append_f32_vec3(
     Ok(GltfVec3Data { view, min, max })
 }
 
-// Keep each object'state accessors, material, mesh and node assembly together so
-// their indices and references stay coordinated.
+// Build each object's glTF records together to keep their indices aligned.
 #[allow(clippy::too_many_lines)]
 fn export_gltf(
     scene: &Scene,
@@ -1101,9 +1093,9 @@ fn write_checked(file: &mut File, bytes: &[u8], state: &ExportState<'_>) -> Resu
 /// `mesh_uri` must name an existing regular file through safe relative path
 /// components, without symlinks; for example `meshes/model.glb`. This helper
 /// writes `model.sdf` and `model.config` and returns only those two artifacts.
-/// The byte limit covers these XML files, so callers include the already
-/// written mesh in their overall artifact budget. As with other direct export
-/// calls, a write failure may leave partial metadata files.
+/// The limit applies to these XML files. Callers should include the existing
+/// mesh in their total artifact limit. As with other direct exports, a write
+/// failure may leave partial metadata files.
 ///
 /// # Errors
 ///
@@ -1208,7 +1200,6 @@ fn write_sdf_file(
     state: &mut ExportState<'_>,
 ) -> Result<()> {
     let mut sdf = BudgetWriter::create(&output_dir.join("model.sdf"), state)?;
-    // Markup, then the text escaped into it; written in this order, one write per part.
     let parts = [
         (
             "<?xml version=\"1.0\"?>\n<sdf version=\"1.9\"><model name=\"",

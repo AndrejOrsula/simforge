@@ -1,8 +1,7 @@
-//! Process boundary for Blender's Python-owning generator.
+//! Runs Blender's Python-owning generator in a child process.
 //!
-//! One worker serves each generator session. The parent and worker exchange numbered JSON files in
-//! a private directory. Closing stdin ends the session. On Unix the worker also exits with its
-//! parent.
+//! Each generator session reuses one worker and exchanges numbered JSON files in a private
+//! directory. Stdin EOF ends it; on Unix, parent exit does too.
 
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -78,11 +77,10 @@ enum WorkerValue {
     Dependencies(Vec<PathBuf>),
 }
 
-/// Blender generator proxy. Construction starts a worker and reads its descriptor. Lookup checks
-/// `SIMFORGE_WORKER_EXECUTABLE`, the running `simforge` executable, a sibling, then `PATH`. The
-/// selected worker initializes Blender through BLR. Request or response-validation errors,
-/// cancellation, and timeouts end the worker. The next request starts a new worker from the
-/// executable resolved at construction. Requests use [`DEFAULT_REQUEST_TIMEOUT`] unless overridden.
+/// Blender proxy using one reusable worker. Lookup order: `SIMFORGE_WORKER_EXECUTABLE`, current
+/// `simforge`, sibling `simforge`, then `PATH`. Construction starts Blender through BLR and reads
+/// its descriptor. Request or response errors, cancellation, and timeout end the worker; the next
+/// request restarts it with the same executable. Default timeout: [`DEFAULT_REQUEST_TIMEOUT`].
 #[derive(Debug)]
 pub struct IsolatedBlenderGenerator {
     descriptor: GeneratorDescriptor,
@@ -111,11 +109,11 @@ impl IsolatedBlenderGenerator {
         Self::try_with_request_timeout(DEFAULT_REQUEST_TIMEOUT)
     }
 
-    /// Like [`Self::try_new`], with `timeout` applied to every request, including construction.
-    /// Timing starts after the request is written, synced, and sent. It ends when the response
-    /// appears. Serialization and response reading are outside the deadline. Blender startup
-    /// counts against the first request. On timeout, the worker is killed and reaped. Full-size
-    /// CPU bakes may need more than [`DEFAULT_REQUEST_TIMEOUT`].
+    /// Applies `timeout` to construction and every request. The deadline starts after the request
+    /// is written, synced, and sent; it ends when the response file appears. Serialization and
+    /// response reading are excluded. Blender startup counts against the first request. Timeout
+    /// kills and reaps the worker. Full-size CPU bakes may need longer than
+    /// [`DEFAULT_REQUEST_TIMEOUT`].
     ///
     /// # Errors
     ///
@@ -257,16 +255,11 @@ impl Generator for IsolatedBlenderGenerator {
     }
 }
 
-/// Serves the hidden CLI worker command until the parent closes stdin.
-///
-/// Each stdin line names the sequence number `n` of `request-<n>.json` in `directory`. The
-/// worker executes the request in this process and writes `response-<n>.json` under a
-/// temporary name before renaming it. Request, protocol, and generator failures are encoded
-/// in the response; malformed control lines and response encoding or writing failures end
-/// the session with an error.
-///
-/// On Unix the worker also kills itself within about a second of its parent process exiting,
-/// even mid-request, because it reads stdin only between requests.
+/// Serve numbered requests from the hidden CLI worker command until stdin closes. Read
+/// `request-<n>.json`; sync each response to a temporary file, then rename it to
+/// `response-<n>.json`. Return request, protocol, and generator errors in the response. Malformed
+/// control lines or response write failures end the session. On Unix, parent exit kills the worker
+/// within about a second, even during a request.
 ///
 /// # Errors
 ///
@@ -302,7 +295,7 @@ fn serve_requests(
     Ok(())
 }
 
-/// Writes `response-<sequence>.json` under a temporary name, syncs it, then renames it.
+/// Sync and rename a response file written under a temporary name.
 fn write_response(directory: &Path, sequence: u64, response: &WorkerResponse) -> io::Result<()> {
     let mut writer = CappedWriter::new(MAX_RESPONSE_BYTES);
     serde_json::to_writer(&mut writer, response).map_err(io_error)?;
@@ -316,10 +309,8 @@ fn write_response(directory: &Path, sequence: u64, response: &WorkerResponse) ->
     fs::rename(&partial, directory.join(response_name(sequence)))
 }
 
-/// Starts a thread that kills this process once its parent changes.
-///
-/// The parent is sampled before Blender starts. A parent that is already gone by then leaves
-/// the worker to the stdin end-of-file it will read before its first request.
+/// Kill this process when its parent changes. If the parent is already gone at startup, stdin EOF
+/// ends the worker before its first request.
 #[cfg(unix)]
 fn watch_parent() -> io::Result<()> {
     let parent = unix_process::parent_id();
@@ -346,9 +337,8 @@ fn wait_for_parent_change(parent: u32, interval: Duration, current_parent: impl 
     }
 }
 
-/// Sends SIGKILL to `pid` through `/bin/sh`, as this crate forbids the unsafe `kill(2)` call.
-///
-/// SIGKILL skips Blender's exit handlers and crash reports, which could stall or write files.
+/// Send SIGKILL through `/bin/sh` because this crate forbids unsafe `kill(2)`. This skips Blender's
+/// exit handlers, which could stall or write files.
 #[cfg(unix)]
 fn kill_process(pid: u32) {
     let _ = Command::new("/bin/sh")
@@ -408,11 +398,8 @@ fn response_name(sequence: u64) -> String {
     format!("response-{sequence}.json")
 }
 
-/// A running worker and its private protocol directory.
-///
-/// Dropping a session closes the worker's stdin and gives an idle worker a short grace
-/// period to exit on its own; the child owner then kills and reaps a worker that is still
-/// running, and only then is the protocol directory removed.
+/// Running worker and private protocol directory. Drop closes stdin and allows a short exit grace
+/// period. It kills a still-running child and reaps it before removing the directory.
 #[derive(Debug)]
 struct WorkerSession {
     stdin: Option<ChildStdin>,

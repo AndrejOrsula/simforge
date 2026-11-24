@@ -27,7 +27,7 @@ class StageLighting {
   private readonly keyDirection = new THREE.Vector3(-0.45, -0.6, 0.9).normalize();
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
-    // A procedural room gives metals and glossy paint something to reflect, without any download.
+    // A procedural room gives metals and glossy paint reflections without downloads.
     const pmrem = new THREE.PMREMGenerator(renderer);
     this.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
