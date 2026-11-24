@@ -1,16 +1,16 @@
 # SimForge
 
-SimForge builds 3D models from JSON recipes. [Try it in your browser](https://andrejorsula.github.io/simforge-demo/).
+Build 3D models from JSON recipes. [Try SimForge in your browser](https://andrejorsula.github.io/simforge-demo/).
 
 ## Quick start
 
-With Rust installed via rustup, run this from the repository root.
+Run from the project root with Rust installed via rustup.
 
 ```sh
 cargo run --locked -p simforge -- generate crates/simforge/examples/cube.json
 ```
 
-Open `cube.glb` in the printed directory. `manifest.json` lists file sizes and BLAKE3 digests.
+Open `cube.glb` in the printed directory. `manifest.json` lists sizes and BLAKE3 hashes.
 
 ## Common tasks
 
@@ -19,47 +19,47 @@ Append a command or `--help` to `cargo run --locked -p simforge --`.
 | Task | Command |
 | --- | --- |
 | Generate two terrains | `generate crates/simforge/examples/terrain.json --seed 7 --count 2` |
-| Verify a GLB against its manifest | `verify DIRECTORY --format glb` |
-| Validate, analyze or check topology | `validate RECIPE`, `analyze RECIPE`, `quality RECIPE` |
+| Verify a GLB | `verify DIRECTORY --format glb` |
+| Check a recipe or mesh | `validate RECIPE`, `analyze RECIPE`, `quality RECIPE` |
 | Inspect a recipe, manifest or mesh | `inspect FILE`, `mesh-quality MESH.json` |
-| Run a batch | `batch crates/simforge/examples/batch.json --out batch-output` |
+| Batch generation | `batch crates/simforge/examples/batch.json --out batch-output` |
 
-Batches keep completed jobs if a later job fails. `clean DIRECTORY` previews engine-owned outputs. Wait for generation in that directory to finish before deleting them with `--yes`.
+Failed batches keep finished jobs. `clean DIRECTORY` previews deletions. Wait for generation to finish there before adding `--yes`.
 
 ### Output formats
 
-GLB and glTF keep PBR materials. OBJ uses an MTL sidecar. STL stores triangles and face normals, PLY vertices and faces. SDF bundles a static model with a GLB. Repeat `--format` for multiple formats. Keep sidecars together. [Primitive recipe](crates/simforge/examples/primitives.json)
+GLB/glTF keep PBR materials. OBJ uses MTL. STL stores triangles and face normals, PLY vertices and faces, SDF a static model with a GLB. Repeat `--format`. Keep companion files together. [Primitive recipe](crates/simforge/examples/primitives.json)
 
 ## Asset catalogs
 
-Browse the [19 CC0 assets](catalogs/foundry/catalog.json) with `catalog list catalogs/foundry/catalog.json`. Set parameters with `--set` or `--params FILE`.
+`catalog list catalogs/foundry/catalog.json` lists [19 CC0 assets](catalogs/foundry/catalog.json). Use `--set` or `--params FILE` for overrides.
 
 ```text
 catalog recipe catalogs/foundry/catalog.json moon_rock --set 'scale=[0.2,0.2,0.1]'
 ```
 
-Foundry generation requires the [Blender backend](#blender-backend).
+Foundry generation requires [Blender](#blender-backend).
 
 ## Browser demo
 
-Edit recipes, view graphs and check meshes. Use **Share setup** for preset links. GLB and **Recipe JSON** downloads use the last successful generation. Reuse the recipe and seed on the same build and platform to reproduce it.
+Edit recipes, view graphs and check meshes. **Share setup** links to presets. Download the GLB and **Recipe JSON** from the last successful run. Match its recipe, seed, build and platform to reproduce it.
 
-Host `web/dist/` on one origin. Serve `.wasm` as `application/wasm`.
+Serve `web/dist/` from one origin, `.wasm` as `application/wasm`.
 
 ## Blender backend
-
-Blender adds linked resources, modifiers, CPU texture baking, and blend, Alembic, FBX and USD exports.
 
 <details>
 <summary>Generate a Foundry rock</summary>
 
-Use the pinned Blender 5.2.2 runtime with the unpublished [BLR source](https://github.com/AndrejOrsula/blr) at `../blr`.
+Blender adds linked resources, modifiers, CPU texture baking and blend, Alembic, FBX and USD exports.
+
+Use Blender 5.2.2 and the unpublished [BLR source](https://github.com/AndrejOrsula/blr) at `../blr`.
 
 ```sh
 cargo run --locked --manifest-path crates/simforge_blender/Cargo.toml --bin simforge -- catalog generate catalogs/foundry/catalog.json moon_rock --format usdz
 ```
 
-Long bakes may exceed the default `--worker-timeout` (1200 seconds) or `--max-artifact-bytes` (4 GiB). Peak memory can exceed the buffer estimate.
+Long bakes may exceed `--worker-timeout` (1200 s) or `--max-artifact-bytes` (4 GiB). Peak memory can exceed the estimate.
 
 </details>
 
@@ -67,12 +67,12 @@ Long bakes may exceed the default `--worker-timeout` (1200 seconds) or `--max-ar
 
 ### Python
 
-Python defaults to OBJ. The [Python API](crates/simforge_py/python/simforge/__init__.pyi) supports analysis, catalogs, batches and cancellation. The [Blender helper](crates/simforge_py/python/simforge/blender.py) calls the CLI.
+The [Python API](crates/simforge_py/python/simforge/__init__.pyi) supports analysis, catalogs, batches and cancellation. Default output is OBJ. The [Blender helper](crates/simforge_py/python/simforge/blender.py) calls the CLI.
 
 <details>
-<summary>Install and generate a GLB</summary>
+<summary>Generate a GLB with Python 3.10+ and Rust</summary>
 
-Run from the root with Python 3.10+ and Rust.
+Run from the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -92,11 +92,11 @@ simforge.verify_artifacts(records[0]["directory"], formats=["glb"])
 
 ### Rust
 
-Create a cube with `simforge::AssetRecipe::cube("cube", [1.0; 3])` or edit a graph step by step. [Graph episode example](crates/simforge/examples/graph_episode.rs)
+`simforge::AssetRecipe::cube("cube", [1.0; 3])` creates a cube. [Edit a graph](crates/simforge/examples/graph_episode.rs).
 
 ## Development
 
-The portable crates support Rust 1.92+. Their checks use Python 3 and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny).
+Portable checks require Rust 1.92+, Python 3 and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny).
 
 | Check | Command |
 | --- | --- |
@@ -106,7 +106,7 @@ The portable crates support Rust 1.92+. Their checks use Python 3 and [cargo-den
 | Web adapter | `cargo test --locked --manifest-path crates/simforge_web/Cargo.toml` |
 
 <details>
-<summary>Build and check a Python release</summary>
+<summary>Check a Python release build</summary>
 
 ```sh
 .venv/bin/python -m pip install build
@@ -119,7 +119,7 @@ MATURIN_PEP517_ARGS='--locked --compatibility pypi' .venv/bin/python -m build
 ### Web demo
 
 <details>
-<summary>Build and test with Node.js 22.12+</summary>
+<summary>Build with Node.js 22.12+</summary>
 
 ```sh
 cd web
@@ -129,7 +129,7 @@ npm ci --ignore-scripts
 npm run dev
 ```
 
-After `npm run build`, run `npm run test:unit` and `npm run test:browser`. Set `CHROME_BIN` if the test cannot find Chromium.
+Run `npm run build`, `npm run test:unit`, then `npm run test:browser`. If Chromium isn’t found, set `CHROME_BIN`.
 
 </details>
 

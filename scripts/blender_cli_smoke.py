@@ -57,12 +57,12 @@ def read_prefix(path, size):
         return stream.read(size)
 
 
-smoke_root = live_root / f"cli-smoke-{time.time_ns()}"
-smoke_root.mkdir(parents=True, exist_ok=False)
+run_dir = live_root / f"cli-smoke-{time.time_ns()}"
+run_dir.mkdir(parents=True, exist_ok=False)
 recipe = json.loads((repo_root / "crates/simforge/examples/cube.json").read_text())
 recipe["name"] = "isolated-cli-cube"
 recipe["generator"] = "blender"
-recipe_path = smoke_root / "cube-blender.json"
+recipe_path = run_dir / "cube-blender.json"
 recipe_path.write_text(json.dumps(recipe, sort_keys=True, indent=2) + "\n")
 
 version = run(["--version"]).stdout.strip()
@@ -78,7 +78,7 @@ if blender.get("execution") != "isolated_process":
     raise RuntimeError(f"Blender CLI generator is not isolated: {blender}")
 
 formats = ["--format", "glb", "--format", "blend", "--format", "sdf"]
-output_root = smoke_root / "generated"
+output_root = run_dir / "generated"
 first = json.loads(run(["generate", recipe_path, "--out", output_root, *formats]).stdout)
 if len(first) != 1 or first[0].get("cache_hit") is not False:
     raise RuntimeError(f"first generation did not publish one cache miss: {first}")
@@ -127,20 +127,20 @@ print(
     flush=True,
 )
 
-malformed = smoke_root / "malformed.json"
+malformed = run_dir / "malformed.json"
 malformed.write_text("{\n")
 expect_failure(["validate", malformed], "EOF while parsing")
 
 unknown_recipe = dict(recipe)
 unknown_recipe["generator"] = "unregistered-backend"
-unknown_path = smoke_root / "unknown-generator.json"
+unknown_path = run_dir / "unknown-generator.json"
 unknown_path.write_text(json.dumps(unknown_recipe))
 expect_failure(
-    ["generate", unknown_path, "--out", smoke_root / "unknown-output", "--format", "glb"],
+    ["generate", unknown_path, "--out", run_dir / "unknown-output", "--format", "glb"],
     "is not registered",
 )
 expect_failure(
-    ["generate", recipe_path, "--out", smoke_root / "invalid-format", "--format", "not-a-format"],
+    ["generate", recipe_path, "--out", run_dir / "invalid-format", "--format", "not-a-format"],
     "invalid value",
 )
 # A 2048-pixel bake takes far longer than one second, so the worker deadline must end the call.
@@ -148,7 +148,7 @@ expect_failure(
     [
         "catalog", "generate", "catalogs/foundry/catalog.json", "asteroid",
         "--set", "base_color_resolution=2048", "--set", "normal_resolution=2048",
-        "--out", smoke_root / "worker-timeout", "--format", "glb", "--no-cache",
+        "--out", run_dir / "worker-timeout", "--format", "glb", "--no-cache",
         "--worker-timeout", "1",
     ],
     "request timeout and was terminated",
@@ -199,7 +199,7 @@ orphaning_parent = subprocess.Popen(
     [
         str(cli), "catalog", "generate", "catalogs/foundry/catalog.json", "asteroid",
         "--set", "base_color_resolution=2048", "--set", "normal_resolution=2048",
-        "--out", str(smoke_root / "orphaned-worker"), "--format", "glb", "--no-cache",
+        "--out", str(run_dir / "orphaned-worker"), "--format", "glb", "--no-cache",
     ],
     cwd=repo_root,
     stdout=subprocess.DEVNULL,
@@ -226,4 +226,4 @@ while process_state(orphan) not in (None, "Z"):
     time.sleep(0.1)
 print(f"Orphaned busy worker exited {time.monotonic() - orphaned_at:.1f} s after its parent died", flush=True)
 
-print(f"Isolated Blender CLI smoke results: {smoke_root}", flush=True)
+print(f"Blender CLI checks passed. Outputs: {run_dir}", flush=True)

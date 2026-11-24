@@ -1,4 +1,4 @@
-"""The live-test runner selects test harnesses, never the package's own binaries."""
+"""Check which Rust executables the live-test runner selects."""
 
 from __future__ import annotations
 

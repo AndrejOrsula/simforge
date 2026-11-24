@@ -44,7 +44,7 @@ pub struct GeneratedAsset {
 }
 
 impl GeneratedAsset {
-    /// Return the fixed schema-1 report as JSON.
+    /// Copy the schema-1 report as JSON.
     #[must_use]
     pub fn report_json(&self) -> String {
         self.report_json.clone()
@@ -59,7 +59,7 @@ impl GeneratedAsset {
 
 #[wasm_bindgen]
 impl GeneratedAsset {
-    /// Return the fixed schema-1 report as JSON.
+    /// Copy the schema-1 report as JSON.
     #[wasm_bindgen(js_name = report_json)]
     #[must_use]
     pub fn wasm_report_json(&self) -> String {

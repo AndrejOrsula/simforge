@@ -1,7 +1,7 @@
-"""Validate and analyze native recipes, generate assets, and inspect catalogs.
+"""Generate native assets, check recipes and inspect catalogs.
 
-Recipe, graph and mesh JSON is limited to 1 MiB. Batch JSON is limited to 8 MiB. Text limits
-count UTF-8 bytes. Mapping encoding may hold one oversized chunk before rejection.
+JSON limits are 1 MiB for recipes, graphs and meshes, and 8 MiB for batches (UTF-8 bytes).
+Encoding a mapping can allocate one oversized chunk before the size check.
 """
 
 import os
@@ -68,7 +68,7 @@ def verify_artifacts(
     *,
     cancellation: CancellationToken | None = None,
 ) -> dict[str, Any]:
-    """Check artifacts without modifying them. Requested formats require exact coverage."""
+    """Check files without changing them. If given, formats must match exactly."""
     return _verify_artifacts(
         path,
         formats,
@@ -87,7 +87,7 @@ def analyze_recipe(
 def mesh_quality(
     mesh: str | dict[str, Any], *, cancellation: CancellationToken | None = None
 ) -> dict[str, Any]:
-    """Report index-based topology and finite surface metrics."""
+    """Check mesh topology by vertex index and report finite surface measurements."""
     return _mesh_quality(mesh, cancellation=cancellation)
 
 
@@ -119,7 +119,7 @@ def catalog_recipe(
     asset: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Instantiate a catalog asset, resolving paths from its directory."""
+    """Build the asset's recipe. Resolve `$path` entries from the catalog directory."""
     if params is not None and not isinstance(params, Mapping):
         raise InvalidRecipeError("params must be a mapping")
     return _catalog_recipe(path, asset, None if params is None else dict(params))

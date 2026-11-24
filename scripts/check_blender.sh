@@ -53,7 +53,7 @@ if [[ ! -d "${cargo_home}/registry" ]]; then
     exit 2
 fi
 if [[ ! -d "${usd_python_root}/pxr" ]]; then
-    printf 'USD Python runtime not found at %s/pxr. Prepare the usd-core 26.11 CPython 3.13 runtime before running this gate.\n' "${usd_python_root}" >&2
+    printf 'USD Python runtime not found at %s/pxr. Prepare the usd-core 26.11 CPython 3.13 runtime before running these checks.\n' "${usd_python_root}" >&2
     exit 2
 fi
 
@@ -93,10 +93,10 @@ cleanup_container() {
             docker rm --force "${container_id}" >/dev/null 2>&1 || :
         fi
         if container_present "${container_id}"; then
-            printf 'Blender gate container %s is still present.\n' "${container_id}" >&2
+            printf 'Blender check container %s is still present.\n' "${container_id}" >&2
             status=125
         else
-            printf 'Blender gate container %s is absent (ID file %s).\n' "${container_id}" "${cid_file}" >&2
+            printf 'Blender check container %s is absent (ID file %s).\n' "${container_id}" "${cid_file}" >&2
         fi
     fi
     exit "${status}"

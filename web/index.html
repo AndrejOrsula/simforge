@@ -9,7 +9,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#1f1f1f" />
     <meta name="description" content="Make and download 3D models in your browser." />
-    <title>SimForge 3D model maker</title>
+    <title>SimForge model maker</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <script src="./demo-kit/theme.js"></script>
     <link rel="stylesheet" href="./demo-kit/tokens.css" />
@@ -39,11 +39,11 @@
 
     <main id="workspace" class="page-shell">
       <section class="intro" aria-labelledby="page-title">
-        <h1 id="page-title">Make a 3D asset</h1>
+        <h1 id="page-title">Make a 3D model</h1>
       </section>
 
       <div class="workspace-grid">
-        <section class="preview-card" aria-label="3D asset preview">
+        <section class="preview-card" aria-label="3D model preview">
           <div class="preview-topline">
             <div class="preview-title-wrap">
               <span class="live-dot" aria-hidden="true"></span>
@@ -52,10 +52,10 @@
               </div>
             </div>
             <div class="viewport-tools" role="group" aria-label="Preview options">
-              <button id="spin-toggle" class="tool-button" type="button" aria-pressed="false" title="Rotate the model automatically; dragging stops it">Spin</button>
+              <button id="spin-toggle" class="tool-button" type="button" aria-pressed="false" title="Spin until you drag">Spin</button>
               <button id="wireframe-toggle" class="tool-button" type="button" aria-pressed="false" title="Show wireframe">Wireframe</button>
               <button id="grid-toggle" class="tool-button" type="button" aria-pressed="true" title="Show ground grid">Grid</button>
-              <button id="fit-button" class="tool-button tool-square" type="button" aria-label="Fit model in view" title="Fit model">⌗</button>
+              <button id="fit-button" class="tool-button tool-square" type="button" aria-label="Fit model in view" title="Fit view">⌗</button>
             </div>
           </div>
           <div class="canvas-wrap">
@@ -64,11 +64,11 @@
             <p id="canvas-help" class="canvas-hint"><span>Drag to rotate · scroll to zoom</span><span class="keyboard-hint">Arrow keys rotate · +/− zoom · Home fit</span></p>
           </div>
           <div class="preview-foot">
-            <p id="generation-status" class="status-line" role="status" aria-live="polite">Preparing model…</p>
+            <p id="generation-status" class="status-line" role="status" aria-live="polite">Loading…</p>
             <div class="preview-actions">
               <button id="live-toggle" class="button button-quiet live-toggle" type="button" aria-pressed="true" title="Update the preview when settings change">Live</button>
               <button id="cancel-button" class="button button-quiet" type="button" hidden>Cancel</button>
-              <button id="generate-button" class="button button-primary" type="button">Generate model <span aria-hidden="true">↗</span></button>
+              <button id="generate-button" class="button button-primary" type="button">Generate <span aria-hidden="true">↗</span></button>
             </div>
           </div>
           <div class="download-row">
@@ -79,7 +79,7 @@
           <section id="variations" class="graph-strip variations-strip" aria-labelledby="variations-heading">
             <div class="graph-heading">
               <div><h2 id="variations-heading">Seed variations</h2></div>
-              <p id="variations-summary" class="graph-summary">Choose a seed to preview.</p>
+              <p id="variations-summary" class="graph-summary">Choose a seed.</p>
             </div>
             <ul id="variation-list" class="variation-list" aria-label="Seed variations"></ul>
           </section>
@@ -105,10 +105,10 @@
           <fieldset class="control-group">
             <legend>Shape</legend>
             <div class="field seed-field">
-              <label for="seed-input">Seed <span>Same seed repeats the shape.</span></label>
+              <label for="seed-input">Seed <span>Same seed, same shape.</span></label>
               <div class="seed-control">
                 <input id="seed-input" name="seed" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="seed-help" />
-                <button id="random-seed" class="button button-quiet random-button" type="button" aria-label="Choose a random seed">Random</button>
+                <button id="random-seed" class="button button-quiet random-button" type="button" aria-label="Random seed">Random</button>
               </div>
               <small id="seed-help" class="field-error" hidden></small>
             </div>
@@ -132,15 +132,15 @@
 
       <details class="inspector" id="inspector">
         <summary>
-          <strong>Recipe and mesh checks</strong>
-          <span class="inspector-summary"><span id="summary-counts">No mesh report yet</span><span class="summary-chevron" aria-hidden="true">⌄</span></span>
+          <strong>Recipe and mesh</strong>
+          <span class="inspector-summary"><span id="summary-counts">No report yet</span><span class="summary-chevron" aria-hidden="true">⌄</span></span>
         </summary>
         <div class="inspector-content">
           <section class="recipe-pane" aria-labelledby="recipe-heading">
             <div class="pane-heading"><h2 id="recipe-heading">Recipe JSON</h2><button id="apply-recipe" class="button button-small" type="button">Apply recipe</button></div>
-            <label class="visually-hidden" for="recipe-editor">Edit the SimForge recipe JSON</label>
+            <label class="visually-hidden" for="recipe-editor">Edit recipe JSON</label>
             <textarea id="recipe-editor" rows="15" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="recipe-help"></textarea>
-            <p id="recipe-help" class="pane-note">Apply to preview. Invalid JSON stays editable.</p>
+            <p id="recipe-help" class="pane-note">Apply edits to update the preview.</p>
             <p id="recipe-error" class="error-line" role="alert" hidden></p>
           </section>
           <section class="quality-pane" aria-labelledby="quality-heading">

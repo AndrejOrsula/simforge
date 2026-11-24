@@ -36,7 +36,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
-description = "Bounded native and WebAssembly adapter for SimForge browser demos"
+description = "Generate SimForge demo models with native Rust or WebAssembly"
 publish = false
 
 [lib]

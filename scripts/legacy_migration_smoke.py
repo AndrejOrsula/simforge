@@ -591,5 +591,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except Exception as error:
-        print(f"legacy migration smoke failed: {error}", file=sys.stderr)
+        print(f"legacy migration check failed: {error}", file=sys.stderr)
         raise

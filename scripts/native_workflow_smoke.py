@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Compare native CLI and Python analyze, generate, and verify results.
+"""Compare CLI and Python results for analysis, generation and verification.
 
-Run in an installed SimForge Python environment with a built CLI.
+Install the SimForge Python package and build the CLI first.
     python scripts/native_workflow_smoke.py /path/to/simforge /owned/new/output-dir
 
-The output directory must be new. Generated and corrupted fixtures stay below it.
-Hash comparisons check interface parity and manifest integrity, not format semantics.
+Use a new output directory for generated and altered files.
+Hashes check file integrity. Format checks run separately.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ FIXTURE = Path(__file__).resolve().parents[1] / "crates/simforge/tests/fixtures/
 
 
 class SmokeFailure(RuntimeError):
-    """A smoke expectation did not hold."""
+    """A CLI or Python check failed."""
 
 
 def require(condition: bool, message: str) -> None:
@@ -136,7 +136,7 @@ def package_provenance() -> dict[str, str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path, help="built simforge CLI executable")
-    parser.add_argument("output_dir", type=Path, help="new directory for all smoke outputs")
+    parser.add_argument("output_dir", type=Path, help="new directory for test outputs")
     args = parser.parse_args()
 
     global simforge
@@ -215,7 +215,6 @@ def main() -> int:
     require(cli_verified.get("manifest") == cli_manifest and py_verified.get("manifest") == py_manifest,
             "verification report manifest differs from generation manifest")
     require(cli_verified.get("total_bytes") == py_verified.get("total_bytes"), "verification byte totals differ")
-    # Sidecars belong to formats too, so count every manifest entry.
     expected_bytes = sum(item["bytes"] for item in cli_manifest["artifacts"])
     require(cli_verified.get("total_bytes") == expected_bytes, "verification total bytes mismatch")
     require(digest_tree(cli_directory) == cli_before_verify, "CLI verify mutated its generated output")

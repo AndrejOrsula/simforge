@@ -413,7 +413,7 @@ fn noise_uses_each_axis_and_accepts_only_the_lower_lattice_boundary() {
     assert_close(
         mesh.positions[0][2],
         0.018_838_895_832_918_173,
-        "asymmetric seeded noise displacement golden value",
+        "asymmetric seeded noise displacement reference value",
     );
 
     let lower = -9_223_372_036_854_775_808.0;

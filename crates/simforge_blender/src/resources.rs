@@ -346,7 +346,6 @@ pub fn apply(
         .map_err(backend)
 }
 
-/// Append each unique geometry node group referenced by `operations` once.
 fn append_geometry_groups(
     session: &BlenderSession,
     project: &BlendProject,
@@ -366,7 +365,6 @@ fn append_geometry_groups(
     Ok(groups)
 }
 
-/// Append one geometry node group into `groups` if it has not been loaded yet.
 fn append_geometry_group(
     session: &BlenderSession,
     project: &BlendProject,
@@ -386,7 +384,6 @@ fn append_geometry_group(
     Ok(())
 }
 
-/// Append each unique material and shader node group referenced by `operations` once.
 fn append_operation_materials(
     session: &BlenderSession,
     project: &BlendProject,
@@ -491,7 +488,6 @@ fn append_material_source(
     Ok(())
 }
 
-/// Preflight all targets, interfaces, and materials, then mutate the Blender scene in order.
 fn apply_with_python(
     access: SessionAccess<'_, '_>,
     recipe: &AssetRecipe,
@@ -518,7 +514,6 @@ fn apply_with_python(
     apply_object_operations(access, py, &bpy, operations, &context)
 }
 
-/// Validate all object targets, modifier interfaces, and material sources before scene mutation.
 fn preflight_operations(
     py: Python<'_>,
     bpy: &Bound<'_, PyAny>,
@@ -536,7 +531,6 @@ fn preflight_operations(
     Ok(())
 }
 
-/// Validate one object target, its modifier inputs, and its material source.
 fn preflight_object_operations(
     py: Python<'_>,
     objects: &Bound<'_, PyAny>,

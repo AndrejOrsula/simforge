@@ -75,7 +75,7 @@ pub trait GraphEvaluator {
     ///
     /// # Errors
     ///
-    /// Returns the evaluator's error when the graph cannot be evaluated.
+    /// Returns the evaluator's error.
     fn evaluate_cancellable(
         &mut self,
         graph: &Graph,
@@ -153,9 +153,7 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
     /// Compatibility alias for [`Self::try_new`].
     ///
     /// # Errors
-    ///
-    /// Returns an error when `max_steps` is zero or the initial graph violates
-    /// `graph_limits`.
+    /// See [`Self::try_new`].
     pub fn new(
         graph: Graph,
         seed: Seed,
@@ -224,14 +222,10 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
         self.step
     }
 
-    /// Evaluate the original graph before restoring environment state.
-    /// Evaluation errors and non-finite rewards leave state unchanged. Effects
-    /// inside the evaluator cannot be rolled back.
+    /// Evaluate the original graph before restoring state.
     ///
     /// # Errors
-    ///
-    /// Returns [`EnvironmentError::Cancelled`] if cancellation is observed, or
-    /// an error when evaluation fails or produces a non-finite reward.
+    /// See [`Self::reset_cancellable`] for errors and rollback guarantees.
     pub fn reset(&mut self) -> Result<StepOutcome<E::Observation>, EnvironmentError<E::Error>> {
         self.reset_cancellable(&CancellationToken::new())
     }

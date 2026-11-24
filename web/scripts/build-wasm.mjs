@@ -94,13 +94,13 @@ const remaps = [
 ]
   .sort(([left], [right]) => left.length - right.length)
   .map(([from, to]) => `--remap-path-prefix=${from}=${to}`);
-const rustFlags = [...existingRustFlags, ...remaps].join(' ');
+const rustFlags = [...existingRustFlags, ...remaps].join('\x1f');
 run('cargo', cargoArgs, {
   env: {
     ...process.env,
     CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS || '1',
     CARGO_TARGET_DIR: targetDirectory,
-    RUSTFLAGS: rustFlags,
+    CARGO_ENCODED_RUSTFLAGS: rustFlags,
   },
 });
 

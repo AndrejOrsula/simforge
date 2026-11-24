@@ -32,7 +32,7 @@ jobs:
       - name: Install cargo-deny
         run: cargo install --locked --version 0.22.1 cargo-deny
 
-      - name: Run portable project gates
+      - name: Run portable project checks
         run: bash scripts/check.sh
 
       - name: Lint all workspace features

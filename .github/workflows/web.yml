@@ -17,10 +17,14 @@ jobs:
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: 'SimForge checkout'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          path: 'SimForge checkout'
 
       - name: Resolve the repository Rust toolchain
         run: rustup show active-toolchain
@@ -44,18 +48,18 @@ jobs:
           cargo install wasm-bindgen-cli --version 0.2.130 --locked
 
       - name: Build and test the web app
-        working-directory: web
+        working-directory: 'SimForge checkout/web'
         run: |
           npm ci --ignore-scripts
           npm run build
           npm run test:unit
 
       - name: Install the locked Playwright Chromium
-        working-directory: web
+        working-directory: 'SimForge checkout/web'
         run: ./node_modules/.bin/playwright-core install --with-deps chromium
 
       - name: Check browser version and run acceptance
-        working-directory: web
+        working-directory: 'SimForge checkout/web'
         run: |
           browser="$(node --input-type=module -e "import { chromium } from 'playwright-core'; process.stdout.write(chromium.executablePath())")"
           expected="$(node -p "require('./node_modules/playwright-core/browsers.json').browsers.find((entry) => entry.name === 'chromium').browserVersion")"

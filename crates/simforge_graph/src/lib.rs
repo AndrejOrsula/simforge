@@ -1,7 +1,7 @@
 //! Versioned, bounded geometry DAGs with transactional edits.
 //!
 //! Validation checks every node, including unreachable nodes. Geometry
-//! estimates and native evaluation cover only the output's input closure.
+//! estimates and native evaluation cover only nodes reachable from the output.
 //! Readers accept schema version 1 and reject unknown fields.
 
 use serde::{Deserialize, Serialize};
@@ -21,7 +21,7 @@ fn default_max_edges() -> usize {
 /// Defaults are 100,000 nodes, 1,000,000 input references, depth 100,000,
 /// 10,000,000 estimated vertices, and 20,000,000 estimated triangles. Node,
 /// edge, and depth limits cover the whole graph. Geometry limits cover the
-/// output closure. Estimates conservatively bound primitive
+/// nodes used to produce the output. Estimates conservatively bound primitive
 /// expansion. Backend output counts may differ. Cylinder and cone both use
 /// `2 * segments + 2` vertices and `4 * segments` triangles. Supports struct
 /// update syntax with [`Default`].
@@ -37,11 +37,9 @@ pub struct GraphLimits {
     /// Maximum node depth across the entire graph; primitive nodes have depth
     /// one.
     pub max_depth: usize,
-    /// Maximum estimated vertices in the output node's reachable input
-    /// closure.
+    /// Maximum estimated vertices in geometry produced by the output node.
     pub max_vertices: usize,
-    /// Maximum estimated triangles in the output node's reachable input
-    /// closure.
+    /// Maximum estimated triangles in geometry produced by the output node.
     pub max_triangles: usize,
 }
 
@@ -211,7 +209,6 @@ impl Operation {
     }
 }
 
-/// Reject a NaN or infinite parameter of `node`.
 fn all_finite<'a>(node: &str, values: impl IntoIterator<Item = &'a f64>) -> Result<(), GraphError> {
     if values.into_iter().all(|value| value.is_finite()) {
         Ok(())
@@ -220,7 +217,6 @@ fn all_finite<'a>(node: &str, values: impl IntoIterator<Item = &'a f64>) -> Resu
     }
 }
 
-/// Finite transform components with a nonzero scale.
 fn transform(
     node: &str,
     translation: &[f64; 3],
@@ -234,7 +230,6 @@ fn transform(
     Ok(())
 }
 
-/// Finite positive sizes and nonzero cell counts.
 fn positive_sizes(node: &str, size: &[f64], cells: &[u32]) -> Result<(), GraphError> {
     all_finite(node, size)?;
     if size.iter().any(|value| *value <= 0.0) || cells.contains(&0) {
@@ -243,7 +238,6 @@ fn positive_sizes(node: &str, size: &[f64], cells: &[u32]) -> Result<(), GraphEr
     Ok(())
 }
 
-/// Finite positive dimensions and tessellation counts, each given with its minimum.
 fn round_primitive<const N: usize>(
     node: &str,
     dimensions: [&f64; N],
@@ -266,9 +260,9 @@ fn round_primitive<const N: usize>(
 pub struct GraphAnalysis {
     /// Every node in stable topological order, including unreachable nodes.
     pub order: Vec<String>,
-    /// Estimated vertex count for the output's reachable input closure.
+    /// Estimated vertex count in geometry produced by the output.
     pub estimated_vertices: usize,
-    /// Estimated triangle count for the output's reachable input closure.
+    /// Estimated triangle count in geometry produced by the output.
     pub estimated_triangles: usize,
     /// Maximum depth over every graph node, with primitive nodes at depth one.
     pub depth: usize,
@@ -281,7 +275,6 @@ struct GeometryEstimate {
 }
 
 impl GeometryEstimate {
-    /// A grid of `x` by `y` cells, two triangles each.
     fn grid(x: u32, y: u32) -> Option<Self> {
         let x = usize::try_from(x).ok()?;
         let y = usize::try_from(y).ok()?;
@@ -291,7 +284,6 @@ impl GeometryEstimate {
         })
     }
 
-    /// A sphere of `rings` latitude intervals (at least two) with two pole vertices.
     fn uv_sphere(segments: u32, rings: u32) -> Option<Self> {
         let segments = usize::try_from(segments).ok()?;
         let rings = usize::try_from(rings).ok()?;
@@ -302,7 +294,6 @@ impl GeometryEstimate {
         })
     }
 
-    /// A closed cylinder or cone: two rims' worth of vertices plus two centers.
     fn capped(segments: u32) -> Option<Self> {
         let segments = usize::try_from(segments).ok()?;
         Some(Self {
@@ -311,7 +302,6 @@ impl GeometryEstimate {
         })
     }
 
-    /// The sum of every input reference, repeated inputs included.
     fn joined(inputs: &[String], sizes: &BTreeMap<&str, Self>) -> Option<Self> {
         let empty = Self {
             vertices: 0,
@@ -381,7 +371,7 @@ pub enum GraphEdit {
         /// Identifier of the node to remove.
         id: String,
     },
-    /// Select the node whose reachable input closure defines output geometry.
+    /// Select the node whose reachable inputs define output geometry.
     SetOutput {
         /// Identifier of the new output node.
         output: String,
@@ -575,7 +565,6 @@ impl Graph {
             .try_for_each(|(id, op)| self.check_node(id, op))
     }
 
-    /// Node and edge counts against their limits; every input reference is an edge.
     fn check_counts(&self, limits: &GraphLimits) -> Result<(), GraphError> {
         if self.nodes.len() > limits.max_nodes {
             return Err(GraphError::TooManyNodes {
@@ -598,7 +587,6 @@ impl Graph {
         Ok(())
     }
 
-    /// One node's identifier, parameters and input references.
     fn check_node(&self, id: &str, op: &Operation) -> Result<(), GraphError> {
         if id.is_empty() {
             return Err(GraphError::EmptyIdentifier);
@@ -617,7 +605,6 @@ impl Graph {
         }
     }
 
-    /// How many inputs each node still waits for, and which nodes consume each node.
     fn dependencies(&self) -> (BTreeMap<&str, usize>, BTreeMap<&str, Vec<&str>>) {
         let mut remaining = BTreeMap::<&str, usize>::new();
         let mut consumers = BTreeMap::<&str, Vec<&str>>::new();
@@ -633,7 +620,6 @@ impl Graph {
         (remaining, consumers)
     }
 
-    /// One more than the deepest input of `id`, whose inputs all have depths already.
     fn node_depth(&self, id: &str, depths: &BTreeMap<&str, usize>) -> Result<usize, GraphError> {
         self.nodes[id]
             .inputs()
@@ -745,7 +731,6 @@ impl Graph {
         Ok(candidate)
     }
 
-    /// Apply one edit in place, without validating the resulting graph.
     fn apply_edit(&mut self, edit: &GraphEdit) -> Result<(), GraphError> {
         match edit {
             GraphEdit::Add { id, operation } => self.add_node(id, operation),

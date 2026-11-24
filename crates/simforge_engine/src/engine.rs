@@ -512,7 +512,6 @@ impl Engine {
     }
 }
 
-/// Reject a variant count above the limit or a seed range that overflows.
 fn validate_variant_range(options: &GenerateOptions) -> Result<()> {
     if options.count > options.limits.max_variants {
         return Err(Error::InvalidRecipe(format!(
@@ -525,33 +524,26 @@ fn validate_variant_range(options: &GenerateOptions) -> Result<()> {
     Ok(())
 }
 
-/// Create the output root when missing and resolve it.
 fn prepare_output_root(output_dir: &Path, cancellation: &CancellationToken) -> Result<PathBuf> {
     cancellation.check()?;
     fs::create_dir_all(output_dir)?;
     Ok(fs::canonicalize(output_dir)?)
 }
 
-/// What every variant of one admitted `generate` call shares.
 struct VariantRun<'run> {
     generator: &'run dyn Generator,
     recipe: &'run AssetRecipe,
     descriptor: &'run GeneratorDescriptor,
     recipe_hash: &'run str,
-    /// Requested formats, sorted.
     formats: &'run [OutputFormat],
     options: &'run GenerateOptions,
-    /// Declared inputs as hashed before the first variant.
     imports: &'run [ImportIdentity],
     allowed_roots: Option<&'run [PathBuf]>,
-    /// Canonical output root.
     output_root: &'run Path,
     cancellation: &'run CancellationToken,
 }
 
 impl VariantRun<'_> {
-    /// Generate or reuse every requested variant in seed order. A published variant
-    /// stays published when a later one fails.
     fn variants(&self) -> Result<Vec<GenerationRecord>> {
         let mut records = Vec::new();
         records
@@ -565,8 +557,6 @@ impl VariantRun<'_> {
         Ok(records)
     }
 
-    /// One variant: a verified cache entry when allowed and present, else a new
-    /// generation staged, checked and published.
     fn variant(&self, offset: u32) -> Result<GenerationRecord> {
         self.cancellation.check()?;
         let seed = self.options.seed.checked_add(u64::from(offset))?;
@@ -595,8 +585,6 @@ impl VariantRun<'_> {
         }
     }
 
-    /// The verified manifest of the cache entry at `target`, or `None` when the
-    /// cache is off or holds no entry. Any other entry state is an error.
     fn cached(&self, target: &Path, key: &str, seed: Seed) -> Result<Option<AssetManifest>> {
         if !self.options.use_cache {
             return Ok(None);
@@ -611,7 +599,6 @@ impl VariantRun<'_> {
         }
     }
 
-    /// Verify the entry at `target` against this request, then recheck the inputs.
     fn cache_hit(&self, target: &Path, key: &str, seed: Seed) -> Result<AssetManifest> {
         let expectation = CacheExpectation {
             key,
@@ -627,7 +614,6 @@ impl VariantRun<'_> {
         Ok(manifest)
     }
 
-    /// Fail when a declared input differs from what was hashed for the cache key.
     fn recheck_inputs(&self) -> Result<()> {
         ensure_inputs_unchanged(
             self.generator,
@@ -639,8 +625,6 @@ impl VariantRun<'_> {
         )
     }
 
-    /// Generate one variant into a fresh staging directory and write its manifest
-    /// there. Dropping the directory on an error removes the partial output.
     fn stage(&self, key: &str, seed: Seed) -> Result<(tempfile::TempDir, AssetManifest)> {
         let staging = tempfile::Builder::new()
             .prefix(".simforge-stage-")
@@ -652,7 +636,6 @@ impl VariantRun<'_> {
         Ok((staging, manifest))
     }
 
-    /// Run the generator in `staging` and describe its checked output.
     fn generate_into(&self, staging: &Path, key: &str, seed: Seed) -> Result<AssetManifest> {
         let limits = &self.options.limits;
         let generated = self.generator.generate(&GenerationRequest::new(
@@ -689,8 +672,6 @@ impl VariantRun<'_> {
         Ok(manifest)
     }
 
-    /// Publish staged output at its cache key. When another writer published the
-    /// key first, the staged output is dropped and the winner is verified and returned.
     fn publish_cached(
         &self,
         staging: tempfile::TempDir,
@@ -723,7 +704,6 @@ impl VariantRun<'_> {
         }
     }
 
-    /// Publish staged output in a directory of its own, never reusing an entry.
     fn publish_unique(
         &self,
         staging: tempfile::TempDir,
@@ -786,7 +766,6 @@ fn collect_imports(
     Ok(imports)
 }
 
-/// Reject a canonical declared input outside every allowed root; `None` allows all.
 fn require_allowed_root(canonical_path: &Path, allowed_roots: Option<&[PathBuf]>) -> Result<()> {
     if allowed_roots.is_some_and(|roots| !roots.iter().any(|root| canonical_path.starts_with(root)))
     {
@@ -873,7 +852,6 @@ pub(super) fn is_real_file(metadata: &Metadata) -> bool {
     !metadata.file_type().is_symlink() && metadata.is_file()
 }
 
-/// Read the next chunk, checking for cancellation first; zero means end of file.
 fn read_chunk(
     file: &mut impl Read,
     buffer: &mut [u8],
@@ -890,7 +868,6 @@ fn exceeds_byte_limit(path: &Path, max_bytes: u64) -> Error {
     ))
 }
 
-/// Open a regular file whose recorded length fits `max_bytes`.
 fn open_regular_within(path: &Path, max_bytes: u64) -> Result<File> {
     let metadata = fs::metadata(path)?;
     if !metadata.is_file() {
@@ -981,8 +958,6 @@ pub(super) fn validate_metrics(
     Ok(())
 }
 
-/// Whether the counts and bounds describe one geometry: bounds exactly when there are
-/// vertices, an object for any vertex and a vertex for any triangle.
 fn metrics_are_consistent(metrics: simforge_core::GeometryStats) -> bool {
     (metrics.vertices > 0) == metrics.bounds.is_some()
         && (metrics.vertices == 0 || metrics.objects > 0)
@@ -1028,7 +1003,6 @@ fn collect_artifacts(
     Ok(artifacts)
 }
 
-/// The manifest entry of one produced file, which must be nonempty and fit the budget.
 fn describe_artifact(
     path: &Path,
     item: &ProducedArtifact,
@@ -1050,7 +1024,6 @@ fn describe_artifact(
     ))
 }
 
-/// Whether a path is nonempty, relative and made of plain names only.
 fn is_confined_relative(path: &Path) -> bool {
     !path.as_os_str().is_empty()
         && path
@@ -1058,7 +1031,6 @@ fn is_confined_relative(path: &Path) -> bool {
             .all(|part| matches!(part, Component::Normal(_)))
 }
 
-/// Join a confined relative path to `root`, refusing a symlink at any component.
 fn join_without_symlinks(root: &Path, relative: &Path) -> Result<PathBuf> {
     let mut current = root.to_path_buf();
     for component in relative.components() {
@@ -1130,8 +1102,6 @@ impl<W: Write> Write for CappedWriter<'_, W> {
     }
 }
 
-/// The outcome of one manifest write step. Cancellation and the size cap outrank the
-/// I/O error by which the capped writer reported them.
 fn settle<T, E: Into<Error>>(
     step: result::Result<T, E>,
     exceeded: bool,
@@ -1210,8 +1180,6 @@ fn verify_cache(directory: &Path, expected: &CacheExpectation<'_>) -> Result<Ass
     Ok(manifest)
 }
 
-/// Parse the manifest of a cache entry that must be a real directory holding a
-/// regular `manifest.json`.
 fn read_cache_manifest(
     directory: &Path,
     cancellation: &CancellationToken,
@@ -1230,7 +1198,6 @@ fn read_cache_manifest(
     serde_json::from_slice(&encoded).map_err(|e| invalid(e.to_string()))
 }
 
-/// Whether a cached manifest was written for exactly this request.
 fn cache_identity_matches(manifest: &AssetManifest, expected: &CacheExpectation<'_>) -> bool {
     manifest.schema_version == MANIFEST_SCHEMA_VERSION
         && manifest.key == expected.key
@@ -1239,8 +1206,6 @@ fn cache_identity_matches(manifest: &AssetManifest, expected: &CacheExpectation<
         && manifest.seed == expected.seed
 }
 
-/// Recheck every cached artifact's path, length and digest under the current byte
-/// limit, and return the formats they cover.
 fn verify_cached_artifacts(
     directory: &Path,
     manifest: &AssetManifest,
@@ -1274,7 +1239,6 @@ fn verify_cached_artifacts(
     Ok(covered)
 }
 
-/// Open a regular manifest file within the size cap, with its recorded length.
 fn open_manifest(path: &Path) -> Result<(File, usize)> {
     let metadata = fs::metadata(path)?;
     if !metadata.is_file() {
@@ -1298,8 +1262,6 @@ pub(super) fn read_manifest(path: &Path, cancellation: &CancellationToken) -> Re
     Ok(contents)
 }
 
-/// Read to the end, rejecting more than [`MAX_MANIFEST_BYTES`] whatever length was
-/// recorded when the file was opened.
 fn read_capped(
     reader: &mut impl Read,
     recorded_length: usize,

@@ -51,7 +51,6 @@ let recipeText = buildRecipe(settings);
 let objectName = 'Asset';
 let gridVisible = true;
 let wireframeVisible = false;
-// Turntable spin starts on, except for visitors who ask for reduced motion.
 let spinning = !(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
 const spinButton = byId<HTMLButtonElement>('spin-toggle');
 const liveButton = byId<HTMLButtonElement>('live-toggle');
@@ -65,7 +64,6 @@ function preferences(): FlagStorage | null {
   }
 }
 
-// Live mode regenerates once input pauses; it stays on unless the visitor turned it off.
 let liveEnabled = readFlag(preferences(), LIVE_KEY, true);
 const live = new LiveUpdates({
   delayMs: 220,
@@ -88,7 +86,7 @@ function setStatus(text: string, state: 'idle' | 'working' | 'error' = 'idle'): 
 
 function setShareAvailability(): void {
   shareButton.disabled = customRecipe;
-  shareButton.title = customRecipe ? 'Download the last successful recipe JSON to share it.' : 'Copy a link with your preset settings.';
+  shareButton.title = customRecipe ? 'Share the last generated recipe as JSON.' : 'Copy a settings link.';
   shareNote.textContent = shareButton.title;
 }
 
@@ -172,7 +170,7 @@ function changeSettings(next: Settings): void {
     refreshRecipeForSettings();
     updateQuery();
     if (liveEnabled && !customRecipe) {
-      setStatus('Updating the preview…', 'working');
+      setStatus('Updating preview…', 'working');
       live.request();
     } else {
       stopObsoleteRun('Settings changed.');
@@ -185,8 +183,8 @@ function changeSettings(next: Settings): void {
 }
 
 function describeDraft(): void {
-  if (customRecipe) setStatus('Apply edits to preview. Downloads use the last successful result.');
-  else setStatus(lastResult ? 'Settings changed. Generate again.' : 'Ready to generate.');
+  if (customRecipe) setStatus('Apply edits to preview. Downloads use the last successful run.');
+  else setStatus(lastResult ? 'Settings changed. Generate to update.' : 'Ready to generate.');
 }
 
 function setLive(enabled: boolean): void {
@@ -195,7 +193,7 @@ function setLive(enabled: boolean): void {
   writeFlag(preferences(), LIVE_KEY, enabled);
   const stale = !customRecipe && lastResultRecipe !== recipeText;
   if (enabled && stale) {
-    setStatus('Updating the preview…', 'working');
+    setStatus('Updating preview…', 'working');
     live.request();
   } else if (!enabled) {
     live.cancel();
@@ -233,7 +231,7 @@ function clearRecipeError(): void {
 
 function describeRunSuccess(result: GenerationResult, snapshot: Settings): string {
   if (customRecipe) return `Custom recipe generated · seed ${result.report.seed}`;
-  if (JSON.stringify(snapshot) !== JSON.stringify(settings)) return `Generated ${describeSettings(snapshot)} · current settings have changed`;
+  if (JSON.stringify(snapshot) !== JSON.stringify(settings)) return `Generated ${describeSettings(snapshot)} · current settings changed`;
   return `Generated ${describeSettings(snapshot)} · seed ${result.report.seed}`;
 }
 
@@ -270,13 +268,13 @@ function stat(label: string, value: string, detail?: string): HTMLDivElement {
 function qualityInterpretation(metrics: MeshQuality, isTerrain: boolean): string {
   const notes: string[] = [];
   if (metrics.boundary_edges > 0) {
-    notes.push(isTerrain ? 'Open edges are expected on this terrain.' : 'Some edges belong to only one face.');
+    notes.push(isTerrain ? 'Open edges are expected on terrain.' : 'Some edges belong to one face.');
   }
   if (metrics.nonmanifold_edges > 0) notes.push('Some edges belong to more than two faces.');
-  if (metrics.inconsistent_winding_edges > 0) notes.push('Some faces run along a shared edge in the same direction.');
-  if (metrics.degenerate_triangles > 0) notes.push('Zero-area triangles are left out of edge checks and area.');
-  if (metrics.isolated_vertices > 0) notes.push('Some points are not used by any triangle.');
-  if (!notes.length) return 'No topology issues found.';
+  if (metrics.inconsistent_winding_edges > 0) notes.push('Two faces follow a shared edge in the same direction.');
+  if (metrics.degenerate_triangles > 0) notes.push('Zero-area triangles are excluded from edge checks and area.');
+  if (metrics.isolated_vertices > 0) notes.push('Some points are not part of triangles.');
+  if (!notes.length) return 'No topology issues.';
   return notes.join(' ');
 }
 
@@ -291,7 +289,7 @@ function qualityCard(entry: ObjectQualityReport, isTerrain: boolean): HTMLElemen
   const fields: [string, string][] = [
     ['Unique edges', formatCount(metrics.unique_edges)],
     ['Boundary edges', formatCount(metrics.boundary_edges)],
-    ['Edges with >2 faces', formatCount(metrics.nonmanifold_edges)],
+    ['Edges with more than 2 faces', formatCount(metrics.nonmanifold_edges)],
     ['Face direction conflicts', formatCount(metrics.inconsistent_winding_edges)],
     ['Connected parts', formatCount(metrics.connected_components)],
     ['Zero-area triangles', formatCount(metrics.degenerate_triangles)],
@@ -331,7 +329,7 @@ function updateReport(report: AssetReport, snapshot: Settings, custom: boolean):
   qualityList.replaceChildren(...report.quality.map((entry) => qualityCard(entry, isTerrain)));
   byId<HTMLElement>('quality-badge').textContent = report.quality.length ? `${report.quality.length} object${report.quality.length === 1 ? '' : 's'} checked` : 'No objects';
   byId<HTMLElement>('quality-badge').dataset.state = report.quality.length ? 'good' : '';
-  byId<HTMLParagraphElement>('quality-note').textContent = 'Vertices at the same position count separately. Volume requires a closed mesh with consistent face directions and no zero-area triangles.';
+  byId<HTMLParagraphElement>('quality-note').textContent = 'Vertices sharing a position count separately. Volume needs triangles with area and exactly two faces running opposite ways along every edge.';
   byId<HTMLParagraphElement>('asset-title').textContent = custom ? 'Custom recipe' : describeSettings(snapshot);
 }
 
@@ -366,8 +364,6 @@ function filenameStem(value: string): string {
 }
 
 function applyScene(scene: AssetReport['scene']): void {
-  // Keep the original WebGL startup diagnosis and its retry action visible.
-  // Generation reports and downloads remain useful without a renderer.
   if (!viewer) return;
   viewer.setScene(scene);
   viewer.setWireframe(wireframeVisible);
@@ -422,7 +418,7 @@ function variationItem(seed: string): HTMLLIElement {
   return item;
 }
 
-/** Restarts the strip for the recipe and seed of the latest result; hidden where WebGL cannot draw thumbnails. */
+/** Shows nearby seeds for the latest result; hidden without WebGL thumbnails. */
 function refreshVariations(source: string, seed: string): void {
   if (!thumbnailer) {
     try {
@@ -450,7 +446,6 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
     return;
   }
   stopObsoleteRun('Previous generation replaced.');
-  // The preview gets the CPU first; the strip restarts after a successful run.
   variations.stop();
   const thisRun = ++runId;
   active = true;
@@ -460,7 +455,7 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
   clearRecipeError();
   generateButton.disabled = true;
   cancelButton.hidden = false;
-  setStatus(lastResult ? 'Generating. Last preview remains visible.' : 'Generating first model…', 'working');
+  setStatus(lastResult ? 'Generating. Showing the last preview.' : 'Generating first model…', 'working');
   const started = performance.now();
   try {
     const result = await generator.generate(source, snapshot.seed);
@@ -482,7 +477,7 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
         editor.value = JSON.stringify(JSON.parse(source) as unknown, null, 2);
         recipeText = editor.value;
       } catch {
-        // The worker accepted the source; retain its exact text if it is not JSON formatable.
+        // Keep the accepted source if it cannot be formatted.
       }
     }
     setStatus(`${describeRunSuccess(result, snapshot)} · ${formatDuration(elapsed)}`);

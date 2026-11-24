@@ -78,7 +78,6 @@ pub fn verify_artifacts_cancellable(
     })
 }
 
-/// Metadata of `path` itself, never of a symlink's target. Errors name `shown`.
 fn inspect(path: &Path, shown: &Path, what: &str) -> Result<Metadata> {
     fs::symlink_metadata(path).map_err(|error| {
         Error::Cache(format!(
@@ -88,8 +87,6 @@ fn inspect(path: &Path, shown: &Path, what: &str) -> Result<Metadata> {
     })
 }
 
-/// Split a supplied directory or manifest file into the delivered directory and its
-/// manifest path.
 fn split_delivery(supplied: &Path) -> Result<(PathBuf, PathBuf)> {
     // `lstat` follows a symlink named with a trailing separator or `.` (`link/`), so
     // inspect the path rebuilt from its components, which drops both.
@@ -116,8 +113,6 @@ fn split_delivery(supplied: &Path) -> Result<(PathBuf, PathBuf)> {
     }
 }
 
-/// The delivered directory and its manifest path, each checked to be the real thing
-/// rather than a symlink to it.
 fn locate_delivery(supplied: &Path) -> Result<(PathBuf, PathBuf)> {
     let (directory, manifest_path) = split_delivery(supplied)?;
     if !engine::is_real_dir(&inspect(&directory, &directory, "delivered directory")?) {
@@ -139,7 +134,6 @@ fn locate_delivery(supplied: &Path) -> Result<(PathBuf, PathBuf)> {
     Ok((directory, manifest_path))
 }
 
-/// Read, parse and validate a delivered manifest.
 fn load_delivered_manifest(
     manifest_path: &Path,
     limits: &GenerationLimits,
@@ -156,7 +150,6 @@ fn load_delivered_manifest(
     Ok(manifest)
 }
 
-/// Verify every declared artifact and the format coverage; returns the total bytes.
 fn verify_delivered_artifacts(
     directory: &Path,
     manifest: &AssetManifest,
@@ -176,8 +169,6 @@ fn verify_delivered_artifacts(
     Ok(budget.used())
 }
 
-/// The formats an artifact may have: the expected ones, which the generator must
-/// advertise, or every advertised format when none is expected.
 fn allowed_formats(
     advertised: &[OutputFormat],
     expected: Option<&[OutputFormat]>,
@@ -193,8 +184,6 @@ fn allowed_formats(
     Ok(expected.iter().copied().collect())
 }
 
-/// Recheck every declared artifact's path, length and digest within the byte budget,
-/// and return the formats they cover.
 fn digest_delivered_artifacts(
     directory: &Path,
     manifest: &AssetManifest,
@@ -241,7 +230,6 @@ fn validate_expected_formats(formats: Option<&[OutputFormat]>) -> Result<()> {
     Ok(())
 }
 
-/// Check a delivered manifest's own claims, reporting the first rule it breaks.
 fn validate_delivered_manifest(manifest: &AssetManifest, limits: &GenerationLimits) -> Result<()> {
     let generator = &manifest.generator;
     let advertised: BTreeSet<_> = generator.formats.iter().copied().collect();

@@ -215,7 +215,7 @@ function startRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
     throw new Error(`Could not start WebGL 2 for the preview${reason}`);
   }
   if (!context) {
-    throw new Error('3D preview needs WebGL 2. Enable it in a supported browser, then retry.');
+    throw new Error('WebGL 2 is required. Enable it in a supported browser and retry.');
   }
   let renderer: THREE.WebGLRenderer;
   try {
@@ -371,7 +371,7 @@ class Preview implements Viewer {
   private loseContext(event: Event): void {
     event.preventDefault();
     this.contextLost = true;
-    this.notifyError('Preview lost its WebGL context. Retrying now. Select Retry preview if needed.');
+    this.notifyError('Preview lost its WebGL context. Retrying.');
   }
 
   private restoreContext(): void {

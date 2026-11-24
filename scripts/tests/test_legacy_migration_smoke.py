@@ -1,4 +1,4 @@
-"""Provenance checks of the legacy migration smoke, against a throwaway Git repository."""
+"""Check legacy source and runtime records against a temporary Git repository."""
 from __future__ import annotations
 
 import subprocess

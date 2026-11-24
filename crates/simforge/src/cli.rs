@@ -22,19 +22,18 @@ use crate::{
 
 const MAX_RECIPE_BYTES: u64 = MAX_RECIPE_JSON_BYTES as u64;
 const MAX_BATCH_BYTES: u64 = MAX_BATCH_JSON_BYTES as u64;
-/// `GenerationLimits::default().max_artifact_bytes`, the default of every artifact byte bound.
+// Keep in sync with `GenerationLimits::default().max_artifact_bytes`.
 const DEFAULT_MAX_ARTIFACT_BYTES: u64 = 4_294_967_296;
-/// The default `--worker-timeout`: 20 minutes per worker request.
+/// Each worker request gets 20 minutes by default.
 pub const DEFAULT_WORKER_TIMEOUT: Duration = Duration::from_secs(DEFAULT_WORKER_TIMEOUT_SECONDS);
 const DEFAULT_WORKER_TIMEOUT_SECONDS: u64 = 1200;
 
-/// Generators a `simforge` build provides beyond the built-in native generator.
+/// Extra generators for the `simforge` CLI.
 ///
-/// The portable CLI passes [`NativeOnly`]; an add-on build, such as the Blender backend's
-/// `simforge` binary, passes its own implementation to [`main`] and keeps every other command.
+/// The portable binary passes [`NativeOnly`] to [`main`]. The Blender binary supplies its own backends.
 pub trait Backends {
-    /// Registers generator `id` with `engine` and returns `true`, or returns `false` when this
-    /// build does not provide it. `worker_timeout` bounds each request of an isolated worker.
+    /// Registers `id` and returns `true`, or `false` for an unknown generator.
+    /// `worker_timeout` applies to each isolated worker request.
     ///
     /// # Errors
     ///
@@ -46,11 +45,11 @@ pub trait Backends {
         worker_timeout: Duration,
     ) -> Result<bool, Box<dyn Error>>;
 
-    /// Descriptors of the generators this build adds, reported by `simforge generators`.
+    /// Lists this build's extra generators for `simforge generators`.
     ///
     /// # Errors
     ///
-    /// Returns an error when a generator cannot be constructed to describe itself.
+    /// A generator could not be created to read its descriptor.
     fn descriptors(&self) -> Result<Vec<GeneratorDescriptor>, Box<dyn Error>>;
 
     /// Serves one worker session for the hidden `__worker` command.
@@ -61,7 +60,7 @@ pub trait Backends {
     fn run_worker(&self, session: &Path) -> Result<(), Box<dyn Error>>;
 }
 
-/// The portable build: only the native generator.
+/// Portable CLI with the native generator.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NativeOnly;
 
@@ -83,7 +82,11 @@ impl Backends for NativeOnly {
 }
 
 #[derive(Debug, Parser)]
-#[command(name = "simforge", version, about = "Procedural asset generation")]
+#[command(
+    name = "simforge",
+    version,
+    about = "Build 3D models from JSON recipes"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -105,7 +108,7 @@ enum Command {
     },
     /// Hash regular files with BLAKE3.
     Hash { files: Vec<PathBuf> },
-    /// List engine-owned outputs. Use --yes to delete them after generation in this directory finishes.
+    /// List outputs. Use --yes to delete them after generation in this directory finishes.
     Clean {
         out: PathBuf,
         /// Delete the listed entries.
@@ -116,13 +119,13 @@ enum Command {
     Validate { recipe: PathBuf },
     /// Print a recipe or manifest as normalized JSON.
     Inspect { path: PathBuf },
-    /// Verify artifacts against their manifest.
+    /// Check output files against their manifest.
     Verify {
         path: PathBuf,
-        /// Require exactly these formats. Repeat for each format.
+        /// Require an exact format set. Repeat for each format.
         #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
         format: Vec<OutputFormat>,
-        /// Maximum aggregate artifact bytes.
+        /// Maximum total bytes across output files.
         #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
         max_bytes: u64,
     },
@@ -140,9 +143,9 @@ enum Command {
     },
     /// Report mesh topology and surface metrics.
     MeshQuality { mesh: PathBuf },
-    /// Generate explicit recipe/seed jobs from a batch file.
+    /// Generate each recipe and seed in a batch file.
     Batch(BatchArgs),
-    /// List generators and their advertised formats.
+    /// List generators and supported formats.
     Generators,
     /// Print a built-in recipe template as JSON.
     Example { name: ExampleName },
@@ -158,11 +161,11 @@ enum Command {
 enum CatalogCommand {
     /// List catalog assets in name order.
     List { catalog: PathBuf },
-    /// Show one asset declaration.
+    /// Show one catalog asset.
     Show { catalog: PathBuf, asset: String },
-    /// Instantiate a recipe from a catalog asset.
+    /// Create a recipe from a catalog asset.
     Recipe(CatalogRecipeArgs),
-    /// Instantiate and generate a catalog asset.
+    /// Generate a model from a catalog asset.
     Generate {
         #[command(flatten)]
         recipe: CatalogRecipeArgs,
@@ -171,7 +174,6 @@ enum CatalogCommand {
     },
 }
 
-/// Arguments shared by `catalog recipe` and `catalog generate`.
 #[derive(Debug, Args)]
 struct CatalogRecipeArgs {
     catalog: PathBuf,
@@ -194,7 +196,6 @@ impl CatalogRecipeArgs {
     }
 }
 
-/// Arguments of `batch`.
 #[derive(Debug, Args)]
 struct BatchArgs {
     batch: PathBuf,
@@ -204,7 +205,6 @@ struct BatchArgs {
     options: ArtifactGenerationArgs,
 }
 
-/// Options shared by `generate` and `catalog generate`.
 #[derive(Debug, Args)]
 struct GenerationArgs {
     #[arg(long, default_value = "simforge-output")]
@@ -217,7 +217,6 @@ struct GenerationArgs {
     options: ArtifactGenerationArgs,
 }
 
-/// Artifact and backend options shared by generation commands.
 #[derive(Debug, Args)]
 struct ArtifactGenerationArgs {
     /// Repeat for each output format.
@@ -276,7 +275,6 @@ fn run(backends: &dyn Backends) -> Result<(), Box<dyn Error>> {
     }
 }
 
-/// Writes successful command results as JSON and propagates errors.
 fn print(value: Result<Value, Box<dyn Error>>) -> Result<(), Box<dyn Error>> {
     write_json(&value?)
 }
@@ -360,8 +358,8 @@ fn validate_recipe(recipe: &Path) -> Result<Value, Box<dyn Error>> {
     }))
 }
 
-/// A recipe, a manifest, or an output directory's manifest as normalized JSON. Input over
-/// the recipe cap can only be a manifest.
+/// Read a recipe, manifest or output directory as normalized JSON.
+/// Inputs over the recipe cap must be manifests.
 fn inspect(path: PathBuf) -> Result<Value, Box<dyn Error>> {
     let path = if path.is_dir() {
         path.join("manifest.json")
@@ -380,8 +378,7 @@ fn inspect(path: PathBuf) -> Result<Value, Box<dyn Error>> {
     describe_recipe_or_manifest(serde_json::from_slice(&bytes)?)
 }
 
-/// A document naming both a recipe hash and artifacts is read as a manifest, any other as
-/// a recipe.
+/// Classify a document as a manifest when it names a recipe hash and artifacts.
 fn describe_recipe_or_manifest(value: Value) -> Result<Value, Box<dyn Error>> {
     if value.get("recipe_hash").is_some() && value.get("artifacts").is_some() {
         let manifest: AssetManifest = serde_json::from_value(value)?;
@@ -422,7 +419,7 @@ fn quality(recipe: &Path, seed: u64) -> Result<Value, Box<dyn Error>> {
     })
 }
 
-/// Reads a recipe and serializes what `analysis` reports for it under the default limits.
+/// Read a recipe and serialize its report under default limits.
 fn native_report<T: Serialize, E: Into<Box<dyn Error>>>(
     recipe: &Path,
     analysis: impl FnOnce(&AssetRecipe, &GenerationLimits) -> Result<T, E>,
@@ -481,7 +478,6 @@ fn example(name: ExampleName) -> Result<Value, Box<dyn Error>> {
     Ok(serde_json::from_str(template)?)
 }
 
-/// Default generation limits with a caller-selected aggregate artifact byte bound.
 fn artifact_limits(max_artifact_bytes: u64) -> GenerationLimits {
     GenerationLimits {
         max_artifact_bytes,
@@ -581,14 +577,12 @@ fn apply_sets(params: &mut BTreeMap<String, Value>, sets: &[String]) -> Result<(
     Ok(())
 }
 
-/// The parameter object of a `--params` file.
 fn read_params(path: &Path) -> Result<BTreeMap<String, Value>, Box<dyn Error>> {
     let bytes = read_bounded(path, MAX_RECIPE_BYTES)?;
     let value: Value = serde_json::from_slice(&bytes)?;
     Ok(serde_json::from_value(value)?)
 }
 
-/// The name and raw JSON text of one `--set NAME=JSON`.
 fn split_set(entry: &str) -> Result<(&str, &str), Box<dyn Error>> {
     let (name, raw_value) = entry
         .split_once('=')
@@ -630,14 +624,10 @@ fn hash_file(path: &Path) -> Result<Value, Box<dyn Error>> {
     }))
 }
 
-/// Lists, and with `remove` deletes, the engine-owned entries of an output root: `<key>` and
-/// `<key>-.simforge-stage-*` publications holding a regular `manifest.json`, and leftover
-/// `.simforge-stage-*` staging directories. Symlinks and every other entry are left alone.
+/// List or remove engine-owned outputs and staging directories. Skip symlinks.
 ///
-/// The root is resolved once and made the working directory; every later lookup and removal
-/// uses a single-component name relative to it, so replacing the root path afterwards (for
-/// example with a symlink) cannot redirect a removal. This changes the process working
-/// directory, which the CLI no longer needs once cleaning starts.
+/// Enter the root once and remove entries by name. Replacing the root path during cleanup
+/// cannot redirect a deletion. The CLI can finish in the new working directory.
 fn clean_output_root(root: &Path, remove: bool) -> Result<Value, Box<dyn Error>> {
     let owned = enter_and_list_owned(root)?;
     let mut entries = Vec::with_capacity(owned.len());
@@ -664,8 +654,7 @@ fn clean_output_root(root: &Path, remove: bool) -> Result<Value, Box<dyn Error>>
     }))
 }
 
-/// Makes an existing output root the working directory and returns the sorted names of its
-/// engine-owned directories; a missing root has none.
+/// List engine-owned directories in sorted order. A missing root is empty.
 fn enter_and_list_owned(root: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     if !output_root_exists(root)? {
         return Ok(Vec::new());
@@ -679,7 +668,6 @@ fn enter_and_list_owned(root: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     Ok(owned)
 }
 
-/// The entry's name when it is a directory the engine owns.
 fn owned_name(entry: &DirEntry) -> io::Result<Option<PathBuf>> {
     let name = PathBuf::from(entry.file_name());
     Ok((entry.file_type()?.is_dir() && is_engine_owned(&name)).then_some(name))

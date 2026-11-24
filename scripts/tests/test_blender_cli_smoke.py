@@ -1,4 +1,4 @@
-"""Checks for helpers of the live Blender CLI smoke that need no Blender runtime."""
+"""Checks live Blender CLI helpers without starting Blender."""
 
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ from typing import Any
 SCRIPT = Path(__file__).absolute().parents[1] / "blender_cli_smoke.py"
 
 
-def smoke_function(name: str) -> Any:
-    """Compile the smoke script's top-level functions without running the script."""
+def script_function(name: str) -> Any:
+    """Compile the script's top-level functions without running it."""
     module = ast.parse(SCRIPT.read_text(encoding="utf-8"), str(SCRIPT))
     functions = [node for node in module.body if isinstance(node, ast.FunctionDef)]
     namespace: dict[str, Any] = {"os": os, "Path": Path}
@@ -43,7 +43,7 @@ class BusyWorkerTests(unittest.TestCase):
         return child
 
     def test_finds_a_worker_with_a_pending_generate_request(self) -> None:
-        busy_worker_of = smoke_function("busy_worker_of")
+        busy_worker_of = script_function("busy_worker_of")
         with tempfile.TemporaryDirectory() as directory:
             session = Path(directory)
             (session / "request-1.json").write_text('{"action":"generate"}')
@@ -55,7 +55,7 @@ class BusyWorkerTests(unittest.TestCase):
             self.assertIsNone(busy_worker_of(os.getpid()))
 
     def test_skips_a_request_that_vanishes_after_listing(self) -> None:
-        busy_worker_of = smoke_function("busy_worker_of")
+        busy_worker_of = script_function("busy_worker_of")
         with tempfile.TemporaryDirectory() as directory:
             session = Path(directory)
             # A dangling link is listed by glob but cannot be read, as when the worker

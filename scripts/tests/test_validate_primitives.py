@@ -1,4 +1,4 @@
-"""Source contract checks for the analytic primitive export oracle."""
+"""Source checks for analytic primitive exports."""
 from __future__ import annotations
 
 import contextlib

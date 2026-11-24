@@ -160,8 +160,7 @@ pub fn evaluate(recipe: &AssetRecipe, seed: Seed, limits: &GenerationLimits) -> 
 ///
 /// # Errors
 ///
-/// Returns [`Error::Cancelled`] when cancelled, or an error for invalid recipes or
-/// limits, unsupported extensions, non-native generators, or imported geometry.
+/// Adds [`Error::Cancelled`] to the errors from [`evaluate`].
 pub fn evaluate_cancellable(
     recipe: &AssetRecipe,
     seed: Seed,
@@ -193,8 +192,7 @@ pub fn analyze(
 ///
 /// # Errors
 ///
-/// Returns [`Error::Cancelled`] when cancellation is requested, or an error when
-/// validation, hashing, or native evaluation fails.
+/// Adds [`Error::Cancelled`] to the errors from [`analyze`].
 pub fn analyze_cancellable(
     recipe: &AssetRecipe,
     seed: Seed,
@@ -235,8 +233,7 @@ pub fn analyze_quality(
 ///
 /// # Errors
 ///
-/// Returns [`Error::Cancelled`] when cancelled, or an error when validation, evaluation,
-/// hashing, or per-object analysis fails.
+/// Adds [`Error::Cancelled`] to the errors from [`analyze_quality`].
 pub fn analyze_quality_cancellable(
     recipe: &AssetRecipe,
     seed: Seed,

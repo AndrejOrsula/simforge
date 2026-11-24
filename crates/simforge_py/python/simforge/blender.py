@@ -20,7 +20,7 @@ RECIPE_JSON_LIMIT = 1_048_576
 
 
 class SimforgeCliError(RuntimeError):
-    """The SimForge CLI failed."""
+    """CLI failure with its exit code, stderr, and arguments."""
 
     def __init__(self, returncode: int, stderr: str, argv: Sequence[str]) -> None:
         self.returncode = returncode
@@ -30,7 +30,7 @@ class SimforgeCliError(RuntimeError):
 
 
 def find_executable(executable: str | os.PathLike[str] | None = None) -> str:
-    """Find the CLI by explicit path, then ``SIMFORGE_EXECUTABLE``, then PATH."""
+    """Use the explicit path, then ``SIMFORGE_EXECUTABLE``, then search PATH."""
     if executable is not None:
         return os.fspath(executable)
     candidate = os.environ.get("SIMFORGE_EXECUTABLE")
@@ -43,7 +43,7 @@ def find_executable(executable: str | os.PathLike[str] | None = None) -> str:
 
 
 def without_bake(recipe: Mapping[str, object]) -> dict[str, object]:
-    """Shallow-copy a recipe. Removing an existing bake extension changes its cache key."""
+    """Shallow-copy without baking. Removing a bake extension changes the cache key."""
     copied = dict(recipe)
     extensions = recipe.get("extensions")
     if isinstance(extensions, Mapping) and BAKE_EXTENSION in extensions:
@@ -66,10 +66,7 @@ def _mapping_as_dict(value: object) -> dict[object, object]:
 
 
 def _write_recipe(recipe: Mapping[str, object], path: Path) -> None:
-    """Write a recipe mapping as UTF-8 JSON, stopping when it exceeds the CLI's input cap.
-
-    Mappings serialize as JSON objects. NaN and infinities raise ``ValueError``.
-    """
+    """Write bounded UTF-8 JSON. Nonfinite numbers raise ``ValueError``."""
     written = 0
     encoder = json.JSONEncoder(ensure_ascii=False, allow_nan=False, default=_mapping_as_dict)
     with path.open("w", encoding="utf-8") as stream:
@@ -92,7 +89,7 @@ def _recipe_path(recipe: Mapping[str, object] | str | os.PathLike[str]) -> Itera
 
 
 def _run(argv: Sequence[str], timeout: float | None) -> subprocess.CompletedProcess[str]:
-    """Run the CLI. On POSIX, timeout or interruption stops its process group. Elsewhere, only the CLI is stopped."""
+    """On timeout or interruption, kill the process group on POSIX and just the CLI elsewhere."""
     posix = os.name == "posix"
     with subprocess.Popen(
         argv,
@@ -127,11 +124,10 @@ def generate(
     executable: str | os.PathLike[str] | None = None,
     timeout: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Generate assets through the CLI and return its JSON result.
+    """Return the CLI generation records. Recipe mappings are limited to 1 MiB.
 
-    ``max_artifact_bytes`` sets the 4 GiB aggregate artifact limit and bake-buffer estimate.
-    ``worker_timeout`` sets the 1200-second per-request deadline. Full-resolution bakes may need
-    more. Recipe mappings are limited to 1 MiB. ``timeout`` bounds the whole call.
+    ``max_artifact_bytes`` caps output and estimated bake buffers (default 4 GiB).
+    ``worker_timeout`` limits each request (default 1200 s). ``timeout`` covers the whole call.
     """
     seed = _checked_int(seed, "seed")
     count = _checked_int(count, "count", minimum=1)
@@ -182,10 +178,7 @@ def generate_catalog_asset(
     executable: str | os.PathLike[str] | None = None,
     timeout: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Instantiate a catalog asset and generate it with Blender.
-
-    Baking defaults on. With a bake extension, ``bake=False`` removes it and changes the cache key.
-    """
+    """Generate a catalog asset with Blender. Disabling an existing bake changes its cache key."""
     from . import catalog_recipe
 
     recipe = catalog_recipe(catalog, asset, params)
