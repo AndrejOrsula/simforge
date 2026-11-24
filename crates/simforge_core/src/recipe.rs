@@ -384,8 +384,8 @@ impl ObjectSpec {
 /// Defaults are opaque light gray (`[0.8, 0.8, 0.8, 1.0]`), nonmetallic
 /// (`0.0`), and medium roughness (`0.5`).
 ///
-/// This fixed value record intentionally supports struct update syntax with
-/// [`Default`]. Call [`Material::validate`] before using caller-supplied values.
+/// Use struct update syntax with [`Default`] to override selected values. Call
+/// [`Material::validate`] before using caller-supplied values.
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

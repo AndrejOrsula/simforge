@@ -52,7 +52,7 @@ pub trait Backends {
     /// A generator could not be created to read its descriptor.
     fn descriptors(&self) -> Result<Vec<GeneratorDescriptor>, Box<dyn Error>>;
 
-    /// Serves one worker session for the hidden `__worker` command.
+    /// Runs one isolated worker session.
     ///
     /// # Errors
     ///
@@ -94,7 +94,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Generate recipe variants.
+    /// Generate assets from a recipe.
     #[command(alias = "gen")]
     Generate {
         recipe: PathBuf,
@@ -108,48 +108,48 @@ enum Command {
     },
     /// Hash regular files with BLAKE3.
     Hash { files: Vec<PathBuf> },
-    /// List outputs. Use --yes to delete them after generation in this directory finishes.
+    /// List outputs, or delete with --yes after generation in this directory finishes.
     Clean {
         out: PathBuf,
         /// Delete the listed entries.
         #[arg(short, long)]
         yes: bool,
     },
-    /// Validate a recipe without generating files.
+    /// Check a recipe without writing files.
     Validate { recipe: PathBuf },
-    /// Print a recipe or manifest as normalized JSON.
+    /// Print normalized recipe or manifest JSON.
     Inspect { path: PathBuf },
     /// Check output files against their manifest.
     Verify {
         path: PathBuf,
-        /// Require an exact format set. Repeat for each format.
+        /// Require exactly these formats. Repeat for each.
         #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
         format: Vec<OutputFormat>,
-        /// Maximum total bytes across output files.
+        /// Maximum total output size in bytes.
         #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
         max_bytes: u64,
     },
-    /// Report native recipe geometry without exporting.
+    /// Measure native geometry without writing files.
     Analyze {
         recipe: PathBuf,
         #[arg(long, default_value_t = 0)]
         seed: u64,
     },
-    /// Report native geometry and per-object mesh quality.
+    /// Measure native geometry and check each mesh.
     Quality {
         recipe: PathBuf,
         #[arg(long, default_value_t = 0)]
         seed: u64,
     },
-    /// Report mesh topology and surface metrics.
+    /// Check mesh edges, area and volume.
     MeshQuality { mesh: PathBuf },
-    /// Generate each recipe and seed in a batch file.
+    /// Generate recipes from a batch file.
     Batch(BatchArgs),
     /// List generators and supported formats.
     Generators,
-    /// Print a built-in recipe template as JSON.
+    /// Print an example JSON recipe.
     Example { name: ExampleName },
-    /// Internal process-isolated Blender protocol entry point.
+    /// Internal Blender worker command.
     #[command(name = "__worker", hide = true)]
     Worker {
         #[arg(long)]
@@ -165,7 +165,7 @@ enum CatalogCommand {
     Show { catalog: PathBuf, asset: String },
     /// Create a recipe from a catalog asset.
     Recipe(CatalogRecipeArgs),
-    /// Generate a model from a catalog asset.
+    /// Generate a catalog asset.
     Generate {
         #[command(flatten)]
         recipe: CatalogRecipeArgs,

@@ -1,5 +1,3 @@
-/** Layered layout of SimForge graph v1 recipes for the browser's recipe diagram. */
-
 export interface GraphLayoutNode {
   id: string;
   op: string;
@@ -156,7 +154,6 @@ function objectGraph(object: unknown): RecipeGraph | null {
   return layout && { object: typeof object.name === 'string' ? object.name : 'object', layout };
 }
 
-/** Read graph objects in recipe order, skipping malformed graphs. */
 export function recipeGraphs(recipe: string): RecipeGraph[] {
   return parseObjects(recipe).map(objectGraph).filter((graph): graph is RecipeGraph => graph !== null);
 }
@@ -184,7 +181,6 @@ export interface DiagramLane {
   object: string;
   top: number;
   nodes: DiagramNode[];
-  /** One SVG curve per edge, from input to consumer. */
   edges: string[];
 }
 
@@ -214,7 +210,6 @@ function diagramLane(object: string, layout: GraphLayout, top: number): DiagramL
   return { object, top, nodes, edges };
 }
 
-/** Stack one diagram lane per object. */
 export function graphDiagram(graphs: readonly RecipeGraph[]): Diagram {
   const { nodeWidth, nodeHeight, columnGap, rowGap, laneLabel, laneGap } = DIAGRAM;
   const lanes: DiagramLane[] = [];

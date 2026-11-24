@@ -25,4 +25,4 @@ blender_manifest=crates/simforge_blender/Cargo.toml
 cargo test --offline --locked --manifest-path "${blender_manifest}" -- --test-threads=1
 cargo build --offline --locked --manifest-path "${blender_manifest}" --bin simforge
 python3 scripts/run_blender_live_tests.py
-python3 scripts/blender_cli_smoke.py
+python3 scripts/check_blender_cli.py

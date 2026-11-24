@@ -5,12 +5,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import re
 import sys
 import tarfile
 import zipfile
-from collections.abc import Iterator
-from pathlib import PurePosixPath
+from collections.abc import Iterator, Sequence
+from pathlib import Path, PurePosixPath
 
 
 class PackageCheckError(Exception):
@@ -68,6 +69,57 @@ def read_bounded(stream, limit: int, label: str, member: str) -> bytes:
 _STREAM_CHUNK_BYTES = 1024 * 1024
 
 
+def path_pattern(paths: Sequence[str]) -> tuple[re.Pattern[bytes], int] | None:
+    """Compile raw and file-URI spellings for absolute build paths."""
+    alternatives: set[bytes] = set()
+    for value in paths:
+        path = Path(value)
+        if not path.is_absolute() or path == Path(path.anchor):
+            fail("forbidden build paths must be absolute non-root paths")
+        path = Path(os.path.abspath(value))
+        spellings = {
+            os.fsencode(path),
+            os.fsencode(path.as_posix()),
+            path.as_uri().encode("ascii"),
+        }
+        alternatives.update(spellings)
+    if not alternatives:
+        return None
+    escaped = b"|".join(re.escape(value) for value in sorted(alternatives))
+    boundary = b"[/\\\\?#\"'\0,)}\r\n\t:]"
+    return re.compile(b"(?:" + escaped + b")" + boundary), max(map(len, alternatives))
+
+
+class PathCheckingStream:
+    """Scan a wheel member while preserving bounded, single-pass reads."""
+
+    def __init__(
+        self,
+        stream,
+        scanner: tuple[re.Pattern[bytes], int],
+        member: str,
+    ):
+        self._stream = stream
+        self._pattern, self._overlap = scanner
+        self._member = member
+        self._tail = b""
+
+    def read(self, size: int) -> bytes:
+        if size == 0:
+            return self._stream.read(0)
+        read_size = _STREAM_CHUNK_BYTES if size < 0 else min(size, _STREAM_CHUNK_BYTES)
+        chunk = self._stream.read(read_size)
+        if chunk:
+            data = self._tail + chunk
+            if self._pattern.search(data):
+                fail(f"wheel contains an absolute build path in {self._member}")
+            self._tail = data[-self._overlap :]
+        else:
+            if self._pattern.search(self._tail + b"\0"):
+                fail(f"wheel contains an absolute build path in {self._member}")
+        return chunk
+
+
 def bounded_chunks(stream, limit: int, label: str, member: str) -> Iterator[bytes]:
     """Yield fixed-size chunks, reading at most one byte past the byte budget."""
     size = 0
@@ -86,7 +138,9 @@ def skip_bounded(stream, limit: int, label: str, member: str) -> int:
     return sum(len(chunk) for chunk in bounded_chunks(stream, limit, label, member))
 
 
-def fingerprint_bounded(stream, limit: int, label: str, member: str) -> tuple[int, bytes]:
+def fingerprint_bounded(
+    stream, limit: int, label: str, member: str
+) -> tuple[int, bytes]:
     digest = hashlib.sha256()
     size = 0
     has_content = False
@@ -158,7 +212,9 @@ def is_python_notice(label: str, member: str) -> bool:
     return PurePosixPath(member).parts[1:] == _SDIST_PYTHON_NOTICE_PARTS
 
 
-def read_member(stream, limit: int, label: str, member: str) -> tuple[int, bytes | None]:
+def read_member(
+    stream, limit: int, label: str, member: str
+) -> tuple[int, bytes | None]:
     if is_python_notice(label, member):
         return fingerprint_bounded(stream, limit, label, member)
     if retains_contents(label, member):
@@ -195,15 +251,23 @@ def check_licenses(
         fail(f"{label} has empty license files: {', '.join(empty)}")
 
 
-def wheel_members(path: str) -> tuple[set[str], dict[str, bytes]]:
+def wheel_members(
+    path: str, forbidden_paths: Sequence[str] = ()
+) -> tuple[set[str], dict[str, bytes]]:
     try:
         with zipfile.ZipFile(path) as archive:
+            scanner = path_pattern(forbidden_paths)
             paths: set[str] = set()
             files: dict[str, bytes] = {}
             items = archive.infolist()
             check_member_count(len(items), "wheel")
             total_size = 0
             for item in items:
+                member_name = item.filename.encode("utf-8") + b"\0"
+                if scanner is not None and scanner[0].search(member_name):
+                    fail(
+                        "wheel contains an absolute build path in an archive member name"
+                    )
                 if item.is_dir():
                     continue
                 if item.filename in paths:
@@ -214,6 +278,8 @@ def wheel_members(path: str) -> tuple[set[str], dict[str, bytes]]:
                     MAX_TOTAL_UNCOMPRESSED_BYTES - total_size,
                 )
                 with archive.open(item) as stream:
+                    if scanner is not None:
+                        stream = PathCheckingStream(stream, scanner, item.filename)
                     size, contents = read_member(
                         stream, remaining, "wheel", item.filename
                     )
@@ -267,9 +333,7 @@ def sdist_members(path: str) -> tuple[set[str], dict[str, bytes]]:
                         MAX_MEMBER_UNCOMPRESSED_BYTES,
                         MAX_TOTAL_UNCOMPRESSED_BYTES - total_size,
                     )
-                    size, contents = read_member(
-                        stream, remaining, "sdist", item.name
-                    )
+                    size, contents = read_member(stream, remaining, "sdist", item.name)
                     total_size += size
                     paths.add(item.name)
                     if contents is not None:
@@ -279,8 +343,8 @@ def sdist_members(path: str) -> tuple[set[str], dict[str, bytes]]:
     return paths, files
 
 
-def check_wheel(path: str) -> bytes:
-    paths, files = wheel_members(path)
+def check_wheel(path: str, forbidden_paths: Sequence[str] = ()) -> bytes:
+    paths, files = wheel_members(path, forbidden_paths)
     check_no_caches(paths, "wheel")
     required = {
         "simforge/__init__.py",
@@ -302,11 +366,7 @@ def check_wheel(path: str) -> bytes:
     if not extensions:
         fail("wheel has no native simforge._simforge extension library")
 
-    metadata_paths = sorted(
-        name
-        for name in paths
-        if _WHEEL_METADATA.fullmatch(name)
-    )
+    metadata_paths = sorted(name for name in paths if _WHEEL_METADATA.fullmatch(name))
     if len(metadata_paths) != 1:
         fail(f"expected one simforge dist-info/METADATA, found {len(metadata_paths)}")
     metadata = files[metadata_paths[0]].decode("utf-8", errors="replace")
@@ -315,8 +375,7 @@ def check_wheel(path: str) -> bytes:
     check_wheel_metadata(metadata)
     notice_digest = files[_WHEEL_PYTHON_NOTICES]
     print(
-        "wheel: passed. Found the native extension, Python files and types, metadata, and MIT and Apache licenses. "
-        "No Python runtime dependencies or cache files."
+        "Wheel passed. Checked the extension, Python files, types, metadata and licenses."
     )
     return notice_digest
 
@@ -363,11 +422,7 @@ def normalized_sdist(
 
 def check_sdist_layout(paths: set[str]) -> None:
     unexpected_roots = sorted(
-        {
-            PurePosixPath(name).parts[0]
-            for name in paths
-            if PurePosixPath(name).parts
-        }
+        {PurePosixPath(name).parts[0] for name in paths if PurePosixPath(name).parts}
         - {"crates"}
         - _SDIST_ROOT_FILES
     )
@@ -430,19 +485,17 @@ def check_sdist(path: str) -> bytes:
         )
     notice_digest = files[_SDIST_PYTHON_NOTICES]
     print(
-        "sdist: passed. Found the workspace, Python crate lockfile, Python files and types, licenses "
-        f"and required sources for {len(_SDIST_NATIVE_CRATES)} native crates. No cache files."
+        f"Sdist passed. Checked the package files and listed sources for {len(_SDIST_NATIVE_CRATES)} Rust crates."
     )
-    print("Build a wheel from the sdist to check Cargo dependencies and other Rust source paths.")
     return notice_digest
 
 
-def check_package(wheel: str, sdist: str) -> None:
-    wheel_notice_digest = check_wheel(wheel)
+def check_package(wheel: str, sdist: str, forbidden_paths: Sequence[str] = ()) -> None:
+    wheel_notice_digest = check_wheel(wheel, forbidden_paths)
     sdist_notice_digest = check_sdist(sdist)
     if wheel_notice_digest != sdist_notice_digest:
         fail("wheel and sdist Python dependency notices differ")
-    print("Wheel and sdist dependency notices match (SHA-256).")
+    print("Dependency notices match (SHA-256).")
 
 
 def main() -> int:

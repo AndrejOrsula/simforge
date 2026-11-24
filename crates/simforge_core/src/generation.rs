@@ -12,13 +12,11 @@ use crate::{
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-/// Declared execution arrangement for a generator.
+/// How a generator runs. This declaration alone does not start a process.
 pub enum ExecutionModel {
-    /// The generator runs in the caller's process.
+    /// Runs in the caller's process.
     InProcess,
-    /// The descriptor identifies an isolated-process execution model.
-    ///
-    /// This value alone does not create or manage a process.
+    /// Runs in an isolated process.
     IsolatedProcess,
 }
 
@@ -36,7 +34,7 @@ pub struct GeneratorDescriptor {
     pub version: String,
     /// Formats accepted by this generator.
     pub formats: Vec<OutputFormat>,
-    /// Declared execution arrangement; does not itself create a worker.
+    /// Declared process model.
     pub execution: ExecutionModel,
 }
 

@@ -22,9 +22,6 @@ pub struct Bounds {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Aggregate object and geometry counts with optional scene bounds.
-///
-/// This report record intentionally supports struct update syntax with
-/// [`Default`].
 pub struct GeometryStats {
     /// Number of mesh objects.
     pub objects: usize,
@@ -70,8 +67,7 @@ impl MeshObject {
 #[serde(deny_unknown_fields)]
 /// Collection of mesh objects used by generators and exporters.
 ///
-/// This collection intentionally supports struct update syntax with
-/// [`Default`]. Call [`Scene::validate`] before exporting caller-supplied data.
+/// Call [`Scene::validate`] before exporting caller-supplied data.
 pub struct Scene {
     /// Scene objects in output order.
     pub objects: Vec<MeshObject>,
@@ -167,12 +163,8 @@ fn include_scene_positions(
 
 /// Per-generation bounds applied by recipe validation and the engine.
 ///
-/// The defaults cap graph size, geometry counts, artifacts, declared input bytes,
-/// and batch variants. These checks bound accepted inputs and outputs; they are
-/// not operating-system memory or disk quotas for backend work.
-///
-/// This options record intentionally supports struct update syntax with
-/// [`Default`].
+/// Defaults cap graph size, geometry counts, artifacts, declared input bytes,
+/// and batch variants. They do not cap backend memory or disk use.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GenerationLimits {

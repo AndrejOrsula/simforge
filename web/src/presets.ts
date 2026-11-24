@@ -92,7 +92,6 @@ function place(input: string, translation: Vec3, rotation_xyz: Vec3 = [0, 0, 0],
   return { op: 'Transform', input, translation, rotation_xyz, scale };
 }
 
-/** Copies of `input` at each position, joined into `${prefix}s`. */
 function copies(prefix: string, input: string, positions: readonly Vec3[]): Record<string, JsonObject> {
   const nodes: Record<string, JsonObject> = {};
   positions.forEach((position, index) => { nodes[`${prefix}_${index + 1}`] = place(input, position); });

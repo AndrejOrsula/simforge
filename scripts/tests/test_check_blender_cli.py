@@ -1,21 +1,20 @@
-"""Checks live Blender CLI helpers without starting Blender."""
-
 from __future__ import annotations
 
 import ast
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 from typing import Any
 
-SCRIPT = Path(__file__).absolute().parents[1] / "blender_cli_smoke.py"
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+SCRIPT = SCRIPTS / "check_blender_cli.py"
 
 
 def script_function(name: str) -> Any:
-    """Compile the script's top-level functions without running it."""
     module = ast.parse(SCRIPT.read_text(encoding="utf-8"), str(SCRIPT))
     functions = [node for node in module.body if isinstance(node, ast.FunctionDef)]
     namespace: dict[str, Any] = {"os": os, "Path": Path}
@@ -26,16 +25,8 @@ def script_function(name: str) -> Any:
 @unittest.skipUnless(Path("/proc/self/stat").is_file(), "needs Linux /proc")
 class BusyWorkerTests(unittest.TestCase):
     def worker(self, session: Path) -> subprocess.Popen[bytes]:
-        """Start a child whose argv looks like a Blender worker's."""
         child = subprocess.Popen(
-            [
-                sys.executable,
-                "-c",
-                "import sys; sys.stdin.read()",
-                "__worker",
-                "--session",
-                str(session),
-            ],
+            [sys.executable, "-c", "import sys; sys.stdin.read()", "__worker", "--session", str(session)],
             stdin=subprocess.PIPE,
         )
         self.addCleanup(child.wait)
@@ -49,7 +40,6 @@ class BusyWorkerTests(unittest.TestCase):
             (session / "request-1.json").write_text('{"action":"generate"}')
             child = self.worker(session)
             self.assertEqual(busy_worker_of(os.getpid()), child.pid)
-            # The worker belongs to this process, so another parent has no busy worker.
             self.assertIsNone(busy_worker_of(1))
             (session / "response-1.json").write_text("{}")
             self.assertIsNone(busy_worker_of(os.getpid()))
@@ -58,11 +48,30 @@ class BusyWorkerTests(unittest.TestCase):
         busy_worker_of = script_function("busy_worker_of")
         with tempfile.TemporaryDirectory() as directory:
             session = Path(directory)
-            # A dangling link is listed by glob but cannot be read, as when the worker
-            # removes a request between the listing and the read.
             (session / "request-1.json").symlink_to(session / "removed.json")
             self.worker(session)
             self.assertIsNone(busy_worker_of(os.getpid()))
+
+
+class BlenderCliEntrypointTests(unittest.TestCase):
+    def test_task_output_directory_has_descriptive_name(self) -> None:
+        implementation = (SCRIPTS / "check_blender_cli.py").read_text(encoding="utf-8")
+        self.assertIn('f"cli-check-{time.time_ns()}"', implementation)
+
+    def test_launcher_reports_a_missing_cli_before_running(self) -> None:
+        with tempfile.TemporaryDirectory() as live_output:
+            environment = os.environ.copy()
+            environment["SIMFORGE_LIVE_OUTPUT"] = live_output
+            environment["SIMFORGE_CLI"] = str(Path(live_output) / "missing-simforge")
+            result = subprocess.run(
+                [sys.executable, str(SCRIPTS / "check_blender_cli.py")],
+                cwd=live_output,
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(result.returncode, 1)
 
 
 if __name__ == "__main__":

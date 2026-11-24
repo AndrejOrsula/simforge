@@ -183,7 +183,7 @@ function changeSettings(next: Settings): void {
 }
 
 function describeDraft(): void {
-  if (customRecipe) setStatus('Apply edits to preview. Downloads use the last successful run.');
+  if (customRecipe) setStatus('Apply edits to preview. Downloads use the last generated model.');
   else setStatus(lastResult ? 'Settings changed. Generate to update.' : 'Ready to generate.');
 }
 
@@ -268,12 +268,12 @@ function stat(label: string, value: string, detail?: string): HTMLDivElement {
 function qualityInterpretation(metrics: MeshQuality, isTerrain: boolean): string {
   const notes: string[] = [];
   if (metrics.boundary_edges > 0) {
-    notes.push(isTerrain ? 'Open edges are expected on terrain.' : 'Some edges belong to one face.');
+    notes.push(isTerrain ? 'Open edges are expected on terrain.' : 'Open edges touch one face.');
   }
-  if (metrics.nonmanifold_edges > 0) notes.push('Some edges belong to more than two faces.');
-  if (metrics.inconsistent_winding_edges > 0) notes.push('Two faces follow a shared edge in the same direction.');
-  if (metrics.degenerate_triangles > 0) notes.push('Zero-area triangles are excluded from edge checks and area.');
-  if (metrics.isolated_vertices > 0) notes.push('Some points are not part of triangles.');
+  if (metrics.nonmanifold_edges > 0) notes.push('Some edges join three or more faces.');
+  if (metrics.inconsistent_winding_edges > 0) notes.push('Two faces follow an edge in the same direction.');
+  if (metrics.degenerate_triangles > 0) notes.push('Edge and area checks skip zero-area triangles.');
+  if (metrics.isolated_vertices > 0) notes.push('Some points belong to no triangle.');
   if (!notes.length) return 'No topology issues.';
   return notes.join(' ');
 }
@@ -289,7 +289,7 @@ function qualityCard(entry: ObjectQualityReport, isTerrain: boolean): HTMLElemen
   const fields: [string, string][] = [
     ['Unique edges', formatCount(metrics.unique_edges)],
     ['Boundary edges', formatCount(metrics.boundary_edges)],
-    ['Edges with more than 2 faces', formatCount(metrics.nonmanifold_edges)],
+    ['Edges with 3+ faces', formatCount(metrics.nonmanifold_edges)],
     ['Face direction conflicts', formatCount(metrics.inconsistent_winding_edges)],
     ['Connected parts', formatCount(metrics.connected_components)],
     ['Zero-area triangles', formatCount(metrics.degenerate_triangles)],
@@ -329,11 +329,11 @@ function updateReport(report: AssetReport, snapshot: Settings, custom: boolean):
   qualityList.replaceChildren(...report.quality.map((entry) => qualityCard(entry, isTerrain)));
   byId<HTMLElement>('quality-badge').textContent = report.quality.length ? `${report.quality.length} object${report.quality.length === 1 ? '' : 's'} checked` : 'No objects';
   byId<HTMLElement>('quality-badge').dataset.state = report.quality.length ? 'good' : '';
-  byId<HTMLParagraphElement>('quality-note').textContent = 'Vertices sharing a position count separately. Volume needs triangles with area and exactly two faces running opposite ways along every edge.';
+  byId<HTMLParagraphElement>('quality-note').textContent = 'Overlapping vertices count separately. Volume needs nonzero-area triangles and two faces going opposite ways along each edge.';
   byId<HTMLParagraphElement>('asset-title').textContent = custom ? 'Custom recipe' : describeSettings(snapshot);
 }
 
-/** Draws the graphs of the recipe that produced the shown result, never a draft. */
+// Show the last generated recipe even while the editor holds a draft.
 function showRecipeGraph(source: string): void {
   const graphs = recipeGraphs(source);
   renderGraphs(graphView, graphs);
@@ -418,7 +418,6 @@ function variationItem(seed: string): HTMLLIElement {
   return item;
 }
 
-/** Shows nearby seeds for the latest result; hidden without WebGL thumbnails. */
 function refreshVariations(source: string, seed: string): void {
   if (!thumbnailer) {
     try {

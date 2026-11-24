@@ -1,4 +1,4 @@
-"""Python wrapper for the Blender-capable SimForge CLI."""
+"""Run Blender generation through the SimForge CLI."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def find_executable(executable: str | os.PathLike[str] | None = None) -> str:
 
 
 def without_bake(recipe: Mapping[str, object]) -> dict[str, object]:
-    """Shallow-copy without baking. Removing a bake extension changes the cache key."""
+    """Shallow-copy the recipe. Removing an existing bake changes its cache key."""
     copied = dict(recipe)
     extensions = recipe.get("extensions")
     if isinstance(extensions, Mapping) and BAKE_EXTENSION in extensions:
@@ -89,7 +89,7 @@ def _recipe_path(recipe: Mapping[str, object] | str | os.PathLike[str]) -> Itera
 
 
 def _run(argv: Sequence[str], timeout: float | None) -> subprocess.CompletedProcess[str]:
-    """On timeout or interruption, kill the process group on POSIX and just the CLI elsewhere."""
+    """Timeouts and interrupts kill the POSIX group or only the CLI elsewhere."""
     posix = os.name == "posix"
     with subprocess.Popen(
         argv,
@@ -124,10 +124,10 @@ def generate(
     executable: str | os.PathLike[str] | None = None,
     timeout: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Return the CLI generation records. Recipe mappings are limited to 1 MiB.
+    """Return CLI generation records. Recipe mappings can use up to 1 MiB.
 
     ``max_artifact_bytes`` caps output and estimated bake buffers (default 4 GiB).
-    ``worker_timeout`` limits each request (default 1200 s). ``timeout`` covers the whole call.
+    ``worker_timeout`` limits each request (default 1200 s). ``timeout`` limits the whole call.
     """
     seed = _checked_int(seed, "seed")
     count = _checked_int(count, "count", minimum=1)
@@ -178,7 +178,7 @@ def generate_catalog_asset(
     executable: str | os.PathLike[str] | None = None,
     timeout: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Generate a catalog asset with Blender. Disabling an existing bake changes its cache key."""
+    """Generate a catalog asset; ``bake=False`` removes baking and changes the cache key."""
     from . import catalog_recipe
 
     recipe = catalog_recipe(catalog, asset, params)

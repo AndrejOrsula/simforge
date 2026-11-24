@@ -10,9 +10,7 @@ export function neighborSeeds(seed: string, count: number): string[] {
 
 export interface VariationDeps<S> {
   generate(recipe: string, seed: string): Promise<S>;
-  /** Draws one generated scene and returns an image URL for it. */
   render(scene: S): string;
-  /** Abandons the generation in flight. */
   cancel(): void;
   show(index: number, seed: string, image: string): void;
   fail(index: number, seed: string): void;
@@ -45,7 +43,7 @@ export class SeedVariations<S> {
     this.busy = false;
   }
 
-  /** Cancels the strip in flight; later results from it are dropped. */
+  /** Invalidates the current run so late results are ignored. */
   stop(): void {
     this.run += 1;
     if (!this.busy) return;

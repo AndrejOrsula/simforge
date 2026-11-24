@@ -55,11 +55,8 @@ jobs:
           cargo deny --manifest-path crates/simforge_py/Cargo.toml --config deny.toml --locked check
 
       - name: Build and inspect wheel and source distribution
-        env:
-          MATURIN_PEP517_ARGS: --locked --compatibility pypi
         run: |
-          python -m build --no-isolation --outdir "$RUNNER_TEMP/dist" .
-          python scripts/check_python_package.py "$RUNNER_TEMP"/dist/*.whl "$RUNNER_TEMP"/dist/*.tar.gz
+          python scripts/build_python_package.py --no-isolation --outdir "$RUNNER_TEMP/dist"
 
       - name: Install and test the inspected wheel outside the checkout
         run: |

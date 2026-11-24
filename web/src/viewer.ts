@@ -80,7 +80,6 @@ function materialsOf(object: THREE.Mesh | THREE.LineSegments): THREE.Material[] 
   return Array.isArray(object.material) ? object.material : [object.material];
 }
 
-/** One lit, shadowed mesh for a native scene object, or null when it has nothing to draw. */
 function buildMesh(object: MeshObject, wireframe: boolean): THREE.Mesh | null {
   const buffers = meshBuffers(object.mesh);
   if (!buffers) return null;
@@ -110,7 +109,6 @@ function buildMesh(object: MeshObject, wireframe: boolean): THREE.Mesh | null {
   return mesh;
 }
 
-/** Replaces the group's meshes with the scene's and returns their combined bounds. */
 function fillContent(group: THREE.Group, data: Scene, wireframe: boolean): THREE.Box3 {
   clearContent(group);
   const bounds = new THREE.Box3();
@@ -132,7 +130,6 @@ function clearContent(group: THREE.Group): void {
   }
 }
 
-/** Points a camera at the bounds and returns its target, or null when there is nothing to frame. */
 function aimCamera(camera: THREE.PerspectiveCamera, bounds: THREE.Box3): THREE.Vector3 | null {
   const framing = frameBounds(bounds.min.toArray(), bounds.max.toArray(), camera.fov, camera.aspect);
   if (!framing) return null;
@@ -144,7 +141,6 @@ function aimCamera(camera: THREE.PerspectiveCamera, bounds: THREE.Box3): THREE.V
   return new THREE.Vector3(...framing.target);
 }
 
-/** The faint ground grid under the content, coloured from the page theme. */
 class GroundGrid {
   enabled = true;
   private grid: THREE.GridHelper | null = null;
@@ -185,7 +181,6 @@ class GroundGrid {
     this.grid = null;
   }
 
-  /** Rebuilds the grid under the bounds with current theme colours; nothing when disabled or empty. */
   rebuild(bounds: THREE.Box3): void {
     this.remove();
     if (!this.enabled || bounds.isEmpty()) return;
@@ -233,7 +228,6 @@ function startRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
   return renderer;
 }
 
-/** Owns the renderer, camera, controls and content of one preview canvas. */
 class Preview implements Viewer {
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
@@ -415,13 +409,11 @@ class Preview implements Viewer {
   }
 }
 
-/** Render native SimForge scene data without changing its Z-up coordinate basis. */
 export function createViewer(canvas: HTMLCanvasElement): Viewer {
   return new Preview(canvas);
 }
 
 export interface Thumbnailer {
-  /** Draws a scene with the preview's lighting and framing and returns it as a PNG data URL. */
   render(scene: Scene): string;
   dispose(): void;
 }
@@ -458,7 +450,6 @@ class ThumbnailStage implements Thumbnailer {
   }
 }
 
-/** An offscreen renderer for small previews; throws like createViewer when WebGL 2 is unavailable. */
 export function createThumbnailer(width: number, height: number): Thumbnailer {
   return new ThumbnailStage(width, height);
 }

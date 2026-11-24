@@ -10,7 +10,6 @@ const MAX_UINT64 = 18_446_744_073_709_551_615n;
 interface GeneratorOptions {
   wasmUrl?: string;
   timeoutMs?: number;
-  /** Worker name shown in developer tools; defaults to `simforge-generator`. */
   name?: string;
 }
 

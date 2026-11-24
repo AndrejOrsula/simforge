@@ -25,7 +25,6 @@ function nodeElement(node: DiagramNode): SVGGElement {
   return group;
 }
 
-/** Draws each object's graph as a left-to-right lane of operation nodes. */
 export function renderGraphs(container: HTMLElement, graphs: readonly RecipeGraph[]): void {
   container.replaceChildren();
   if (!graphs.length) return;

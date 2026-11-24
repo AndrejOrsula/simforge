@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.legacy_migration_smoke import (
+from scripts.check_legacy_migration import (
     REFERENCE_MOUNT, RUNTIME, assert_provenance, assert_runtime, reference_source_root, source_blobs,
 )
 
@@ -75,6 +76,20 @@ class LegacyProvenanceTests(unittest.TestCase):
         self.assertEqual(reference_source_root(mounted), Path(REFERENCE_MOUNT))
         with self.assertRaisesRegex(RuntimeError, "must be imported from"):
             reference_source_root(Path("/usr/lib/python3/site-packages/simforge/__init__.py"))
+
+    def test_launcher_works_outside_the_checkout(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as outside_checkout:
+            result = subprocess.run(
+                [sys.executable, str(root / "scripts" / "check_legacy_migration.py"), "--help"],
+                cwd=outside_checkout,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("legacy-produce", result.stdout)
+            self.assertIn("validate", result.stdout)
 
 
 if __name__ == "__main__":

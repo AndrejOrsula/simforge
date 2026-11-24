@@ -2,7 +2,7 @@
 """Compare CLI and Python results for analysis, generation and verification.
 
 Install the SimForge Python package and build the CLI first.
-    python scripts/native_workflow_smoke.py /path/to/simforge /owned/new/output-dir
+    python scripts/check_native_workflow.py /path/to/simforge /owned/new/output-dir
 
 Use a new output directory for generated and altered files.
 Hashes check file integrity. Format checks run separately.
@@ -29,13 +29,13 @@ MAX_BYTES = 4_294_967_296
 FIXTURE = Path(__file__).resolve().parents[1] / "crates/simforge/tests/fixtures/asymmetric.json"
 
 
-class SmokeFailure(RuntimeError):
+class CheckFailure(RuntimeError):
     """A CLI or Python check failed."""
 
 
 def require(condition: bool, message: str) -> None:
     if not condition:
-        raise SmokeFailure(message)
+        raise CheckFailure(message)
 
 
 def run_cli(cli: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
@@ -49,7 +49,7 @@ def json_output(result: subprocess.CompletedProcess[str], operation: str) -> Any
     try:
         return json.loads(result.stdout)
     except json.JSONDecodeError as error:
-        raise SmokeFailure(f"CLI {operation} returned invalid JSON: {error}") from error
+        raise CheckFailure(f"CLI {operation} returned invalid JSON: {error}") from error
 
 
 def digest_tree(root: Path) -> dict[str, str]:
@@ -110,7 +110,7 @@ def expect_python_rejection(directory: Path, label: str) -> None:
         simforge.verify_artifacts(directory)
     except simforge.CacheError:
         return
-    raise SmokeFailure(f"Python verify accepted {label} artifact output")
+    raise CheckFailure(f"Python verify accepted {label} artifact output")
 
 
 def package_provenance() -> dict[str, str]:
@@ -151,7 +151,7 @@ def main() -> int:
     try:
         output.mkdir(parents=True, exist_ok=False)
     except FileExistsError as error:
-        raise SmokeFailure(f"output directory already exists; choose a fresh owned path: {output}") from error
+        raise CheckFailure(f"output directory already exists; choose a fresh owned path: {output}") from error
 
     recipe = json.loads(FIXTURE.read_text(encoding="utf-8"))
     require(recipe.get("generator") == "native" and len(recipe.get("objects", [])) == 2,

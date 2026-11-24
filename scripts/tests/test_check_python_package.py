@@ -13,14 +13,17 @@ from io import BytesIO, StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if __name__ == "__main__" and not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from check_python_package import (  # noqa: E402
+from scripts.check_python_package import (  # noqa: E402
     PackageCheckError,
+    PathCheckingStream,
     check_package,
     check_sdist,
     check_wheel,
     fingerprint_bounded,
+    path_pattern,
     sdist_members,
     skip_bounded,
     unsafe_sdist_path,
@@ -114,7 +117,9 @@ class SdistInspectorTests(unittest.TestCase):
     def test_rejects_missing_nested_native_source(self) -> None:
         members = valid_members()
         del members["crates/simforge_core/src/lib.rs"]
-        with self.assertRaisesRegex(PackageCheckError, "missing expected native crate files"):
+        with self.assertRaisesRegex(
+            PackageCheckError, "missing expected native crate files"
+        ):
             self.inspect(members)
 
     def test_rejects_sdist_without_required_package_files(self) -> None:
@@ -137,9 +142,7 @@ class SdistInspectorTests(unittest.TestCase):
 
     def test_rejects_empty_sdist_dependency_notice(self) -> None:
         members = valid_members()
-        members[
-            "crates/simforge_py/python/simforge/THIRD-PARTY-NOTICES.txt"
-        ] = b" \n\t"
+        members["crates/simforge_py/python/simforge/THIRD-PARTY-NOTICES.txt"] = b" \n\t"
         with self.assertRaisesRegex(
             PackageCheckError, "sdist has an empty Python dependency notice"
         ):
@@ -211,15 +214,22 @@ def valid_wheel_members() -> dict[str, bytes]:
 
 
 class WheelInspectorTests(unittest.TestCase):
-    def inspect(self, members: dict[str, bytes]) -> None:
+    def inspect(
+        self, members: dict[str, bytes], forbidden_paths: tuple[str, ...] = ()
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             archive = Path(directory) / "simforge-0.2.0.whl"
             make_wheel(archive, members, compression=zipfile.ZIP_STORED)
             with redirect_stdout(StringIO()):
-                check_wheel(str(archive))
+                if forbidden_paths:
+                    check_wheel(str(archive), forbidden_paths)
+                else:
+                    check_wheel(str(archive))
 
     def test_accepts_native_wheel(self) -> None:
-        self.inspect(valid_wheel_members())
+        members = valid_wheel_members()
+        members["simforge/"] = b""
+        self.inspect(members)
 
     def test_rejects_empty_license_file(self) -> None:
         members = valid_wheel_members()
@@ -266,8 +276,86 @@ class WheelInspectorTests(unittest.TestCase):
     def test_rejects_runtime_dependency(self) -> None:
         members = valid_wheel_members()
         members["simforge-0.2.0.dist-info/METADATA"] += b"Requires-Dist: numpy\n"
-        with self.assertRaisesRegex(PackageCheckError, "unexpected runtime dependencies"):
+        with self.assertRaisesRegex(
+            PackageCheckError, "unexpected runtime dependencies"
+        ):
             self.inspect(members)
+
+    def test_rejects_raw_build_path_in_native_extension(self) -> None:
+        root = "/tmp/build root with spaces"
+        members = valid_wheel_members()
+        members["simforge/_simforge.abi3.so"] += (
+            f"\x00{root}/crates/simforge_native/src/lib.rs\x00".encode()
+        )
+        with self.assertRaisesRegex(PackageCheckError, "absolute build path") as caught:
+            self.inspect(members, (root,))
+        self.assertNotIn(root, str(caught.exception))
+
+    def test_rejects_uri_escaped_build_path_in_sbom(self) -> None:
+        root = "/tmp/build root with spaces"
+        members = valid_wheel_members()
+        members["simforge-0.2.0.dist-info/sboms/simforge_py.cyclonedx.json"] = (
+            b'{"purl":"pkg:cargo/local?download_url=file://'
+            b'/tmp/build%20root%20with%20spaces/crates/simforge_core"}'
+        )
+        with self.assertRaisesRegex(PackageCheckError, "absolute build path"):
+            self.inspect(members, (root,))
+
+    def test_rejects_build_path_across_member_chunks(self) -> None:
+        root = "/tmp/build root"
+        prefix = Path(root).as_uri().encode()
+        split = (1 << 20) - len(prefix) + 4
+        members = valid_wheel_members()
+        members["simforge/_simforge.abi3.so"] = (
+            b"x" * split + prefix + b"/src/lib.rs\x00"
+        )
+        with self.assertRaisesRegex(PackageCheckError, "absolute build path"):
+            self.inspect(members, (root,))
+
+    def test_path_component_boundary_avoids_prefix_collision(self) -> None:
+        members = valid_wheel_members()
+        members["simforge/_simforge.abi3.so"] += b"\x00/tmp/build-alpha/src/lib.rs\x00"
+        members["simforge/_simforge.abi3.so"] += b"\x00/tmp/build root/src/lib.rs\x00"
+        members["simforge-0.2.0.dist-info/sboms/simforge_py.cyclonedx.json"] = (
+            b"file:///tmp/build%20root/crates/simforge_core"
+        )
+        self.inspect(members, ("/tmp/build-a",))
+        self.inspect(members, ("/tmp/build",))
+
+    def test_rejects_forbidden_path_in_member_name_without_echoing_it(self) -> None:
+        root = "/tmp/build root"
+        members = valid_wheel_members()
+        members[f"{root}/data.bin"] = b"archive member name leak"
+        with self.assertRaisesRegex(PackageCheckError, "archive member name") as caught:
+            self.inspect(members, (root,))
+        self.assertNotIn(root, str(caught.exception))
+
+    def test_rejects_invalid_forbidden_paths(self) -> None:
+        members = valid_wheel_members()
+        for root in ("relative/build-root", "/"):
+            with self.subTest(root=root), self.assertRaisesRegex(
+                PackageCheckError, "absolute non-root paths"
+            ) as caught:
+                self.inspect(members, (root,))
+            self.assertNotIn(root, str(caught.exception))
+
+    def test_rejects_malformed_wheel(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "malformed.whl"
+            path.write_bytes(b"not a zip archive")
+            with self.assertRaisesRegex(PackageCheckError, "cannot read wheel"):
+                wheel_members(str(path))
+
+    def test_rejects_duplicate_wheel_member(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "duplicate.whl"
+            with zipfile.ZipFile(path, "w") as archive:
+                for name, contents in valid_wheel_members().items():
+                    archive.writestr(name, contents)
+                with self.assertWarnsRegex(UserWarning, "Duplicate name"):
+                    archive.writestr("simforge/__init__.py", b"duplicate")
+            with self.assertRaisesRegex(PackageCheckError, "duplicate archive path"):
+                wheel_members(str(path))
 
 
 class ShortReadStream:
@@ -283,6 +371,65 @@ class ShortReadStream:
         chunk = self.data[self.position : self.position + min(size, step)]
         self.position += len(chunk)
         return chunk
+
+
+class PathCheckingStreamTests(unittest.TestCase):
+    def test_detects_root_at_eof_over_short_reads(self) -> None:
+        root = "/tmp/build root"
+        scanner = path_pattern((root,))
+        self.assertIsNotNone(scanner)
+        for suffix in (b"", b":", b"\n", b"\r", b"\t"):
+            with self.subTest(suffix=suffix):
+                stream = PathCheckingStream(
+                    ShortReadStream(root.encode() + suffix, [1]),
+                    scanner,
+                    "native.so",
+                )
+                self.assertEqual(stream.read(0), b"")
+                with self.assertRaisesRegex(PackageCheckError, "absolute build path"):
+                    while stream.read(7):
+                        pass
+
+    def test_zero_read_mid_prefix_is_not_treated_as_eof(self) -> None:
+        root = "/tmp/build root"
+        scanner = path_pattern((root,))
+        self.assertIsNotNone(scanner)
+        source = ShortReadStream(root.encode() + b"/src/lib.rs", [len(root)])
+        stream = PathCheckingStream(source, scanner, "native.so")
+        self.assertEqual(stream.read(len(root)), root.encode())
+        self.assertEqual(source.position, len(root))
+        self.assertEqual(stream.read(0), b"")
+        self.assertEqual(source.position, len(root))
+        with self.assertRaisesRegex(PackageCheckError, "absolute build path"):
+            stream.read(7)
+
+    def test_detects_longest_escaped_uri_over_one_byte_reads_at_eof(self) -> None:
+        root = "/tmp/build root with spaces"
+        uri = Path(root).as_uri().encode("ascii")
+        stream = PathCheckingStream(
+            ShortReadStream(uri + b"/crates/simforge/src/lib.rs", [1]),
+            path_pattern((root,)),
+            "native.so",
+        )
+        with self.assertRaisesRegex(PackageCheckError, "absolute build path"):
+            while stream.read(1):
+                pass
+
+    def test_negative_read_stays_within_one_scan_chunk(self) -> None:
+        class ReadSizeStream:
+            def __init__(self) -> None:
+                self.sizes: list[int] = []
+
+            def read(self, size: int) -> bytes:
+                self.sizes.append(size)
+                return b"x"
+
+        source = ReadSizeStream()
+        stream = PathCheckingStream(source, path_pattern(("/tmp/build",)), "native.so")
+        self.assertEqual(stream.read(-1), b"x")
+        self.assertEqual(len(source.sizes), 1)
+        self.assertGreater(source.sizes[0], 0)
+        self.assertLessEqual(source.sizes[0], 1024 * 1024)
 
 
 class FingerprintBoundedTests(unittest.TestCase):
@@ -304,9 +451,7 @@ class FingerprintBoundedTests(unittest.TestCase):
         with self.assertRaisesRegex(
             PackageCheckError, "empty Python dependency notice: notice"
         ):
-            fingerprint_bounded(
-                ShortReadStream(b" \n\t", [1]), 3, "wheel", "notice"
-            )
+            fingerprint_bounded(ShortReadStream(b" \n\t", [1]), 3, "wheel", "notice")
 
 
 class SkipBoundedTests(unittest.TestCase):
@@ -356,12 +501,28 @@ class ArchiveBoundTests(unittest.TestCase):
                 with redirect_stdout(StringIO()):
                     check_package(str(wheel_path), str(sdist_path))
 
+    def test_package_inspector_rejects_forbidden_wheel_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            wheel_path = Path(directory) / "simforge-0.2.0.whl"
+            sdist_path = Path(directory) / "simforge-0.2.0.tar.gz"
+            wheel_contents = valid_wheel_members()
+            wheel_contents["simforge/_simforge.abi3.so"] += (
+                b"\x00/tmp/build-root/src.rs\x00"
+            )
+            make_wheel(wheel_path, wheel_contents)
+            make_sdist(sdist_path, valid_members())
+            with self.assertRaisesRegex(PackageCheckError, "absolute build path"):
+                with redirect_stdout(StringIO()):
+                    check_package(
+                        str(wheel_path), str(sdist_path), ("/tmp/build-root",)
+                    )
+
     def test_member_count_cap_applies_to_wheel_and_sdist(self) -> None:
         for kind, maker, reader in self.archive_readers():
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "archive"
                 maker(path, {"one": b"1", "two": b"2"})
-                with patch("check_python_package.MAX_ARCHIVE_MEMBERS", 1):
+                with patch("scripts.check_python_package.MAX_ARCHIVE_MEMBERS", 1):
                     with self.assertRaisesRegex(PackageCheckError, "member limit"):
                         reader(str(path))
 
@@ -370,7 +531,9 @@ class ArchiveBoundTests(unittest.TestCase):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "archive"
                 maker(path, {"one": b"123"})
-                with patch("check_python_package.MAX_MEMBER_UNCOMPRESSED_BYTES", 2):
+                with patch(
+                    "scripts.check_python_package.MAX_MEMBER_UNCOMPRESSED_BYTES", 2
+                ):
                     with self.assertRaisesRegex(PackageCheckError, "member exceeds"):
                         reader(str(path))
 
@@ -380,8 +543,12 @@ class ArchiveBoundTests(unittest.TestCase):
                 path = Path(directory) / "archive"
                 maker(path, {"one": b"12", "two": b"34"})
                 with (
-                    patch("check_python_package.MAX_MEMBER_UNCOMPRESSED_BYTES", 8),
-                    patch("check_python_package.MAX_TOTAL_UNCOMPRESSED_BYTES", 3),
+                    patch(
+                        "scripts.check_python_package.MAX_MEMBER_UNCOMPRESSED_BYTES", 8
+                    ),
+                    patch(
+                        "scripts.check_python_package.MAX_TOTAL_UNCOMPRESSED_BYTES", 3
+                    ),
                 ):
                     with self.assertRaisesRegex(
                         PackageCheckError, "aggregate uncompressed size limit"
@@ -408,7 +575,10 @@ class ArchiveBoundTests(unittest.TestCase):
                 wheel_members,
                 "",
                 wheel_kept,
-                {"simforge/_simforge.abi3.so": large, "simforge/__init__.py": b"# package\n"},
+                {
+                    "simforge/_simforge.abi3.so": large,
+                    "simforge/__init__.py": b"# package\n",
+                },
             ),
             (
                 "sdist",
@@ -416,7 +586,10 @@ class ArchiveBoundTests(unittest.TestCase):
                 sdist_members,
                 "simforge-0.2.0/",
                 sdist_kept,
-                {"crates/simforge_core/src/recipe.rs": large, "Cargo.toml": b"[workspace]\n"},
+                {
+                    "crates/simforge_core/src/recipe.rs": large,
+                    "Cargo.toml": b"[workspace]\n",
+                },
             ),
         ):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
@@ -427,7 +600,11 @@ class ArchiveBoundTests(unittest.TestCase):
                 self.assertEqual(paths, {prefix + name for name in members})
                 self.assertEqual(set(contents), {prefix + name for name in kept})
                 for name, data in kept.items():
-                    expected = hashlib.sha256(data).digest() if name.endswith("THIRD-PARTY-NOTICES.txt") else data
+                    expected = (
+                        hashlib.sha256(data).digest()
+                        if name.endswith("THIRD-PARTY-NOTICES.txt")
+                        else data
+                    )
                     self.assertEqual(contents[prefix + name], expected)
 
     def test_limits_count_actual_bytes_of_unretained_members(self) -> None:
@@ -436,16 +613,24 @@ class ArchiveBoundTests(unittest.TestCase):
                 path = Path(directory) / "archive"
                 maker(path, {"big.so": b"x" * 64, "other.rs": b"y" * 64})
                 with (
-                    patch("check_python_package.MAX_MEMBER_UNCOMPRESSED_BYTES", 64),
-                    patch("check_python_package.MAX_TOTAL_UNCOMPRESSED_BYTES", 127),
+                    patch(
+                        "scripts.check_python_package.MAX_MEMBER_UNCOMPRESSED_BYTES", 64
+                    ),
+                    patch(
+                        "scripts.check_python_package.MAX_TOTAL_UNCOMPRESSED_BYTES", 127
+                    ),
                 ):
                     with self.assertRaisesRegex(
                         PackageCheckError, "aggregate uncompressed size limit"
                     ):
                         reader(str(path))
                 with (
-                    patch("check_python_package.MAX_MEMBER_UNCOMPRESSED_BYTES", 64),
-                    patch("check_python_package.MAX_TOTAL_UNCOMPRESSED_BYTES", 128),
+                    patch(
+                        "scripts.check_python_package.MAX_MEMBER_UNCOMPRESSED_BYTES", 64
+                    ),
+                    patch(
+                        "scripts.check_python_package.MAX_TOTAL_UNCOMPRESSED_BYTES", 128
+                    ),
                 ):
                     paths, contents = reader(str(path))
                 self.assertEqual(len(paths), 2)
@@ -462,8 +647,8 @@ class ArchiveBoundTests(unittest.TestCase):
             data[central + 24 : central + 28] = (1).to_bytes(4, "little")
             path.write_bytes(data)
             with (
-                patch("check_python_package.MAX_MEMBER_UNCOMPRESSED_BYTES", 4),
-                patch("check_python_package.MAX_TOTAL_UNCOMPRESSED_BYTES", 8),
+                patch("scripts.check_python_package.MAX_MEMBER_UNCOMPRESSED_BYTES", 4),
+                patch("scripts.check_python_package.MAX_TOTAL_UNCOMPRESSED_BYTES", 8),
             ):
                 with self.assertRaisesRegex(PackageCheckError, "Bad CRC-32"):
                     wheel_members(str(path))

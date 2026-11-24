@@ -57,7 +57,7 @@ def read_prefix(path, size):
         return stream.read(size)
 
 
-run_dir = live_root / f"cli-smoke-{time.time_ns()}"
+run_dir = live_root / f"cli-check-{time.time_ns()}"
 run_dir.mkdir(parents=True, exist_ok=False)
 recipe = json.loads((repo_root / "crates/simforge/examples/cube.json").read_text())
 recipe["name"] = "isolated-cli-cube"
@@ -226,4 +226,4 @@ while process_state(orphan) not in (None, "Z"):
     time.sleep(0.1)
 print(f"Orphaned busy worker exited {time.monotonic() - orphaned_at:.1f} s after its parent died", flush=True)
 
-print(f"Blender CLI checks passed. Outputs: {run_dir}", flush=True)
+print(f"Blender CLI check passed. Outputs: {run_dir}", flush=True)

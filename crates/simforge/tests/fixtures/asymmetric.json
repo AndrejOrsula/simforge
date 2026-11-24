@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "name": "asymmetric_asset_smoke",
+  "name": "two_boxes",
   "kind": "model",
   "generator": "native",
   "objects": [

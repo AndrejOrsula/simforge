@@ -92,8 +92,13 @@ class PythonWorkflowTest(unittest.TestCase):
                 self.assertTrue(locked or built_wheel)
 
     def test_package_build_uses_the_locked_backend(self) -> None:
-        self.assertIn("-m build --no-isolation", self.text)
-        self.assertNotRegex(self.text, r"-m build (?!--no-isolation)")
+        builds = re.findall(
+            r"(?m)^\s*python (?:-m build|scripts/build_python_package\.py)\b[^\n]*",
+            self.text,
+        )
+        self.assertEqual(len(builds), 1)
+        self.assertIn("scripts/build_python_package.py", builds[0].split())
+        self.assertIn("--no-isolation", builds[0].split())
 
     def test_openusd_is_available_before_discovered_tests(self) -> None:
         self.assertIn("-m unittest discover -s scripts/tests", self.text)

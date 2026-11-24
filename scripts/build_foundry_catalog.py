@@ -1,31 +1,29 @@
 """Build the simforge-foundry 0.3.1 pack in `catalogs/foundry/`.
 
-The pack contains node-group blends, provenance, a license and a catalog with
+The pack includes node-group blends, provenance, a license and a catalog with
 legacy defaults. Run each stage with its required interpreter.
 
-`author` runs foundry node scripts and writes node-group-only blends in Blender
-4.5.8, which supplies the required Blender 4.x node APIs.
+`author` runs the Foundry node scripts in Blender 4.5.8 and writes node-group
+blends. `SITE_DIR` must contain the installed package and `.dist-info`; each
+selected script must match its RECORD hash.
 
     blender --background --factory-startup --python-exit-code 1 \
         --python scripts/build_foundry_catalog.py -- author SITE_DIR STAGE_DIR
 
-`SITE_DIR` contains the installed package and `.dist-info`. Each selected script
-must match its RECORD hash.
-
-`resave` runs with Blender 5.2.2 `bpy`. It appends each group, restores Blender
-4.5 behavior for integer Random Value, Subdivision Surface refinement and tiny
-Transform Geometry rotations, then writes compressed blends, provenance and the
-license.
+`resave` uses Blender 5.2.2 `bpy`, restores Blender 4.5 behavior for integer
+Random Value, subdivision refinement and tiny Transform Geometry rotations,
+then writes compressed blends, provenance and the license.
 
     python3 scripts/build_foundry_catalog.py resave STAGE_DIR catalogs/foundry
 
-`catalog` writes `catalog.json`, pins blends by BLAKE3 with the SimForge CLI and
-validates it with `simforge catalog list`. `--check` detects drift without writing.
+`catalog` writes `catalog.json`, pins blends by BLAKE3 with the SimForge CLI,
+and validates it with `simforge catalog list`. `--check` detects drift without
+writing.
 
     python3 scripts/build_foundry_catalog.py catalog catalogs/foundry --simforge PATH [--check]
 
-Recipes retain legacy model defaults, bake settings and
-`unbaked_links: use_default` behavior.
+Recipes keep legacy model defaults, bake settings and
+`unbaked_links: use_default`.
 """
 
 from __future__ import annotations

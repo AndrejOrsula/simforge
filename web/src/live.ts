@@ -3,7 +3,6 @@
 export interface LiveOptions {
   /** Quiet time after the last request before a generation starts. */
   delayMs: number;
-  /** Whether a generation is running now. */
   busy: () => boolean;
   /** Starts one generation; the caller reports its end through `settled`. */
   start: () => void;
@@ -33,7 +32,6 @@ export class LiveUpdates {
     this.request();
   }
 
-  /** Drops any scheduled or pending update. */
   cancel(): void {
     this.clear();
     this.pending = false;
@@ -67,7 +65,6 @@ export function readFlag(storage: FlagStorage | null, key: string, fallback: boo
   }
 }
 
-/** Stores an on/off preference when storage allows it. */
 export function writeFlag(storage: FlagStorage | null, key: string, value: boolean): void {
   try {
     storage?.setItem(key, value ? '1' : '0');

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "name": "primitive_geometry_smoke",
+  "name": "cone_and_cylinder",
   "kind": "model",
   "generator": "native",
   "objects": [
