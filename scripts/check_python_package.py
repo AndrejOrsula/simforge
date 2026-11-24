@@ -11,6 +11,9 @@ import sys
 import tarfile
 import zipfile
 from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from email import policy
+from email.parser import BytesHeaderParser
 from pathlib import Path, PurePosixPath
 
 
@@ -139,11 +142,11 @@ def skip_bounded(stream, limit: int, label: str, member: str) -> int:
 
 
 def fingerprint_bounded(
-    stream, limit: int, label: str, member: str
+    stream, limit: int, label: str, member: str, *, require_text: bool = True
 ) -> tuple[int, bytes]:
     digest = hashlib.sha256()
     size = 0
-    has_content = False
+    has_content = not require_text
     for chunk in bounded_chunks(stream, limit, label, member):
         size += len(chunk)
         digest.update(chunk)
@@ -155,9 +158,12 @@ def fingerprint_bounded(
 
 _CACHE_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
 _LICENSE_FILES = {"LICENSE-APACHE", "LICENSE-MIT"}
-_WHEEL_PYTHON_NOTICES = "simforge/THIRD-PARTY-NOTICES.txt"
-_SDIST_PYTHON_NOTICES = "crates/simforge_py/python/simforge/THIRD-PARTY-NOTICES.txt"
-_SDIST_PYTHON_NOTICE_PARTS = PurePosixPath(_SDIST_PYTHON_NOTICES).parts
+_NOTICE = "THIRD-PARTY-NOTICES.txt"
+_SDIST_PYTHON = "crates/simforge_py/python/"
+_PAIR_FILES = ("__init__.py", "__init__.pyi", "blender.py", "py.typed", _NOTICE)
+_WHEEL_FILES = {"simforge/" + name for name in _PAIR_FILES}
+_SDIST_FILES = {_SDIST_PYTHON + path for path in _WHEEL_FILES}
+_HASHED_FILES = {"wheel": _WHEEL_FILES, "sdist": _SDIST_FILES}
 _SDIST_NATIVE_CRATES = (
     "simforge_py",
     "simforge_core",
@@ -191,14 +197,12 @@ _SDIST_ROOT_FILES = {
 }
 _LICENSE_NAMES = "|".join(re.escape(name) for name in sorted(_LICENSE_FILES))
 _WHEEL_METADATA = re.compile(r"simforge-[^/]+\.dist-info/METADATA")
-# The only member contents retained: check_wheel needs metadata and license
-# text, check_sdist needs license text; Python notice files retain only their
-# streamed SHA-256 digest. Other members are size-checked and discarded.
+# Keep text needed for metadata and license checks. Compare shared Python files by digest.
 _CONTENT_MEMBERS = {
     "wheel": re.compile(
         rf"simforge-[^/]+\.dist-info/(?:METADATA|licenses/(?:{_LICENSE_NAMES}))"
     ),
-    "sdist": re.compile(rf"[^/]+/(?:{_LICENSE_NAMES})"),
+    "sdist": re.compile(rf"[^/]+/(?:{_LICENSE_NAMES}|PKG-INFO|README\.md)"),
 }
 
 
@@ -206,17 +210,12 @@ def retains_contents(label: str, member: str) -> bool:
     return _CONTENT_MEMBERS[label].fullmatch(member) is not None
 
 
-def is_python_notice(label: str, member: str) -> bool:
-    if label == "wheel":
-        return member == _WHEEL_PYTHON_NOTICES
-    return PurePosixPath(member).parts[1:] == _SDIST_PYTHON_NOTICE_PARTS
-
-
 def read_member(
     stream, limit: int, label: str, member: str
 ) -> tuple[int, bytes | None]:
-    if is_python_notice(label, member):
-        return fingerprint_bounded(stream, limit, label, member)
+    relative = member if label == "wheel" else member.partition("/")[2]
+    if relative in _HASHED_FILES[label]:
+        return fingerprint_bounded(stream, limit, label, member, require_text=relative.endswith(_NOTICE))
     if retains_contents(label, member):
         contents = read_bounded(stream, limit, label, member)
         return len(contents), contents
@@ -252,7 +251,8 @@ def check_licenses(
 
 
 def wheel_members(
-    path: str, forbidden_paths: Sequence[str] = ()
+    path: str,
+    forbidden_paths: Sequence[str] = (),
 ) -> tuple[set[str], dict[str, bytes]]:
     try:
         with zipfile.ZipFile(path) as archive:
@@ -333,7 +333,9 @@ def sdist_members(path: str) -> tuple[set[str], dict[str, bytes]]:
                         MAX_MEMBER_UNCOMPRESSED_BYTES,
                         MAX_TOTAL_UNCOMPRESSED_BYTES - total_size,
                     )
-                    size, contents = read_member(stream, remaining, "sdist", item.name)
+                    size, contents = read_member(
+                        stream, remaining, "sdist", item.name
+                    )
                     total_size += size
                     paths.add(item.name)
                     if contents is not None:
@@ -343,17 +345,32 @@ def sdist_members(path: str) -> tuple[set[str], dict[str, bytes]]:
     return paths, files
 
 
-def check_wheel(path: str, forbidden_paths: Sequence[str] = ()) -> bytes:
+@dataclass(frozen=True)
+class PackageContents:
+    version: str
+    readme_digest: bytes
+    file_digests: dict[str, bytes]
+
+
+def package_contents(
+    files: dict[str, bytes], prefix: str, headers: bytes, readme: bytes
+) -> PackageContents:
+    versions = BytesHeaderParser(policy=policy.default).parsebytes(headers).get_all("Version", [])
+    if len(versions) != 1 or not versions[0].strip():
+        fail("package metadata must contain one Version field")
+    # Core metadata may add a terminal newline to the Markdown description.
+    markdown = readme.replace(b"\r\n", b"\n").rstrip(b"\n")
+    return PackageContents(
+        versions[0].strip(),
+        hashlib.sha256(markdown).digest(),
+        {name: files[prefix + name] for name in _PAIR_FILES},
+    )
+
+
+def inspect_wheel(path: str, forbidden_paths: Sequence[str]) -> PackageContents:
     paths, files = wheel_members(path, forbidden_paths)
     check_no_caches(paths, "wheel")
-    required = {
-        "simforge/__init__.py",
-        "simforge/__init__.pyi",
-        "simforge/blender.py",
-        "simforge/py.typed",
-        _WHEEL_PYTHON_NOTICES,
-    }
-    missing = sorted(required - paths)
+    missing = sorted(_WHEEL_FILES - paths)
     if missing:
         fail(f"wheel is missing required package/type files: {', '.join(missing)}")
 
@@ -369,15 +386,18 @@ def check_wheel(path: str, forbidden_paths: Sequence[str] = ()) -> bytes:
     metadata_paths = sorted(name for name in paths if _WHEEL_METADATA.fullmatch(name))
     if len(metadata_paths) != 1:
         fail(f"expected one simforge dist-info/METADATA, found {len(metadata_paths)}")
-    metadata = files[metadata_paths[0]].decode("utf-8", errors="replace")
+    metadata = files[metadata_paths[0]].replace(b"\r\n", b"\n")
+    headers, _, description = metadata.partition(b"\n\n")
     dist_info = metadata_paths[0].removesuffix("/METADATA")
     check_licenses(paths, files, f"{dist_info}/licenses/", "wheel")
-    check_wheel_metadata(metadata)
-    notice_digest = files[_WHEEL_PYTHON_NOTICES]
-    print(
-        "Wheel passed. Checked the extension, Python files, types, metadata and licenses."
-    )
-    return notice_digest
+    check_wheel_metadata(headers.decode("utf-8", errors="replace"))
+    contents = package_contents(files, "simforge/", headers, description)
+    print("Wheel passed. Checked the extension, Python files, types, metadata and licenses.")
+    return contents
+
+
+def check_wheel(path: str, forbidden_paths: Sequence[str] = ()) -> bytes:
+    return inspect_wheel(path, forbidden_paths).file_digests[_NOTICE]
 
 
 def check_wheel_metadata(metadata: str) -> None:
@@ -445,23 +465,20 @@ def check_sdist_layout(paths: set[str]) -> None:
         )
 
 
-def check_sdist(path: str) -> bytes:
+def inspect_sdist(path: str) -> PackageContents:
     paths, files = normalized_sdist(*sdist_members(path))
     check_sdist_layout(paths)
     check_no_caches(paths, "sdist")
     check_licenses(paths, files, "", "sdist")
     required = {
         "README.md",
+        "PKG-INFO",
         "pyproject.toml",
         "Cargo.toml",
         "crates/simforge_py/Cargo.toml",
         "crates/simforge_py/Cargo.lock",
         "crates/simforge_py/src/lib.rs",
-        "crates/simforge_py/python/simforge/__init__.py",
-        "crates/simforge_py/python/simforge/__init__.pyi",
-        "crates/simforge_py/python/simforge/blender.py",
-        "crates/simforge_py/python/simforge/py.typed",
-        _SDIST_PYTHON_NOTICES,
+        *_SDIST_FILES,
     }
     missing = sorted(required - paths)
     if missing:
@@ -483,19 +500,29 @@ def check_sdist(path: str) -> bytes:
             "sdist is missing expected native module files: "
             + ", ".join(missing_module_files)
         )
-    notice_digest = files[_SDIST_PYTHON_NOTICES]
-    print(
-        f"Sdist passed. Checked the package files and listed sources for {len(_SDIST_NATIVE_CRATES)} Rust crates."
-    )
-    return notice_digest
+    headers = files["PKG-INFO"].replace(b"\r\n", b"\n").partition(b"\n\n")[0]
+    contents = package_contents(files, _SDIST_PYTHON + "simforge/", headers, files["README.md"])
+    print(f"Sdist passed. Checked the package files and listed sources for {len(_SDIST_NATIVE_CRATES)} Rust crates.")
+    return contents
+
+
+def check_sdist(path: str) -> bytes:
+    return inspect_sdist(path).file_digests[_NOTICE]
 
 
 def check_package(wheel: str, sdist: str, forbidden_paths: Sequence[str] = ()) -> None:
-    wheel_notice_digest = check_wheel(wheel, forbidden_paths)
-    sdist_notice_digest = check_sdist(sdist)
-    if wheel_notice_digest != sdist_notice_digest:
-        fail("wheel and sdist Python dependency notices differ")
-    print("Dependency notices match (SHA-256).")
+    built = inspect_wheel(wheel, forbidden_paths)
+    source = inspect_sdist(sdist)
+    if built.version != source.version:
+        fail("wheel and sdist versions differ")
+    if built.readme_digest != source.readme_digest:
+        fail("wheel displayed README differs from sdist README")
+    for name in _PAIR_FILES:
+        if built.file_digests[name] != source.file_digests[name]:
+            if name == _NOTICE:
+                fail("wheel and sdist Python dependency notices differ")
+            fail(f"wheel and sdist Python package file differs: {name}")
+    print("Wheel and sdist match on version, README, Python files and dependency notices.")
 
 
 def main() -> int:

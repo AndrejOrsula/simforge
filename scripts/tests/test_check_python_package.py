@@ -78,7 +78,7 @@ def valid_members() -> dict[str, bytes]:
         "pyproject.toml": b"[project]\n",
         "LICENSE-APACHE": b"Apache license\n",
         "LICENSE-MIT": b"MIT license\n",
-        "PKG-INFO": b"Name: simforge\n",
+        "PKG-INFO": b"Metadata-Version: 2.4\nName: simforge\nVersion: 0.2.0\n",
         "README.md": b"# SimForge\n",
         "crates/simforge_py/Cargo.lock": b"version = 4\n",
         "crates/simforge_py/python/simforge/__init__.py": b"# package\n",
@@ -131,7 +131,11 @@ class SdistInspectorTests(unittest.TestCase):
             "py.typed",
             "THIRD-PARTY-NOTICES.txt",
         )
-        for member in ("README.md", *(f"{python}/{name}" for name in names)):
+        for member in (
+            "README.md",
+            "PKG-INFO",
+            *(f"{python}/{name}" for name in names),
+        ):
             with self.subTest(member=member):
                 members = valid_members()
                 del members[member]
@@ -205,8 +209,10 @@ def valid_wheel_members() -> dict[str, bytes]:
         "simforge/THIRD-PARTY-NOTICES.txt": b"Dependency notice\n",
         "simforge/_simforge.abi3.so": b"\x7fELF native\n",
         "simforge-0.2.0.dist-info/METADATA": (
-            b"Metadata-Version: 2.4\nName: simforge\nRequires-Python: >=3.10\n"
+            b"Metadata-Version: 2.4\nName: simforge\nVersion: 0.2.0\n"
+            b"Requires-Python: >=3.10\n"
             b"Requires-Dist: pytest ; extra == 'test'\n"
+            b"\n# SimForge\n"
         ),
         "simforge-0.2.0.dist-info/licenses/LICENSE-APACHE": b"Apache license\n",
         "simforge-0.2.0.dist-info/licenses/LICENSE-MIT": b"MIT license\n",
@@ -275,7 +281,8 @@ class WheelInspectorTests(unittest.TestCase):
 
     def test_rejects_runtime_dependency(self) -> None:
         members = valid_wheel_members()
-        members["simforge-0.2.0.dist-info/METADATA"] += b"Requires-Dist: numpy\n"
+        key = "simforge-0.2.0.dist-info/METADATA"
+        members[key] = members[key].replace(b"\n\n", b"\nRequires-Dist: numpy\n\n", 1)
         with self.assertRaisesRegex(
             PackageCheckError, "unexpected runtime dependencies"
         ):
@@ -480,26 +487,53 @@ class ArchiveBoundTests(unittest.TestCase):
             ("sdist", make_sdist, sdist_members),
         )
 
-    def test_package_inspector_requires_matching_dependency_notices(self) -> None:
+    def check_pair(self, wheel, source):
         with tempfile.TemporaryDirectory() as directory:
-            wheel_path = Path(directory) / "simforge-0.2.0.whl"
-            sdist_path = Path(directory) / "simforge-0.2.0.tar.gz"
-            wheel_members_fixture = valid_wheel_members()
-            sdist_members_fixture = valid_members()
-            make_wheel(wheel_path, wheel_members_fixture)
-            make_sdist(sdist_path, sdist_members_fixture)
+            whl = Path(directory) / "simforge-0.2.0.whl"
+            sdist = Path(directory) / "simforge-0.2.0.tar.gz"
+            make_wheel(whl, wheel)
+            make_sdist(sdist, source)
             with redirect_stdout(StringIO()):
-                check_package(str(wheel_path), str(sdist_path))
+                check_package(str(whl), str(sdist))
 
-            wheel_members_fixture["simforge/THIRD-PARTY-NOTICES.txt"] = (
-                b"Different notice\n"
-            )
-            make_wheel(wheel_path, wheel_members_fixture)
-            with self.assertRaisesRegex(
-                PackageCheckError, "Python dependency notices differ"
-            ):
-                with redirect_stdout(StringIO()):
-                    check_package(str(wheel_path), str(sdist_path))
+    def test_package_inspector_requires_matching_dependency_notices(self) -> None:
+        wheel = valid_wheel_members()
+        wheel["simforge/THIRD-PARTY-NOTICES.txt"] = b"Different notice\n"
+        with self.assertRaisesRegex(PackageCheckError, "Python dependency notices differ"):
+            self.check_pair(wheel, valid_members())
+
+    def test_package_inspector_rejects_mixed_published_python_content(self) -> None:
+        for name in ("__init__.py", "__init__.pyi", "blender.py", "py.typed"):
+            with self.subTest(name=name):
+                source = valid_members()
+                source["crates/simforge_py/python/simforge/" + name] = b"other contents"
+                with self.assertRaisesRegex(PackageCheckError, f"Python package file differs: {name}"):
+                    self.check_pair(valid_wheel_members(), source)
+
+    def test_package_inspector_rejects_mixed_metadata(self) -> None:
+        cases = (
+            ("README.md", b"# Older release\n", "README differs"),
+            ("PKG-INFO", b"Version: 0.2.1\n", "versions differ"),
+            ("PKG-INFO", b"Name: simforge\n\nVersion: 0.2.0", "one Version field"),
+            ("PKG-INFO", b"Version: 0.2.0\nVersion: 0.2.0", "one Version field"),
+            ("PKG-INFO", b"Version: \nName: simforge", "one Version field"),
+        )
+        for path, data, error in cases:
+            with self.subTest(path=path, data=data):
+                source = valid_members()
+                source[path] = data
+                with self.assertRaisesRegex(PackageCheckError, error):
+                    self.check_pair(valid_wheel_members(), source)
+
+    def test_package_inspector_accepts_readme_line_endings_and_ignores_unrelated_headers(self) -> None:
+        wheel = valid_wheel_members()
+        key = "simforge-0.2.0.dist-info/METADATA"
+        before, _, _ = wheel[key].partition(b"\n\n")
+        readme = b"# Example\nRequires-Dist: ordinary README text\n"
+        wheel[key] = (before + b"\nX-Comment: wheel only\n\n" + readme + b"\n").replace(b"\n", b"\r\n")
+        source = valid_members()
+        source["README.md"] = readme
+        self.check_pair(wheel, source)
 
     def test_package_inspector_rejects_forbidden_wheel_paths(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -562,11 +596,13 @@ class ArchiveBoundTests(unittest.TestCase):
             "simforge-0.2.0.dist-info/licenses/LICENSE-MIT": b"MIT\n",
             "simforge-0.2.0.dist-info/licenses/LICENSE-APACHE": b"Apache\n",
             "simforge/THIRD-PARTY-NOTICES.txt": large,
+            "simforge/__init__.py": large,
         }
         sdist_kept = {
             "LICENSE-MIT": b"MIT\n",
             "LICENSE-APACHE": b"Apache\n",
             "crates/simforge_py/python/simforge/THIRD-PARTY-NOTICES.txt": large,
+            "crates/simforge_py/python/simforge/__init__.py": large,
         }
         for kind, maker, reader, prefix, kept, skipped in (
             (
@@ -577,7 +613,6 @@ class ArchiveBoundTests(unittest.TestCase):
                 wheel_kept,
                 {
                     "simforge/_simforge.abi3.so": large,
-                    "simforge/__init__.py": b"# package\n",
                 },
             ),
             (
@@ -602,7 +637,7 @@ class ArchiveBoundTests(unittest.TestCase):
                 for name, data in kept.items():
                     expected = (
                         hashlib.sha256(data).digest()
-                        if name.endswith("THIRD-PARTY-NOTICES.txt")
+                        if name.endswith(("THIRD-PARTY-NOTICES.txt", "__init__.py"))
                         else data
                     )
                     self.assertEqual(contents[prefix + name], expected)

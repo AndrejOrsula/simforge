@@ -105,17 +105,24 @@ test('selecting a preset applies its look and keeps seed, detail and scale', () 
   assert.notEqual(selectPreset(current, 'rover').color, selectPreset(current, 'asteroid').color);
 });
 
-// A share link stores settings, not the recipe; these digests keep every preset's recipe for
-// given settings unchanged, so links already shared keep reproducing the same asset.
-// Changing a preset's geometry or materials changes these deliberately; say so in the commit.
+// Node versions can differ in the last bit of an sRGB conversion. Keep every other value exact.
+function presetSnapshot(input: string): string {
+  const recipe = JSON.parse(input) as { materials: Record<string, { base_color: number[] }> };
+  for (const material of Object.values(recipe.materials)) {
+    material.base_color = material.base_color.map((channel, index) =>
+      index < 3 ? Number(channel.toPrecision(15)) : channel);
+  }
+  return JSON.stringify(recipe);
+}
+
 const PINNED_PRESET_DIGESTS: Record<string, string> = {
-  rock: 'c7a7d460d93c9a35fe6f762c3ecfc9758479233f636c02eac04a05d7b5caba21',
-  asteroid: '083349f1642f644b3d34db06576163789a7ac5fb65b2cdf0292ec0e40019e366',
-  boulders: '9d923d0a1c98582289615aa1a9a9e43f80e5fd688bbac44b0df3195c0e932c0b',
-  rover: '0a147e27f402f6024b93571328f7e07ae9b6257910d8b8433ba198164caef388',
-  terrain: '03b91b10fb54adf6e2b10eb913cb98ee7a91d7a7eeacdea54f187772513e42f6',
-  assembly: '508a509d95a098c7a5a94ade26cd942b054928477db5014b2eac228868379760',
-  primitives: '7f3af50f0d977d11e0d438ed74d7368c985886007b6c73bc5baf3c7ced0b3cce',
+  rock: '0f782dc37c610c0e1440f8fd32797d063ef942b74a2f75e20e4351040b54bde7',
+  asteroid: '9469fa2352a33c8d3595aee322c65429f7469632279a4dad23dbbe08274090bb',
+  boulders: '5cea6440ede766db21f366ef65ece1472f3f3bde5122b6d4daa5845d491b126e',
+  rover: 'e31791162ffe876abe8daee2ef9913199d3c7d514f8cf323a8aa8f56dca2f34e',
+  terrain: 'f4696d43daa86fc2e3ad5611b8b897abd5ca3178207773daace9d5ff2b828e9b',
+  assembly: 'ff5a37b887ccf26457811e3e203e0d4cca588ac3f0c2c9fd4f070804a0bcd154',
+  primitives: '6c15a681528b216603695a9b2002fdbef8b25bead2e31059ac801a5865bcdbb8',
 };
 
 test('preset recipes are pinned so existing share links keep reproducing the same asset', () => {
@@ -127,7 +134,7 @@ test('preset recipes are pinned so existing share links keep reproducing the sam
   ];
   const digests = Object.fromEntries(PRESETS.map((preset) => {
     const recipes = variants.map((variant) => buildRecipe({ ...DEFAULT_SETTINGS, ...preset.look, ...variant, preset: preset.id }));
-    return [preset.id, createHash('sha256').update(recipes.join('\n')).digest('hex')];
+    return [preset.id, createHash('sha256').update(recipes.map(presetSnapshot).join('\n')).digest('hex')];
   }));
   assert.deepEqual(digests, PINNED_PRESET_DIGESTS);
 });

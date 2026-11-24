@@ -1,3 +1,4 @@
+import errno
 import json
 import os
 import subprocess
@@ -219,10 +220,28 @@ def test_generate_rejects_invalid_seed_and_count(tmp_path, kwargs):
 
 def _process_gone(pid):
     try:
-        state = open(f"/proc/{pid}/stat", encoding="utf-8").read().rsplit(")", 1)[1].split()[0]
-    except FileNotFoundError:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as process_stat:
+            state = process_stat.read().rsplit(")", 1)[1].split()[0]
+    except (FileNotFoundError, ProcessLookupError):
         return True
     return state == "Z"
+
+
+def test_process_gone_treats_esrch_as_exited(monkeypatch):
+    def missing_process(path, **kwargs):
+        raise ProcessLookupError(errno.ESRCH, "No such process", path)
+
+    monkeypatch.setattr("builtins.open", missing_process)
+    assert _process_gone(12345)
+
+
+def test_process_gone_propagates_unexpected_proc_errors(monkeypatch):
+    def unreadable_process(path, **kwargs):
+        raise PermissionError(errno.EACCES, "Permission denied", path)
+
+    monkeypatch.setattr("builtins.open", unreadable_process)
+    with pytest.raises(PermissionError):
+        _process_gone(12345)
 
 
 @pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="needs Linux /proc")

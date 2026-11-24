@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import ast
+import errno
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from typing import Any
 
 
@@ -51,6 +53,25 @@ class BusyWorkerTests(unittest.TestCase):
             (session / "request-1.json").symlink_to(session / "removed.json")
             self.worker(session)
             self.assertIsNone(busy_worker_of(os.getpid()))
+
+    def test_process_state_treats_esrch_as_exited(self) -> None:
+        process_state = script_function("process_state")
+        with patch.object(
+            Path,
+            "read_text",
+            side_effect=ProcessLookupError(errno.ESRCH, "No such process"),
+        ):
+            self.assertIsNone(process_state(12345))
+
+    def test_process_state_propagates_unexpected_proc_errors(self) -> None:
+        process_state = script_function("process_state")
+        with patch.object(
+            Path,
+            "read_text",
+            side_effect=PermissionError(errno.EACCES, "Permission denied"),
+        ):
+            with self.assertRaises(PermissionError):
+                process_state(12345)
 
 
 class BlenderCliEntrypointTests(unittest.TestCase):

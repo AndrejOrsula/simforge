@@ -160,7 +160,7 @@ def process_state(pid):
     """Return the /proc state letter of `pid`, or None once it no longer exists."""
     try:
         return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return None
 
 
