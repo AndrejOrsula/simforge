@@ -1,4 +1,4 @@
-//! Runs a graph-editing episode that scores triangle count and extents against targets.
+//! Scores graph edits by triangle count and extents.
 
 use simforge::agent::{
     EpisodeStatus, Evaluation, GraphAction, GraphEnvironment, GraphEvaluator, Proposal,
@@ -43,7 +43,7 @@ impl NativeEvaluator {
     }
 
     fn reward(stats: &GeometryStats) -> f64 {
-        // Graph evaluation is bounded to 20M triangles, exactly representable by f64.
+        // The 20M triangle limit is exactly representable as f64.
         #[allow(clippy::cast_precision_loss)]
         let triangle_error = stats.triangles.abs_diff(TARGET_TRIANGLES) as f64;
         #[allow(clippy::cast_precision_loss)]

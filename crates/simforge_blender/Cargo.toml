@@ -26,8 +26,7 @@ missing_assert_message = "warn"
 redundant_clone = "warn"
 string_add = "warn"
 
-# Excluded from the root workspace: it needs the BLR runtime crate from a sibling checkout
-# (`../blr`), which the portable workspace must not require. It has its own lock.
+# Excluded from the portable root workspace because it requires the optional Blender backend.
 [package]
 name = "simforge_blender"
 version.workspace = true
@@ -50,7 +49,7 @@ simforge = { path = "../simforge", version = "0.5.0" }
 simforge_core = { path = "../simforge_core", version = "0.5.0" }
 simforge_graph = { path = "../simforge_graph", version = "0.5.0" }
 simforge_format = { path = "../simforge_format", version = "0.5.0" }
-blr = { path = "../../../blr/crates/blr", version = "0.2.0" }
+blr = "0.2.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 blake3 = "1.8.7"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and inspect the sdist and wheel from Git."""
+"""Build and inspect the Git sdist and wheel."""
 
 from __future__ import annotations
 

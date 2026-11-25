@@ -1,6 +1,6 @@
 # SimForge
 
-Generate 3D models from JSON recipes. [Try it in your browser](https://andrejorsula.github.io/simforge-demo/).
+Generate 3D models from JSON recipes. [Browser demo](https://andrejorsula.github.io/simforge-demo/).
 
 <p align="center">
   <a href="https://andrejorsula.github.io/projects/simforge/#live-demo" title="Gallery models generated with SimForge 0.4.0 and Blender 4.5 LTS">
@@ -12,7 +12,7 @@ Generate 3D models from JSON recipes. [Try it in your browser](https://andrejors
 
 ## Quick start
 
-Run at the repository root with Rust 1.92+.
+From the checkout root, with Rust 1.92+.
 
 ```sh
 cargo install --locked --path crates/simforge
@@ -20,55 +20,49 @@ simforge example cube > cube.json
 simforge generate cube.json
 ```
 
-Open `cube.glb` in the printed `directory`.
+Open `cube.glb` in the printed directory.
 
 ## Common tasks
 
-Generate terrain with seeds 7 and 8.
+<details>
+<summary>CLI options and cleanup</summary>
+
+Generate variants with seeds 7 and 8.
 
 ```sh
-simforge generate --seed 7 --count 2 crates/simforge/examples/terrain.json
+simforge generate cube.json --seed 7 --count 2
 ```
 
-- `simforge verify ASSET_DIR` checks the printed `directory`.
-- `simforge clean simforge-output` previews cleanup. Use `--yes` to delete the listed outputs after generation finishes.
-- `simforge --help` lists commands.
+- Repeat `--format` for glb (default), gltf, obj, stl, ply or sdf. GLB/glTF keep basic materials. Keep companion files together.
+- `simforge verify DIR` checks an output. Failed batches keep completed outputs.
+- `simforge clean DIR` previews cleanup. Wait for generation to finish before adding `--yes` to delete listed outputs.
 
-<details>
-<summary>Formats and batch output</summary>
-
-Repeat `--format` for glb (default), gltf, obj, stl, ply or sdf. GLB/glTF keep basic materials. Keep companion files together.
-
-Failed batches keep completed outputs.
+See `simforge --help` for all commands.
 
 </details>
 
 <details>
 <summary>Foundry catalog (19 CC0 assets)</summary>
 
-```sh
-catalog=catalogs/foundry/catalog.json
-simforge catalog list "$catalog"
-simforge catalog recipe "$catalog" moon_rock --set 'scale=[0.2,0.2,0.1]'
-```
-
-`catalog recipe` prints JSON. `--params FILE` reads a JSON object.
-
 The gallery uses Foundry 0.3.1, SimForge 0.4.0 and Blender 4.5 LTS.
+
+```sh
+simforge catalog recipe catalogs/foundry/catalog.json moon_rock --set 'scale=[0.2,0.2,0.1]'
+```
 
 </details>
 
 <details>
-<summary>Generate with Blender</summary>
+<summary>Blender backend</summary>
 
-Requires [BLR](https://github.com/AndrejOrsula/blr) 0.2.0 sources in `../blr` and `bpy==5.2.2`. Tested on CPython 3.13.17, Linux x86-64.
+Requires `bpy==5.2.2` and [BLR](https://github.com/AndrejOrsula/blr) 0.2.0. Tested on CPython 3.13.17 for Linux x86-64.
 
 ```sh
-cargo run --locked --manifest-path crates/simforge_blender/Cargo.toml --bin simforge -- \
+cargo run --manifest-path crates/simforge_blender/Cargo.toml --bin simforge -- \
   catalog generate catalogs/foundry/catalog.json moon_rock --format usdz
 ```
 
-Blender adds modifiers, linked resources, CPU baking and `blend`, `abc`, `fbx` and USD exports. Large bakes may need higher `--worker-timeout` or `--max-artifact-bytes`. Memory can exceed that byte limit.
+Blender adds modifiers, linked resources, CPU baking and blend, abc, fbx and USD exports. Large bakes may need higher `--worker-timeout` or `--max-artifact-bytes`. Peak memory can exceed the byte limit.
 
 </details>
 
@@ -77,16 +71,14 @@ Blender adds modifiers, linked resources, CPU baking and `blend`, `abc`, `fbx` a
 <details>
 <summary>Python API</summary>
 
-Install with `python -m pip install .` (Python 3.10+, Rust 1.92+).
+Python 3.10+, Rust 1.92+. Install with `python -m pip install .`. Use the `cube.json` from the quick start.
 
 ```python
 from pathlib import Path
-
 import simforge
 
-base = Path("crates/simforge/examples")
-cube = base / "cube.json"
-record = simforge.generate(cube.read_text(encoding="utf-8"), "output", formats=["glb"])[0]
+recipe = Path("cube.json").read_text(encoding="utf-8")
+record = simforge.generate(recipe, "output", formats=["glb"])[0]
 simforge.verify_artifacts(record["directory"], formats=["glb"])
 ```
 
@@ -103,16 +95,16 @@ use simforge::AssetRecipe;
 let cube = AssetRecipe::cube("cube", [1.0; 3]);
 ```
 
-See `crates/simforge/examples/graph_episode.rs` for graph edits.
+For graph edits, see `crates/simforge/examples/graph_episode.rs`.
 
 </details>
 
 <details>
 <summary>Browser demo and hosting</summary>
 
-Edit recipes, inspect meshes and graphs, share presets, download GLBs. To repeat results, match recipe, seed, build and platform.
+Edit recipes, inspect meshes, share preset links and download GLB or JSON. For repeatable results, match the recipe, seed, build and platform.
 
-Requires Node.js 22.12+ and rustup.
+Local setup requires Node.js 22.12+ and rustup.
 
 ```sh
 cd web
@@ -122,34 +114,22 @@ npm ci --ignore-scripts
 npm run dev
 ```
 
-Install Chromium with `npx playwright-core install chromium` or set `CHROME_BIN`.
+Install Chromium for browser tests or set `CHROME_BIN`.
 
 ```sh
-npm run build
-npm run test:unit
-npm run test:browser
+npx playwright-core install chromium
 ```
 
-Serve `web/dist/` from one origin with `.wasm` as `application/wasm`.
+Build and test commands are in `web/package.json`. Serve `web/dist/` from one origin with `.wasm` as `application/wasm`.
 
 </details>
 
 ## Development
 
 <details>
-<summary>Rust and Python checks</summary>
+<summary>Checks</summary>
 
-Use [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) and a Python 3.10+ virtual environment.
-
-```sh
-bash scripts/check.sh
-cargo package --workspace --locked
-cargo test --locked --manifest-path crates/simforge_web/Cargo.toml
-
-python -m pip install '.[test]' build
-python -m pytest crates/simforge_py/tests
-python scripts/build_python_package.py
-```
+Run `bash scripts/check.sh` with [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) and Python 3.10+. Package checks are in `.github/workflows/`.
 
 </details>
 

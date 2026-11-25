@@ -124,10 +124,10 @@ def generate(
     executable: str | os.PathLike[str] | None = None,
     timeout: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Return generation records. Recipe mappings can use up to 1 MiB.
+    """Return generation records. Recipe mappings accept up to 1 MiB.
 
     ``max_artifact_bytes`` caps output and estimated bake buffers (default 4 GiB).
-    ``worker_timeout`` limits each request (default 1200 s). ``timeout`` limits the whole call.
+    ``worker_timeout`` limits each request (default 1200 s). ``timeout`` limits the call.
     """
     seed = _checked_int(seed, "seed")
     count = _checked_int(count, "count", minimum=1)

@@ -1,14 +1,11 @@
 {
   "name": "SimForge Rust",
   "build": {
-    "context": "../..",
-    "dockerfile": "${localWorkspaceFolderBasename}/Dockerfile"
+    "context": "..",
+    "dockerfile": "../Dockerfile"
   },
   "workspaceFolder": "/workspaces/simforge",
   "workspaceMount": "type=bind,source=${localWorkspaceFolder},target=/workspaces/simforge",
-  "mounts": [
-    "type=bind,source=${localWorkspaceFolder}/../blr,target=/workspaces/blr,readonly"
-  ],
   "customizations": {
     "vscode": {
       "extensions": ["rust-lang.rust-analyzer", "tamasfe.even-better-toml"]

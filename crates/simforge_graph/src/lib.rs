@@ -134,9 +134,8 @@ pub enum Operation {
     },
     /// Combines the input geometries in order into one mesh.
     Join {
-        /// Input node identifiers in join order. Must be nonempty; repeated
-        /// identifiers are allowed and each reference counts toward the edge
-        /// limit.
+        /// Input node IDs in join order. Supply at least one. Each occurrence,
+        /// including a repeat, counts toward the edge limit.
         inputs: Vec<String>,
     },
     /// Displaces input positions along their normals by seeded noise bounded

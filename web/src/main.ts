@@ -263,13 +263,13 @@ function stat(label: string, value: string): HTMLDivElement {
 function qualityInterpretation(metrics: MeshQuality, isTerrain: boolean): string {
   const notes: string[] = [];
   if (metrics.boundary_edges > 0) {
-    notes.push(isTerrain ? 'Open edges are expected on terrain.' : 'Open edges touch one face.');
+    notes.push(isTerrain ? 'Terrain edges are expected to be open.' : 'Open edges touch one face.');
   }
   if (metrics.nonmanifold_edges > 0) notes.push('Three or more faces share an edge.');
-  if (metrics.inconsistent_winding_edges > 0) notes.push('Two faces follow an edge in the same direction.');
-  if (metrics.degenerate_triangles > 0) notes.push('Edge and area checks skip zero-area triangles.');
+  if (metrics.inconsistent_winding_edges > 0) notes.push('Two faces traverse an edge the same way.');
+  if (metrics.degenerate_triangles > 0) notes.push('Topology and area exclude zero-area triangles.');
   if (metrics.isolated_vertices > 0) notes.push('Some vertices belong to no triangle.');
-  if (!notes.length) return 'These checks passed.';
+  if (!notes.length) return 'Checks passed.';
   return notes.join(' ');
 }
 
@@ -321,11 +321,10 @@ function updateReport(report: AssetReport, snapshot: Settings, custom: boolean):
   qualityList.replaceChildren(...report.quality.map((entry) => qualityCard(entry, isTerrain)));
   byId<HTMLElement>('quality-badge').textContent = report.quality.length ? `${report.quality.length} object${report.quality.length === 1 ? '' : 's'} checked` : 'No objects';
   byId<HTMLElement>('quality-badge').dataset.state = report.quality.length ? 'good' : '';
-  byId<HTMLParagraphElement>('quality-note').textContent = 'Overlapping vertices count separately. Volume needs triangles with area and two faces following each edge in opposite directions.';
+  byId<HTMLParagraphElement>('quality-note').textContent = 'Counts use vertex indices. Volume requires a closed, consistently wound mesh without degenerate triangles.';
   byId<HTMLParagraphElement>('asset-title').textContent = custom ? 'Custom recipe' : describeSettings(snapshot);
 }
 
-// Show the last generated recipe while editing.
 function showRecipeGraph(source: string): void {
   const graphs = recipeGraphs(source);
   renderGraphs(graphView, graphs);

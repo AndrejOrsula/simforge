@@ -1,7 +1,6 @@
-//! Bounded WebAssembly adapter for native recipe generation. Input is limited to 256 KiB of JSON.
-//! Each seed uses decimal digits, has no leading zeros except `0`, and fits in `u64`. Generation
-//! limits are 128 graph nodes, 1,024 edges, depth 32, 16 objects, 32,000 vertices, 64,000
-//! triangles, and a 16 MiB GLB. Each call returns a schema-1 report and GLB from one evaluation.
+//! Generate native assets in WebAssembly from up to 256 KiB of recipe JSON.
+//! Graphs allow 128 nodes, 1,024 edges, and depth 32. Scenes allow 16 objects,
+//! 32,000 vertices, and 64,000 triangles. A GLB may use up to 16 MiB.
 //! [`generate`] maps errors to JavaScript errors.
 
 use serde::Serialize;
@@ -50,7 +49,7 @@ impl GeneratedAsset {
         self.report_json.clone()
     }
 
-    /// Return a copy of the encoded GLB bytes.
+    /// Copy the GLB bytes.
     #[must_use]
     pub fn glb_bytes(&self) -> Vec<u8> {
         self.glb_bytes.clone()
@@ -66,7 +65,7 @@ impl GeneratedAsset {
         self.report_json()
     }
 
-    /// Copy the encoded GLB bytes into a JavaScript `Uint8Array`.
+    /// Copy GLB bytes into a JavaScript `Uint8Array`.
     #[wasm_bindgen(js_name = glb_bytes)]
     #[must_use]
     pub fn wasm_glb_bytes(&self) -> Vec<u8> {

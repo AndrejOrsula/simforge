@@ -114,19 +114,19 @@ enum Command {
     },
     /// Check a recipe.
     Validate { recipe: PathBuf },
-    /// Show recipe or manifest JSON, including defaults.
+    /// Show recipe or manifest JSON with defaults.
     Inspect { path: PathBuf },
-    /// Check output files against their manifest.
+    /// Check files against their manifest.
     Verify {
         path: PathBuf,
-        /// Require an exact format set. Repeat per format.
+        /// Require exactly these formats. Repeat per format.
         #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
         format: Vec<OutputFormat>,
         /// Total output byte limit.
         #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
         max_bytes: u64,
     },
-    /// Measure native geometry without writing files.
+    /// Measure native geometry in memory.
     Analyze {
         recipe: PathBuf,
         #[arg(long, default_value_t = 0)]
@@ -175,7 +175,7 @@ enum CatalogCommand {
 struct CatalogRecipeArgs {
     catalog: PathBuf,
     asset: String,
-    /// Override --params with JSON. Use each name once.
+    /// Overrides --params. Use each name once.
     #[arg(long = "set", value_name = "NAME=JSON", action = clap::ArgAction::Append)]
     set: Vec<String>,
     /// Read parameters from JSON.
@@ -218,7 +218,7 @@ struct GenerationArgs {
 
 #[derive(Debug, Args)]
 struct ArtifactGenerationArgs {
-    /// Repeat for each output format.
+    /// Repeat for multiple formats.
     #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
     format: Vec<OutputFormat>,
     #[arg(long)]
@@ -226,7 +226,7 @@ struct ArtifactGenerationArgs {
     /// Limit output bytes and estimated Blender bake buffers.
     #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
     max_artifact_bytes: u64,
-    /// Blender request timeout, including first startup. Raise for long bakes.
+    /// Includes Blender startup. Increase for long bakes.
     #[arg(long, value_name = "SECONDS", default_value_t = DEFAULT_WORKER_TIMEOUT_SECONDS,
           value_parser = clap::value_parser!(u64).range(1..))]
     worker_timeout: u64,

@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""Check Rust style missed by rustfmt and Clippy.
+"""Check Rust style beyond rustfmt and Clippy.
 
-Checks one-module-per-use imports (no nested/full paths or adjacent duplicates
-with matching visibility), globs (except `use super::*` and BLR's PyO3 prelude),
-lowercase hex, unstable features, `panic::catch_unwind`, and code before `main`.
-Comments and literals are ignored. Nightly rustfmt fixes import grouping and
-hex case.
+Checks import grouping, globs, lowercase hex, unstable features,
+`panic::catch_unwind`, and code before `main`. Ignores comments and literals.
 
-Pass `FILE ...` to select files. By default, checks tracked Rust files; outside
-Git, skips hidden directories, `target/` and `node_modules/`.
+Pass `FILE ...` to select files. Defaults to tracked files. Outside Git, skips
+hidden directories, `target/`, and `node_modules/`.
 """
 
 from __future__ import annotations

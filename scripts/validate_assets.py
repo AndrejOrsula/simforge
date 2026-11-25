@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independently decode native SimForge exports and assert fixture geometry."""
+"""Validate native exports against fixture geometry."""
 
 from __future__ import annotations
 

@@ -293,8 +293,8 @@ impl Engine {
         self.allowed_input_roots.as_deref()
     }
 
-    /// Register a generator by ID, sorting and deduplicating its formats.
-    /// The engine owns it and calls it on the caller's thread. Registration starts no worker.
+    /// Register a generator by ID and normalize its formats (sorted, unique).
+    /// The engine owns it and runs it on the caller's thread. Registration starts no worker.
     ///
     /// # Errors
     ///

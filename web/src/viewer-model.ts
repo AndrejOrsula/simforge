@@ -91,7 +91,7 @@ export interface KeyPress {
 
 const DOLLY_FACTOR = 0.82;
 
-/** The preview action for a key on the focused canvas; Shift orbits in larger steps, other modifiers are left to the browser. */
+/** Shift doubles orbit steps. Browser shortcuts pass through. */
 export function viewKey(press: KeyPress): ViewKey | null {
   if (press.altKey || press.ctrlKey || press.metaKey) return null;
   const step = press.shiftKey ? Math.PI / 18 : Math.PI / 36;

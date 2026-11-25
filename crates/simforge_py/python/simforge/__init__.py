@@ -68,7 +68,7 @@ def verify_artifacts(
     *,
     cancellation: CancellationToken | None = None,
 ) -> dict[str, Any]:
-    """Check output files without writing. Listed formats must match exactly."""
+    """Verify files read-only. Listed formats must match exactly."""
     return _verify_artifacts(
         path,
         formats,
@@ -87,7 +87,7 @@ def analyze_recipe(
 def mesh_quality(
     mesh: str | dict[str, Any], *, cancellation: CancellationToken | None = None
 ) -> dict[str, Any]:
-    """Check mesh connections by vertex index. Report finite area and volume when available."""
+    """Report topology by vertex index, plus finite area and volume when available."""
     return _mesh_quality(mesh, cancellation=cancellation)
 
 
@@ -108,7 +108,7 @@ def generate_batch(
     *,
     cancellation: CancellationToken | None = None,
 ) -> list[dict[str, Any]]:
-    """Run native jobs in order. A failure keeps completed outputs."""
+    """Run native jobs in order. Failures keep completed outputs."""
     return _generate_batch(
         batch, output_dir, formats, use_cache, cancellation=cancellation
     )

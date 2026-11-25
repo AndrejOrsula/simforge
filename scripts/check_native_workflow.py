@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Compare CLI and Python analysis, files, and artifact checks.
+"""Compare native CLI and Python analysis and artifacts.
 
-Install SimForge and build the CLI first. Run format checks separately.
+Build the CLI and install SimForge first. Check formats separately.
 """
 
 from __future__ import annotations

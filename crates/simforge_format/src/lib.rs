@@ -1,14 +1,15 @@
-//! Exporters for OBJ, STL, PLY, glTF, GLB, and static SDF bundles.
-//! OBJ writes positions, supplied normals and UVs. Its MTL sidecar stores color,
-//! opacity, and roughness-derived shininess. OBJ has no metallic representation.
-//! STL stores binary f32 triangles and face normals. PLY stores ASCII positions
-//! and faces. Both omit names, materials, normals, UVs, and recipe metadata.
-//! glTF/GLB keep optional normals and UVs plus basic PBR, convert Z-up to Y-up,
-//! and encode attributes as f32.
-//! SDF writes `model.sdf`, `model.config`, and `meshes/model.glb`. No format preserves
-//! the full scene contract. Exports validate inputs, enforce encoded-byte limits,
-//! and check cancellation. File exports write to `output_dir` and may leave partial files
-//! on failure. Use fresh staging when publication must be failure-safe.
+//! Export a scene as OBJ, STL, PLY, glTF, GLB, or static SDF.
+//!
+//! - OBJ includes positions, supplied normals, and UVs. MTL stores color, opacity,
+//!   and roughness-derived shininess. It has no metallic channel.
+//! - STL writes binary f32 triangles and face normals. PLY writes ASCII positions
+//!   and faces. Both omit names, materials, vertex normals, UVs, and recipe metadata.
+//! - glTF and GLB convert Z-up to Y-up. They encode f32 attributes, including optional
+//!   normals and UVs, and keep basic PBR materials.
+//! - SDF writes `model.sdf`, `model.config`, and `meshes/model.glb`.
+//!
+//! No format stores the full scene. Exports validate inputs, limit encoded bytes,
+//! and check cancellation. Stage files in a fresh directory to contain partial writes.
 
 use std::fmt;
 use std::fs::{self, File};

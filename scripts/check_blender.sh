@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-blr_root="${SIMFORGE_BLR_ROOT:-${repo_root}/../blr}"
+cd "${repo_root}"
 # Default image: the runtime stage of BLR's .docker/Dockerfile.wheel, tagged as below.
 image="${1:-blr-wheel-runtime:5.2.2}"
 toolchain_cargo="$(rustup which --toolchain 1.100.0 cargo)"
@@ -26,20 +26,6 @@ if [[ ! "${blender_build_jobs}" =~ ^[1-9][0-9]*$ ]]; then
     exit 2
 fi
 
-if ! blr_root="$(cd "${blr_root}" 2>/dev/null && pwd -P)"; then
-    printf 'BLR source directory not found at %s.\n' "${SIMFORGE_BLR_ROOT:-${repo_root}/../blr}" >&2
-    exit 2
-fi
-
-if [[ ! -f "${blr_root}/crates/blr/Cargo.toml" ]]; then
-    printf 'BLR manifest required at %s/crates/blr/Cargo.toml.\n' "${blr_root}" >&2
-    exit 2
-fi
-blr_version="$(awk '$0 == "[package]" { in_package=1; next } /^\[/ { in_package=0 } in_package && $1 == "version" && $2 == "=" { gsub(/"/, "", $3); print $3; exit }' "${blr_root}/crates/blr/Cargo.toml")"
-if [[ "${blr_version}" != 0.2.0 ]]; then
-    printf 'BLR manifest at %s/crates/blr/Cargo.toml must declare version 0.2.0; got %s.\n' "${blr_root}" "${blr_version:-missing version}" >&2
-    exit 2
-fi
 if ! command -v docker >/dev/null 2>&1; then
     printf 'Docker is required for Blender checks.\n' >&2
     exit 2
@@ -48,12 +34,20 @@ if [[ ! -d "${toolchain_root}/lib/rustlib" ]]; then
     printf 'Rust 1.100.0 toolchain not found at %s.\n' "${toolchain_root}" >&2
     exit 2
 fi
-if [[ ! -d "${cargo_home}/registry" ]]; then
-    printf 'Cargo registry cache not found at %s/registry.\n' "${cargo_home}" >&2
-    exit 2
-fi
 if [[ ! -d "${usd_python_root}/pxr" ]]; then
     printf 'USD Python runtime not found at %s/pxr. Prepare the usd-core 26.11 CPython 3.13 runtime before running these checks.\n' "${usd_python_root}" >&2
+    exit 2
+fi
+
+blender_manifest="${repo_root}/crates/simforge_blender/Cargo.toml"
+if [[ -f "${repo_root}/crates/simforge_blender/Cargo.lock" ]]; then
+    CARGO_HOME="${cargo_home}" cargo fetch --locked --manifest-path "${blender_manifest}"
+else
+    printf 'Fetching Blender registry dependencies and creating its local lock before offline checks.\n'
+    CARGO_HOME="${cargo_home}" cargo fetch --manifest-path "${blender_manifest}"
+fi
+if [[ ! -d "${cargo_home}/registry" ]]; then
+    printf 'Cargo fetch did not create the registry cache at %s/registry.\n' "${cargo_home}" >&2
     exit 2
 fi
 
@@ -118,7 +112,6 @@ docker run --rm \
     --volume "${repo_root}:/workspace/simforge:ro" \
     --volume "${target_root}:/workspace/simforge/target/blender:rw" \
     --volume "${results_root}:/workspace/simforge/target/blender-results:rw" \
-    --volume "${blr_root}:/workspace/blr:ro" \
     --volume "${toolchain_root}:/opt/simforge-rust:ro" \
     --volume "${cargo_home}/registry:/tmp/cargo-home/registry:ro" \
     --volume "${usd_python_root}:/opt/usd-python313:ro" \

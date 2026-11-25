@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Generate SimForge 0.4.0 fixtures in Blender 5.2.2 or compare them with native GLBs.
+"""Generate 0.4.0 fixtures or compare legacy and native GLBs with Blender 5.2.2.
 
-`--reference` needs a read-only 0.4.0 checkout. Blender 4.x is unsupported.
+`--reference` requires a read-only 0.4.0 checkout. Blender 4.x is unsupported.
 """
 
 from __future__ import annotations
