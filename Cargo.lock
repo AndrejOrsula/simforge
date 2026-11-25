@@ -259,7 +259,7 @@ dependencies = [
 name = "gymnasium"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ded868a30709556ff32652112463fb3060e91ab89ccfeaa2deb4f7c02c5cbde0"
+checksum = "6f96c11fc696060865148000e5111c7f6b0a452d7fe2f9c1d8c99e5ed1b6eda6"
 dependencies = [
  "gymnasium_core",
 ]
@@ -268,7 +268,7 @@ dependencies = [
 name = "gymnasium_core"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "223d28cae728cca29ef0992d79a6d9603ae1f01d74b846eb2f4e466719ed0fa7"
+checksum = "f93a8325f688fe305ce8cd42a9ec09dbccf3d391c4047f509f5bf0fdb5313ec7"
 dependencies = [
  "getrandom",
  "ndarray",
@@ -403,9 +403,9 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "portable-atomic"

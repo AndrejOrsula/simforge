@@ -1,4 +1,4 @@
-"""Regression checks for the native-only nested Python sdist closure."""
+"""Regression checks for the Python sdist and wheel inventories."""
 
 from __future__ import annotations
 
@@ -128,9 +128,9 @@ class SdistInspectorTests(unittest.TestCase):
         ):
             self.inspect(members)
 
-    def test_rejects_old_flat_crate_layout(self) -> None:
+    def test_rejects_crate_outside_crates_directory(self) -> None:
         members = valid_members()
-        members["simforge_core/src/lib.rs"] = b"// old layout\n"
+        members["simforge_core/src/lib.rs"] = b"// misplaced\n"
         with self.assertRaisesRegex(PackageCheckError, "unexpected top-level content"):
             self.inspect(members)
 

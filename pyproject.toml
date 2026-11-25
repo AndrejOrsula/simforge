@@ -12,8 +12,6 @@ keywords = ["procedural", "simulation", "robotics", "geometry", "mesh"]
 classifiers = [
   "Programming Language :: Python",
   "Programming Language :: Rust",
-  "License :: OSI Approved :: MIT License",
-  "License :: OSI Approved :: Apache Software License",
   "Topic :: Scientific/Engineering",
   "Topic :: Multimedia :: Graphics :: 3D Modeling",
 ]

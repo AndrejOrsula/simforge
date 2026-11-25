@@ -43,7 +43,7 @@ class LockTest(unittest.TestCase):
                 for value in hashes:
                     self.assertRegex(value, r"^sha256:[0-9a-f]{64}$")
 
-    def test_parser_rejects_loose_or_unhashed_entries(self) -> None:
+    def test_parser_rejects_loose_pins_and_keeps_missing_hashes_empty(self) -> None:
         with self.assertRaisesRegex(AssertionError, "not an exact pin"):
             lock_entries("pytest>=9 --hash=sha256:" + "0" * 64 + "\n")
         self.assertEqual(lock_entries("pytest==9.0\n"), {"pytest": []})
