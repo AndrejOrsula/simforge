@@ -8,7 +8,7 @@ use simforge_blender::BlenderGenerator;
 use simforge_core::{AssetRecipe, Generator, GeometrySource};
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn obj_closure_includes_source_and_material_library() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let obj = dir.path().join("mesh.obj");

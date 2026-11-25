@@ -3,7 +3,7 @@
 use simforge_core::{AssetRecipe, Error, GeometrySource, Result};
 use simforge_graph::{Graph, Operation};
 
-// Blender 5.2.2 truncates longer IDs, breaking later object lookups.
+// Blender truncates longer IDs, breaking later object lookups.
 const MAX_ID_NAME_BYTES: usize = 255;
 
 fn check_object_name(name: &str) -> Result<()> {

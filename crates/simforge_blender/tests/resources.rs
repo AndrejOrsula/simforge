@@ -178,10 +178,10 @@ fn operations_schema_two_rejects_old_versions_and_invalid_named_materials() {
     }
 }
 
-/// Runs only in the pinned Blender 5.2.2 runtime. The fixture and its consumer share one process;
+/// Runs only in the pinned Blender 5.3.0 runtime. The fixture and its consumer share one process;
 /// only datablocks are serialized in the `.blend` resource.
 #[test]
-#[ignore = "requires pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires pinned Blender 5.3.0 and CPython 3.13 runtime"]
 // Keep fixture construction, application, and postconditions together as one Blender lifecycle.
 #[allow(clippy::too_many_lines)]
 fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_material() {
@@ -193,7 +193,7 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
         let dependency_path = fixture.path().join("texture.data");
         fs::write(&dependency_path, b"declared external dependency").expect("write dependency");
         let project = BlendProject::empty(&session).expect("empty project");
-        let (scale_id, geometry_material_id, glass_material_id, shader_value_id, shader_output_id) = session.with_python(|access| {
+        let (scale_id, geometry_material_id, glass_material_id, shader_value_id, shader_output_id) = session.run(|access| {
             let py = access.raw_python();
             let bpy = py.import("bpy")?;
             let group = bpy.getattr("data")?.getattr("node_groups")?.call_method1("new", ("ScaleGeometry", "GeometryNodeTree"))?;
@@ -254,7 +254,7 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
 
         // Re-open a clean scene, add the recipe object, then apply resources to that object.
         let project = BlendProject::empty(&session).expect("reset scene");
-        session.with_python(|access| {
+        session.run(|access| {
             let py = access.raw_python();
             let bpy = py.import("bpy")?;
             let mesh = bpy.getattr("data")?.getattr("meshes")?.call_method1("new", ("CubeMesh",))?;
@@ -317,7 +317,7 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
         bad_digest.extensions.get_mut(OPERATIONS_EXTENSION).expect("operations extension exists")["resources"]["lib"]["blake3"] = serde_json::json!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
         assert!(resources::validate(&bad_digest).expect_err("mutated digest must be rejected").to_string().contains("digest mismatch"));
         resources::apply(&session, &project, &recipe, Seed(19)).expect("apply resource operations");
-        session.with_python(|access| {
+        session.run(|access| {
             let py = access.raw_python();
             let object = py.import("bpy")?.getattr("data")?.getattr("objects")?.get_item("z-asset")?;
             let modifiers = object.getattr("modifiers")?;
@@ -427,7 +427,7 @@ fn live_appends_parameterized_group_applies_ordered_modifiers_and_shader_materia
 
 /// Runs only in the pinned Blender runtime and exercises failures through `resources::apply`.
 #[test]
-#[ignore = "requires pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires pinned Blender 5.3.0 and CPython 3.13 runtime"]
 #[allow(clippy::too_many_lines)] // Keep fixture creation, failures, and no-mutation checks in one Blender lifecycle.
 fn live_rejects_ambiguous_inputs_and_invalid_shader_output_counts() {
     Python::initialize();
@@ -438,7 +438,7 @@ fn live_rejects_ambiguous_inputs_and_invalid_shader_output_counts() {
         let blend_path = fixture.path().join("invalid-interfaces.blend");
         let _initial_project = BlendProject::empty(&session).expect("empty project");
         session
-            .with_python(|access| {
+            .run(|access| {
                 let py = access.raw_python();
                 let bpy = py.import("bpy")?;
                 let groups = bpy.getattr("data")?.getattr("node_groups")?;
@@ -482,7 +482,7 @@ fn live_rejects_ambiguous_inputs_and_invalid_shader_output_counts() {
 
         let project = BlendProject::empty(&session).expect("reset scene before resource append");
         session
-            .with_python(|access| {
+            .run(|access| {
                 let py = access.raw_python();
                 let bpy = py.import("bpy")?;
                 let mesh = bpy.getattr("data")?.getattr("meshes")?.call_method1("new", ("EmptyResourceTarget",))?;
@@ -541,7 +541,7 @@ fn live_rejects_ambiguous_inputs_and_invalid_shader_output_counts() {
                 "{group} returned unexpected error: {error}"
             );
             session
-                .with_python(|access| {
+                .run(|access| {
                     let py = access.raw_python();
                     let object = py
                         .import("bpy")?
@@ -568,11 +568,11 @@ fn live_rejects_ambiguous_inputs_and_invalid_shader_output_counts() {
     .expect("initialize pinned Blender runtime");
 }
 
-/// Runs only in the pinned Blender 5.2.2 runtime. A generator group has no Geometry input and
+/// Runs only in the pinned Blender 5.3.0 runtime. A generator group has no Geometry input and
 /// replaces the object's geometry; its integer seed receives the request seed unchanged, and a
 /// named material is built once and shared by node inputs.
 #[test]
-#[ignore = "requires pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires pinned Blender 5.3.0 and CPython 3.13 runtime"]
 // Keep fixture construction, application, and postconditions together as one Blender lifecycle.
 #[allow(clippy::too_many_lines)]
 fn live_generator_group_takes_request_seed_and_named_materials() {
@@ -584,7 +584,7 @@ fn live_generator_group_takes_request_seed_and_named_materials() {
         let blend_path = fixture.path().join("generator.blend");
         let _initial_project = BlendProject::empty(&session).expect("empty project");
         session
-            .with_python(|access| {
+            .run(|access| {
                 let py = access.raw_python();
                 let bpy = py.import("bpy")?;
                 let groups = bpy.getattr("data")?.getattr("node_groups")?;
@@ -691,7 +691,7 @@ fn live_generator_group_takes_request_seed_and_named_materials() {
         let reset_scene = || {
             let project = BlendProject::empty(&session).expect("reset scene");
             session
-                .with_python(|access| {
+                .run(|access| {
                     let py = access.raw_python();
                     let bpy = py.import("bpy")?;
                     for name in ["generated", "plain", "instanced"] {
@@ -713,7 +713,7 @@ fn live_generator_group_takes_request_seed_and_named_materials() {
 
         let project = reset_scene();
         resources::apply(&session, &project, &recipe, Seed(5)).expect("apply generator operations");
-        session.with_python(|access| {
+        session.run(|access| {
             let py = access.raw_python();
             let bpy = py.import("bpy")?;
             let object = bpy.getattr("data")?.getattr("objects")?.get_item("generated")?;
@@ -794,7 +794,7 @@ fn live_generator_group_takes_request_seed_and_named_materials() {
 }
 
 #[test]
-#[ignore = "requires pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_generation_rejects_oversized_request_seed_before_scene_mutation() {
     let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     let fixture = tempfile::tempdir().expect("resource tempdir");
@@ -817,7 +817,7 @@ fn live_generation_rejects_oversized_request_seed_before_scene_mutation() {
     let object_names = || -> Vec<String> {
         Python::attach(BlenderSession::from_attached)
             .expect("attach Blender to inspect the scene")
-            .with_python(|access| {
+            .run(|access| {
                 access
                     .raw_python()
                     .import("bpy")?
@@ -832,7 +832,7 @@ fn live_generation_rejects_oversized_request_seed_before_scene_mutation() {
     };
     Python::attach(BlenderSession::from_attached)
         .expect("attach Blender to mark the scene")
-        .with_python(|access| {
+        .run(|access| {
             let bpy = access.raw_python().import("bpy")?;
             let mesh = bpy
                 .getattr("data")?
@@ -881,7 +881,7 @@ fn live_generation_rejects_oversized_request_seed_before_scene_mutation() {
 }
 
 #[test]
-#[ignore = "requires pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_decimate_modifiers_reduce_a_grid_as_configured() {
     use simforge_graph::{Graph, Operation};
     use std::collections::BTreeMap;
@@ -941,7 +941,7 @@ fn live_decimate_modifiers_reduce_a_grid_as_configured() {
     assert_eq!(
         triangles(serde_json::json!([{"kind": "decimate_unsubdivide", "iterations": 2}])),
         (14, 14),
-        "two unsubdivide iterations in Blender 5.2.2, whose odd passes leave a diagonal lattice"
+        "two unsubdivide iterations in Blender 5.3.0, whose odd passes leave a diagonal lattice"
     );
     let (_, collapsed) =
         triangles(serde_json::json!([{"kind": "decimate_collapse", "ratio": 0.5}]));

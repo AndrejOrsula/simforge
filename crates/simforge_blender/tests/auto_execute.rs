@@ -17,7 +17,7 @@ use simforge_core::{
 };
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_operations_discovery_and_generation_disable_script_auto_execute() {
     let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     let dir = tempfile::tempdir().expect("temporary fixture directory");
@@ -26,7 +26,7 @@ fn live_operations_discovery_and_generation_disable_script_auto_execute() {
 
     Python::attach(BlenderSession::from_attached)
         .expect("attach Blender to author resource")
-        .with_python(|access| {
+        .run(|access| {
             let py = access.raw_python();
             let globals = PyDict::new(py);
             globals.set_item("resource_path", resource_path.to_string_lossy().as_ref())?;
@@ -129,7 +129,7 @@ fn live_operations_discovery_and_generation_disable_script_auto_execute() {
 fn assert_auto_execute_is_disabled() {
     Python::attach(BlenderSession::from_attached)
         .expect("attach Blender to inspect preferences")
-        .with_python(|access| {
+        .run(|access| {
             let enabled = access
                 .raw_python()
                 .import("bpy")?

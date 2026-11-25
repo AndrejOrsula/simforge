@@ -30,7 +30,7 @@ simforge catalog recipe catalogs/foundry/catalog.json moon_rock --set 'scale=[0.
 
 ## Blender backend
 
-Requires `bpy==5.2.2` and [BLR](https://github.com/AndrejOrsula/blr) 0.2.0.
+Requires `bpy==5.3.0` and [BLR](https://github.com/AndrejOrsula/blr) 0.2.0.
 
 ```sh
 cargo run --manifest-path crates/simforge_blender/Cargo.toml --bin simforge -- catalog generate catalogs/foundry/catalog.json moon_rock --format usdz

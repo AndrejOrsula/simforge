@@ -1,4 +1,4 @@
-//! Blender 5.2.2 generator backed by the BLR owner-thread runtime.
+//! Blender 5.3.0 generator backed by the BLR owner-thread runtime.
 
 pub mod bake;
 mod dependencies;

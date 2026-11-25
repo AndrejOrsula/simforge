@@ -139,7 +139,7 @@ fn bake_extension_rejects_old_versions_and_invalid_maps() {
 }
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_bake_rejects_buffers_over_the_artifact_limit_before_baking() {
     let generator = BlenderGenerator::try_new().expect("initialize Blender");
     let mut recipe = AssetRecipe::cube("bake-budget", [1.0; 3]);
@@ -174,7 +174,7 @@ fn live_bake_rejects_buffers_over_the_artifact_limit_before_baking() {
 }
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 // Keep generation, pixel checks, and reimport checks in one live bake lifecycle.
 #[allow(clippy::too_many_lines)]
 fn live_bake_writes_pixels_and_baked_glb_material() {
@@ -259,7 +259,7 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
     }
     Python::attach(BlenderSession::from_attached)
         .expect("attach Blender for pixel inspection")
-        .with_python(|access| {
+        .run(|access| {
             let image = Image::load(
                 access,
                 output.path().join("textures/object_0000_base_color.png"),
@@ -361,7 +361,7 @@ fn live_bake_writes_pixels_and_baked_glb_material() {
 }
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 // Keep the scene setup, bake, and layout checks in one Blender session.
 #[allow(clippy::too_many_lines)]
 fn live_bake_unwraps_and_packs_uvs_like_the_legacy_baker() {
@@ -374,7 +374,7 @@ fn live_bake_unwraps_and_packs_uvs_like_the_legacy_baker() {
     let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
     let _project = BlendProject::empty(&session).expect("create empty project");
     session
-        .with_python(|access| {
+        .run(|access| {
             let py = access.raw_python();
             let namespace = PyDict::new(py);
             namespace.set_item("bpy", py.import("bpy")?)?;
@@ -500,7 +500,7 @@ for name in ('bake-uv-dome', 'bake-uv-box'):
 }
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_bake_error_restores_metallic_and_removes_temporary_nodes() {
     use blr::pyo3::Python;
     use blr::pyo3::types::{PyAnyMethods, PyDict, PyDictMethods};
@@ -510,7 +510,7 @@ fn live_bake_error_restores_metallic_and_removes_temporary_nodes() {
     let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
     let _project = BlendProject::empty(&session).expect("create empty project");
     session
-        .with_python(|access| {
+        .run(|access| {
             let py = access.raw_python();
             let bpy = py.import("bpy")?;
             bpy.getattr("ops")?
@@ -588,7 +588,7 @@ fn live_bake_error_restores_metallic_and_removes_temporary_nodes() {
 }
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_bake_metallic_converts_a_linked_color_like_the_metallic_socket() {
     use blr::pyo3::Python;
     use blr::pyo3::types::{PyAnyMethods, PyDict, PyDictMethods};
@@ -598,7 +598,7 @@ fn live_bake_metallic_converts_a_linked_color_like_the_metallic_socket() {
     let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
     let _project = BlendProject::empty(&session).expect("create empty project");
     session
-        .with_python(|access| {
+        .run(|access| {
             let py = access.raw_python();
             let namespace = PyDict::new(py);
             namespace.set_item("bpy", py.import("bpy")?)?;
@@ -667,7 +667,7 @@ fn live_bake_metallic_converts_a_linked_color_like_the_metallic_socket() {
 }
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 // Keep material setup, baking, and evaluated-output assertions together.
 #[allow(clippy::too_many_lines)]
 fn live_bake_replaces_surface_connected_principled_not_first_node() {
@@ -679,7 +679,7 @@ fn live_bake_replaces_surface_connected_principled_not_first_node() {
     let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
     let project = BlendProject::empty(&session).expect("create empty project");
     session
-        .with_python(|access| {
+        .run(|access| {
             let py = access.raw_python();
             let bpy = py.import("bpy")?;
             bpy.getattr("ops")?
@@ -747,7 +747,7 @@ fn live_bake_replaces_surface_connected_principled_not_first_node() {
     let glb = output_dir.path().join("unused-first.glb");
     project.export_default(&glb).expect("export baked material");
     session
-        .with_python(|access| {
+        .run(|access| {
             let py = access.raw_python();
             let bpy = py.import("bpy")?;
             let object = bpy
@@ -806,7 +806,7 @@ fn live_bake_replaces_surface_connected_principled_not_first_node() {
 }
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_bake_walks_shared_mix_shader_inputs_once() {
     use blr::pyo3::Python;
     use blr::pyo3::types::PyAnyMethods;
@@ -819,7 +819,7 @@ fn live_bake_walks_shared_mix_shader_inputs_once() {
     let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
     let _project = BlendProject::empty(&session).expect("create empty project");
     session
-        .with_python(|access| {
+        .run(|access| {
             let py = access.raw_python();
             let bpy = py.import("bpy")?;
             bpy.getattr("ops")?
@@ -896,7 +896,7 @@ fn live_bake_walks_shared_mix_shader_inputs_once() {
 }
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 // Keep evaluated material fixture setup, bake, export, and verification together.
 #[allow(clippy::too_many_lines)]
 fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
@@ -908,7 +908,7 @@ fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
     let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
     let project = BlendProject::empty(&session).expect("create empty project");
     session
-        .with_python(|access| {
+        .run(|access| {
             let py = access.raw_python();
             let bpy = py.import("bpy")?;
             bpy.getattr("ops")?
@@ -1023,7 +1023,7 @@ fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
         .export_default(output_dir.path().join("gn-material-override.glb"))
         .expect("export baked material");
     session
-        .with_python(|access| {
+        .run(|access| {
             let bpy = access.raw_python().import("bpy")?;
             let object = bpy
                 .getattr("data")?
@@ -1098,7 +1098,7 @@ fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
 }
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_bake_delivers_a_black_emission_map_for_a_non_emissive_material() {
     use blr::BlenderSession;
     use blr::pyo3::Python;
@@ -1146,7 +1146,7 @@ fn live_bake_delivers_a_black_emission_map_for_a_non_emissive_material() {
     assert_eq!((png[24], png[25]), (8, 2), "emission PNG is 8-bit RGB");
     Python::attach(BlenderSession::from_attached)
         .expect("attach Blender for pixel inspection")
-        .with_python(|access| {
+        .run(|access| {
             let pixels = Image::load(access, &image_path)?.read_pixels(access)?;
             assert_eq!(pixels.len(), 16 * 16 * 4, "a 16 by 16 RGBA read-back");
             assert!(
@@ -1174,7 +1174,7 @@ fn live_roughness_bake(name: &str, setup: &CStr, inspect: &CStr) -> (Vec<f32>, S
     let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
     let _project = BlendProject::empty(&session).expect("create empty project");
     session
-        .with_python(|access| {
+        .run(|access| {
             let py = access.raw_python();
             let namespace = PyDict::new(py);
             namespace.set_item("bpy", py.import("bpy")?)?;
@@ -1221,7 +1221,7 @@ fn live_roughness_bake(name: &str, setup: &CStr, inspect: &CStr) -> (Vec<f32>, S
 }
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_bake_traces_the_surface_through_a_shader_node_group() {
     // The only Principled BSDF sits inside a node group linked to the Material Output.
     let (pixels, slots) = live_roughness_bake(
@@ -1240,7 +1240,7 @@ fn live_bake_traces_the_surface_through_a_shader_node_group() {
 }
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_bake_gives_used_empty_slots_the_default_surface_and_drops_unused_ones() {
     // Slot 0 is empty and used by every face; slot 1 is empty and unused.
     let (pixels, slots) = live_roughness_bake(

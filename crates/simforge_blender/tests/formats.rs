@@ -214,7 +214,7 @@ fn assert_pbr_materials(recipe: &AssetRecipe) {
 
     Python::attach(BlenderSession::from_attached)
         .expect("attach Blender for material inspection")
-        .with_python(|access| {
+        .run(|access| {
             let py = access.raw_python();
             let bpy = py.import("bpy")?;
             let objects = bpy
@@ -287,7 +287,7 @@ fn reopen_blend_and_assert_scene(path: &Path, recipe: &AssetRecipe) {
         .expect("attach Blender for saved project inspection");
     let _project = BlendProject::open(&session, path).expect("reopen saved Blender project");
     session
-        .with_python(|access| {
+        .run(|access| {
             let py = access.raw_python();
             let bpy = py.import("bpy")?;
             let objects = bpy
@@ -368,7 +368,7 @@ fn reopen_blend_and_assert_scene(path: &Path, recipe: &AssetRecipe) {
 }
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_portable_exports_have_real_signatures_geometry_and_materials() {
     let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     let recipe = fixture();
@@ -389,7 +389,7 @@ fn live_portable_exports_have_real_signatures_geometry_and_materials() {
 }
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_all_formats_export_in_one_request() {
     let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     let recipe = fixture();
@@ -418,7 +418,7 @@ fn live_all_formats_export_in_one_request() {
 }
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_exports_name_meshes_after_objects_restore_the_scene_and_stamp_usdz_entries() {
     use blr::BlenderSession;
     use blr::pyo3::prelude::*;
@@ -462,9 +462,9 @@ fn live_exports_name_meshes_after_objects_restore_the_scene_and_stamp_usdz_entri
                 "USDA lacks mesh prim {name}:\n{usda}"
             );
         }
-        // Blender's USD exporter orders sibling prims differently between runs (observed with
-        // 5.2.2), so repeated archives of this two-object asset need not be byte-identical; the
-        // entry timestamps, the only clock bytes, must still be the ZIP epoch.
+        // Blender's USD exporter may order sibling prims differently between runs, so repeated
+        // archives of this two-object asset need not be byte-identical; the entry timestamps, the
+        // only clock bytes, must still be the ZIP epoch.
         let archive =
             fs::read(output_dir.join(artifact(&output, OutputFormat::Usdz))).expect("USDZ");
         let stamps = usdz_entry_stamps(&archive);
@@ -479,7 +479,7 @@ fn live_exports_name_meshes_after_objects_restore_the_scene_and_stamp_usdz_entri
         // Exports run on temporary realized meshes; the generated scene must be restored.
         let session = Python::attach(BlenderSession::from_attached).expect("attach Blender");
         session
-            .with_python(|access| {
+            .run(|access| {
                 let bpy = access.raw_python().import("bpy")?;
                 let data = bpy.getattr("data")?;
                 for name in &expected {
@@ -544,7 +544,7 @@ fn usdz_entry_stamps(archive: &[u8]) -> Vec<([u8; 4], [u8; 4])> {
 }
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_sdf_export_has_model_mesh_and_reimported_interchange_geometry() {
     let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     let recipe = fixture();

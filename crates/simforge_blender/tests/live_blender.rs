@@ -13,7 +13,7 @@ use simforge_core::{
 use simforge_graph::{Graph, Operation};
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_generation_rejects_gltf_image_escaping_its_import_directory() {
     let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     let dir = tempfile::tempdir().expect("temporary fixture directory");
@@ -60,7 +60,7 @@ fn live_generation_rejects_gltf_image_escaping_its_import_directory() {
 }
 
 #[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_blender_integration_contract() {
     let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
     live_geometry_nodes_evaluate_and_export_real_geometry(&generator);
@@ -183,7 +183,7 @@ fn live_cylinder_and_cone_match_portable_contract(generator: &BlenderGenerator) 
 
         let (positions, triangles) = Python::attach(BlenderSession::from_attached)
             .expect("attach Blender for evaluated topology inspection")
-            .with_python(|access| {
+            .run(|access| {
                 let py = access.raw_python();
                 let bpy = py.import("bpy")?;
                 let context = bpy.getattr("context")?;
@@ -434,8 +434,8 @@ fn live_geometry_nodes_evaluate_and_export_real_geometry(generator: &BlenderGene
         "the generator descriptor id is blender"
     );
     assert!(
-        descriptor.version.starts_with("5.2.2+blr-0.2.0"),
-        "the generator version is Blender 5.2.2 with blr 0.2.0, got {:?}",
+        descriptor.version.starts_with("5.3.0+blr-0.2.0"),
+        "the generator version is Blender 5.3.0 with blr 0.2.0, got {:?}",
         descriptor.version
     );
 
@@ -708,7 +708,7 @@ fn live_mesh_import_preserves_vertex_normals_and_uvs(generator: &BlenderGenerato
 
     Python::attach(BlenderSession::from_attached)
         .expect("attach Blender for attribute inspection")
-        .with_python(|access| {
+        .run(|access| {
             let py = access.raw_python();
             let bpy = py.import("bpy")?;
             let object = bpy
@@ -820,7 +820,7 @@ fn live_import_preserves_hierarchical_object_transforms(generator: &BlenderGener
     let glb_path = source_dir.path().join("hierarchy.glb");
     Python::attach(BlenderSession::from_attached)
         .expect("attach Blender to create hierarchical GLB")
-        .with_python(|access| {
+        .run(|access| {
             let py = access.raw_python();
             let bpy = py.import("bpy")?;
             let objects = bpy.getattr("data")?.getattr("objects")?;

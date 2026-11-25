@@ -72,7 +72,7 @@ print(f"CLI: {version}", flush=True)
 
 generators = json.loads(run(["generators"]).stdout)
 blender = next((item for item in generators if item.get("id") == "blender"), None)
-if blender is None or not blender.get("version", "").startswith("5.2.2+blr-0.2.0"):
+if blender is None or not blender.get("version", "").startswith("5.3.0+blr-0.2.0"):
     raise RuntimeError(f"Blender CLI did not report the expected Blender generator: {generators}")
 if blender.get("execution") != "isolated_process":
     raise RuntimeError(f"Blender CLI generator is not isolated: {blender}")
@@ -88,7 +88,7 @@ if not directory.is_absolute():
     directory = repo_root / directory
 manifest = record["manifest"]
 generator = manifest.get("generator", {})
-if generator.get("id") != "blender" or not generator.get("version", "").startswith("5.2.2+blr-0.2.0"):
+if generator.get("id") != "blender" or not generator.get("version", "").startswith("5.3.0+blr-0.2.0"):
     raise RuntimeError(f"manifest has unexpected generator identity: {generator}")
 
 artifacts = manifest.get("artifacts", [])

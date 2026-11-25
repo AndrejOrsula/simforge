@@ -1630,7 +1630,7 @@ fn fetch_source_materials(
     request: &GenerationRequest<'_>,
 ) -> Result<Vec<Vec<Py<PyAny>>>> {
     session
-        .with_python(|access| {
+        .run(|access| {
             let bpy = access.raw_python().import("bpy")?;
             Ok(source_materials_for_request(&bpy, request)?)
         })
@@ -1645,7 +1645,7 @@ fn preflight_bake_objects(
     sources: &[Vec<Py<PyAny>>],
 ) -> Result<Vec<PreparedObject>> {
     session
-        .with_python(|access| {
+        .run(|access| {
             let py = access.raw_python();
             let bpy = py.import("bpy")?;
             Ok(realize_and_preflight(py, &bpy, request, spec, sources)?)
@@ -1678,7 +1678,7 @@ fn run_bake_session(
     spec: &BakeSpec,
     prepared: &[PreparedObject],
 ) -> Result<Vec<String>> {
-    let result = session.with_python(|access| {
+    let result = session.run(|access| {
         let py = access.raw_python();
         let bpy = py.import("bpy")?;
         let mut journal = Vec::<Mutation>::new();

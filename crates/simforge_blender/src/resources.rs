@@ -334,9 +334,7 @@ pub fn apply(
     let groups = append_geometry_groups(session, project, &operations)?;
     let materials = append_operation_materials(session, project, &operations)?;
     session
-        .with_python(|access| {
-            apply_with_python(access, recipe, &operations, &groups, &materials, seed)
-        })
+        .run(|access| apply_with_python(access, recipe, &operations, &groups, &materials, seed))
         .map_err(backend)
 }
 
@@ -410,7 +408,7 @@ fn append_node_group_handle(
         .pop()
         .ok_or_else(|| Error::Backend(format!("BLR appended no {kind_label} {group:?}")))?;
     session
-        .with_python(|access| Ok(tree.__pyo3_obj().clone_ref(access.raw_python())))
+        .run(|access| Ok(tree.__pyo3_obj().clone_ref(access.raw_python())))
         .map_err(backend)
 }
 
@@ -428,7 +426,7 @@ fn append_library_material_handle(
         .pop()
         .ok_or_else(|| Error::Backend(format!("BLR appended no material {material:?}")))?;
     session
-        .with_python(|access| Ok(mat.__pyo3_obj().clone_ref(access.raw_python())))
+        .run(|access| Ok(mat.__pyo3_obj().clone_ref(access.raw_python())))
         .map_err(backend)
 }
 
@@ -1324,7 +1322,7 @@ fn single_node_geometry_tree(
 ) -> result::Result<(GeometryNodeTree, Node), BlError> {
     use blr::types::nodes::{NodeTreeExt, NodeTreeInterfaceExt, NodeTreeNewExt};
 
-    let tree = GeometryNodeTree::try_new(access, tree_name)?;
+    let tree = GeometryNodeTree::new(access, tree_name)?;
     let interface = tree
         .group_interface(access)?
         .ok_or_else(|| BlError::ValueError("geometry group has no interface".into()))?;

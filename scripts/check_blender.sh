@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${repo_root}"
 # Default image: the runtime stage of BLR's .docker/Dockerfile.wheel, tagged as below.
-image="${1:-blr-wheel-runtime:5.2.2}"
+image="${1:-blr-wheel-runtime:5.3.0}"
 toolchain_cargo="$(rustup which --toolchain 1.100.0 cargo)"
 toolchain_root="$(cd "$(dirname "${toolchain_cargo}")/.." && pwd)"
 cargo_home="${CARGO_HOME:-${HOME}/.cargo}"

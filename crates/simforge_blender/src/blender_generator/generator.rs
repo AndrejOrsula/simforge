@@ -265,7 +265,7 @@ impl BlenderGenerator {
             OutputFormat::Blend => project.save(path).map(|_| ()).map_err(backend),
             OutputFormat::Obj => self.with_export_meshes(|| {
                 self.session
-                    .with_python(|access| {
+                    .run(|access| {
                         ObjExporter::builder()
                             .apply_transform(true)
                             .build()?
@@ -277,7 +277,7 @@ impl BlenderGenerator {
             OutputFormat::Usd | OutputFormat::Usda | OutputFormat::Usdc | OutputFormat::Usdz => {
                 self.with_export_meshes(|| {
                     self.session
-                        .with_python(|access| {
+                        .run(|access| {
                             UsdExporter::builder()
                                 .root_prim_path("/Asset")
                                 .build()?
@@ -297,7 +297,7 @@ impl BlenderGenerator {
 
     fn add_mesh(&self, name: &str, mesh: &Mesh, transform: Transform) -> Result<()> {
         self.session
-            .with_python(|access| {
+            .run(|access| {
                 let py = access.raw_python();
                 let bpy = py.import("bpy")?;
                 let data = bpy.getattr("data")?;
@@ -310,7 +310,7 @@ impl BlenderGenerator {
 
     fn snapshot(&self) -> Result<Scene> {
         self.session
-            .with_python(|access| {
+            .run(|access| {
                 let py = access.raw_python();
                 let bpy = py.import("bpy")?;
                 let objects = scene_objects(&bpy)?;
@@ -331,7 +331,7 @@ impl BlenderGenerator {
             return Ok(());
         };
         self.session
-            .with_python(|access| {
+            .run(|access| {
                 let py = access.raw_python();
                 let bpy = py.import("bpy")?;
                 let object = bpy
@@ -346,7 +346,7 @@ impl BlenderGenerator {
 
     fn object_names(&self) -> Result<BTreeSet<String>> {
         self.session
-            .with_python(|access| {
+            .run(|access| {
                 let bpy = access.raw_python().import("bpy")?;
                 let objects = scene_objects(&bpy)?;
                 let mut names = BTreeSet::new();
@@ -367,7 +367,7 @@ impl BlenderGenerator {
         material: Option<Material>,
     ) -> Result<()> {
         self.session
-            .with_python(|access| {
+            .run(|access| {
                 let py = access.raw_python();
                 let bpy = py.import("bpy")?;
                 let objects = scene_objects(&bpy)?;
@@ -433,7 +433,7 @@ pub(super) fn set_object_transform(
 
 fn blender_version(session: &BlenderSession) -> Result<String> {
     session
-        .with_python(|access| {
+        .run(|access| {
             let app = access.raw_python().import("bpy")?.getattr("app")?;
             let (major, minor, patch) = app.getattr("version")?.extract::<(u32, u32, u32)>()?;
             Ok(format!("{major}.{minor}.{patch}"))
@@ -447,7 +447,7 @@ pub(super) fn backend(error: impl fmt::Display) -> Error {
 
 pub(crate) fn disable_scripts_auto_execute(session: &BlenderSession) -> Result<()> {
     session
-        .with_python(|access| {
+        .run(|access| {
             let bpy = access.raw_python().import("bpy")?;
             let filepaths = bpy
                 .getattr("context")?

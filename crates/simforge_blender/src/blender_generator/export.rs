@@ -16,12 +16,12 @@ impl BlenderGenerator {
         let mut state = ExportMeshes::default();
         let prepared = self
             .session
-            .with_python(|access| Ok(prepare_export_meshes(access.raw_python(), &mut state)?))
+            .run(|access| Ok(prepare_export_meshes(access.raw_python(), &mut state)?))
             .map_err(generator::backend);
         let result = prepared.and_then(|()| export());
         let restored = self
             .session
-            .with_python(|access| Ok(restore_export_meshes(access.raw_python(), &mut state)?))
+            .run(|access| Ok(restore_export_meshes(access.raw_python(), &mut state)?))
             .map_err(generator::backend);
         match (result, restored) {
             (Err(error), _) | (Ok(_), Err(error)) => Err(error),

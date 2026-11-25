@@ -412,7 +412,7 @@ const BLENDER_DATA_COLLECTIONS: &[&str] = &[
 
 fn discover_blender_paths(session: &BlenderSession) -> Result<Vec<PathBuf>> {
     let raw_paths = session
-        .with_python(|access| collect_bpy_filepaths(access.raw_python()))
+        .run(|access| collect_bpy_filepaths(access.raw_python()))
         .map_err(backend)?;
     let mut paths = Vec::new();
     for raw in raw_paths {
@@ -591,7 +591,7 @@ fn discover_nested_blend_paths(
     let allowed_directories = allowed_directories.map(|dirs| path_strings(dirs.iter()));
     blender_generator::disable_scripts_auto_execute(session)?;
     let discovered = session
-        .with_python(|access| {
+        .run(|access| {
             run_nested_blend_scanner(access.raw_python(), &roots, allowed_directories.as_deref())
         })
         .map_err(backend)?;
@@ -665,7 +665,7 @@ fn scan_usd(session: &BlenderSession, root: &Path, files: &mut BTreeSet<PathBuf>
 
 /// Run `OpenUSD` dependency discovery in Blender Python and map missing-binding errors.
 fn discover_usd_paths(session: &BlenderSession, root: &Path) -> Result<Vec<String>> {
-    match session.with_python(|access| collect_usd_closure(access.raw_python(), root)) {
+    match session.run(|access| collect_usd_closure(access.raw_python(), root)) {
         Ok(paths) => Ok(paths),
         Err(error) if error.to_string().contains("No module named 'pxr") => {
             Err(Error::Unsupported(
@@ -1796,7 +1796,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires pinned Blender 5.2.2 runtime with usd-core 26.11"]
+    #[ignore = "requires pinned Blender 5.3.0 runtime with usd-core 26.11"]
     fn usd_dependency_closure_covers_usda_usdc_and_usdz() {
         let dir = tempfile::tempdir().expect("temporary directory");
         let root = dir.path().join("root.usda");
@@ -1809,7 +1809,7 @@ mod tests {
         Python::initialize();
         let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
         session
-            .with_python(|access| {
+            .run(|access| {
                 let py = access.raw_python();
                 let globals = PyDict::new(py);
                 globals.set_item("root", root.to_string_lossy().as_ref())?;
@@ -1855,7 +1855,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires pinned Blender 5.2.2 runtime"]
+    #[ignore = "requires pinned Blender 5.3.0 runtime"]
     fn nested_blend_scanner_rejects_escaping_library_without_linking_it() {
         let dir = tempfile::tempdir().expect("temporary directory");
         let import_dir = dir.path().join("asset");
@@ -1868,7 +1868,7 @@ mod tests {
         let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
         let outside_linked = |session: &BlenderSession| {
             session
-                .with_python(|access| {
+                .run(|access| {
                     let py = access.raw_python();
                     let globals = PyDict::new(py);
                     py.import("builtins")?.call_method1(
@@ -1886,7 +1886,7 @@ mod tests {
                 .expect("inspect linked libraries")
         };
         session
-            .with_python(|access| {
+            .run(|access| {
                 let py = access.raw_python();
                 let globals = PyDict::new(py);
                 globals.set_item("outside", outside.to_string_lossy().as_ref())?;
@@ -1946,7 +1946,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires pinned Blender 5.2.2 runtime"]
+    #[ignore = "requires pinned Blender 5.3.0 runtime"]
     fn nested_blend_closure_follows_linked_libraries_and_external_images() {
         let dir = tempfile::tempdir().expect("temporary directory");
         let nested = dir.path().join("nested.blend");
@@ -1956,7 +1956,7 @@ mod tests {
         Python::initialize();
         let session = Python::attach(BlenderSession::from_attached).expect("initialize Blender");
         session
-            .with_python(|access| {
+            .run(|access| {
                 let py = access.raw_python();
                 let globals = PyDict::new(py);
                 globals.set_item("nested", nested.to_string_lossy().as_ref())?;
