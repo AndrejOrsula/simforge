@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use simforge_agent::{Proposal, ProposalPolicy};
+use simforge::agent::{Proposal, ProposalPolicy};
 use simforge_core::{
     AssetRecipe, Error, ExecutionModel, GenerationOutput, GenerationRequest, Generator,
     GeneratorDescriptor, GeometrySource, GeometryStats, OutputFormat, ProducedArtifact, Result,

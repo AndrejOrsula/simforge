@@ -2,10 +2,10 @@
 name = "simforge_agent"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+rust-version = "1.95"
 license.workspace = true
 repository.workspace = true
-description = "Validate recipe proposals and edit geometry graphs in SimForge"
+description = "Gymnasium environments that edit SimForge geometry graphs"
 authors.workspace = true
 homepage.workspace = true
 readme.workspace = true
@@ -20,6 +20,8 @@ simforge_core.workspace = true
 simforge_graph.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+gymnasium.workspace = true
+ndarray.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

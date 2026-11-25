@@ -220,6 +220,12 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
         self.step
     }
 
+    /// Return the evaluator.
+    #[must_use]
+    pub fn evaluator(&self) -> &E {
+        &self.evaluator
+    }
+
     /// Evaluate the original graph before restoring state.
     ///
     /// # Errors

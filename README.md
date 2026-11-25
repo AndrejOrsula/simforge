@@ -95,7 +95,7 @@ use simforge::AssetRecipe;
 let cube = AssetRecipe::cube("cube", [1.0; 3]);
 ```
 
-For graph edits, see `crates/simforge/examples/graph_episode.rs`.
+The optional `gymnasium` feature (Rust 1.95+) adds `simforge::agent`, which exposes graph-edit episodes as [Gymnasium](https://crates.io/crates/gymnasium) environments. Run `cargo run -p simforge --features gymnasium --example graph_episode` for an example.
 
 </details>
 

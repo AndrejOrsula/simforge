@@ -51,7 +51,7 @@ jobs:
         run: rustup toolchain install 1.92.0 --profile minimal
 
       - name: Check the portable workspace
-        run: cargo +1.92.0 check --workspace --locked
+        run: cargo +1.92.0 check --workspace --exclude simforge_agent --locked
 
   package:
     name: Package portable crates

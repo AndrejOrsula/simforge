@@ -38,6 +38,8 @@ clap = { version = "4.6.10", features = ["derive"] }
 tempfile = "3.27.0"
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names"] }
 ts-rs = "12.0.1"
+gymnasium = { version = "0.1.0", default-features = false, features = ["ndarray"] }
+ndarray = "0.17.2"
 
 [workspace.lints.rust]
 missing_debug_implementations = "warn"

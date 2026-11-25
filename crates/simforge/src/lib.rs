@@ -1,5 +1,6 @@
 //! Generate, analyze and verify procedural 3D assets.
 
+#[cfg(feature = "gymnasium")]
 pub use simforge_agent as agent;
 pub use simforge_core as core;
 pub use simforge_engine as engine;

@@ -1,8 +1,12 @@
-//! Scores graph edits by triangle count and extents.
+//! Scores graph edits by triangle count and extents, first through the structured episode API
+//! and then as a Gymnasium environment.
 
+use simforge::agent::gymnasium::space::{BoxBounds, BoxSpace};
+use simforge::agent::gymnasium::{Env, GymnasiumResult};
+use simforge::agent::ndarray::{ArrayD, IxDyn};
 use simforge::agent::{
-    EpisodeStatus, Evaluation, GraphAction, GraphEnvironment, GraphEvaluator, Proposal,
-    ProposalPolicy, StepOutcome,
+    EpisodeStatus, Evaluation, GraphAction, GraphEnv, GraphEnvConfig, GraphEnvironment,
+    GraphEvaluator, GymGraphEvaluator, Proposal, ProposalPolicy, StepOutcome, discrete_action,
 };
 use simforge::core::{
     AssetRecipe, Bounds, Error, GenerationLimits, GeometrySource, GeometryStats, Seed,
@@ -74,6 +78,28 @@ impl GraphEvaluator for NativeEvaluator {
         let reward = Self::reward(&observation);
         let terminated = observation.triangles >= TARGET_TRIANGLES;
         Ok(Evaluation::new(observation, reward, terminated))
+    }
+}
+
+impl GymGraphEvaluator for NativeEvaluator {
+    /// Vertex count, triangle count and the X and Y extents.
+    fn observation_space(&self) -> GymnasiumResult<BoxSpace<f32>> {
+        BoxSpace::new(vec![4], BoxBounds::Identical((0.0, f32::MAX)))
+    }
+
+    fn encode(&self, stats: &GeometryStats) -> GymnasiumResult<ArrayD<f32>> {
+        let extents = stats.bounds.map_or([0.0; 3], |bounds| {
+            array::from_fn::<_, 3, _>(|axis| bounds.max[axis] - bounds.min[axis])
+        });
+        // Counts are bounded by the generation limits; f32 rounding is acceptable here.
+        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+        let values = vec![
+            stats.vertices as f32,
+            stats.triangles as f32,
+            extents[0] as f32,
+            extents[1] as f32,
+        ];
+        Ok(ArrayD::from_shape_vec(IxDyn(&[4]), values)?)
     }
 }
 
@@ -178,7 +204,7 @@ fn main() -> Result<(), Box<dyn error::Error>> {
     println!("reset replay: identical observations and rewards");
 
     let mut bounded_episode = GraphEnvironment::try_new(
-        graph,
+        graph.clone(),
         Seed(17),
         1,
         1,
@@ -193,6 +219,37 @@ fn main() -> Result<(), Box<dyn error::Error>> {
         truncated.status,
         EpisodeStatus::Truncated,
         "one-step budget should truncate before reaching the target"
+    );
+
+    gymnasium_episode(graph, first.reward)
+}
+
+/// Run the same task as a Gymnasium environment: discrete action `i` applies `actions[i]`.
+fn gymnasium_episode(graph: Graph, structured_reward: f64) -> Result<(), Box<dyn error::Error>> {
+    let mut env = GraphEnv::new(GraphEnvConfig::new(
+        graph,
+        Seed(17),
+        3,
+        vec![grid_action(2), grid_action(4)],
+        NativeEvaluator {
+            limits: GenerationLimits::default(),
+        },
+    ))?;
+    let reset = env.reset()?;
+    println!("gymnasium reset: observation={}", reset.observation);
+    let coarse = env.step(discrete_action(0))?;
+    let target = env.step(discrete_action(1))?;
+    println!(
+        "gymnasium steps: rewards=[{:.3}, {:.3}], terminated={}",
+        coarse.reward, target.reward, target.terminated
+    );
+    assert_eq!(
+        coarse.reward, structured_reward,
+        "Gymnasium step should match the structured episode reward"
+    );
+    assert!(
+        target.terminated && !target.truncated,
+        "Gymnasium episode should terminate at the target triangle count"
     );
     Ok(())
 }

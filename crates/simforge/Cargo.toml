@@ -21,7 +21,7 @@ simforge_graph.workspace = true
 simforge_format.workspace = true
 simforge_native.workspace = true
 simforge_engine.workspace = true
-simforge_agent.workspace = true
+simforge_agent = { workspace = true, optional = true }
 serde_json.workspace = true
 serde.workspace = true
 blake3.workspace = true
@@ -29,3 +29,18 @@ clap.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[features]
+# Gymnasium graph-edit environments and recipe proposal checks in `simforge::agent`.
+gymnasium = ["dep:simforge_agent"]
+
+[[example]]
+name = "graph_episode"
+required-features = ["gymnasium"]
+
+[[test]]
+name = "proposal_input_roots"
+required-features = ["gymnasium"]
+
+[package.metadata.docs.rs]
+all-features = true
