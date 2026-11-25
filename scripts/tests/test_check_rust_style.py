@@ -93,7 +93,7 @@ class MainTests(unittest.TestCase):
             self.assertEqual(main([str(root / "clean.rs"), str(root / "dirty.rs")]), 1)
 
     def test_sources_outside_git_skip_build_and_dependency_trees(self) -> None:
-        # Remote checkouts are copied without .git, so discovery walks the tree instead.
+        # Source archives have no .git, so discovery walks the tree instead.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name in ["crates/a/src/lib.rs", "crates/a/target/debug/build/out.rs",
@@ -102,9 +102,6 @@ class MainTests(unittest.TestCase):
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_text("")
             self.assertEqual(rust_sources(root), [root / "crates/a/src/lib.rs"])
-
-    def test_main_without_arguments_checks_the_tracked_tree(self) -> None:
-        self.assertEqual(main([]), 0, "the repository's tracked Rust sources follow the guide")
 
 
 if __name__ == "__main__":

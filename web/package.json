@@ -11,7 +11,7 @@
     "build:wasm": "node scripts/build-wasm.mjs",
     "dev": "npm run build:wasm && vite --host 127.0.0.1",
     "preview": "vite preview --host 127.0.0.1",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc",
     "test:unit": "node --experimental-strip-types --test tests/*.test.ts",
     "test:dist-notices": "node --experimental-strip-types --test tests/notices.integration.mjs",
     "test:browser": "node tests/browser.mjs"

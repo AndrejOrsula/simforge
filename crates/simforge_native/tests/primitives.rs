@@ -215,7 +215,7 @@ fn rim(radius: f64, z: f64, count: u32) -> Vec<[f64; 3]> {
 
 #[test]
 fn cylinder_and_cone_positions_and_indices_are_pinned() {
-    // Index digests captured from the native evaluator at de7e01c. A change
+    // Index digests captured from the native evaluator. A change
     // here changes native output and needs a generator version bump.
     let cylinders = [
         (1.25, 3.5, 3, 0x2b6b_aa7c_9988_0545),

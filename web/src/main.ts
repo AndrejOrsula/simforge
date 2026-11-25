@@ -152,7 +152,7 @@ function refreshRecipeForSettings(): void {
   }
 }
 
-function stopObsoleteRun(reason: string): void {
+function stopObsoleteRun(reason?: string): void {
   live.cancel();
   if (!active) return;
   runId += 1;
@@ -160,7 +160,7 @@ function stopObsoleteRun(reason: string): void {
   generator.cancel();
   cancelButton.hidden = true;
   generateButton.disabled = false;
-  setStatus(reason);
+  if (reason !== undefined) setStatus(reason);
 }
 
 function changeSettings(next: Settings): void {
@@ -173,7 +173,7 @@ function changeSettings(next: Settings): void {
       setStatus('Updating preview…', 'working');
       live.request();
     } else {
-      stopObsoleteRun('Settings changed.');
+      stopObsoleteRun();
       describeDraft();
     }
     setShareAvailability();
@@ -201,6 +201,13 @@ function setLive(enabled: boolean): void {
   }
 }
 
+function showSeedError(error: unknown): void {
+  seedHelp.textContent = error instanceof Error ? error.message : String(error);
+  seedHelp.hidden = false;
+  seedInput.setAttribute('aria-invalid', 'true');
+  setStatus('Invalid seed.', 'error');
+}
+
 function currentSeedForGeneration(): string | null {
   try {
     const next = validateSettings({ ...settings, seed: seedInput.value.trim() });
@@ -209,10 +216,7 @@ function currentSeedForGeneration(): string | null {
     seedInput.removeAttribute('aria-invalid');
     return next.seed;
   } catch (error) {
-    seedHelp.textContent = error instanceof Error ? error.message : String(error);
-    seedHelp.hidden = false;
-    seedInput.setAttribute('aria-invalid', 'true');
-    setStatus('Invalid seed.', 'error');
+    showSeedError(error);
     seedInput.focus();
     return null;
   }
@@ -239,8 +243,8 @@ function formatCount(value: number): string {
   return new Intl.NumberFormat().format(value);
 }
 
-function safeNumber(value: number | null, digits = 2): string {
-  return value === null || !Number.isFinite(value) ? '—' : value.toLocaleString(undefined, { maximumFractionDigits: digits });
+function safeNumber(value: number | null): string {
+  return value === null || !Number.isFinite(value) ? '—' : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
 }
 
 function displayBounds(bounds: AssetReport['stats']['bounds']): string {
@@ -350,10 +354,6 @@ function saveBlob(blob: Blob, name: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function filenameStem(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'simforge-asset';
-}
-
 function applyScene(scene: AssetReport['scene']): void {
   if (!viewer) return;
   viewer.setScene(scene);
@@ -435,7 +435,7 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
     setStatus('Recipe too large.', 'error');
     return;
   }
-  stopObsoleteRun('Previous generation replaced.');
+  stopObsoleteRun();
   variations.stop();
   const thisRun = ++runId;
   active = true;
@@ -548,7 +548,7 @@ installPresets();
 spinButton.setAttribute('aria-pressed', String(spinning));
 liveButton.setAttribute('aria-pressed', String(liveEnabled));
 syncControls();
-editor.value = JSON.stringify(JSON.parse(recipeText) as unknown, null, 2);
+refreshRecipeForSettings();
 setShareAvailability();
 initializeViewer();
 refreshDownloadState();
@@ -564,10 +564,7 @@ seedInput.addEventListener('change', () => {
     const next = validateSettings({ ...settings, seed: seedInput.value.trim() });
     changeSettings(next);
   } catch (error) {
-    seedHelp.textContent = error instanceof Error ? error.message : String(error);
-    seedHelp.hidden = false;
-    seedInput.setAttribute('aria-invalid', 'true');
-    setStatus('Invalid seed.', 'error');
+    showSeedError(error);
   }
 });
 seedInput.addEventListener('keydown', (event) => {
@@ -578,32 +575,22 @@ seedInput.addEventListener('keydown', (event) => {
 });
 byId<HTMLButtonElement>('random-seed').addEventListener('click', () => {
   const values = new Uint32Array(2);
-  if (window.crypto?.getRandomValues) window.crypto.getRandomValues(values);
-  else { values[0] = Math.floor(Math.random() * 0x1_0000_0000); values[1] = Math.floor(Math.random() * 0x1_0000_0000); }
+  window.crypto.getRandomValues(values);
   const random = ((BigInt(values[0]) << 32n) | BigInt(values[1])).toString();
   changeSettings({ ...settings, seed: random });
 });
 byId<HTMLInputElement>('color-input').addEventListener('input', (event) => changeSettings({ ...settings, color: (event.currentTarget as HTMLInputElement).value }));
-byId<HTMLButtonElement>('generate-button').addEventListener('click', () => {
+generateButton.addEventListener('click', () => {
   const seed = currentSeedForGeneration();
   if (seed === null) return;
   const source = customRecipe ? editor.value : buildRecipe(settings);
   void generate(source, { ...settings, seed }, customRecipe);
 });
-cancelButton.addEventListener('click', () => {
-  live.cancel();
-  if (!active) return;
-  runId += 1;
-  active = false;
-  generator.cancel();
-  generateButton.disabled = false;
-  cancelButton.hidden = true;
-  setStatus('Cancelled. Preview unchanged.');
-});
+cancelButton.addEventListener('click', () => stopObsoleteRun('Cancelled. Preview unchanged.'));
 
 editor.addEventListener('input', () => {
   customRecipe = true;
-  stopObsoleteRun('Recipe edited.');
+  stopObsoleteRun();
   describeDraft();
   setShareAvailability();
   clearRecipeError();
@@ -645,13 +632,12 @@ liveButton.addEventListener('click', () => setLive(!liveEnabled));
 
 downloadGlbButton.addEventListener('click', () => {
   if (!lastResult) return;
-  const bytes = lastResult.glb.slice();
-  saveBlob(new Blob([bytes.buffer as ArrayBuffer], { type: 'model/gltf-binary' }), `${filenameStem(objectName)}.glb`);
+  saveBlob(new Blob([lastResult.glb], { type: 'model/gltf-binary' }), `${objectName}.glb`);
 });
 downloadRecipeButton.addEventListener('click', () => {
   if (!lastResultRecipe) return;
   const source = lastResultRecipe;
-  saveBlob(new Blob([source], { type: 'application/json;charset=utf-8' }), `${filenameStem(objectName)}-recipe.json`);
+  saveBlob(new Blob([source], { type: 'application/json;charset=utf-8' }), `${objectName}-recipe.json`);
 });
 
 shareButton.addEventListener('click', async () => {
@@ -669,11 +655,10 @@ shareButton.addEventListener('click', async () => {
 });
 
 window.addEventListener('pagehide', (event) => {
+  variations.stop();
   if (event.persisted) {
     stopObsoleteRun('Cancelled while the page was cached. Last mesh kept.');
-    variations.stop();
   } else {
-    variations.stop();
     generator.dispose();
     variationGenerator.dispose();
     thumbnailer?.dispose();

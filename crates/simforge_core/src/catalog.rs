@@ -7,7 +7,9 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{AssetKind, AssetRecipe, Error, GenerationLimits, MAX_CATALOG_JSON_BYTES, Result};
+use crate::{
+    AssetKind, AssetRecipe, Error, GenerationLimits, MAX_CATALOG_JSON_BYTES, Result, recipe,
+};
 
 /// Supported types for catalog parameters.
 #[non_exhaustive]
@@ -168,7 +170,7 @@ impl AssetCatalog {
         let mut recipe = parse_instantiated_recipe(recipe)?;
         check_reserved_metadata(&recipe, asset)?;
         add_catalog_metadata(&mut recipe, self, asset);
-        validate_instantiated_recipe(&recipe, definition, asset)?;
+        validate_asset_recipe(&recipe, definition, asset)?;
         Ok(recipe)
     }
 }
@@ -180,7 +182,7 @@ fn validate_catalog_header(catalog: &AssetCatalog) -> Result<()> {
             catalog.schema_version
         ));
     }
-    if !valid_catalog_name(&catalog.name) {
+    if !recipe::valid_name(&catalog.name) {
         return invalid("catalog name must use lowercase ASCII letters, digits, `_`, `-`, or `.`");
     }
     if catalog.version.is_empty() {
@@ -255,11 +257,7 @@ fn validate_asset_template(asset_id: &str, asset: &CatalogAsset) -> Result<()> {
     let recipe: AssetRecipe = serde_json::from_value(recipe)
         .map_err(|error| Error::InvalidRecipe(format!("invalid default recipe: {error}")))?;
     check_reserved_metadata(&recipe, asset_id)?;
-    recipe.validate(&GenerationLimits::default())?;
-    if recipe.kind != asset.kind {
-        return invalid(format!("asset {asset_id:?} kind does not match its recipe"));
-    }
-    Ok(())
+    validate_asset_recipe(&recipe, asset, asset_id)
 }
 
 fn validate_supplied_parameter_names(
@@ -305,7 +303,7 @@ fn add_catalog_metadata(recipe: &mut AssetRecipe, catalog: &AssetCatalog, asset:
         .insert("simforge_catalog_asset".into(), asset.into());
 }
 
-fn validate_instantiated_recipe(
+fn validate_asset_recipe(
     recipe: &AssetRecipe,
     definition: &CatalogAsset,
     asset: &str,
@@ -323,7 +321,7 @@ impl CatalogParameter {
         self.validate_finite_bounds(name)?;
         self.validate_consistent_bounds(name)?;
         self.validate_allowed_values(name)?;
-        self.validate_value(name, &self.default)
+        self.validate_type_and_bounds(name, &self.default)
     }
 
     fn validate_supported_bounds(&self, name: &str) -> Result<()> {
@@ -349,25 +347,15 @@ impl CatalogParameter {
     }
 
     fn validate_finite_bounds(&self, name: &str) -> Result<()> {
-        if let Some(minimum) = self.minimum
-            && !minimum.is_finite()
-        {
-            return invalid(format!("minimum for {name:?} must be finite"));
-        }
-        if let Some(maximum) = self.maximum
-            && !maximum.is_finite()
-        {
-            return invalid(format!("maximum for {name:?} must be finite"));
-        }
-        if let Some(minimum) = self.exclusive_minimum
-            && !minimum.is_finite()
-        {
-            return invalid(format!("exclusive minimum for {name:?} must be finite"));
-        }
-        if let Some(maximum) = self.exclusive_maximum
-            && !maximum.is_finite()
-        {
-            return invalid(format!("exclusive maximum for {name:?} must be finite"));
+        for (bound, label) in [
+            (self.minimum, "minimum"),
+            (self.maximum, "maximum"),
+            (self.exclusive_minimum, "exclusive minimum"),
+            (self.exclusive_maximum, "exclusive maximum"),
+        ] {
+            if bound.is_some_and(|value| !value.is_finite()) {
+                return invalid(format!("{label} for {name:?} must be finite"));
+            }
         }
         Ok(())
     }
@@ -627,13 +615,19 @@ fn resolve_template(
 ) -> Result<()> {
     match value {
         Value::Array(items) => {
-            resolve_template_array(items, params, base_dir, declarations, referenced)?;
+            for item in items {
+                resolve_template(item, params, base_dir, declarations, referenced)?;
+            }
         }
-        Value::Object(_) => {
-            if let Some(resolved) =
-                resolve_template_object(value, params, base_dir, declarations, referenced)?
-            {
-                *value = resolved;
+        Value::Object(object) if object.keys().any(|key| key.starts_with('$')) => {
+            if object.len() != 1 {
+                return invalid("placeholder object cannot contain sibling keys");
+            }
+            *value = resolve_placeholder(object, params, base_dir, declarations, referenced)?;
+        }
+        Value::Object(object) => {
+            for child in object.values_mut() {
+                resolve_template(child, params, base_dir, declarations, referenced)?;
             }
         }
         _ => {}
@@ -641,46 +635,8 @@ fn resolve_template(
     Ok(())
 }
 
-fn resolve_template_array(
-    items: &mut [Value],
-    params: &BTreeMap<String, Value>,
-    base_dir: &Path,
-    declarations: &BTreeMap<String, CatalogParameter>,
-    referenced: &mut BTreeSet<String>,
-) -> Result<()> {
-    for item in items {
-        resolve_template(item, params, base_dir, declarations, referenced)?;
-    }
-    Ok(())
-}
-
-fn resolve_template_object(
-    value: &mut Value,
-    params: &BTreeMap<String, Value>,
-    base_dir: &Path,
-    declarations: &BTreeMap<String, CatalogParameter>,
-    referenced: &mut BTreeSet<String>,
-) -> Result<Option<Value>> {
-    let Value::Object(object) = value else {
-        unreachable!("resolve_template_object receives an object")
-    };
-    if object.keys().any(|key| key.starts_with('$')) {
-        if object.len() != 1 {
-            return invalid("placeholder object cannot contain sibling keys");
-        }
-        return resolve_placeholder(object, params, base_dir, declarations, referenced).map(Some);
-    }
-    for (key, child) in object.iter_mut() {
-        if key.starts_with('$') {
-            return invalid(format!("unknown reserved key {key:?}"));
-        }
-        resolve_template(child, params, base_dir, declarations, referenced)?;
-    }
-    Ok(None)
-}
-
 fn resolve_placeholder(
-    object: &mut serde_json::Map<String, Value>,
+    object: &serde_json::Map<String, Value>,
     params: &BTreeMap<String, Value>,
     base_dir: &Path,
     declarations: &BTreeMap<String, CatalogParameter>,
@@ -730,11 +686,7 @@ fn resolve_path_placeholder(marker: &Value, base_dir: &Path) -> Result<Value> {
 }
 
 fn validate_relative_path(value: &str) -> Result<PathBuf> {
-    if value.is_empty()
-        || value.split(['/', '\\']).any(str::is_empty)
-        || value.starts_with('/')
-        || value.starts_with('\\')
-    {
+    if value.split(['/', '\\']).any(str::is_empty) {
         return invalid("$path must be a nonempty relative path without empty components");
     }
     if value.as_bytes().get(1) == Some(&b':') && value.as_bytes()[0].is_ascii_alphabetic() {
@@ -775,13 +727,6 @@ fn valid_id(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
-}
-
-fn valid_catalog_name(value: &str) -> bool {
-    !value.is_empty()
-        && value.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-' | b'.')
-        })
 }
 
 fn invalid<T>(message: impl Into<String>) -> Result<T> {
@@ -1133,7 +1078,7 @@ mod tests {
     }
 
     #[test]
-    fn validates_defaults_metadata_collisions_and_bounded_json() {
+    fn rejects_reserved_metadata_and_mismatched_kind() {
         for reserved in [
             "simforge_catalog",
             "simforge_catalog_version",
@@ -1146,30 +1091,12 @@ mod tests {
         let mut bad = asset(cube_template(json!([1, 1, 1])));
         bad.kind = AssetKind::Scene;
         assert!(catalog(bad).validate().is_err());
-
-        let valid = serde_json::to_vec(&catalog(asset(cube_template(json!([1, 1, 1])))))
-            .expect("serialize test catalog");
-        assert!(AssetCatalog::from_json_slice(&valid).is_ok());
-        let oversized = vec![b' '; MAX_CATALOG_JSON_BYTES + 1];
-        assert!(AssetCatalog::from_json_slice(&oversized).is_err());
     }
-}
-
-#[cfg(test)]
-mod precision_tests {
-    use super::*;
-    use serde_json::json;
 
     fn integer(maximum: f64) -> CatalogParameter {
         CatalogParameter {
-            r#type: ParameterType::Integer,
-            default: json!(0),
-            minimum: None,
             maximum: Some(maximum),
-            exclusive_minimum: None,
-            exclusive_maximum: None,
-            values: None,
-            description: None,
+            ..parameter(ParameterType::Integer, json!(0))
         }
     }
 
@@ -1301,25 +1228,7 @@ mod precision_tests {
         };
         let mut template = serde_json::to_value(&recipe).expect("serialize recipe");
         template["objects"][0]["geometry"]["path"] = json!({"$path": "models/item.obj"});
-        let catalog = AssetCatalog {
-            schema_version: AssetCatalog::SCHEMA_VERSION,
-            name: "paths".into(),
-            version: "1".into(),
-            license: None,
-            description: None,
-            metadata: BTreeMap::new(),
-            assets: BTreeMap::from([(
-                "box".into(),
-                CatalogAsset {
-                    kind: recipe.kind,
-                    description: None,
-                    randomizable: false,
-                    tags: vec![],
-                    parameters: BTreeMap::new(),
-                    recipe: template,
-                },
-            )]),
-        };
+        let catalog = catalog(asset(template));
         let base = Path::new(OsStr::from_bytes(b"/tmp/catalog-\xff"));
         let error = catalog
             .instantiate("box", &BTreeMap::new(), base)

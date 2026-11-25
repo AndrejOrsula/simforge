@@ -4,7 +4,6 @@ use blr::pyo3::prelude::*;
 use simforge_core::Material;
 
 pub(super) fn assign_material(
-    py: Python<'_>,
     bpy: &Bound<'_, PyAny>,
     object: &Bound<'_, PyAny>,
     material: Material,
@@ -15,13 +14,12 @@ pub(super) fn assign_material(
         "SimForgeMaterial_{}",
         object.getattr("name")?.extract::<String>()?
     );
-    let mat = make_material(py, bpy, &name, material)?;
+    let mat = make_material(bpy, &name, material)?;
     slots.call_method1("append", (&mat,))?;
     Ok(())
 }
 
 pub(crate) fn make_material<'py>(
-    py: Python<'py>,
     bpy: &Bound<'py, PyAny>,
     name: &str,
     material: Material,
@@ -33,7 +31,6 @@ pub(crate) fn make_material<'py>(
     mat.setattr("diffuse_color", material.base_color)?;
     mat.setattr("use_nodes", true)?;
     set_principled_inputs(&mat, material)?;
-    let _ = py;
     Ok(mat)
 }
 

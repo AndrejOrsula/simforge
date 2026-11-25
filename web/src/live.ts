@@ -1,6 +1,6 @@
 /** Live regeneration while settings change: wait for input to pause, never overlap runs. */
 
-export interface LiveOptions {
+interface LiveOptions {
   /** Quiet time after the last request before a generation starts. */
   delayMs: number;
   busy: () => boolean;

@@ -8,7 +8,7 @@ const manifestPath = join(repositoryRoot, 'crates', 'simforge_py', 'Cargo.toml')
 const noticesPath = join(repositoryRoot, 'crates', 'simforge_py', 'python', 'simforge', 'THIRD-PARTY-NOTICES.txt');
 
 function pythonRustPackages() {
-  return cargoDependencyPackages(manifestPath, repositoryRoot, 'all', 'Python', ['pyo3/extension-module']);
+  return cargoDependencyPackages(manifestPath, repositoryRoot, 'all', 'Python');
 }
 
 function generateNotices(packages) {

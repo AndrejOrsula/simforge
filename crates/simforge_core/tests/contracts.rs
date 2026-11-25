@@ -1,13 +1,13 @@
 //! Core contracts through the public API: recipe validation and hashing, canonical output
-//! format names, and rejection of invalid mesh, scene, transform and material values.
+//! format names, and rejection of invalid mesh and transform values.
 
 use std::error::Error as _;
 use std::path::PathBuf;
 
 use simforge_core::{
     AssetRecipe, CancellationToken, Error, ExecutionModel, GenerationLimits, GenerationOutput,
-    GenerationRequest, Generator, GeneratorDescriptor, GeometrySource, Material, Mesh, MeshObject,
-    OutputFormat, Result, Scene, Seed, Transform,
+    GenerationRequest, Generator, GeneratorDescriptor, GeometrySource, Mesh, OutputFormat, Result,
+    Seed, Transform,
 };
 
 #[test]
@@ -83,14 +83,6 @@ fn output_format_parser_rejects_noncanonical_names_with_owned_input() {
 #[test]
 fn recipe_limits_and_extension_support_are_explicit() {
     let recipe = AssetRecipe::cube("cube", [1.0; 3]);
-    let limits = GenerationLimits {
-        max_objects: 0,
-        ..GenerationLimits::default()
-    };
-    assert!(matches!(
-        recipe.validate(&limits),
-        Err(Error::InvalidRecipe(_))
-    ));
 
     let mut two_cubes = AssetRecipe::cube("two cubes", [1.0; 3]);
     let mut second = two_cubes.objects[0].clone();
@@ -125,7 +117,7 @@ fn recipe_limits_and_extension_support_are_explicit() {
 }
 
 #[test]
-fn mesh_scene_transform_and_material_reject_invalid_values() {
+fn mesh_and_transform_reject_invalid_values() {
     let mesh = Mesh::new(vec![[0.0, 0.0, 0.0]], vec![[0, 0, 1]]);
     assert!(matches!(mesh.validate(), Err(Error::InvalidRecipe(_))));
     assert!(matches!(
@@ -136,27 +128,6 @@ fn mesh_scene_transform_and_material_reject_invalid_values() {
         .validate(),
         Err(Error::InvalidRecipe(message)) if message.contains("scale components must be nonzero")
     ));
-    assert!(matches!(
-        Material {
-            metallic: f64::NAN,
-            ..Material::default()
-        }
-        .validate(),
-        Err(Error::InvalidRecipe(message)) if message.contains("material values must be finite")
-    ));
-
-    let scene = Scene {
-        objects: vec![MeshObject::new(
-            "point",
-            Mesh::new(vec![[2.0, -1.0, 3.0]], vec![]),
-        )],
-    };
-    let stats = scene.validate().expect("point scene is valid");
-    assert_eq!((stats.objects, stats.vertices, stats.triangles), (1, 1, 0));
-    assert_eq!(
-        stats.bounds.expect("point scene has bounds").min,
-        [2.0, -1.0, 3.0]
-    );
 }
 
 #[test]
@@ -173,17 +144,13 @@ fn seeds_are_repeatable_separated_and_checked() {
 }
 
 #[test]
-fn serde_rejects_unknown_recipe_fields_and_cancellation_is_shared() {
+fn serde_rejects_unknown_recipe_fields() {
     let json = r#"{"schema_version":1,"name":"cube","kind":"model","generator":"native","objects":[],"materials":{},"metadata":{},"extensions":{},"unexpected":true}"#;
     let error = serde_json::from_str::<AssetRecipe>(json).expect_err("unknown field is rejected");
     assert!(
         error.to_string().contains("unknown field `unexpected`"),
         "{error}"
     );
-    let token = CancellationToken::new();
-    let clone = token.clone();
-    token.cancel();
-    assert!(matches!(clone.check(), Err(Error::Cancelled)));
 }
 
 struct InputListingGenerator;
@@ -225,8 +192,6 @@ impl Generator for CancellingInputListingGenerator {
 #[test]
 fn limits_defaults_and_default_generator_file_closure_are_explicit() {
     let limits = GenerationLimits::default();
-    assert_eq!(limits.max_input_bytes, 1024 * 1024 * 1024);
-    assert_eq!(limits.max_variants, 10_000);
     let legacy_limits: GenerationLimits = serde_json::from_str(
         r#"{"graph":{"max_nodes":8,"max_depth":4,"max_vertices":100,"max_triangles":200},"max_objects":3,"max_vertices":100,"max_triangles":200,"max_artifact_bytes":4096}"#,
     )

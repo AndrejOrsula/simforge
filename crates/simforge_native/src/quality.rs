@@ -10,6 +10,8 @@ use simforge_core::{
     Seed,
 };
 
+use super::native_generator;
+
 const SCHEMA_VERSION: u32 = 1;
 const CHECK_INTERVAL: usize = 1024;
 
@@ -91,7 +93,7 @@ pub struct NativeQualityAnalysis {
 /// Returns mesh validation errors or `InvalidRecipe` when counts exceed `limits`
 /// or the supported triangle-index range.
 pub fn mesh_quality(mesh: &Mesh, limits: &GenerationLimits) -> Result<MeshQuality> {
-    mesh_quality_inner(mesh, limits, None)
+    mesh_quality_cancellable(mesh, limits, &CancellationToken::new())
 }
 
 /// Cancellable form of [`mesh_quality`].
@@ -107,15 +109,6 @@ pub fn mesh_quality_cancellable(
     limits: &GenerationLimits,
     cancellation: &CancellationToken,
 ) -> Result<MeshQuality> {
-    mesh_quality_inner(mesh, limits, Some(cancellation))
-}
-
-#[allow(clippy::too_many_lines)] // One bounded pass keeps validation and topology state local.
-fn mesh_quality_inner(
-    mesh: &Mesh,
-    limits: &GenerationLimits,
-    cancellation: Option<&CancellationToken>,
-) -> Result<MeshQuality> {
     validate_quality_mesh(mesh, limits, cancellation)?;
     // One `(edge, face, forward)` entry per side of each nondegenerate face;
     // sorting groups the incidences of an edge in face order.
@@ -123,9 +116,9 @@ fn mesh_quality_inner(
 
     // The sort is one uninterruptible step; (edge, face) pairs are unique, so
     // the unstable sort is deterministic.
-    check(cancellation)?;
+    cancellation.check()?;
     faces.edges.sort_unstable();
-    check(cancellation)?;
+    cancellation.check()?;
     let edge_counts = count_edges(
         &faces.edges,
         &mut faces.parents,
@@ -134,7 +127,7 @@ fn mesh_quality_inner(
     )?;
     let summary = summarize_quality(&mut faces, edge_counts, cancellation)?;
 
-    check(cancellation)?;
+    cancellation.check()?;
     Ok(MeshQuality {
         schema_version: SCHEMA_VERSION,
         vertices: mesh.positions.len(),
@@ -161,13 +154,13 @@ struct QualitySummary {
 fn summarize_quality(
     faces: &mut FaceData,
     edge_counts: EdgeCounts,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<QualitySummary> {
     let connected_components =
         count_components(&faces.active_faces, &mut faces.parents, cancellation)?;
     let isolated_vertices = faces.used.iter().filter(|&&is_used| !is_used).count();
 
-    let surface_area = faces.area_sum.finish(false, cancellation)?;
+    let surface_area = faces.area_sum.finish(cancellation)?;
     let signed_volume = signed_volume(faces, edge_counts, cancellation)?;
     Ok(QualitySummary {
         connected_components,
@@ -180,9 +173,9 @@ fn summarize_quality(
 fn validate_quality_mesh(
     mesh: &Mesh,
     limits: &GenerationLimits,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<()> {
-    check(cancellation)?;
+    cancellation.check()?;
     if mesh.positions.len() > limits.max_vertices {
         return Err(Error::InvalidRecipe(format!(
             "mesh has {} vertices, limit is {}",
@@ -198,12 +191,7 @@ fn validate_quality_mesh(
         )));
     }
     // Validate indices and optional attributes before any topology indexing.
-    check(cancellation)?;
-    if let Some(cancellation) = cancellation {
-        mesh.validate_cancellable(cancellation)?;
-    } else {
-        mesh.validate()?;
-    }
+    mesh.validate_cancellable(cancellation)?;
 
     if u32::try_from(mesh.triangles.len()).is_err() {
         return Err(Error::InvalidRecipe(format!(
@@ -226,7 +214,7 @@ struct FaceData {
     volume_sum: ScaledSum,
 }
 
-fn collect_face_data(mesh: &Mesh, cancellation: Option<&CancellationToken>) -> Result<FaceData> {
+fn collect_face_data(mesh: &Mesh, cancellation: &CancellationToken) -> Result<FaceData> {
     let mut data = FaceData {
         edges: Vec::with_capacity(mesh.triangles.len().saturating_mul(3)),
         used: vec![false; mesh.positions.len()],
@@ -239,7 +227,7 @@ fn collect_face_data(mesh: &Mesh, cancellation: Option<&CancellationToken>) -> R
     };
     let mut volume_origin = None;
     for (face, triangle) in mesh.triangles.iter().enumerate() {
-        periodic_check(cancellation, face)?;
+        native_generator::check_every(face, CHECK_INTERVAL, cancellation)?;
         let [a, b, c] = *triangle;
         data.used[a as usize] = true;
         data.used[b as usize] = true;
@@ -257,11 +245,9 @@ fn collect_face_data(mesh: &Mesh, cancellation: Option<&CancellationToken>) -> R
         };
         data.active_faces[face] = true;
         data.area_sum.add(area_term);
-        volume_origin.get_or_insert(pa);
-        if let Some(origin) = volume_origin {
-            data.volume_sum
-                .add_expansion(&tetra_volume_term(origin, pa, pb, pc));
-        }
+        let origin = *volume_origin.get_or_insert(pa);
+        data.volume_sum
+            .add_expansion(&tetra_volume_term(origin, pa, pb, pc));
         append_face_edges(&mut data.edges, face, [a, b, c]);
     }
     Ok(data)
@@ -288,7 +274,7 @@ fn count_edges(
     edges: &[(u64, u32, bool)],
     parents: &mut [usize],
     ranks: &mut [u8],
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<EdgeCounts> {
     let mut counts = EdgeCounts {
         unique: 0,
@@ -297,7 +283,7 @@ fn count_edges(
         inconsistent_winding: 0,
     };
     for (index, incidences) in edges.chunk_by(|left, right| left.0 == right.0).enumerate() {
-        periodic_check(cancellation, index)?;
+        native_generator::check_every(index, CHECK_INTERVAL, cancellation)?;
         counts.unique += 1;
         let (_, first_face, first_forward) = incidences[0];
         match incidences {
@@ -319,11 +305,11 @@ fn count_edges(
 fn count_components(
     active_faces: &[bool],
     parents: &mut [usize],
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<usize> {
     let mut components = 0;
     for (face, active) in active_faces.iter().enumerate() {
-        periodic_check(cancellation, face)?;
+        native_generator::check_every(face, CHECK_INTERVAL, cancellation)?;
         if *active && find(parents, face) == face {
             components += 1;
         }
@@ -334,7 +320,7 @@ fn count_components(
 fn signed_volume(
     faces: &FaceData,
     edges: EdgeCounts,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Option<f64>> {
     if faces.degenerate_triangles != 0
         || faces.area_sum.is_empty()
@@ -349,20 +335,6 @@ fn signed_volume(
         .finish_scaled(true, cancellation)?
         .mul(Scaled::from_f64(1.0 / 6.0))
         .to_f64())
-}
-
-fn check(cancellation: Option<&CancellationToken>) -> Result<()> {
-    if let Some(token) = cancellation {
-        token.check()?;
-    }
-    Ok(())
-}
-
-fn periodic_check(cancellation: Option<&CancellationToken>, index: usize) -> Result<()> {
-    if index.is_multiple_of(CHECK_INTERVAL) {
-        check(cancellation)?;
-    }
-    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -407,25 +379,19 @@ impl Scaled {
         if other.is_zero() {
             return self;
         }
-        if self.exponent >= other.exponent {
-            let shift = other.exponent - self.exponent;
-            let (high, low) = add_expansions(
-                self.fraction,
-                self.residual,
-                scale_pow2(other.fraction, shift),
-                scale_pow2(other.residual, shift),
-            );
-            Self::normalized(high, low, self.exponent)
+        let (larger, smaller) = if self.exponent >= other.exponent {
+            (self, other)
         } else {
-            let shift = self.exponent - other.exponent;
-            let (high, low) = add_expansions(
-                other.fraction,
-                other.residual,
-                scale_pow2(self.fraction, shift),
-                scale_pow2(self.residual, shift),
-            );
-            Self::normalized(high, low, other.exponent)
-        }
+            (other, self)
+        };
+        let shift = smaller.exponent - larger.exponent;
+        let (high, low) = add_expansions(
+            larger.fraction,
+            larger.residual,
+            scale_pow2(smaller.fraction, shift),
+            scale_pow2(smaller.residual, shift),
+        );
+        Self::normalized(high, low, larger.exponent)
     }
 
     fn mul(self, other: Self) -> Self {
@@ -461,9 +427,7 @@ const MAX_EXPANSION_TERMS: usize = 192;
 
 /// Sparse exponent-tagged expansion that retains every exact scalar tail.
 ///
-/// Terms live on the heap and grow on demand: most expansions hold a handful
-/// of terms, and a fixed `MAX_EXPANSION_TERMS` array made every operation zero
-/// and copy 4.6 KB.
+/// Terms live on the heap and grow on demand; most expansions hold a handful of terms.
 #[derive(Clone, Default)]
 struct Expansion {
     terms: Vec<Scaled>,
@@ -605,10 +569,6 @@ fn vector_difference(a: [f64; 3], b: [f64; 3]) -> [Expansion; 3] {
     array::from_fn(|axis| Expansion::from_f64(a[axis]).sub(&Expansion::from_f64(b[axis])))
 }
 
-fn vector_difference_axis(a: [f64; 3], b: [f64; 3], axis: usize) -> Expansion {
-    Expansion::from_f64(a[axis]).sub(&Expansion::from_f64(b[axis]))
-}
-
 fn cross(left: &[Expansion; 3], right: &[Expansion; 3]) -> [Expansion; 3] {
     [
         left[1].mul(&right[2]).sub(&left[2].mul(&right[1])),
@@ -645,17 +605,11 @@ fn triangle_area_term(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Option<Scaled> {
 }
 
 fn tetra_volume_term(origin: [f64; 3], a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Expansion {
+    let apex = vector_difference(a, origin);
+    let normal = cross(&vector_difference(b, origin), &vector_difference(c, origin));
     let mut volume = Expansion::default();
-    for axis in 0..3 {
-        let next_axis = (axis + 1) % 3;
-        let last_axis = (axis + 2) % 3;
-        let first = vector_difference_axis(b, origin, next_axis)
-            .mul(&vector_difference_axis(c, origin, last_axis));
-        let second = vector_difference_axis(b, origin, last_axis)
-            .mul(&vector_difference_axis(c, origin, next_axis));
-        let cross_component = first.sub(&second);
-        let determinant_term = vector_difference_axis(a, origin, axis).mul(&cross_component);
-        volume.add_expansion(&determinant_term, false);
+    for (apex, normal) in apex.iter().zip(&normal) {
+        volume.add_expansion(&apex.mul(normal), false);
     }
     // Keep determinants unscaled while faces are accumulated. Dividing every
     // term separately would introduce rounding before large signed terms
@@ -699,24 +653,16 @@ impl ScaledSum {
         self.bins.is_empty()
     }
 
-    fn finish(
-        &self,
-        signed: bool,
-        cancellation: Option<&CancellationToken>,
-    ) -> Result<Option<f64>> {
-        Ok(self.finish_scaled(signed, cancellation)?.to_f64())
+    fn finish(&self, cancellation: &CancellationToken) -> Result<Option<f64>> {
+        Ok(self.finish_scaled(false, cancellation)?.to_f64())
     }
 
-    fn finish_scaled(
-        &self,
-        signed: bool,
-        cancellation: Option<&CancellationToken>,
-    ) -> Result<Scaled> {
+    fn finish_scaled(&self, signed: bool, cancellation: &CancellationToken) -> Result<Scaled> {
         let mut sum = Scaled::default();
         // The exponent range is fixed by finite f64 coordinates and metric
         // degree; cancellation remains cooperative even with every bin used.
         for (index, (&exponent, bin)) in self.bins.iter().rev().enumerate() {
-            periodic_check(cancellation, index)?;
+            native_generator::check_every(index, CHECK_INTERVAL, cancellation)?;
             sum = sum.add(Scaled::normalized(bin.sum, -bin.correction, exponent));
         }
         if !signed && sum.fraction.is_sign_negative() {

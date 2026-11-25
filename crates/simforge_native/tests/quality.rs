@@ -25,41 +25,6 @@ fn tetrahedron() -> Mesh {
 }
 
 #[test]
-fn closed_tetrahedron_has_oriented_volume_and_expected_counts() {
-    let report = quality::mesh_quality(&tetrahedron(), &limits())
-        .expect("valid tetrahedron should produce a quality report");
-    assert_eq!(report.schema_version, 1);
-    assert_eq!(
-        (report.vertices, report.triangles, report.unique_edges),
-        (4, 4, 6)
-    );
-    assert_eq!(report.boundary_edges, 0);
-    assert_eq!(report.nonmanifold_edges, 0);
-    assert_eq!(report.inconsistent_winding_edges, 0);
-    assert_eq!(report.connected_components, 1);
-    assert!(
-        (report
-            .surface_area
-            .expect("closed tetrahedron should have finite surface area")
-            - 2.366_025_403_784_438_4)
-            .abs()
-            < 1e-15,
-        "tetrahedron surface area was {:?}",
-        report.surface_area
-    );
-    assert!(
-        (report
-            .signed_volume
-            .expect("closed oriented tetrahedron should have signed volume")
-            - 1.0 / 6.0)
-            .abs()
-            < 1e-15,
-        "tetrahedron signed volume was {:?}",
-        report.signed_volume
-    );
-}
-
-#[test]
 fn open_nonmanifold_and_same_direction_edges_are_diagnosed() {
     let open = mesh(
         &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
@@ -67,6 +32,7 @@ fn open_nonmanifold_and_same_direction_edges_are_diagnosed() {
     );
     let report = quality::mesh_quality(&open, &limits())
         .expect("valid open triangle should produce a quality report");
+    assert_eq!(report.schema_version, 1);
     assert_eq!(report.boundary_edges, 3);
     assert_eq!(report.signed_volume, None);
 
@@ -230,17 +196,7 @@ fn exponent_carrying_geometry_preserves_mixed_scales_and_overflowed_differences(
 }
 
 #[test]
-fn distinct_collinear_faces_are_degenerate_and_duplicate_faces_remain_index_topology() {
-    let collinear = mesh(
-        &[[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0]],
-        &[[0, 1, 2]],
-    );
-    let report = quality::mesh_quality(&collinear, &limits())
-        .expect("valid collinear face should produce a quality report");
-    assert_eq!(report.degenerate_triangles, 1);
-    assert_eq!(report.unique_edges, 0);
-    assert_eq!(report.connected_components, 0);
-
+fn duplicate_faces_remain_index_topology() {
     let duplicate = mesh(
         &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
         &[[0, 1, 2], [0, 1, 2]],

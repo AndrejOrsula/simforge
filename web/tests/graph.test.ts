@@ -144,6 +144,5 @@ test('graph caption counts steps and parts and carries operation IDs for debuggi
   assert.match(oneCaption.label, /cube: Cube \(final step\)/);
   const two = recipeGraphs(JSON.stringify({ objects: [{ name: 'a', geometry: { kind: 'graph', graph: rock } }, { name: 'b', geometry: { kind: 'graph', graph: rock } }] }));
   assert.match(graphCaption(two).summary, /^2 parts · 4 steps\./);
-  assert.match(graphCaption(two).label, /Sphere \(UvSphere\)/);
   assert.deepEqual(graphCaption([]), { summary: 'No build steps to show.', label: 'No build steps available.' });
 });

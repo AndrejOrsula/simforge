@@ -18,15 +18,15 @@ from ._simforge import (
     UnsupportedError,
     _analyze_recipe,
     _analyze_recipe_quality,
-    _generate_batch,
-    _mesh_quality,
     _verify_artifacts,
     catalog_assets,
     catalog_recipe as _catalog_recipe,
     capabilities,
     evaluate_graph,
     generate,
+    generate_batch,
     load_catalog,
+    mesh_quality,
     validate_recipe,
 )
 
@@ -84,33 +84,12 @@ def analyze_recipe(
     return _analyze_recipe(recipe, _checked_u64(seed, "seed"), cancellation=cancellation)
 
 
-def mesh_quality(
-    mesh: str | dict[str, Any], *, cancellation: CancellationToken | None = None
-) -> dict[str, Any]:
-    """Report topology by vertex index, plus finite area and volume when available."""
-    return _mesh_quality(mesh, cancellation=cancellation)
-
-
 def analyze_recipe_quality(
     recipe: str | dict[str, Any], seed: int = 0, *, cancellation: CancellationToken | None = None
 ) -> dict[str, Any]:
     """Measure native geometry and mesh quality."""
     return _analyze_recipe_quality(
         recipe, _checked_u64(seed, "seed"), cancellation=cancellation
-    )
-
-
-def generate_batch(
-    batch: str | dict[str, Any],
-    output_dir: str | os.PathLike[str],
-    formats: list[str] | None = None,
-    use_cache: bool = True,
-    *,
-    cancellation: CancellationToken | None = None,
-) -> list[dict[str, Any]]:
-    """Run native jobs in order. Failures keep completed outputs."""
-    return _generate_batch(
-        batch, output_dir, formats, use_cache, cancellation=cancellation
     )
 
 

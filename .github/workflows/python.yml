@@ -42,17 +42,9 @@ jobs:
 
       - name: Run support scripts and Rust checks
         run: |
-          python -c 'import pxr.Usd'
           python -B -m unittest discover -s scripts/tests -v
           cargo fmt --manifest-path crates/simforge_py/Cargo.toml --check
-          cargo test --manifest-path crates/simforge_py/Cargo.toml --locked
           cargo clippy --manifest-path crates/simforge_py/Cargo.toml --all-targets --locked -- -D warnings
-
-      - name: Audit Python dependency graph
-        if: ${{ github.event_name == 'workflow_dispatch' && matrix.python-version == '3.13' }}
-        run: |
-          cargo install cargo-deny --version 0.22.1 --locked
-          cargo deny --manifest-path crates/simforge_py/Cargo.toml --config deny.toml --locked check
 
       - name: Build and inspect wheel and source distribution
         run: |

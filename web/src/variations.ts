@@ -8,7 +8,7 @@ export function neighborSeeds(seed: string, count: number): string[] {
   return Array.from({ length: count }, (_, index) => ((start + BigInt(index + 1)) % SEED_SPACE).toString());
 }
 
-export interface VariationDeps<S> {
+interface VariationDeps<S> {
   generate(recipe: string, seed: string): Promise<S>;
   render(scene: S): string;
   cancel(): void;

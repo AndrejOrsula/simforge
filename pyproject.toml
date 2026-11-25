@@ -1,6 +1,6 @@
 [build-system]
 build-backend = "maturin"
-requires = ["maturin>=1.1,<2.0"]
+requires = ["maturin>=1.9.4,<2.0"]
 
 [project]
 name = "simforge"
@@ -18,7 +18,6 @@ classifiers = [
   "Topic :: Multimedia :: Graphics :: 3D Modeling",
 ]
 requires-python = ">=3.10"
-dependencies = []
 
 [project.urls]
 Repository = "https://github.com/AndrejOrsula/simforge"
@@ -27,30 +26,19 @@ Repository = "https://github.com/AndrejOrsula/simforge"
 test = ["pytest"]
 
 [tool.maturin]
-features = ["pyo3/extension-module"]
 manifest-path = "crates/simforge_py/Cargo.toml"
 python-source = "crates/simforge_py/python"
 module-name = "simforge._simforge"
 sdist-generator = "git"
-include = [
-  { path = "crates/simforge_py/python/simforge/*.pyi", format = "sdist" },
-  { path = "crates/simforge_py/python/simforge/py.typed", format = "sdist" },
-  { path = "crates/simforge_py/Cargo.lock", format = "sdist" },
-  { path = "LICENSE-APACHE", format = "sdist" },
-  { path = "LICENSE-MIT", format = "sdist" },
-]
 exclude = [
   { path = "/.devcontainer/**", format = "sdist" },
   { path = "/.github/**", format = "sdist" },
   { path = "/.git_hooks/**", format = "sdist" },
-  { path = "/.dockerignore", format = "sdist" },
   { path = "/.gitignore", format = "sdist" },
   { path = "/.pre-commit-config.yaml", format = "sdist" },
   { path = "/Cargo.lock", format = "sdist" },
-  { path = "/Dockerfile", format = "sdist" },
   { path = "/catalogs/**", format = "sdist" },
   { path = "/deny.toml", format = "sdist" },
-  { path = "/requirements-blender.txt", format = "sdist" },
   { path = "/rust-toolchain.toml", format = "sdist" },
   { path = "/scripts/**", format = "sdist" },
   { path = "/web/**", format = "sdist" },

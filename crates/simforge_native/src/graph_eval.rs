@@ -35,7 +35,7 @@ pub fn evaluate_graph_cancellable(
     cancellation: &CancellationToken,
 ) -> Result<Mesh> {
     cancellation.check()?;
-    let mesh = evaluate_graph_inner(graph, seed, limits, Some(cancellation))?;
+    let mesh = evaluate_graph_inner(graph, seed, limits, cancellation)?;
     cancellation.check()?;
     Ok(mesh)
 }
@@ -93,7 +93,7 @@ pub fn evaluate_recipe_graph_cancellable(
         graph,
         seed.derive("object", object_index as u64),
         limits,
-        Some(cancellation),
+        cancellation,
     )?;
     cancellation.check()?;
     Ok(mesh)
@@ -128,16 +128,13 @@ fn unsupported_operation(operation: &Operation) -> Error {
     ))
 }
 
-#[allow(clippy::too_many_lines)] // Keep topological evaluation and mesh lifetime accounting together.
 pub(super) fn evaluate_graph_inner(
     graph: &Graph,
     seed: Seed,
     limits: &GenerationLimits,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Mesh> {
-    if let Some(token) = cancellation {
-        token.check()?;
-    }
+    cancellation.check()?;
     let graph_limits = simforge_graph::GraphLimits {
         max_nodes: limits.graph.max_nodes,
         max_edges: limits.graph.max_edges,
@@ -161,7 +158,7 @@ pub(super) fn evaluate_graph_inner(
 
 fn reachable_graph_nodes<'a>(
     graph: &'a Graph,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<BTreeSet<&'a str>> {
     let mut reachable = BTreeSet::<&str>::new();
     let mut pending = vec![graph.output.as_str()];
@@ -176,18 +173,10 @@ fn reachable_graph_nodes<'a>(
             .nodes
             .get(id)
             .ok_or_else(|| Error::InvalidRecipe(format!("missing graph node {id:?}")))?;
-        match operation {
-            Operation::Transform { input, .. } | Operation::NoiseDisplace { input, .. } => {
-                pending.push(input);
-            }
-            Operation::Join { inputs } => pending.extend(inputs.iter().map(String::as_str)),
-            Operation::Cube { .. }
-            | Operation::Grid { .. }
-            | Operation::UvSphere { .. }
-            | Operation::Cylinder { .. }
-            | Operation::Cone { .. } => {}
-            _ => return Err(unsupported_operation(operation)),
-        }
+        for_each_input(operation, |input| {
+            pending.push(input);
+            Ok(())
+        })?;
     }
     Ok(reachable)
 }
@@ -195,7 +184,7 @@ fn reachable_graph_nodes<'a>(
 fn graph_input_users<'a>(
     graph: &'a Graph,
     reachable: &BTreeSet<&'a str>,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<BTreeMap<&'a str, usize>> {
     let mut remaining_users = BTreeMap::<&str, usize>::new();
     for (index, id) in reachable.iter().enumerate() {
@@ -222,7 +211,7 @@ fn evaluate_graph_order(
     mut remaining_users: BTreeMap<&str, usize>,
     seed: Seed,
     limits: &GenerationLimits,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Mesh> {
     let context = EvaluationContext {
         graph,
@@ -235,9 +224,7 @@ fn evaluate_graph_order(
         if !reachable.contains(id.as_str()) {
             continue;
         }
-        if let Some(token) = cancellation {
-            token.check()?;
-        }
+        cancellation.check()?;
         let operation = graph
             .nodes
             .get(id)
@@ -262,7 +249,7 @@ struct EvaluationContext<'a> {
     graph: &'a Graph,
     seed: Seed,
     limits: &'a GenerationLimits,
-    cancellation: Option<&'a CancellationToken>,
+    cancellation: &'a CancellationToken,
 }
 
 fn evaluate_graph_operation<'a>(
@@ -280,7 +267,7 @@ fn evaluate_graph_operation<'a>(
 
 fn evaluate_primitive(
     operation: &Operation,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Option<Mesh>> {
     if let Some(mesh) = evaluate_box_primitive(operation, cancellation)? {
         return Ok(Some(mesh));
@@ -290,7 +277,7 @@ fn evaluate_primitive(
 
 fn evaluate_box_primitive(
     operation: &Operation,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Option<Mesh>> {
     let mesh = match operation {
         Operation::Cube { size } => cube(*size, cancellation)?,
@@ -302,7 +289,7 @@ fn evaluate_box_primitive(
 
 fn evaluate_round_primitive(
     operation: &Operation,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Option<Mesh>> {
     let mesh = match operation {
         Operation::UvSphere {
@@ -453,7 +440,7 @@ fn release_graph_inputs(
     })
 }
 
-fn cube(size: [f64; 3], cancellation: Option<&CancellationToken>) -> Result<Mesh> {
+fn cube(size: [f64; 3], cancellation: &CancellationToken) -> Result<Mesh> {
     let [x, y, z] = size.map(|v| v * 0.5);
     let positions = vec![
         [-x, -y, -z],
@@ -479,7 +466,7 @@ fn cube(size: [f64; 3], cancellation: Option<&CancellationToken>) -> Result<Mesh
         triangles.push([a, b, c]);
         triangles.push([a, c, d]);
     }
-    super::native_generator::mesh_with_normals(positions, triangles, vec![], vec![], cancellation)
+    super::native_generator::mesh_with_normals(positions, triangles, vec![], cancellation)
 }
 
 /// Append `count` rim vertices at height `z`, starting on +X and running
@@ -491,7 +478,7 @@ fn push_rim(
     radius: f64,
     z: f64,
     count: usize,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<()> {
     for segment in 0..count {
         super::native_generator::check_every(segment, 256, cancellation)?;
@@ -506,7 +493,7 @@ fn push_rim(
 /// last segment wrapping to the first.
 fn for_each_rim_edge(
     count: usize,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
     mut emit: impl FnMut(u32, u32),
 ) -> Result<()> {
     for segment in 0..count {
@@ -526,7 +513,7 @@ fn cylinder(
     radius: f64,
     depth: f64,
     segments: u32,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Mesh> {
     let count = segments as usize;
     let vertex_count = count
@@ -555,16 +542,11 @@ fn cylinder(
         triangles.push([bottom, bottom_next, top_next]);
         triangles.push([bottom, top_next, top]);
     })?;
-    super::native_generator::mesh_with_normals(positions, triangles, vec![], vec![], cancellation)
+    super::native_generator::mesh_with_normals(positions, triangles, vec![], cancellation)
 }
 
 /// Closed Z-centered cone. Vertex order: base rim, apex, base center.
-fn cone(
-    radius: f64,
-    depth: f64,
-    segments: u32,
-    cancellation: Option<&CancellationToken>,
-) -> Result<Mesh> {
+fn cone(radius: f64, depth: f64, segments: u32, cancellation: &CancellationToken) -> Result<Mesh> {
     let count = segments as usize;
     let vertex_count = count
         .checked_add(2)
@@ -587,12 +569,10 @@ fn cone(
         triangles.push([current, next, apex]);
         triangles.push([bottom_center, next, current]);
     })?;
-    super::native_generator::mesh_with_normals(positions, triangles, vec![], vec![], cancellation)
+    super::native_generator::mesh_with_normals(positions, triangles, vec![], cancellation)
 }
 
-// Counts and indices are bounded by the u32 index check before these exact f64 casts.
-#[allow(clippy::cast_precision_loss)]
-fn grid(size: [f64; 2], cells: [u32; 2], cancellation: Option<&CancellationToken>) -> Result<Mesh> {
+fn grid(size: [f64; 2], cells: [u32; 2], cancellation: &CancellationToken) -> Result<Mesh> {
     let [cx, cy] = cells.map(|v| v as usize);
     let nx = cx
         .checked_add(1)
@@ -611,7 +591,7 @@ fn grid(size: [f64; 2], cells: [u32; 2], cancellation: Option<&CancellationToken
     let positions = grid_positions(size, [cx, cy], [nx, ny], count, cancellation)?;
     let triangles = grid_triangles([cx, cy], nx, tri_count, cancellation)?;
     let uvs = grid_uvs(&positions, size);
-    super::native_generator::mesh_with_normals(positions, triangles, vec![], uvs, cancellation)
+    super::native_generator::mesh_with_normals(positions, triangles, uvs, cancellation)
 }
 
 #[allow(clippy::cast_precision_loss)] // Validated cell counts fit exact f64 integer range.
@@ -620,7 +600,7 @@ fn grid_positions(
     cells: [usize; 2],
     dimensions: [usize; 2],
     count: usize,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Vec<[f64; 3]>> {
     let [cx, cy] = cells;
     let [nx, ny] = dimensions;
@@ -640,7 +620,7 @@ fn grid_triangles(
     cells: [usize; 2],
     row_width: usize,
     triangle_count: usize,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Vec<[u32; 3]>> {
     let [cx, cy] = cells;
     let mut triangles = Vec::with_capacity(triangle_count);
@@ -665,13 +645,11 @@ fn grid_uvs(positions: &[[f64; 3]], size: [f64; 2]) -> Vec<[f64; 2]> {
         .collect()
 }
 
-// u32 geometry limits keep the integer-to-f64 conversions within exact integer range.
-#[allow(clippy::cast_precision_loss)]
 fn sphere(
     radius: f64,
     segments: u32,
     rings: u32,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Mesh> {
     let columns = segments as usize;
     let intervals = rings as usize;
@@ -697,7 +675,7 @@ fn sphere(
 
 fn sphere_normals(
     positions: &[[f64; 3]],
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Vec<[f64; 3]>> {
     let mut normals = Vec::with_capacity(positions.len());
     for (index, position) in positions.iter().enumerate() {
@@ -713,7 +691,7 @@ fn sphere_positions(
     columns: usize,
     intervals: usize,
     count: usize,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<(Vec<[f64; 3]>, u32)> {
     let mut positions = Vec::with_capacity(count);
     positions.push([0.0, 0.0, radius]);
@@ -741,7 +719,7 @@ fn sphere_triangles(
     body_rows: usize,
     bottom: u32,
     triangle_count: usize,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Vec<[u32; 3]>> {
     let mut triangles = Vec::with_capacity(triangle_count);
     append_sphere_top(&mut triangles, columns, cancellation)?;
@@ -753,7 +731,7 @@ fn sphere_triangles(
 fn append_sphere_top(
     triangles: &mut Vec<[u32; 3]>,
     columns: usize,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<()> {
     for column in 0..columns {
         super::native_generator::check_every(column, 4096, cancellation)?;
@@ -771,7 +749,7 @@ fn append_sphere_body(
     triangles: &mut Vec<[u32; 3]>,
     columns: usize,
     body_rows: usize,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<()> {
     for ring in 0..body_rows.saturating_sub(1) {
         for column in 0..columns {
@@ -793,7 +771,7 @@ fn append_sphere_bottom(
     columns: usize,
     body_rows: usize,
     bottom: u32,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<()> {
     for column in 0..columns {
         super::native_generator::check_every(column, 4096, cancellation)?;
@@ -808,7 +786,7 @@ fn append_sphere_bottom(
 }
 
 fn sphere_vertex(ring: usize, column: usize, columns: usize) -> Result<u32> {
-    super::native_generator::u32_index(1 + ring * columns + column % columns)
+    super::native_generator::u32_index(1 + ring * columns + column)
 }
 
 fn join(
@@ -818,7 +796,7 @@ fn join(
     graph_output: &str,
     remaining_users: &BTreeMap<&str, usize>,
     limits: &GenerationLimits,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Mesh> {
     let mut local_counts = BTreeMap::<&str, usize>::new();
     for input in inputs {
@@ -827,9 +805,7 @@ fn join(
     let mut local_remaining = local_counts.clone();
     let mut meshes = Vec::with_capacity(inputs.len());
     for input in inputs {
-        if let Some(token) = cancellation {
-            token.check()?;
-        }
+        cancellation.check()?;
         let remaining_in_join = local_remaining.get_mut(input.as_str()).ok_or_else(|| {
             Error::InvalidRecipe(format!("missing join input accounting for {input:?}"))
         })?;
@@ -854,25 +830,22 @@ fn take_input_mesh(
     graph_output: &str,
     can_move: bool,
 ) -> Result<Mesh> {
-    if can_move && input != graph_output {
-        outputs.remove(input).ok_or_else(|| {
-            Error::InvalidRecipe(format!(
-                "missing evaluated graph input {input:?} for {consumer:?}"
-            ))
-        })
+    let mesh = if can_move && input != graph_output {
+        outputs.remove(input)
     } else {
-        outputs.get(input).cloned().ok_or_else(|| {
-            Error::InvalidRecipe(format!(
-                "missing evaluated graph input {input:?} for {consumer:?}"
-            ))
-        })
-    }
+        outputs.get(input).cloned()
+    };
+    mesh.ok_or_else(|| {
+        Error::InvalidRecipe(format!(
+            "missing evaluated graph input {input:?} for {consumer:?}"
+        ))
+    })
 }
 
 fn join_owned(
     meshes: Vec<Mesh>,
     limits: &GenerationLimits,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Mesh> {
     let (vertices, triangles) = joined_counts(&meshes)?;
     if vertices > limits.max_vertices || triangles > limits.max_triangles {
@@ -894,14 +867,7 @@ fn join_owned(
         &mut all_uvs,
         cancellation,
     )?;
-    finish_join(
-        result,
-        all_normals,
-        all_uvs,
-        vertices,
-        triangles,
-        cancellation,
-    )
+    finish_join(result, all_normals, all_uvs, cancellation)
 }
 
 fn append_join_meshes(
@@ -909,12 +875,10 @@ fn append_join_meshes(
     meshes: impl Iterator<Item = Mesh>,
     all_normals: &mut bool,
     all_uvs: &mut bool,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<()> {
     for mesh in meshes {
-        if let Some(token) = cancellation {
-            token.check()?;
-        }
+        cancellation.check()?;
         append_join_mesh(
             &mut *result,
             mesh,
@@ -930,18 +894,13 @@ fn finish_join(
     mut result: Mesh,
     all_normals: bool,
     all_uvs: bool,
-    vertices: usize,
-    triangles: usize,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Mesh> {
     if !all_normals {
         result.normals.clear();
     }
     if !all_uvs {
         result.uvs.clear();
-    }
-    if result.triangles.len() != triangles || result.positions.len() != vertices {
-        return Err(Error::InvalidRecipe("join output count mismatch".into()));
     }
     if result.normals.is_empty() {
         result.normals = super::native_generator::vertex_normals(
@@ -971,7 +930,7 @@ fn append_join_mesh(
     mesh: Mesh,
     all_normals: &mut bool,
     all_uvs: &mut bool,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<()> {
     let offset = super::native_generator::u32_index(result.positions.len())?;
     let source_vertex_count = mesh.positions.len();
@@ -1008,7 +967,7 @@ fn noise_displace(
     amplitude: f64,
     frequency: f64,
     seed: Seed,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Mesh> {
     if mesh.normals.len() != mesh.positions.len() {
         mesh.normals = super::native_generator::vertex_normals(
@@ -1028,7 +987,7 @@ fn displace_positions(
     amplitude: f64,
     frequency: f64,
     seed: Seed,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<()> {
     for i in 0..mesh.positions.len() {
         super::native_generator::check_every(i, 4096, cancellation)?;
@@ -1102,7 +1061,7 @@ fn coherent_noise(p: [f64; 3], seed: Seed) -> Result<f64> {
     Ok(super::native_generator::lerp(zz[0], zz[1], s[2]))
 }
 
-// Signed lattice coordinates intentionally use their two's-complement bit patterns.
+// The top 53 hash bits convert to f64 exactly.
 #[allow(clippy::cast_precision_loss)]
 fn lattice_value(x: i64, y: i64, z: i64, seed: Seed) -> f64 {
     let mut h = seed.0
@@ -1135,14 +1094,14 @@ mod tests {
         let token = cancelled();
         let mut positions = Vec::new();
         assert!(matches!(
-            push_rim(&mut positions, 1.0, 0.0, 1, Some(&token)),
+            push_rim(&mut positions, 1.0, 0.0, 1, &token),
             Err(Error::Cancelled)
         ));
         assert_eq!(positions, Vec::<[f64; 3]>::new());
 
         let mut edges = Vec::new();
         assert!(matches!(
-            for_each_rim_edge(1, Some(&token), |segment, next| edges.push((segment, next))),
+            for_each_rim_edge(1, &token, |segment, next| edges.push((segment, next))),
             Err(Error::Cancelled)
         ));
         assert_eq!(edges, Vec::<(u32, u32)>::new());

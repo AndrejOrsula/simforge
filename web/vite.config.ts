@@ -6,7 +6,6 @@ export default defineConfig({
   base: './',
   build: {
     assetsInlineLimit: 0,
-    sourcemap: false,
     license: { fileName: 'THIRD-PARTY-NOTICES-npm.md' },
   },
   plugins: [wasmNoticesPlugin()],

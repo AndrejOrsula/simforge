@@ -22,8 +22,6 @@ use crate::{
 
 const MAX_RECIPE_BYTES: u64 = MAX_RECIPE_JSON_BYTES as u64;
 const MAX_BATCH_BYTES: u64 = MAX_BATCH_JSON_BYTES as u64;
-// Keep in sync with `GenerationLimits::default().max_artifact_bytes`.
-const DEFAULT_MAX_ARTIFACT_BYTES: u64 = 4_294_967_296;
 /// Each worker request gets 20 minutes by default.
 pub const DEFAULT_WORKER_TIMEOUT: Duration = Duration::from_secs(DEFAULT_WORKER_TIMEOUT_SECONDS);
 const DEFAULT_WORKER_TIMEOUT_SECONDS: u64 = 1200;
@@ -120,10 +118,10 @@ enum Command {
     Verify {
         path: PathBuf,
         /// Require exactly these formats. Repeat per format.
-        #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
+        #[arg(long, value_parser = output_format_parser())]
         format: Vec<OutputFormat>,
         /// Total output byte limit.
-        #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
+        #[arg(long, default_value_t = GenerationLimits::default().max_artifact_bytes)]
         max_bytes: u64,
     },
     /// Measure native geometry in memory.
@@ -176,7 +174,7 @@ struct CatalogRecipeArgs {
     catalog: PathBuf,
     asset: String,
     /// Overrides --params. Use each name once.
-    #[arg(long = "set", value_name = "NAME=JSON", action = clap::ArgAction::Append)]
+    #[arg(long = "set", value_name = "NAME=JSON")]
     set: Vec<String>,
     /// Read parameters from JSON.
     #[arg(long, value_name = "FILE")]
@@ -219,12 +217,12 @@ struct GenerationArgs {
 #[derive(Debug, Args)]
 struct ArtifactGenerationArgs {
     /// Repeat for multiple formats.
-    #[arg(long, value_parser = output_format_parser(), action = clap::ArgAction::Append)]
+    #[arg(long, value_parser = output_format_parser())]
     format: Vec<OutputFormat>,
     #[arg(long)]
     no_cache: bool,
     /// Limit output bytes and estimated Blender bake buffers.
-    #[arg(long, default_value_t = DEFAULT_MAX_ARTIFACT_BYTES)]
+    #[arg(long, default_value_t = GenerationLimits::default().max_artifact_bytes)]
     max_artifact_bytes: u64,
     /// Includes Blender startup. Increase for long bakes.
     #[arg(long, value_name = "SECONDS", default_value_t = DEFAULT_WORKER_TIMEOUT_SECONDS,
@@ -394,9 +392,9 @@ fn verify(
     max_bytes: u64,
 ) -> Result<Value, Box<dyn Error>> {
     if path.is_dir() {
-        ensure_regular_input(&path.join("manifest.json"))?;
+        open_regular_input(&path.join("manifest.json"))?;
     } else {
-        ensure_regular_input(&path)?;
+        open_regular_input(&path)?;
     }
     let options = VerifyOptions {
         limits: artifact_limits(max_bytes),
@@ -508,18 +506,7 @@ fn generate_recipe(
             limits,
         },
     )?;
-    let output: Vec<_> = records
-        .into_iter()
-        .map(|record| {
-            serde_json::json!({
-                "directory": record.directory,
-                "manifest": record.manifest,
-                "cache_hit": record.cache_hit,
-            })
-        })
-        .collect();
-    write_json(&Value::Array(output))?;
-    Ok(())
+    write_json(&serde_json::to_value(records)?)
 }
 
 fn register_generator(
@@ -593,32 +580,11 @@ fn split_set(entry: &str) -> Result<(&str, &str), Box<dyn Error>> {
 }
 
 fn hash_file(path: &Path) -> Result<Value, Box<dyn Error>> {
-    use std::io::Read;
-
-    ensure_regular_path(path)?;
-    let mut file = File::open(path).map_err(|error| {
-        io::Error::new(
-            error.kind(),
-            format!("failed to open input {}: {error}", path.display()),
-        )
-    })?;
-    ensure_regular_handle(&file, path)?;
     let mut hasher = blake3::Hasher::new();
-    let mut bytes = 0_u64;
-    let mut buffer = vec![0_u8; 64 * 1024];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        bytes = bytes
-            .checked_add(read as u64)
-            .ok_or("file byte count exceeds u64")?;
-        hasher.update(&buffer[..read]);
-    }
+    hasher.update_reader(open_regular_input(path)?)?;
     Ok(serde_json::json!({
         "path": path.display().to_string(),
-        "bytes": bytes,
+        "bytes": hasher.count(),
         "blake3": hasher.finalize().to_hex().to_string(),
     }))
 }
@@ -721,14 +687,7 @@ fn tree_bytes(root: &Path) -> io::Result<u64> {
 fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, Box<dyn Error>> {
     use std::io::Read;
 
-    ensure_regular_path(path)?;
-    let file = File::open(path).map_err(|error| {
-        io::Error::new(
-            error.kind(),
-            format!("failed to open input {}: {error}", path.display()),
-        )
-    })?;
-    ensure_regular_handle(&file, path)?;
+    let file = open_regular_input(path)?;
     if file.metadata()?.len() > limit {
         return Err(format!("input exceeds {limit} byte limit").into());
     }
@@ -740,7 +699,7 @@ fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, Box<dyn Error>> {
     Ok(bytes)
 }
 
-fn ensure_regular_input(path: &Path) -> Result<(), Box<dyn Error>> {
+fn open_regular_input(path: &Path) -> Result<File, Box<dyn Error>> {
     ensure_regular_path(path)?;
     let file = File::open(path).map_err(|error| {
         io::Error::new(
@@ -748,7 +707,8 @@ fn ensure_regular_input(path: &Path) -> Result<(), Box<dyn Error>> {
             format!("failed to open input {}: {error}", path.display()),
         )
     })?;
-    ensure_regular_handle(&file, path)
+    ensure_regular_handle(&file, path)?;
+    Ok(file)
 }
 
 fn ensure_regular_path(path: &Path) -> Result<(), Box<dyn Error>> {

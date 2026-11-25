@@ -159,17 +159,10 @@ class GroundGrid {
   }
 
   private themeColors(): { grid: THREE.Color; gridMajor: THREE.Color } {
-    const style = getComputedStyle(this.canvas);
-    const bg =
-      style.getPropertyValue('--demo-canvas').trim() ||
-      style.getPropertyValue('--demo-bg').trim() ||
-      style.getPropertyValue('--lab-canvas').trim() ||
-      style.backgroundColor;
-    const background = new THREE.Color(opaqueCssColor(bg || '#111827'));
-    const isLight = background.getHSL({ h: 0, s: 0, l: 0 }).l > 0.52;
+    const isLight = this.cssColor(['--demo-bg', '--lab-canvas'], '#111827').getHSL({ h: 0, s: 0, l: 0 }).l > 0.52;
     return {
-      grid: this.cssColor(['--demo-canvas-grid', '--demo-grid', '--lab-canvas-grid'], isLight ? '#738096' : '#8190a8'),
-      gridMajor: this.cssColor(['--demo-accent', '--lab-accent'], isLight ? '#53647d' : '#afc3e8'),
+      grid: this.cssColor(['--lab-canvas-grid'], isLight ? '#738096' : '#8190a8'),
+      gridMajor: this.cssColor(['--demo-accent'], isLight ? '#53647d' : '#afc3e8'),
     };
   }
 
@@ -214,7 +207,7 @@ function startRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
   }
   let renderer: THREE.WebGLRenderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, context: context as unknown as WebGLRenderingContext, antialias: true, alpha: true });
+    renderer = new THREE.WebGLRenderer({ canvas, context: context as unknown as WebGLRenderingContext });
   } catch (error) {
     const reason = error instanceof Error ? `: ${error.message}` : '';
     throw new Error(`Could not start WebGL for the preview${reason}`);
@@ -278,7 +271,6 @@ class Preview implements Viewer {
     canvas.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('resize', this.onResize);
     window.addEventListener('demo-theme', this.onTheme);
-    document.addEventListener('demo-theme', this.onTheme);
     this.resize();
   }
 
@@ -342,7 +334,7 @@ class Preview implements Viewer {
   private stopSpinForUser(): void {
     if (!this.spinning) return;
     this.setSpin(false);
-    this.canvas.dispatchEvent(new CustomEvent(SPIN_EVENT, { detail: { spinning: false } }));
+    this.canvas.dispatchEvent(new Event(SPIN_EVENT));
   }
 
   private resize(): void {
@@ -401,7 +393,6 @@ class Preview implements Viewer {
     this.canvas.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('demo-theme', this.onTheme);
-    document.removeEventListener('demo-theme', this.onTheme);
     this.ground.remove();
     clearContent(this.content);
     this.lighting.dispose();

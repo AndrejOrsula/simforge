@@ -21,6 +21,9 @@ use simforge_core::{
 };
 use simforge_format::ExportOptions;
 
+/// BLR release this backend is built against, recorded in descriptors and metadata.
+const BLR_VERSION: &str = "0.2.0";
+
 /// Blender adapter. Construct and use on the same thread; BLR owns Blender's process runtime.
 pub struct BlenderGenerator {
     pub(super) session: BlenderSession,
@@ -335,7 +338,7 @@ impl BlenderGenerator {
                     .getattr("data")?
                     .getattr("objects")?
                     .get_item(object_name)?;
-                materials::assign_material(py, &bpy, &object, material)?;
+                materials::assign_material(&bpy, &object, material)?;
                 Ok(())
             })
             .map_err(backend)
@@ -373,7 +376,7 @@ impl BlenderGenerator {
                 let active = convert_and_join_meshes(py, &bpy, &objects, &classified.meshes)?;
                 apply_imported_world_transform(py, &bpy, &active)?;
                 remove_imported_empties(py, &bpy, &classified.empties)?;
-                finalize_imported_object(py, &bpy, &active, name, transform, material)?;
+                finalize_imported_object(&bpy, &active, name, transform, material)?;
                 Ok(())
             })
             .map_err(backend)
@@ -387,7 +390,7 @@ impl Generator for BlenderGenerator {
             format!(
                 "{}+blr-{}+simforge-{}",
                 self.runtime_version,
-                "0.2.0",
+                BLR_VERSION,
                 env!("CARGO_PKG_VERSION")
             ),
             vec![
@@ -415,10 +418,7 @@ impl Generator for BlenderGenerator {
 
     fn input_files(&self, recipe: &AssetRecipe) -> Result<Vec<PathBuf>> {
         validation::validate_blender_recipe(recipe)?;
-        let mut files = dependencies::input_files(&self.session, recipe)?;
-        files.sort();
-        files.dedup();
-        Ok(files)
+        dependencies::input_files(&self.session, recipe)
     }
 }
 
@@ -590,10 +590,7 @@ fn run_bake_stage(
     if let Some(spec) = bake_spec {
         bake::apply(session, request, spec)
     } else {
-        Ok(BakeOutput {
-            artifacts: Vec::new(),
-            metadata: BTreeMap::new(),
-        })
+        Ok(BakeOutput::default())
     }
 }
 
@@ -604,7 +601,7 @@ fn build_generation_metadata(
 ) -> BTreeMap<String, String> {
     let mut metadata = BTreeMap::new();
     metadata.insert("blender_version".into(), runtime_version.to_owned());
-    metadata.insert("blr_version".into(), "0.2.0".into());
+    metadata.insert("blr_version".into(), BLR_VERSION.into());
     metadata.extend(baked_metadata);
     metadata
 }
@@ -1010,7 +1007,6 @@ fn remove_imported_empties(
 
 /// Renames the joined imported mesh, assigns any material, and applies its target transform.
 fn finalize_imported_object(
-    py: Python<'_>,
     bpy: &Bound<'_, PyAny>,
     active: &Bound<'_, PyAny>,
     name: &str,
@@ -1019,7 +1015,7 @@ fn finalize_imported_object(
 ) -> PyResult<()> {
     active.setattr("name", name)?;
     if let Some(material) = material {
-        materials::assign_material(py, bpy, active, material)?;
+        materials::assign_material(bpy, active, material)?;
     }
     set_object_transform(active, transform)
 }

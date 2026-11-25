@@ -1,4 +1,3 @@
-import errno
 import json
 import os
 import subprocess
@@ -31,9 +30,6 @@ if os.environ.get('SIMFORGE_TEST_HANG'):
     with open(os.environ['SIMFORGE_TEST_HANG'], 'w', encoding='utf-8') as stream:
         stream.write(str(worker.pid))
     time.sleep(60)
-if os.environ.get('SIMFORGE_TEST_RECIPE'):
-    with open(os.environ['SIMFORGE_TEST_RECIPE'], 'w', encoding='utf-8') as stream:
-        stream.write(args[1])
 sys.stdout.write({stdout!r})
 sys.stderr.write({stderr!r})
 sys.exit({status})
@@ -54,9 +50,7 @@ def test_find_executable_precedence(tmp_path, monkeypatch):
 def test_generate_mapping_argv_and_private_recipe_cleanup(tmp_path, monkeypatch):
     cli = fake_cli(tmp_path / "simforge", stdout='[{"ok":true}]')
     log = tmp_path / "argv.json"
-    recipe_path_record = tmp_path / "recipe-path.txt"
     monkeypatch.setenv("SIMFORGE_TEST_LOG", str(log))
-    monkeypatch.setenv("SIMFORGE_TEST_RECIPE", str(recipe_path_record))
     result = generate(
         {"name": "test"},
         tmp_path / "out",
@@ -72,7 +66,7 @@ def test_generate_mapping_argv_and_private_recipe_cleanup(tmp_path, monkeypatch)
     assert args[2:8] == ["--out", str(tmp_path / "out"), "--seed", "9", "--count", "2"]
     assert args[8:] == ["--format", "obj", "--format", "glb", "--no-cache"]
     assert result == [{"ok": True}]
-    assert not os.path.exists(recipe_path_record.read_text(encoding="utf-8"))
+    assert not os.path.exists(args[1])
 
 
 def test_generate_path_does_not_allocate_private_recipe_directory(tmp_path, monkeypatch):
@@ -93,17 +87,24 @@ def test_generate_path_does_not_allocate_private_recipe_directory(tmp_path, monk
     assert recipe_path.read_text(encoding="utf-8") == recipe_contents
 
 
-def test_generate_cli_error_and_json_error(tmp_path, monkeypatch):
-    cli = fake_cli(tmp_path / "simforge-fail", status=7, stderr="bad recipe")
+@pytest.fixture
+def recorded_recipes(monkeypatch):
+    """Record the path and text of each recipe file passed to the CLI."""
     recipes = []
     original_run = simforge.blender._run
 
-    def capture_recipe(argv, timeout):
+    def record(argv, timeout):
         with open(argv[2], encoding="utf-8") as stream:
             recipes.append((argv[2], stream.read()))
         return original_run(argv, timeout)
 
-    monkeypatch.setattr(simforge.blender, "_run", capture_recipe)
+    monkeypatch.setattr(simforge.blender, "_run", record)
+    return recipes
+
+
+def test_generate_cli_error_and_json_error(tmp_path, recorded_recipes):
+    cli = fake_cli(tmp_path / "simforge-fail", status=7, stderr="bad recipe")
+    recipes = recorded_recipes
     with pytest.raises(SimforgeCliError) as error:
         generate({}, tmp_path / "out", executable=cli)
     assert error.value.returncode == 7
@@ -174,21 +175,15 @@ def test_generate_forwards_worker_timeout(tmp_path, monkeypatch):
     assert json.loads(log.read_text(encoding="utf-8"))[-2:] == ["--worker-timeout", "7200"]
 
 
-def test_generate_serializes_any_mapping(tmp_path, monkeypatch):
+def test_generate_serializes_any_mapping(tmp_path, recorded_recipes):
     cli = fake_cli(tmp_path / "simforge")
-    recipes = []
-    original_run = simforge.blender._run
-
-    def capture(argv, timeout):
-        recipes.append(json.loads(open(argv[2], encoding="utf-8").read()))
-        return original_run(argv, timeout)
-
-    monkeypatch.setattr(simforge.blender, "_run", capture)
     recipe = types.MappingProxyType(
         {"name": "proxy", "metadata": types.MappingProxyType({"source": "test"})}
     )
     assert generate(recipe, tmp_path / "out", executable=cli) == []
-    assert recipes == [{"name": "proxy", "metadata": {"source": "test"}}]
+    assert [json.loads(text) for _, text in recorded_recipes] == [
+        {"name": "proxy", "metadata": {"source": "test"}}
+    ]
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
@@ -227,23 +222,6 @@ def _process_gone(pid):
     return state == "Z"
 
 
-def test_process_gone_treats_esrch_as_exited(monkeypatch):
-    def missing_process(path, **kwargs):
-        raise ProcessLookupError(errno.ESRCH, "No such process", path)
-
-    monkeypatch.setattr("builtins.open", missing_process)
-    assert _process_gone(12345)
-
-
-def test_process_gone_propagates_unexpected_proc_errors(monkeypatch):
-    def unreadable_process(path, **kwargs):
-        raise PermissionError(errno.EACCES, "Permission denied", path)
-
-    monkeypatch.setattr("builtins.open", unreadable_process)
-    with pytest.raises(PermissionError):
-        _process_gone(12345)
-
-
 @pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="needs Linux /proc")
 def test_generate_timeout_stops_worker_grandchild(tmp_path, monkeypatch):
     cli = fake_cli(tmp_path / "simforge-hang")
@@ -271,24 +249,16 @@ def test_without_bake_copies_and_drops_only_the_bake_extension():
     assert without_bake({"name": "plain"}) == {"name": "plain"}
 
 
-def test_generate_catalog_asset_can_skip_baking(tmp_path, monkeypatch):
+def test_generate_catalog_asset_can_skip_baking(tmp_path, monkeypatch, recorded_recipes):
     cli = fake_cli(tmp_path / "simforge")
-    recipes = []
 
     def catalog_recipe(path, asset, params):
         return {"name": "baked", "extensions": {"blender:bake": {"schema_version": 2}}}
 
-    original_run = simforge.blender._run
-
-    def capture(argv, timeout):
-        recipes.append(json.loads(open(argv[2], encoding="utf-8").read()))
-        return original_run(argv, timeout)
-
     monkeypatch.setattr(simforge, "catalog_recipe", catalog_recipe)
-    monkeypatch.setattr(simforge.blender, "_run", capture)
     generate_catalog_asset(tmp_path / "catalog.json", "rock", out=tmp_path / "out", bake=False, executable=cli)
     generate_catalog_asset(tmp_path / "catalog.json", "rock", out=tmp_path / "out", executable=cli)
-    assert recipes == [
+    assert [json.loads(text) for _, text in recorded_recipes] == [
         {"name": "baked", "extensions": {}},
         {"name": "baked", "extensions": {"blender:bake": {"schema_version": 2}}},
     ]

@@ -19,7 +19,6 @@ struct GeometryTreeParts<'py> {
     tree: GeometryNodeTree,
     nodes: Bound<'py, PyAny>,
     links: Bound<'py, PyAny>,
-    group_in: Bound<'py, PyAny>,
     group_out: Bound<'py, PyAny>,
 }
 
@@ -89,7 +88,6 @@ fn build_geometry_nodes(
         &final_output,
         transform,
     )?;
-    let _ = &parts.group_in;
     Ok(())
 }
 
@@ -128,13 +126,12 @@ fn setup_geometry_tree<'py>(
     let tree_py = tree.__pyo3_obj().bind(py);
     let nodes = tree_py.getattr("nodes")?;
     let links = tree_py.getattr("links")?;
-    let group_in = new_node(&nodes, "NodeGroupInput")?;
+    new_node(&nodes, "NodeGroupInput")?;
     let group_out = new_node(&nodes, "NodeGroupOutput")?;
     Ok(GeometryTreeParts {
         tree,
         nodes,
         links,
-        group_in,
         group_out,
     })
 }
@@ -437,7 +434,7 @@ fn attach_optional_material(
         return Ok(out.clone_ref(ctx.py));
     };
     let blender_material =
-        materials::make_material(ctx.py, bpy, &format!("SimForgeMaterial_{name}"), material)?;
+        materials::make_material(bpy, &format!("SimForgeMaterial_{name}"), material)?;
     obj.getattr("data")?
         .getattr("materials")?
         .call_method1("append", (&blender_material,))?;
@@ -588,7 +585,7 @@ fn set_cone_centering(inputs: &Bound<'_, PyAny>, depth: f64) -> PyResult<()> {
 fn seed_offset(seed: Seed) -> [f64; 3] {
     array::from_fn(|axis| seed.unit_f64("blender-noise-coordinate", axis as u64) * 1000.0)
 }
-// Keep the owned unbound socket handle alive through Blender's link creation call.
+/// Link `output` to `input` in a node tree's `links`.
 #[allow(clippy::needless_pass_by_value)]
 fn link_socket(
     py: Python<'_>,

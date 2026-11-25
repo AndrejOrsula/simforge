@@ -1,7 +1,6 @@
 import { MAX_GRAPH_EDGES, MAX_GRAPH_NODES, MAX_OBJECTS, type Preset, type PresetId, type Settings } from './types.ts';
+import { inputsOf } from './graph.ts';
 import { validateSettings } from './state.ts';
-
-export { CONTROL_LIMITS, MAX_RECIPE_BYTES } from './types.ts';
 
 export const PRESETS: readonly Preset[] = [
   {
@@ -59,22 +58,13 @@ type JsonObject = Record<string, unknown>;
 
 /** Counts graph edges as native validation does: every input reference, repeated Join inputs included. */
 export function graphEdgeCount(nodes: Record<string, JsonObject>): number {
-  let edges = 0;
-  for (const node of Object.values(nodes)) {
-    if (typeof node.input === 'string') edges += 1;
-    if (Array.isArray(node.inputs)) edges += node.inputs.length;
-  }
-  return edges;
+  return Object.values(nodes).reduce((edges, node) => edges + inputsOf(node).length, 0);
 }
 
 function graph(nodes: Record<string, JsonObject>, output: string): JsonObject {
   if (Object.keys(nodes).length > MAX_GRAPH_NODES) throw new RangeError('preset exceeds the graph node limit');
   if (graphEdgeCount(nodes) > MAX_GRAPH_EDGES) throw new RangeError('preset exceeds the graph edge limit');
   return { schema_version: 1, nodes, output };
-}
-
-function transform(input: string, translation: [number, number, number], rotation_xyz: [number, number, number], scale: number): JsonObject {
-  return { op: 'Transform', input, translation, rotation_xyz, scale: [scale, scale, scale] };
 }
 
 function graphObject(name: string, nodes: Record<string, JsonObject>, output: string, scale: number, material = 'surface'): JsonObject {
@@ -256,10 +246,10 @@ export function buildRecipe(input: Settings): string {
         base: { op: 'Cube', size: [2, 1.2, 0.5] },
         post: { op: 'Cylinder', radius: 0.28, depth: 1.5, segments },
         cap: { op: 'UvSphere', radius: 0.5, segments, rings: 4 + detail * 4 },
-        raised_post: transform('post', [0, 0, 0.85], [0, 0, 0], 1),
-        raised_cap: transform('cap', [0, 0, 1.7], [0, 0, 0], 1),
+        raised_post: place('post', [0, 0, 0.85]),
+        raised_cap: place('cap', [0, 0, 1.7]),
         joined: { op: 'Join', inputs: ['base', 'raised_post', 'raised_cap'] },
-        placed: transform('joined', [0, 0, 0], [0, 0, 0], settings.scale),
+        placed: place('joined', [0, 0, 0], [0, 0, 0], [settings.scale, settings.scale, settings.scale]),
       };
       objects = [graphObject('assembly', nodes, 'placed', 1)];
       break;

@@ -15,21 +15,19 @@ function cargoDependencyPackages(
   workingDirectory: string,
   target: string,
   dependencyLabel: string,
-  features: string[] = [],
 ): CargoPackage[] {
   const cargo = (args: string[]): string => execFileSync('cargo', args, { cwd: workingDirectory, encoding: 'utf8' });
-  const featureArgs = features.flatMap((feature) => ['--features', feature]);
   const tree = cargo([
     'tree', '--manifest-path', manifestPath, '--locked', '--target', target,
-    '-e', 'normal,build', ...featureArgs, '--prefix', 'none', '--format', '{p}',
+    '-e', 'normal,build', '--prefix', 'none', '--format', '{p}',
   ]);
-  const metadataArgs = ['metadata', '--manifest-path', manifestPath, '--locked', '--format-version', '1', ...featureArgs];
+  const metadataArgs = ['metadata', '--manifest-path', manifestPath, '--locked', '--format-version', '1'];
   if (target !== 'all') metadataArgs.push('--filter-platform', target);
   const metadata = JSON.parse(cargo(metadataArgs)) as { packages: CargoPackage[] };
   return selectRustPackages(tree, metadata.packages, dependencyLabel);
 }
 
-function selectRustPackages(tree: string, metadataPackages: CargoPackage[], dependencyLabel = 'Rust'): CargoPackage[] {
+function selectRustPackages(tree: string, metadataPackages: CargoPackage[], dependencyLabel: string): CargoPackage[] {
   const packages = new Map(metadataPackages.map((pkg) => [`${pkg.name} v${pkg.version}`, pkg]));
   // Cargo prints name and version before any path or repeated-dependency annotation.
   const dependencyIds = tree.trim().split('\n').map((line) => line.trim().split(/\s+/, 2).join(' '));

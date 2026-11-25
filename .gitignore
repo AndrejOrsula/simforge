@@ -3,22 +3,17 @@ target/
 **/*.rs.bk
 **/*.pdb
 **/.cargo/config.toml
-!.cargo/config.toml
 
 ## Python
 **/__pycache__/
 **/.pytest_cache/
-**/*.pcd
 **/*.py[cod]
-**/*.pyc
 **/*$py.class
 
 ## Web demo
 web/node_modules/
 web/dist/
 web/public/wasm/
-web/test-results/
-web/playwright-report/
 
 ## Shared Objects
 **/*.so
@@ -28,12 +23,4 @@ web/playwright-report/
 .venv/
 
 ## VS Code
-.vscode/*
-!.vscode/extensions.json
-!.vscode/launch.json
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/*.code-snippets
-
-## Singularity
-**/*.sif
+.vscode/

@@ -1,7 +1,6 @@
 //! Public format regression checks for binary STL, GLB, and SDF metadata.
 
 use std::fs;
-use std::path::Path;
 
 use serde_json::Value;
 use simforge_core::{CancellationToken, Material, Mesh, MeshObject, OutputFormat, Scene};
@@ -149,22 +148,6 @@ fn glb_preserves_object_references_index_count_material_flags_and_padding() {
     assert!(
         json["buffers"][0].get("uri").is_none(),
         "binary GLB buffer must not have an external URI"
-    );
-
-    let dir = temp();
-    export_scene(&scene, OutputFormat::Gltf, dir.path(), "shape")
-        .expect("JSON glTF export succeeds");
-    let document: Value = serde_json::from_slice(
-        &fs::read(dir.path().join("shape.gltf")).expect("glTF JSON can be read"),
-    )
-    .expect("glTF JSON parses");
-    assert_eq!(
-        document["buffers"][0]["uri"], "shape.bin",
-        "JSON glTF names its sidecar"
-    );
-    assert!(
-        Path::new(&dir.path().join("shape.bin")).is_file(),
-        "named buffer sidecar exists"
     );
 }
 

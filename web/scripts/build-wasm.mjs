@@ -1,5 +1,4 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +15,6 @@ const outputDirectory = join(webRoot, 'public', 'wasm');
 function run(program, args, options = {}) {
   const result = spawnSync(program, args, {
     cwd: repositoryRoot,
-    env: process.env,
     stdio: 'inherit',
     ...options,
   });
@@ -24,7 +22,6 @@ function run(program, args, options = {}) {
   if (result.status !== 0) {
     throw new Error(`${program} ${args.join(' ')} failed with status ${result.status ?? 'unknown'}`);
   }
-  return result;
 }
 
 // Allow warning-denial flags through. Other RUSTFLAGS can change WASM bytes, and
@@ -61,7 +58,6 @@ function bindgenCliVersion() {
 }
 
 bindgenCliVersion();
-mkdirSync(outputDirectory, { recursive: true });
 
 const cargoArgs = [
   'build',

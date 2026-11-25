@@ -308,25 +308,6 @@ fn generation_handles_zero_count_overflow_and_invalid_recipe() {
         .expect("run overflowing-seed generation command");
     assert_cli_error(&overflow, "overflows");
 
-    let too_many = simforge()
-        .args([
-            "generate",
-            recipe_path
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--out",
-            dir.path()
-                .join("too-many")
-                .to_str()
-                .expect("temporary CLI path is valid UTF-8"),
-            "--count",
-            "10001",
-        ])
-        .output()
-        .expect("run excessive-count generation command");
-    assert_cli_error(&too_many, "count exceeds");
-    assert!(!dir.path().join("too-many").exists());
-
     let mut bad_recipe: Value = serde_json::from_str(include_str!("../examples/cube.json"))
         .expect("parse cube recipe fixture JSON");
     bad_recipe["schema_version"] = serde_json::json!(99);
@@ -423,8 +404,7 @@ fn clean_lists_then_removes_only_engine_owned_entries() {
         .arg(&keep_file)
         .output()
         .expect("reject a file root");
-    assert_eq!(not_directory.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&not_directory.stderr).contains("not a directory"));
+    assert_cli_error(&not_directory, "not a directory");
 }
 
 /// Lists `root` through a new symlink at `linked` and expects the same entries under the link.
@@ -789,13 +769,7 @@ fn inspect_reads_a_document_with_only_a_recipe_hash_as_a_recipe() {
         .arg(&path)
         .output()
         .expect("inspect a recipe with only recipe_hash");
-    assert_eq!(output.status.code(), Some(2), "inspect {path:?}");
-    assert_eq!(output.stdout, Vec::<u8>::new(), "inspect {path:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("unknown field `recipe_hash`"),
-        "rejected as a recipe, not as a manifest: {stderr}"
-    );
+    assert_cli_error(&output, "unknown field `recipe_hash`");
 }
 
 #[test]
@@ -833,13 +807,8 @@ fn the_variant_limit_itself_is_an_accepted_count() {
         .args(["--count", "10001"])
         .output()
         .expect("generate one above the CLI limit");
-    assert_eq!(over_limit.status.code(), Some(2), "count over limit");
-    assert_eq!(over_limit.stdout, Vec::<u8>::new(), "count over limit");
-    let over_limit = String::from_utf8_lossy(&over_limit.stderr);
-    assert!(
-        over_limit.contains("count exceeds CLI limit of 10000"),
-        "{over_limit}"
-    );
+    assert_cli_error(&over_limit, "count exceeds CLI limit of 10000");
+    assert!(!out.exists(), "rejected counts create no output");
 }
 
 #[test]
@@ -861,13 +830,6 @@ fn the_portable_build_provides_no_generator_beyond_native() {
         .register(&mut engine, "absent", DEFAULT_WORKER_TIMEOUT)
         .expect("an unknown generator is not an error for the backend hook");
     assert!(!provided, "the portable build registers nothing itself");
-    let blender = NativeOnly
-        .register(&mut engine, "blender", DEFAULT_WORKER_TIMEOUT)
-        .expect_err("the Blender generator is named in the error");
-    assert!(
-        blender.to_string().contains("crates/simforge_blender"),
-        "{blender}"
-    );
 }
 
 #[cfg(unix)]

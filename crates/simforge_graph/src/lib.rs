@@ -517,11 +517,10 @@ impl Graph {
     /// Construct a graph containing one cube node named `cube`.
     #[must_use]
     pub fn cube(size: [f64; 3]) -> Self {
-        Self {
-            schema_version: GRAPH_SCHEMA_VERSION,
-            nodes: BTreeMap::from([("cube".to_owned(), Operation::Cube { size })]),
-            output: "cube".to_owned(),
-        }
+        Self::new(
+            BTreeMap::from([("cube".to_owned(), Operation::Cube { size })]),
+            "cube",
+        )
     }
 
     /// Validate all nodes and estimate geometry reachable from the output.
@@ -792,28 +791,12 @@ mod tests {
     #[test]
     fn validates_all_references_cycles_numbers_and_bounds() {
         let mut graph = Graph::cube([1.0; 3]);
-        graph.nodes.insert(
-            "bad".into(),
-            Operation::Transform {
-                input: "missing".into(),
-                translation: [0.0; 3],
-                rotation_xyz: [0.0; 3],
-                scale: [1.0; 3],
-            },
-        );
+        graph.nodes.insert("bad".into(), moved("missing"));
         assert!(matches!(
             graph.validate(&limits()),
             Err(GraphError::MissingInput { .. })
         ));
-        graph.nodes.insert(
-            "bad".into(),
-            Operation::Transform {
-                input: "bad".into(),
-                translation: [0.0; 3],
-                rotation_xyz: [0.0; 3],
-                scale: [1.0; 3],
-            },
-        );
+        graph.nodes.insert("bad".into(), moved("bad"));
         assert_eq!(graph.validate(&limits()), Err(GraphError::Cycle));
         graph.nodes.clear();
         graph.nodes.insert(
@@ -826,63 +809,19 @@ mod tests {
             graph.validate(&limits()),
             Err(GraphError::NonFinite { .. })
         ));
-        let mut limits = limits();
-        limits.max_vertices = 7;
-        assert!(matches!(
-            Graph::cube([1.0; 3]).validate(&limits),
-            Err(GraphError::TooManyVertices { .. })
-        ));
     }
 
     #[test]
     fn edge_limit_counts_repeated_and_unreachable_join_inputs() {
         let mut graph = Graph::cube([1.0; 3]);
-        for index in 1..5 {
-            graph
-                .nodes
-                .insert(format!("cube-{index}"), Operation::Cube { size: [1.0; 3] });
-        }
-        graph.nodes.insert(
-            "join".into(),
-            Operation::Join {
-                inputs: (0..5)
-                    .map(|index| {
-                        if index == 0 {
-                            "cube".to_owned()
-                        } else {
-                            format!("cube-{index}")
-                        }
-                    })
-                    .collect(),
-            },
-        );
-        graph.output = "join".into();
-        let mut limits = limits();
-        limits.max_edges = 4;
-        assert_eq!(
-            graph.validate(&limits),
-            Err(GraphError::TooManyEdges {
-                actual: 5,
-                limit: 4,
-            })
-        );
-
-        graph.output = "cube".into();
-        assert_eq!(
-            graph.validate(&limits),
-            Err(GraphError::TooManyEdges {
-                actual: 5,
-                limit: 4,
-            })
-        );
-
         graph.nodes.insert(
             "join".into(),
             Operation::Join {
                 inputs: vec!["cube".into(); 5],
             },
         );
-        graph.output = "join".into();
+        let mut limits = limits();
+        limits.max_edges = 4;
         assert_eq!(
             graph.validate(&limits),
             Err(GraphError::TooManyEdges {

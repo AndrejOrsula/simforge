@@ -5,8 +5,8 @@
 
 use serde::Serialize;
 use simforge_core::{AssetRecipe, GenerationLimits, GeometryStats, Scene, Seed};
-use simforge_format::{self, ExportOptions};
-use simforge_native::{self, MeshQuality};
+use simforge_format::ExportOptions;
+use simforge_native::MeshQuality;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -42,6 +42,7 @@ pub struct GeneratedAsset {
     glb_bytes: Vec<u8>,
 }
 
+#[wasm_bindgen]
 impl GeneratedAsset {
     /// Copy the schema-1 report as JSON.
     #[must_use]
@@ -53,23 +54,6 @@ impl GeneratedAsset {
     #[must_use]
     pub fn glb_bytes(&self) -> Vec<u8> {
         self.glb_bytes.clone()
-    }
-}
-
-#[wasm_bindgen]
-impl GeneratedAsset {
-    /// Copy the schema-1 report as JSON.
-    #[wasm_bindgen(js_name = report_json)]
-    #[must_use]
-    pub fn wasm_report_json(&self) -> String {
-        self.report_json()
-    }
-
-    /// Copy GLB bytes into a JavaScript `Uint8Array`.
-    #[wasm_bindgen(js_name = glb_bytes)]
-    #[must_use]
-    pub fn wasm_glb_bytes(&self) -> Vec<u8> {
-        self.glb_bytes()
     }
 }
 
@@ -183,12 +167,7 @@ mod tests {
     const CUBE: &str = include_str!("../../simforge/examples/cube.json");
 
     fn expect_error(result: Result<super::GeneratedAsset, String>) -> String {
-        assert!(result.is_err(), "expected generation to fail");
-        if let Err(error) = result {
-            error
-        } else {
-            String::new()
-        }
+        result.expect_err("expected generation to fail")
     }
 
     /// TypeScript module that `typescript_limits_match_the_adapter` generates for the web demo.

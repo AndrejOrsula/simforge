@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result};
 
-#[allow(clippy::cast_possible_truncation)] // Supported Rust targets have usize no wider than u64.
 pub(crate) fn versioned_hash(domain: &[u8], version: u32, bytes: &[u8]) -> String {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"simforge\0");

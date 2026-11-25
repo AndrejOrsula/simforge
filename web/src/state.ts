@@ -1,4 +1,4 @@
-import { CONTROL_LIMITS, type PresetId, type Settings } from './types.ts';
+import { CONTROL_LIMITS, isUint64Seed, PRESET_IDS, type PresetId, type Settings } from './types.ts';
 
 export const DEFAULT_SETTINGS: Settings = {
   preset: 'rock',
@@ -11,8 +11,7 @@ export const DEFAULT_SETTINGS: Settings = {
   roughness: 0.82,
 };
 
-const PRESET_IDS = new Set<PresetId>(['rock', 'asteroid', 'boulders', 'rover', 'terrain', 'assembly', 'primitives']);
-const UINT64_MAX = BigInt(CONTROL_LIMITS.seed.max);
+const PRESET_ID_SET: ReadonlySet<string> = new Set(PRESET_IDS);
 
 function boundedNumber(value: number, name: string, min: number, max: number): void {
   if (!Number.isFinite(value) || value < min || value > max) {
@@ -21,14 +20,11 @@ function boundedNumber(value: number, name: string, min: number, max: number): v
 }
 
 export function validateSettings(settings: Settings): Settings {
-  if (!settings || !PRESET_IDS.has(settings.preset)) {
-    throw new TypeError(`preset must be one of ${[...PRESET_IDS].join(', ')}`);
+  if (!settings || !PRESET_ID_SET.has(settings.preset)) {
+    throw new TypeError(`preset must be one of ${PRESET_IDS.join(', ')}`);
   }
-  if (settings.seed.length > 20 || !/^(0|[1-9][0-9]*)$/.test(settings.seed)) {
-    throw new TypeError('Use 1 to 20 digits for the seed, with no leading zeros.');
-  }
-  if (BigInt(settings.seed) > UINT64_MAX) {
-    throw new RangeError(`seed must be between ${CONTROL_LIMITS.seed.min} and ${CONTROL_LIMITS.seed.max}`);
+  if (!isUint64Seed(settings.seed)) {
+    throw new RangeError(`Use a seed from ${CONTROL_LIMITS.seed.min} to ${CONTROL_LIMITS.seed.max} with no leading zeros.`);
   }
   boundedNumber(settings.detail, 'detail', CONTROL_LIMITS.detail.min, CONTROL_LIMITS.detail.max);
   if (!Number.isInteger(settings.detail)) throw new TypeError('detail must be an integer');
@@ -42,11 +38,6 @@ export function validateSettings(settings: Settings): Settings {
   return { ...settings };
 }
 
-function readSearch(search: string | URLSearchParams): URLSearchParams {
-  if (search instanceof URLSearchParams) return new URLSearchParams(search);
-  return new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
-}
-
 function readNumber(params: URLSearchParams, key: string, fallback: number, min: number, max: number): number {
   const raw = params.get(key);
   if (raw === null || raw.trim() === '') return fallback;
@@ -56,12 +47,12 @@ function readNumber(params: URLSearchParams, key: string, fallback: number, min:
 
 function readPreset(params: URLSearchParams): PresetId {
   const value = params.get('preset');
-  return value && PRESET_IDS.has(value as PresetId) ? (value as PresetId) : DEFAULT_SETTINGS.preset;
+  return value && PRESET_ID_SET.has(value) ? (value as PresetId) : DEFAULT_SETTINGS.preset;
 }
 
 function readSeed(params: URLSearchParams): string {
   const raw = params.get('seed');
-  const valid = raw && raw.length <= 20 && /^(0|[1-9][0-9]*)$/.test(raw) && BigInt(raw) <= UINT64_MAX;
+  const valid = raw !== null && isUint64Seed(raw);
   return valid ? raw : DEFAULT_SETTINGS.seed;
 }
 
@@ -78,7 +69,7 @@ function readColor(params: URLSearchParams): string {
 }
 
 export function parseSettings(search: string | URLSearchParams): Settings {
-  const params = readSearch(search);
+  const params = new URLSearchParams(search);
   const ranged = (key: 'amplitude' | 'frequency' | 'scale' | 'roughness'): number =>
     readNumber(params, key, DEFAULT_SETTINGS[key], CONTROL_LIMITS[key].min, CONTROL_LIMITS[key].max);
   return validateSettings({

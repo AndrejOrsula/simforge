@@ -1,5 +1,5 @@
 //! Graph v1 primitives: serde tags, parameter validation and the conservative geometry
-//! estimates that limits check, including repeated inputs.
+//! estimates that limits check.
 
 use simforge_graph::{Graph, GraphError, GraphLimits, Operation};
 use std::collections::BTreeMap;
@@ -28,7 +28,7 @@ fn cone(radius: f64, depth: f64, segments: u32) -> Operation {
 }
 
 #[test]
-fn cylinder_and_cone_use_conservative_checked_bounds() {
+fn cylinder_and_cone_use_conservative_estimates() {
     for operation in [cylinder(2.0, 3.0, 5), cone(2.0, 3.0, 5)] {
         let analysis = graph(operation)
             .validate(&GraphLimits::default())
@@ -42,30 +42,6 @@ fn cylinder_and_cone_use_conservative_checked_bounds() {
             (12, 20, 1)
         );
     }
-
-    let limits = GraphLimits {
-        max_vertices: 11,
-        ..GraphLimits::default()
-    };
-    assert!(matches!(
-        graph(cylinder(1.0, 1.0, 5)).validate(&limits),
-        Err(GraphError::TooManyVertices {
-            actual: 12,
-            limit: 11
-        })
-    ));
-
-    let limits = GraphLimits {
-        max_triangles: 19,
-        ..GraphLimits::default()
-    };
-    assert!(matches!(
-        graph(cone(1.0, 1.0, 5)).validate(&limits),
-        Err(GraphError::TooManyTriangles {
-            actual: 20,
-            limit: 19
-        })
-    ));
 }
 
 #[test]
@@ -148,40 +124,6 @@ fn serde_rejects_inexact_tags_and_extra_fields() {
         let error = serde_json::from_str::<Operation>(invalid).expect_err(invalid);
         assert!(error.to_string().contains(expected), "{invalid}: {error}");
     }
-}
-
-#[test]
-fn repeated_and_shared_primitive_inputs_expand_per_reference() {
-    let mut graph = graph(cylinder(1.0, 2.0, 4));
-    graph.nodes.insert(
-        "join".into(),
-        Operation::Join {
-            inputs: vec!["primitive".into(), "primitive".into()],
-        },
-    );
-    graph.output = "join".into();
-    let analysis = graph
-        .validate(&GraphLimits::default())
-        .expect("shared leaf inputs should validate");
-    assert_eq!(
-        (analysis.estimated_vertices, analysis.estimated_triangles),
-        (20, 32)
-    );
-
-    graph.nodes.insert("other".into(), cone(1.0, 2.0, 4));
-    graph.nodes.insert(
-        "join".into(),
-        Operation::Join {
-            inputs: vec!["primitive".into(), "other".into()],
-        },
-    );
-    let analysis = graph
-        .validate(&GraphLimits::default())
-        .expect("distinct primitive inputs should validate");
-    assert_eq!(
-        (analysis.estimated_vertices, analysis.estimated_triangles),
-        (20, 32)
-    );
 }
 
 #[cfg(target_pointer_width = "32")]

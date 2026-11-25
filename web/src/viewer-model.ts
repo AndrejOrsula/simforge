@@ -2,7 +2,7 @@ import type { Material, Mesh } from './types';
 
 type Vec3 = [number, number, number];
 
-export interface MeshBuffers {
+interface MeshBuffers {
   positions: Float32Array;
   indices: Uint32Array;
   /** Null when the mesh does not supply one normal per position; the renderer then computes them. */
@@ -29,7 +29,7 @@ export function meshBuffers(mesh: Mesh): MeshBuffers | null {
   };
 }
 
-export interface SurfaceParams {
+interface SurfaceParams {
   /** Linear RGB, as the native material stores it. */
   rgb: Vec3;
   opacity: number;
@@ -45,7 +45,7 @@ export function surfaceParams(material: Material | null | undefined): SurfacePar
   return { rgb: [r, g, b], opacity: a, transparent: a < 0.999, roughness, metalness: metallic };
 }
 
-export interface Framing {
+interface Framing {
   target: Vec3;
   position: Vec3;
   near: number;
@@ -76,12 +76,12 @@ export function frameBounds(min: Vec3, max: Vec3, fovDegrees: number, aspect: nu
   };
 }
 
-export type ViewKey =
+type ViewKey =
   | { kind: 'orbit'; left: number; up: number }
   | { kind: 'dolly'; direction: 'in' | 'out'; factor: number }
   | { kind: 'fit' };
 
-export interface KeyPress {
+interface KeyPress {
   key: string;
   shiftKey: boolean;
   altKey: boolean;

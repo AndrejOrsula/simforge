@@ -1,11 +1,11 @@
 import {
+  isUint64Seed,
   MAX_RECIPE_BYTES,
   type AssetReport,
   type GenerationResult,
 } from './types.ts';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
-const MAX_UINT64 = 18_446_744_073_709_551_615n;
 
 interface GeneratorOptions {
   wasmUrl?: string;
@@ -23,7 +23,6 @@ interface WorkerResultMessage {
 interface WorkerErrorMessage {
   type: 'error';
   id: number;
-  name: string;
   message: string;
 }
 
@@ -42,19 +41,12 @@ function abortError(message: string): Error {
   return error;
 }
 
-/** The worker's error; only a timeout keeps its name, so callers can tell it apart. */
-function workerError(message: WorkerErrorMessage): Error {
-  const error = new Error(message.message);
-  if (message.name === 'TimeoutError') error.name = message.name;
-  return error;
-}
-
 function validateInput(recipe: string, seed: string): void {
   if (typeof recipe !== 'string') throw new TypeError('Recipe must be a JSON string');
   if (new TextEncoder().encode(recipe).byteLength > MAX_RECIPE_BYTES) {
     throw new RangeError(`Recipe JSON must be at most ${MAX_RECIPE_BYTES} bytes`);
   }
-  if (seed.length > 20 || !/^(0|[1-9][0-9]*)$/.test(seed) || BigInt(seed) > MAX_UINT64) {
+  if (!isUint64Seed(seed)) {
     throw new RangeError('Seed must be a decimal unsigned 64-bit integer');
   }
 }
@@ -162,7 +154,7 @@ export class Generator {
     if (message.type === 'error') {
       // The worker may have cached a failed WASM initialization promise.
       this.terminateWorker();
-      pending.reject(workerError(message));
+      pending.reject(new Error(message.message));
       return;
     }
     if (!(message.glb instanceof ArrayBuffer) || message.glb.byteLength === 0) {

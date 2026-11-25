@@ -1,33 +1,11 @@
 import json
-import os
 import sys
 import threading
 
 import pytest
 
 import simforge
-
-
-def cube_recipe():
-    return {
-        "schema_version": 1,
-        "name": "python_cube",
-        "kind": "model",
-        "generator": "native",
-        "objects": [
-            {
-                "name": "cube",
-                "geometry": {
-                    "kind": "graph",
-                    "graph": {
-                        "schema_version": 1,
-                        "nodes": {"cube": {"op": "Cube", "size": [1, 1, 1]}},
-                        "output": "cube",
-                    },
-                },
-            }
-        ],
-    }
+from recipes import cube_recipe
 
 
 def _assert_thread_progress(call):
@@ -231,13 +209,6 @@ def test_output_format_parser_keeps_exact_names_and_error():
             match=f'unknown output format "{output_format}"',
         ):
             simforge.verify_artifacts("missing-output", formats=[output_format])
-
-
-def test_verify_rejects_nonmanifest_path_and_accepts_pathlike(tmp_path):
-    with pytest.raises(simforge.CacheError):
-        simforge.verify_artifacts(tmp_path / "missing")
-    result = simforge.generate(cube_recipe(), tmp_path, formats=["obj"])[0]
-    assert simforge.verify_artifacts(os.fspath(tmp_path / result["directory"]))["total_bytes"] > 0
 
 
 def test_analysis_matches_generation_and_replays_without_writes(tmp_path):

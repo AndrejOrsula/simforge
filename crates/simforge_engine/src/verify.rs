@@ -60,7 +60,9 @@ pub fn verify_artifacts_cancellable(
     options: &VerifyOptions,
     cancellation: &CancellationToken,
 ) -> Result<VerificationReport> {
-    validate_expected_formats(options.expected_formats.as_deref())?;
+    if let Some(formats) = options.expected_formats.as_deref() {
+        engine::validate_formats(formats)?;
+    }
     cancellation.check()?;
     let (directory, manifest_path) = locate_delivery(path.as_ref())?;
     let manifest = load_delivered_manifest(&manifest_path, &options.limits, cancellation)?;
@@ -113,17 +115,13 @@ fn split_delivery(supplied: &Path) -> Result<(PathBuf, PathBuf)> {
 
 fn locate_delivery(supplied: &Path) -> Result<(PathBuf, PathBuf)> {
     let (directory, manifest_path) = split_delivery(supplied)?;
-    if !engine::is_real_dir(&inspect(&directory, &directory, "delivered directory")?) {
+    if !inspect(&directory, &directory, "delivered directory")?.is_dir() {
         return Err(Error::Cache(format!(
             "delivered asset directory is not a regular directory: {}",
             directory.display()
         )));
     }
-    if !engine::is_real_file(&inspect(
-        &manifest_path,
-        &manifest_path,
-        "delivered manifest",
-    )?) {
+    if !inspect(&manifest_path, &manifest_path, "delivered manifest")?.is_file() {
         return Err(Error::Cache(format!(
             "delivered manifest is not a regular file: {}",
             manifest_path.display()
@@ -157,8 +155,14 @@ fn verify_delivered_artifacts(
     let expected = options.expected_formats.as_deref();
     let allowed = allowed_formats(&manifest.generator.formats, expected)?;
     let mut budget = ByteBudget::new(options.limits.max_artifact_bytes);
-    let covered =
-        digest_delivered_artifacts(directory, manifest, &allowed, &mut budget, cancellation)?;
+    let covered = engine::digest_manifest_artifacts(
+        directory,
+        manifest,
+        &allowed,
+        &mut budget,
+        cancellation,
+        &Error::Cache,
+    )?;
     if covered.is_empty() || (expected.is_some() && covered != allowed) {
         return Err(Error::Cache(
             "manifest does not cover every expected format".into(),
@@ -180,52 +184,6 @@ fn allowed_formats(
         ));
     }
     Ok(expected.iter().copied().collect())
-}
-
-fn digest_delivered_artifacts(
-    directory: &Path,
-    manifest: &AssetManifest,
-    allowed: &BTreeSet<OutputFormat>,
-    budget: &mut ByteBudget,
-    cancellation: &CancellationToken,
-) -> Result<BTreeSet<OutputFormat>> {
-    let mut covered = BTreeSet::new();
-    let mut seen_paths = BTreeSet::new();
-    for artifact in &manifest.artifacts {
-        cancellation.check()?;
-        if !allowed.contains(&artifact.format) || !seen_paths.insert(artifact.path.as_path()) {
-            return Err(Error::Cache(
-                "artifact format is undeclared or artifact path is duplicated".into(),
-            ));
-        }
-        let artifact_path = engine::safe_artifact_path(directory, &artifact.path)
-            .map_err(|error| Error::Cache(format!("invalid artifact path: {error}")))?;
-        let digest = budget
-            .digest(&artifact_path, cancellation)
-            .map_err(|error| {
-                engine::keep_cancelled(error, |other| {
-                    Error::Cache(format!(
-                        "cannot verify artifact {}: {other}",
-                        artifact.path.display()
-                    ))
-                })
-            })?;
-        if !digest.matches(artifact) {
-            return Err(Error::Cache(format!(
-                "artifact {} length or digest mismatch",
-                artifact.path.display()
-            )));
-        }
-        covered.insert(artifact.format);
-    }
-    Ok(covered)
-}
-
-fn validate_expected_formats(formats: Option<&[OutputFormat]>) -> Result<()> {
-    if let Some(formats) = formats {
-        engine::validate_formats(formats)?;
-    }
-    Ok(())
 }
 
 fn validate_delivered_manifest(manifest: &AssetManifest, limits: &GenerationLimits) -> Result<()> {

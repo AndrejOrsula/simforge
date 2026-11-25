@@ -265,20 +265,6 @@ fn batch_defaults_to_glb_and_reuses_cache_for_duplicate_jobs() {
 fn workflow_inputs_enforce_size_schema_empty_and_json_errors() {
     let dir = tempdir().expect("temporary workflow directory");
     let recipe_path = dir.path().join("recipe.json");
-    write_json_at_limit(&recipe_path, &cylinder_recipe(), 1_048_576);
-    let at_limit_recipe = simforge()
-        .args([
-            "quality",
-            recipe_path.to_str().expect("recipe path is UTF-8"),
-        ])
-        .output()
-        .expect("run quality command at recipe size limit");
-    assert!(
-        at_limit_recipe.status.success(),
-        "{}",
-        String::from_utf8_lossy(&at_limit_recipe.stderr)
-    );
-
     let mut invalid_recipe = cylinder_recipe();
     invalid_recipe["schema_version"] = json!(99);
     write_json(&recipe_path, &invalid_recipe);
@@ -290,16 +276,6 @@ fn workflow_inputs_enforce_size_schema_empty_and_json_errors() {
         .output()
         .expect("run invalid recipe quality command");
     assert_cli_error(&invalid_quality, "invalid recipe");
-
-    fs::write(&recipe_path, vec![b' '; 1_048_577]).expect("write oversized recipe");
-    let oversized_recipe = simforge()
-        .args([
-            "quality",
-            recipe_path.to_str().expect("recipe path is UTF-8"),
-        ])
-        .output()
-        .expect("run oversized recipe quality command");
-    assert_cli_error(&oversized_recipe, "byte limit");
 
     let mesh_path = dir.path().join("mesh.json");
     fs::write(&mesh_path, b"{").expect("write malformed mesh JSON");

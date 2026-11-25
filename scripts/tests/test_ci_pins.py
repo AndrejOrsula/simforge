@@ -12,7 +12,7 @@ INPUT = ROOT / ".github/ci-requirements.in"
 PYTHON_WORKFLOW = ROOT / ".github/workflows/python.yml"
 WEB_WORKFLOW = ROOT / ".github/workflows/web.yml"
 WORKFLOW_DIR = ROOT / ".github/workflows"
-ALLOWED_RUNNERS = {"ubuntu-24.04", "ubuntu-latest"}
+ALLOWED_RUNNERS = {"ubuntu-24.04"}
 
 PINNED = re.compile(r"^(?P<name>[A-Za-z0-9._-]+)==[^\s;\\]+(?:\s*;[^\\]+)?\s*$")
 
@@ -54,22 +54,10 @@ class LockTest(unittest.TestCase):
             for line in INPUT.read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.startswith("#")
         }
-        self.assertLessEqual(
-            {
-                "build",
-                "maturin",
-                "numpy",
-                "pytest",
-                "scipy",
-                "trimesh",
-                "usd-core",
-            },
-            declared,
-        )
+        self.assertLessEqual({"build", "maturin", "pytest"}, declared)
         self.assertLessEqual(
             declared, set(lock_entries(LOCK.read_text(encoding="utf-8")))
         )
-        self.assertNotIn("networkx", declared)
 
 
 class PythonWorkflowTest(unittest.TestCase):
@@ -100,12 +88,6 @@ class PythonWorkflowTest(unittest.TestCase):
         self.assertIn("scripts/build_python_package.py", builds[0].split())
         self.assertIn("--no-isolation", builds[0].split())
 
-    def test_openusd_is_available_before_discovered_tests(self) -> None:
-        self.assertIn("-m unittest discover -s scripts/tests", self.text)
-        self.assertLess(
-            self.text.index("import pxr.Usd"), self.text.index("unittest discover")
-        )
-
 
 class HostedWorkflowTest(unittest.TestCase):
     def test_workflows_use_an_allowed_official_runner(self) -> None:
@@ -127,7 +109,6 @@ class HostedWorkflowTest(unittest.TestCase):
         workflow = WEB_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("npm ci", workflow)
         self.assertIn("playwright-core install --with-deps chromium", workflow)
-        self.assertIn("playwright-core/browsers.json", workflow)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,4 @@
 [workspace]
-resolver = "3"
 
 [workspace.package]
 edition = "2024"
@@ -37,13 +36,13 @@ publish = false
 
 [lib]
 name = "_simforge"
-crate-type = ["cdylib", "rlib"]
+crate-type = ["cdylib"]
 
 [dependencies]
 simforge_core = { path = "../simforge_core", version = "0.5.0" }
 simforge_engine = { path = "../simforge_engine", version = "0.5.0" }
 simforge_native = { path = "../simforge_native", version = "0.5.0" }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = "1.0.229"
 serde_json = "1.0.154"
 pyo3 = { version = "0.30.1", features = ["abi3-py310"] }
 

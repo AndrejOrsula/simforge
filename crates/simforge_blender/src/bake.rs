@@ -69,6 +69,11 @@ impl BakeMap {
     fn is_color(self) -> bool {
         matches!(self, Self::BaseColor | Self::Emission)
     }
+
+    /// Blender colour space for this map's stored image.
+    fn colorspace(self) -> &'static str {
+        if self.is_color() { "sRGB" } else { "Non-Color" }
+    }
 }
 
 /// How baking handles linked Principled inputs not replaced by a requested map.
@@ -713,8 +718,7 @@ fn wire_baked_map_node<'py>(
     image: &Py<PyAny>,
     delivered: &mut Vec<Bound<'py, PyAny>>,
 ) -> PyResult<()> {
-    let colorspace = if map.is_color() { "sRGB" } else { "Non-Color" };
-    let texture = delivery_texture(py, nodes, image, colorspace)?;
+    let texture = delivery_texture(py, nodes, image, map.colorspace())?;
     let color = texture.getattr("outputs")?.get_item("Color")?;
     delivered.push(texture);
     match map {
@@ -1617,7 +1621,6 @@ fn validate_bake_request(request: &GenerationRequest<'_>, spec: &BakeSpec) -> Re
             request.limits.max_artifact_bytes
         )));
     }
-    request.cancellation.check()?;
     Ok(())
 }
 
@@ -1771,7 +1774,7 @@ fn new_bake_image<'py>(
     )?;
     image
         .getattr("colorspace_settings")?
-        .setattr("name", if map.is_color() { "sRGB" } else { "Non-Color" })?;
+        .setattr("name", map.colorspace())?;
     Ok(image)
 }
 
@@ -1922,14 +1925,6 @@ fn bake_single_object(
             artifact_paths,
             &mut baked,
         )?;
-    }
-    if materials.len() != plans.len() {
-        return Err(PyValueError::new_err(format!(
-            "evaluated material plan count changed for {object_name:?}: {} materials, {} plans",
-            materials.len(),
-            plans.len()
-        ))
-        .into());
     }
     deliver_materials(py, &object, prepared, &baked, source_names)?;
     Ok(Ok(()))

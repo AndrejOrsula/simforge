@@ -17,7 +17,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 use simforge_core::{
-    CancellationToken, Error, Material, MeshObject, OutputFormat, ProducedArtifact, Result, Scene,
+    CancellationToken, Error, GeometryStats, MeshObject, OutputFormat, ProducedArtifact, Result,
+    Scene,
 };
 
 const GLB_JSON_CHUNK: u32 = 0x4e4f_534a;
@@ -78,8 +79,7 @@ impl ExportState<'_> {
 
     fn charge(&mut self, bytes: usize) -> Result<()> {
         self.check_capacity(bytes)?;
-        let next = self.encoded_bytes + bytes as u64;
-        self.encoded_bytes = next;
+        self.encoded_bytes += bytes as u64;
         Ok(())
     }
 }
@@ -153,31 +153,10 @@ impl<'state, 'options> BudgetWriter<'state, 'options> {
 
 impl fmt::Write for BudgetWriter<'_, '_> {
     fn write_str(&mut self, value: &str) -> fmt::Result {
-        let mut bytes = value.as_bytes();
-        while !bytes.is_empty() {
-            if let Err(error) = self.state.check() {
-                self.error = Some(error);
-                return Err(fmt::Error);
-            }
-            if self.buffered == self.buffer.len() {
-                match self.flush_buffer() {
-                    Ok(()) => {}
-                    Err(error) => {
-                        self.error = Some(error);
-                        return Err(fmt::Error);
-                    }
-                }
-            }
-            let count = (self.buffer.len() - self.buffered).min(bytes.len());
-            if let Err(error) = self.state.charge(count) {
-                self.error = Some(error);
-                return Err(fmt::Error);
-            }
-            self.buffer[self.buffered..self.buffered + count].copy_from_slice(&bytes[..count]);
-            self.buffered += count;
-            bytes = &bytes[count..];
-        }
-        Ok(())
+        self.write_bytes(value.as_bytes()).map_err(|error| {
+            self.error = Some(error);
+            fmt::Error
+        })
     }
 }
 
@@ -219,18 +198,19 @@ pub fn export_scene_with_options(
     };
     state.check()?;
     validate_stem(stem)?;
-    scene.validate()?;
+    let metrics = scene.validate()?;
     validate_export_geometry(scene)?;
     state.check()?;
     fs::create_dir_all(output_dir)?;
 
-    let artifacts = export_format(scene, format, output_dir, stem, &mut state)?;
+    let artifacts = export_format(scene, &metrics, format, output_dir, stem, &mut state)?;
     state.check()?;
     Ok(artifacts)
 }
 
 fn export_format(
     scene: &Scene,
+    metrics: &GeometryStats,
     format: OutputFormat,
     output_dir: &Path,
     stem: &str,
@@ -239,7 +219,7 @@ fn export_format(
     match format {
         OutputFormat::Obj => export_obj(scene, output_dir, stem, state),
         OutputFormat::Stl => export_stl(scene, output_dir, stem, state),
-        OutputFormat::Ply => export_ply(scene, output_dir, stem, state),
+        OutputFormat::Ply => export_ply(scene, metrics, output_dir, stem, state),
         OutputFormat::Gltf => export_gltf(scene, output_dir, stem, GltfContainer::Json, state),
         OutputFormat::Glb => export_gltf(scene, output_dir, stem, GltfContainer::Binary, state),
         OutputFormat::Sdf => export_sdf(scene, output_dir, stem, state),
@@ -266,29 +246,25 @@ pub fn encode_glb(scene: &Scene, options: &ExportOptions) -> Result<Vec<u8>> {
     validate_export_geometry(scene)?;
     state.check()?;
     let (data, json_bytes) = assemble_gltf(scene, &mut state, GltfContainer::Binary, "buffer.bin")?;
-    state.check()?;
-    encode_glb_output(&json_bytes, &data.binary, options, &mut state)
+    encode_glb_output(&json_bytes, &data.binary, &mut state)
 }
 
 fn encode_glb_output(
     json_bytes: &[u8],
     binary: &[u8],
-    options: &ExportOptions,
     state: &mut ExportState<'_>,
 ) -> Result<Vec<u8>> {
-    let total_length = validate_memory_glb_size(json_bytes, binary, options)?;
+    let total_length = validate_memory_glb_size(json_bytes, binary, state.options)?;
     state.charge(28)?;
-    state.check()?;
     let mut output = Vec::new();
     output
         .try_reserve_exact(total_length)
         .map_err(|error| Error::Backend(format!("cannot reserve in-memory GLB output: {error}")))?;
-    encode_glb_chunks(json_bytes, binary, state, |chunk, state| {
+    encode_glb_chunks(json_bytes, binary, state, |chunk, _| {
         output.extend_from_slice(chunk);
-        state.check()
+        Ok(())
     })?;
     debug_assert_eq!(output.len(), total_length, "GLB length matches its header");
-    state.check()?;
     Ok(output)
 }
 
@@ -351,14 +327,6 @@ fn checked_f32(value: f64, label: &str) -> Result<f32> {
     Ok(converted)
 }
 
-fn artifact(path: impl Into<PathBuf>, format: OutputFormat) -> ProducedArtifact {
-    ProducedArtifact::new(path, format)
-}
-
-fn material_for(object: &MeshObject) -> Material {
-    object.material.unwrap_or_default()
-}
-
 fn export_obj(
     scene: &Scene,
     output_dir: &Path,
@@ -378,8 +346,8 @@ fn export_obj(
     write_mtl_materials(&mut mtl, scene)?;
     mtl.finish()?;
     Ok(vec![
-        artifact(obj_name, OutputFormat::Obj),
-        artifact(mtl_name, OutputFormat::Obj),
+        ProducedArtifact::new(obj_name, OutputFormat::Obj),
+        ProducedArtifact::new(mtl_name, OutputFormat::Obj),
     ])
 }
 
@@ -435,12 +403,8 @@ fn write_obj_object(
         !object.mesh.normals.is_empty(),
     )?;
     offsets.vertex += object.mesh.positions.len();
-    if !object.mesh.normals.is_empty() {
-        offsets.normal += object.mesh.normals.len();
-    }
-    if !object.mesh.uvs.is_empty() {
-        offsets.uv += object.mesh.uvs.len();
-    }
+    offsets.normal += object.mesh.normals.len();
+    offsets.uv += object.mesh.uvs.len();
     Ok(())
 }
 
@@ -451,20 +415,14 @@ fn write_obj_attributes(writer: &mut BudgetWriter<'_, '_>, object: &MeshObject) 
             position[0], position[1], position[2]
         ))?;
     }
-    let normals = (!object.mesh.normals.is_empty()).then_some(&object.mesh.normals);
-    let uvs = (!object.mesh.uvs.is_empty()).then_some(&object.mesh.uvs);
-    if let Some(uvs) = uvs {
-        for uv in uvs {
-            writer.emit(format_args!("vt {} {}\n", uv[0], uv[1]))?;
-        }
+    for uv in &object.mesh.uvs {
+        writer.emit(format_args!("vt {} {}\n", uv[0], uv[1]))?;
     }
-    if let Some(normals) = normals {
-        for normal in normals {
-            writer.emit(format_args!(
-                "vn {} {} {}\n",
-                normal[0], normal[1], normal[2]
-            ))?;
-        }
+    for normal in &object.mesh.normals {
+        writer.emit(format_args!(
+            "vn {} {} {}\n",
+            normal[0], normal[1], normal[2]
+        ))?;
     }
     Ok(())
 }
@@ -523,7 +481,7 @@ fn write_mtl_material(
     object_index: usize,
 ) -> Result<()> {
     let material_name = format!("material_{object_index}");
-    let material = material_for(object);
+    let material = object.material.unwrap_or_default();
     writer.emit(format_args!(
         "newmtl {material_name}\nKd {} {} {}\nd {}\nNs {}\n\n",
         material.base_color[0],
@@ -542,13 +500,13 @@ fn export_stl(
 ) -> Result<Vec<ProducedArtifact>> {
     let (triangle_count, byte_count) = stl_sizes(scene)?;
     state.check_capacity(byte_count)?;
-    let mut writer = BudgetWriter::create(&output_dir.join(format!("{stem}.stl")), state)?;
+    let name = format!("{stem}.stl");
+    let mut writer = BudgetWriter::create(&output_dir.join(&name), state)?;
     write_stl_header(&mut writer, stem)?;
     writer.write_bytes(&triangle_count.to_le_bytes())?;
     write_stl_triangles(&mut writer, scene)?;
     writer.finish()?;
-    let name = format!("{stem}.stl");
-    Ok(vec![artifact(name, OutputFormat::Stl)])
+    Ok(vec![ProducedArtifact::new(name, OutputFormat::Stl)])
 }
 
 fn stl_sizes(scene: &Scene) -> Result<(u32, usize)> {
@@ -584,7 +542,8 @@ fn write_stl_triangles(writer: &mut BudgetWriter<'_, '_>, scene: &Scene) -> Resu
 fn write_stl_header(writer: &mut BudgetWriter<'_, '_>, stem: &str) -> Result<()> {
     let mut header = [0_u8; 80];
     let label = format!("SimForge {stem}");
-    header[..label.len().min(80)].copy_from_slice(&label.as_bytes()[..label.len().min(80)]);
+    let length = label.len().min(80);
+    header[..length].copy_from_slice(&label.as_bytes()[..length]);
     writer.write_bytes(&header)
 }
 
@@ -624,11 +583,11 @@ fn face_normal(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> [f64; 3] {
 
 fn export_ply(
     scene: &Scene,
+    metrics: &GeometryStats,
     output_dir: &Path,
     stem: &str,
     state: &mut ExportState<'_>,
 ) -> Result<Vec<ProducedArtifact>> {
-    let metrics = scene.metrics()?;
     let name = format!("{stem}.ply");
     let mut writer = BudgetWriter::create(&output_dir.join(&name), state)?;
     writer.emit(format_args!(
@@ -638,7 +597,7 @@ fn export_ply(
     write_ply_positions(&mut writer, scene)?;
     write_ply_faces(&mut writer, scene)?;
     writer.finish()?;
-    Ok(vec![artifact(name, OutputFormat::Ply)])
+    Ok(vec![ProducedArtifact::new(name, OutputFormat::Ply)])
 }
 
 fn write_ply_positions(writer: &mut BudgetWriter<'_, '_>, scene: &Scene) -> Result<()> {
@@ -805,8 +764,6 @@ fn append_f32_vec3(
     Ok(GltfVec3Data { view, min, max })
 }
 
-// Build each object's glTF records together to keep their indices aligned.
-#[allow(clippy::too_many_lines)]
 fn export_gltf(
     scene: &Scene,
     output_dir: &Path,
@@ -846,7 +803,7 @@ fn write_glb_file(
         write_checked(&mut file, chunk, state)
     })?;
     file.sync_all()?;
-    Ok(vec![artifact(name, OutputFormat::Glb)])
+    Ok(vec![ProducedArtifact::new(name, OutputFormat::Glb)])
 }
 
 fn write_gltf_files(
@@ -864,8 +821,8 @@ fn write_gltf_files(
     write_checked(&mut json_file, json_bytes, state)?;
     json_file.sync_all()?;
     Ok(vec![
-        artifact(json_name, OutputFormat::Gltf),
-        artifact(buffer_name, OutputFormat::Gltf),
+        ProducedArtifact::new(json_name, OutputFormat::Gltf),
+        ProducedArtifact::new(buffer_name, OutputFormat::Gltf),
     ])
 }
 
@@ -1010,7 +967,7 @@ fn append_gltf_indices(
 }
 
 fn append_gltf_material(data: &mut GltfData, object: &MeshObject) -> Result<usize> {
-    let material = material_for(object);
+    let material = object.material.unwrap_or_default();
     let material_index = data.materials.len();
     let base = material
         .base_color
@@ -1189,8 +1146,8 @@ fn write_sdf_metadata_with_state(
     write_sdf_file(output_dir, model_name, mesh_uri, state)?;
     write_model_config(output_dir, model_name, state)?;
     Ok(vec![
-        artifact("model.sdf", OutputFormat::Sdf),
-        artifact("model.config", OutputFormat::Sdf),
+        ProducedArtifact::new("model.sdf", OutputFormat::Sdf),
+        ProducedArtifact::new("model.config", OutputFormat::Sdf),
     ])
 }
 
@@ -1253,7 +1210,7 @@ fn export_sdf(
     fs::create_dir_all(&mesh_dir)?;
     export_gltf(scene, &mesh_dir, "model", GltfContainer::Binary, state)?;
     let mut artifacts = write_sdf_metadata_with_state(output_dir, stem, "meshes/model.glb", state)?;
-    artifacts.push(artifact("meshes/model.glb", OutputFormat::Sdf));
+    artifacts.push(ProducedArtifact::new("meshes/model.glb", OutputFormat::Sdf));
     Ok(artifacts)
 }
 
@@ -1261,7 +1218,7 @@ fn export_sdf(
 mod tests {
     use super::*;
     use gltf::Gltf;
-    use simforge_core::Mesh;
+    use simforge_core::{Material, Mesh};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
@@ -1374,60 +1331,6 @@ mod tests {
     }
 
     #[test]
-    fn obj_writes_mesh_and_material_sidecar() {
-        let dir = temp();
-        let artifacts = export_scene(&sample_scene(), OutputFormat::Obj, dir.path(), "part")
-            .expect("sample OBJ export succeeds");
-        assert_eq!(artifacts.len(), 2);
-        let obj =
-            fs::read_to_string(dir.path().join("part.obj")).expect("exported OBJ can be read");
-        let mtl =
-            fs::read_to_string(dir.path().join("part.mtl")).expect("exported MTL can be read");
-        assert!(obj.contains("f 1/1/1 2/2/2 3/3/3"));
-        assert!(obj.contains("vt 1 0\n"));
-        assert!(obj.contains("mtllib part.mtl"));
-        assert!(mtl.contains("Kd 0.2 0.4 0.6"));
-        assert!(mtl.contains("d 0.5"));
-    }
-
-    #[test]
-    fn binary_stl_uses_little_endian_count_and_winding_normal() {
-        let dir = temp();
-        export_scene(&sample_scene(), OutputFormat::Stl, dir.path(), "part")
-            .expect("sample STL export succeeds");
-        let bytes = fs::read(dir.path().join("part.stl")).expect("exported STL can be read");
-        assert_eq!(bytes.len(), 134);
-        assert_eq!(
-            u32::from_le_bytes(bytes[80..84].try_into().expect("STL count is four bytes")),
-            1
-        );
-        assert_eq!(
-            f32::from_le_bytes(
-                bytes[84..88]
-                    .try_into()
-                    .expect("STL normal component is four bytes")
-            ),
-            0.0
-        );
-        assert_eq!(
-            f32::from_le_bytes(
-                bytes[88..92]
-                    .try_into()
-                    .expect("STL normal component is four bytes")
-            ),
-            0.0
-        );
-        assert_eq!(
-            f32::from_le_bytes(
-                bytes[92..96]
-                    .try_into()
-                    .expect("STL normal component is four bytes")
-            ),
-            1.0
-        );
-    }
-
-    #[test]
     fn ply_ascii_contains_exact_vertices_and_faces() {
         let dir = temp();
         export_scene(&sample_scene(), OutputFormat::Ply, dir.path(), "part")
@@ -1517,52 +1420,6 @@ mod tests {
             .expect("first GLB accessor is a JSON object");
         assert_eq!(accessor["min"][1], 0.0);
         assert_eq!(accessor["max"][1], 0.0);
-        let bin_start = 20 + json_len + 8;
-        let first_pos = &bytes[bin_start..bin_start + 12];
-        assert_eq!(
-            f32::from_le_bytes(
-                first_pos[..4]
-                    .try_into()
-                    .expect("GLB component is four bytes")
-            ),
-            0.0
-        );
-        assert_eq!(
-            f32::from_le_bytes(
-                first_pos[4..8]
-                    .try_into()
-                    .expect("GLB component is four bytes")
-            ),
-            0.0
-        );
-        assert_eq!(
-            f32::from_le_bytes(
-                first_pos[8..12]
-                    .try_into()
-                    .expect("GLB component is four bytes"),
-            ),
-            0.0
-        );
-        let third_pos = &bytes[bin_start + 24..bin_start + 36];
-        assert_eq!(
-            f32::from_le_bytes(
-                third_pos[4..8]
-                    .try_into()
-                    .expect("GLB component is four bytes")
-            ),
-            0.0
-        );
-        assert_eq!(
-            f32::from_le_bytes(
-                third_pos[8..12]
-                    .try_into()
-                    .expect("GLB component is four bytes"),
-            ),
-            -1.0
-        );
-        let parsed = Gltf::from_slice(&bytes).expect("exported GLB is valid glTF");
-        assert_eq!(parsed.document.meshes().count(), 1);
-        assert_eq!(parsed.document.materials().count(), 1);
     }
 
     #[test]

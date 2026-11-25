@@ -1,9 +1,6 @@
 {
   "name": "SimForge Rust",
-  "build": {
-    "context": "..",
-    "dockerfile": "../Dockerfile"
-  },
+  "image": "rust:1.100.0-bookworm",
   "workspaceFolder": "/workspaces/simforge",
   "workspaceMount": "type=bind,source=${localWorkspaceFolder},target=/workspaces/simforge",
   "customizations": {

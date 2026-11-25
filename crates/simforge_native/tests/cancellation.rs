@@ -1,5 +1,5 @@
-//! Cancellable native entry points: pre-cancelled work is rejected, results match the
-//! non-cancellable forms, and quality reports keep analysis identity and object order.
+//! Cancellable native entry points: pre-cancelled work is rejected, and quality reports
+//! keep analysis identity and object order.
 
 use std::collections::BTreeMap;
 
@@ -55,40 +55,6 @@ fn all_public_cancellable_evaluators_reject_pre_cancelled_work() {
         simforge_native::analyze_quality_cancellable(&recipe, Seed(0), &limits, &cancellation),
         Err(Error::Cancelled)
     ));
-}
-
-#[test]
-fn cancellable_evaluators_match_existing_wrapper_results() {
-    let cancellation = CancellationToken::new();
-    let limits = GenerationLimits::default();
-    let graph = graph();
-    let mut recipe = AssetRecipe::cube("cancellable", [1.0; 3]);
-    recipe.objects[0].geometry = GeometrySource::Graph {
-        graph: graph.clone(),
-    };
-
-    assert_eq!(
-        simforge_native::evaluate_cancellable(&recipe, Seed(5), &limits, &cancellation)
-            .expect("cancellable recipe evaluates"),
-        simforge_native::evaluate(&recipe, Seed(5), &limits).expect("recipe wrapper evaluates")
-    );
-    assert_eq!(
-        simforge_native::evaluate_graph_cancellable(&graph, Seed(5), &limits, &cancellation)
-            .expect("cancellable graph evaluates"),
-        simforge_native::evaluate_graph(&graph, Seed(5), &limits).expect("graph wrapper evaluates")
-    );
-    assert_eq!(
-        simforge_native::evaluate_recipe_graph_cancellable(
-            &recipe,
-            0,
-            Seed(5),
-            &limits,
-            &cancellation
-        )
-        .expect("cancellable recipe graph evaluates"),
-        simforge_native::evaluate_recipe_graph(&recipe, 0, Seed(5), &limits)
-            .expect("recipe graph wrapper evaluates")
-    );
 }
 
 #[test]

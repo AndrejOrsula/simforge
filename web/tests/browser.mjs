@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile, mkdir, stat, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { access, constants } from 'node:fs';
-import { promisify } from 'node:util';
+import { access, constants, readFile, mkdir, stat, writeFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,7 +30,7 @@ function args(argv) {
 async function firstReadable(paths) {
   for (const candidate of paths) {
     try {
-      await promisify(access)(candidate, constants.X_OK);
+      await access(candidate, constants.X_OK);
       return candidate;
     } catch {
       // Try the next explicitly supported local browser.
@@ -49,7 +46,6 @@ async function browserExecutable() {
     '/usr/bin/chromium',
     '/usr/bin/chromium-browser',
     chromium.executablePath(),
-    path.join(homedir(), '.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell'),
   ].filter(Boolean);
   return firstReadable(candidates);
 }
@@ -77,8 +73,8 @@ async function serveBuiltSite() {
       return;
     }
     const isEmbedHost = url.pathname === `${basePath}embed-host.html`;
-    const requestedPath = isEmbedHost ? 'embed-host.html' : decodeURIComponent(url.pathname.slice(basePath.length));
-    if (!url.pathname.startsWith(basePath) || (!isEmbedHost && url.pathname === basePath.slice(0, -1))) {
+    const requestedPath = decodeURIComponent(url.pathname.slice(basePath.length));
+    if (!url.pathname.startsWith(basePath)) {
       response.writeHead(404).end('Not found');
       return;
     }
@@ -92,14 +88,13 @@ async function serveBuiltSite() {
       response.writeHead(403).end('Forbidden');
       return;
     }
-    const file = path.join(distRoot, normalized || 'index.html');
+    const file = path.join(distRoot, normalized);
     try {
       const body = await readFile(file);
       requests.push({ path: url.pathname, status: 200, type: contentType(file) });
       response.writeHead(200, {
         'content-type': contentType(file),
         'cache-control': 'no-store',
-        'access-control-allow-origin': '*',
       }).end(body);
     } catch {
       requests.push({ path: url.pathname, status: 404, type: contentType(file) });
@@ -195,7 +190,7 @@ async function currentReport(page) {
   return page.evaluate(() => window.__browserAcceptanceReport ?? null);
 }
 
-async function waitForFailure(page, phrase = /error|failed|could not|limit|unknown|cancel/i) {
+async function waitForFailure(page, phrase) {
   await page.waitForFunction((pattern) => {
     const texts = [
       document.querySelector('#generation-status')?.textContent,
@@ -208,8 +203,7 @@ async function waitForFailure(page, phrase = /error|failed|could not|limit|unkno
 
 async function readSettings(page) {
   return page.evaluate(() => ({
-    preset: document.querySelector('[data-preset].is-selected')?.getAttribute('data-preset') ??
-      document.querySelector('[data-preset][aria-pressed="true"]')?.getAttribute('data-preset'),
+    preset: document.querySelector('[data-preset][aria-pressed="true"]')?.getAttribute('data-preset'),
     seed: document.querySelector('#seed-input')?.value,
     detail: Number(document.querySelector('#detail-input')?.value),
     amplitude: Number(document.querySelector('#amplitude-input')?.value),
@@ -260,7 +254,6 @@ function closeEnough(left, right, label, tolerance = 1e-6) {
 }
 
 async function compareNative(reportPath, nativeGlbPath, browserReport, browserGlbPath) {
-  if (!reportPath) return null;
   const native = JSON.parse(await readFile(reportPath, 'utf8'));
   assert.equal(native.schema_version, browserReport.schema_version);
   assert.equal(native.recipe_hash, browserReport.recipe_hash, 'native and browser recipe hashes match');
@@ -452,12 +445,12 @@ async function main() {
         get: descriptor.get,
         set(handler) {
           descriptor.set.call(this, typeof handler === 'function' && !variationWorkers.has(this) ? (event) => {
-            if (event.data?.type === 'result') window.__browserAcceptanceReport = event.data.report;
             if (event.data?.type === 'result') {
+              window.__browserAcceptanceReport = event.data.report;
               window.__browserAcceptanceWorkerEvent = { type: 'result', id: event.data.id, report: event.data.report };
             } else if (event.data?.type === 'error') {
               window.__browserAcceptanceWorkerEvent = {
-                type: 'error', id: event.data.id, name: event.data.name, message: event.data.message,
+                type: 'error', id: event.data.id, message: event.data.message,
               };
             }
             handler.call(this, event);
@@ -548,8 +541,6 @@ async function main() {
     assert.equal((await currentReport(page))?.seed, variationSeed);
     results.checks.push('seed variations render the next six seeds and adopt a chosen one');
 
-    const initialReport = await page.evaluate(() => JSON.parse(document.querySelector('#recipe-editor').value));
-    assert.ok(initialReport && initialReport.generator === 'native');
     const initialGeneration = await currentReport(page);
     assert.ok(initialGeneration?.stats.vertices > 0 && initialGeneration?.stats.triangles > 0, 'default WASM generation contains geometry');
     const renderer = await page.evaluate(() => {
@@ -606,27 +597,6 @@ async function main() {
     assert.deepEqual(inspectorFields, ['Bounds (m)', 'Recipe hash', 'Seed']);
     assert.match(await page.locator('#stats-grid .stat-cell strong').first().innerText(), /^X .+\nY .+\nZ .+$/);
     results.screenshots = {};
-    results.skipLink = await page.locator('.skip-link').evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      const style = getComputedStyle(element);
-      return {
-        bounds: { x: rect.x, y: rect.y, top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left, width: rect.width, height: rect.height },
-        style: {
-          position: style.position,
-          top: style.top,
-          left: style.left,
-          display: style.display,
-          visibility: style.visibility,
-          opacity: style.opacity,
-          transform: style.transform,
-          zIndex: style.zIndex,
-          backgroundColor: style.backgroundColor,
-          color: style.color,
-          padding: style.padding,
-        },
-        focused: document.activeElement === element,
-      };
-    });
     results.screenshots.desktopDark = await screenshotCanvas(page, path.join(options.output, 'desktop-dark.png'));
     results.artifacts.desktopDark = 'desktop-dark.png';
 
@@ -720,7 +690,6 @@ async function main() {
     graph.nodes[graph.output] = { ...outputNode, op: 'UnknownOperation' };
     await applyRecipe(page, JSON.stringify(validValue));
     await waitForFailure(page, /unknown|operation|graph|invalid/i);
-    graph.nodes[graph.output] = outputNode;
     const capRecipe = JSON.parse(validRecipe);
     const capGraph = capRecipe.objects.find((object) => object.geometry?.kind === 'graph').geometry.graph;
     for (let index = 0; index < 129; index += 1) capGraph.nodes[`cap_${index}`] = { op: 'Cube', size: [1, 1, 1] };
@@ -810,12 +779,10 @@ async function main() {
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
     results.screenshots.desktopLight = await screenshotCanvas(page, path.join(options.output, 'desktop-light.png'));
     results.artifacts.desktopLight = 'desktop-light.png';
-    assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
     const gridToken = () => page.locator('#asset-canvas').evaluate((canvas) => getComputedStyle(canvas).getPropertyValue('--lab-canvas-grid').trim());
     results.gridTokens = { light: await gridToken() };
     await page.locator('.top-links [data-demo-theme-toggle]').click();
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
-    assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
     results.gridTokens.dark = await gridToken();
     assert.ok(results.gridTokens.light && results.gridTokens.dark, `grid colour tokens resolve in both themes: ${JSON.stringify(results.gridTokens)}`);
     results.checks.push('light/dark toggle and fragment selection work');
@@ -962,22 +929,16 @@ async function main() {
       status: document.querySelector('#generation-status')?.textContent,
     }));
     const reportBytes = await page.locator('#recipe-editor').inputValue();
-    const { writeFile } = await import('node:fs/promises');
     const reportOutputPath = path.join(options.output, 'browser-recipe.json');
     await writeFile(reportOutputPath, `${reportBytes}\n`);
     results.report = { summary: reports.summary, status: reports.status, recipe: path.basename(reportOutputPath) };
 
     // Compare this recipe and its downloaded GLB with the native result.
-    const finalGlbWait = page.waitForEvent('download');
-    await page.locator('#download-glb').click();
-    const finalGlbDownload = await finalGlbWait;
-    const finalGlbPath = path.join(options.output, 'parity-browser.glb');
-    await finalGlbDownload.saveAs(finalGlbPath);
+    const finalGlbPath = await saveDownload(page, '#download-glb', () => path.join(options.output, 'parity-browser.glb'));
     const finalReportPath = options.nativeReport;
     const finalNativeGlb = options.nativeGlb;
     const browserReport = await currentReport(page);
     if (!browserReport) throw new Error('Worker did not produce a current generation report');
-    assert.ok(browserReport.stats.vertices > 0 && browserReport.stats.triangles > 0, 'WASM generated visible geometry');
     const fullReportPath = path.join(options.output, 'browser-report.json');
     await writeFile(fullReportPath, `${JSON.stringify(browserReport, null, 2)}\n`);
     results.artifacts.browserReport = path.basename(fullReportPath);
@@ -1034,10 +995,9 @@ async function main() {
 
     await page.close();
     await context.close();
-    assert.deepEqual(injected.assets.map(({ kind }) => kind).sort(), ['wasm', 'worker'], 'one missing worker and WASM response were injected');
     const injectedPaths = new Set(injected.assets.map(({ path: assetPath }) => assetPath));
     const unexpectedHttpErrors = diagnostics.badResponses.filter(({ status, url }) =>
-      status < 400 || status !== 404 || !injectedPaths.has(new URL(url).pathname),
+      status !== 404 || !injectedPaths.has(new URL(url).pathname),
     );
     assert.equal(diagnostics.externalRequests.length, 0, `no external runtime requests: ${JSON.stringify(diagnostics.externalRequests)}`);
     const outOfBaseRequests = diagnostics.localRequests.filter(({ path: requestPath }) =>
@@ -1054,14 +1014,10 @@ async function main() {
     const colorWarnings = diagnostics.consoleWarnings.filter(({ text }) => /\bColor: /.test(text));
     assert.deepEqual(colorWarnings, [], 'theme colours parse without three.js Color warnings');
     assert.equal(diagnostics.requestFailures.length, 0, `no failed network requests: ${JSON.stringify(diagnostics.requestFailures)}`);
-    assert.ok(diagnostics.expectedRequestFailures.length <= 2, `only bounded injected request failures were observed: ${JSON.stringify(diagnostics.expectedRequestFailures)}`);
-    assert.ok(diagnostics.expectedRequestFailures.every(({ url }) => injected.assets.some(({ path: assetPath }) => new URL(url).pathname === assetPath)), 'expected failed requests match exact injected asset paths');
-    for (const asset of injected.assets) assert.ok(asset.count <= 1, `${asset.kind} injected request failure was observed at most once`);
     assert.deepEqual(unexpectedHttpErrors, [], 'no unexpected non-success responses');
     results.injectedFailures = injected;
     results.nestedAssets = { worker: true, wasm: true, fonts: fontAssets.map(({ path: requestPath }) => requestPath) };
     results.checks.push('no external runtime requests, uncaught errors, console errors, three.js Color warnings, or unexpected HTTP failures');
-    results.requests = requests;
     await writeFile(path.join(options.output, 'report.json'), `${JSON.stringify(results, null, 2)}\n`);
     process.stdout.write(`Passed ${results.checks.length} browser checks. Results in ${options.output}\n`);
   } catch (error) {

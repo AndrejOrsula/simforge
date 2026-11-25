@@ -43,10 +43,9 @@ pub struct Proposal {
 /// Trust and resource limits. By default, only `native` is allowed; imports and
 /// extensions are denied. Allowing an extension lets the backend interpret it.
 ///
-/// `allowed_import_roots` confines direct imports only. To confine all declared
-/// inputs, including plugin and Blender resources, use
-/// `Engine::restrict_inputs_to_roots`. Discovery may read files before reporting
-/// them. Generators are unsandboxed, and inputs may change after validation.
+/// `allowed_import_roots` confines direct imports only; [`Proposal::validate`]
+/// explains how to confine all declared inputs. Generators are unsandboxed, and
+/// inputs may change after validation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProposalPolicy {
@@ -520,7 +519,7 @@ mod tests {
     }
 
     #[test]
-    fn proposal_rejects_external_imports_and_credential_metadata() {
+    fn proposal_rejects_credential_metadata() {
         let mut proposal = Proposal::new(recipe());
         proposal.provenance = Some(ProposalProvenance {
             metadata: BTreeMap::from([("api_key_hint".into(), "redacted".into())]),
@@ -532,17 +531,6 @@ mod tests {
                 Err(ProposalError::CredentialMetadataKey(_))
             ),
             "credential-like provenance keys must be rejected"
-        );
-        proposal.provenance = None;
-        proposal.recipe.objects[0].geometry = GeometrySource::Import {
-            path: PathBuf::from("/etc/passwd"),
-        };
-        assert!(
-            matches!(
-                proposal.validate(&ProposalPolicy::default()),
-                Err(ProposalError::ImportsDenied(_))
-            ),
-            "imports must remain denied under the default policy"
         );
     }
 

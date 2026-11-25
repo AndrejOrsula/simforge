@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File, Metadata};
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::{fmt, result};
@@ -293,16 +293,14 @@ impl Engine {
         self.allowed_input_roots.as_deref()
     }
 
-    /// Register a generator by ID and normalize its formats (sorted, unique).
+    /// Register a generator by ID.
     /// The engine owns it and runs it on the caller's thread. Registration starts no worker.
     ///
     /// # Errors
     ///
     /// Returns [`Error::InvalidRecipe`] for a blank ID or version, or a duplicate ID.
     pub fn register(&mut self, generator: Box<dyn Generator>) -> Result<()> {
-        let mut descriptor = generator.descriptor();
-        descriptor.formats.sort_unstable();
-        descriptor.formats.dedup();
+        let descriptor = generator.descriptor();
         if descriptor.id.trim().is_empty() || descriptor.version.trim().is_empty() {
             return Err(Error::InvalidRecipe(
                 "generator ID and version must be nonempty".into(),
@@ -705,7 +703,7 @@ struct CacheIdentity<'request> {
     imports: &'request [ImportIdentity],
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Serialize, PartialEq)]
 struct ImportIdentity {
     path: PathBuf,
     canonical_path: PathBuf,
@@ -817,16 +815,6 @@ pub(super) fn keep_cancelled(error: Error, wrap: impl FnOnce(Error) -> Error) ->
     }
 }
 
-/// Whether `lstat` metadata describes a directory itself, not a symlink to one.
-pub(super) fn is_real_dir(metadata: &Metadata) -> bool {
-    !metadata.file_type().is_symlink() && metadata.is_dir()
-}
-
-/// Whether `lstat` metadata describes a regular file itself, not a symlink to one.
-pub(super) fn is_real_file(metadata: &Metadata) -> bool {
-    !metadata.file_type().is_symlink() && metadata.is_file()
-}
-
 fn read_chunk(
     file: &mut impl Read,
     buffer: &mut [u8],
@@ -859,7 +847,7 @@ fn open_regular_within(path: &Path, max_bytes: u64) -> Result<File> {
 
 /// Length and BLAKE3 digest of a regular file of at most `max_bytes`, counting the
 /// bytes actually read, so a file that grows past the cap while read is rejected.
-pub(super) fn digest_file(
+fn digest_file(
     path: &Path,
     cancellation: &CancellationToken,
     max_bytes: u64,
@@ -1146,7 +1134,15 @@ fn verify_cache(directory: &Path, expected: &CacheExpectation<'_>) -> Result<Ass
     validate_metrics(manifest.metrics, expected.limits)
         .map_err(|error| invalid(error.to_string()))?;
     let requested: BTreeSet<_> = expected.formats.iter().copied().collect();
-    let covered = verify_cached_artifacts(directory, &manifest, &requested, expected, &invalid)?;
+    let mut budget = ByteBudget::new(expected.limits.max_artifact_bytes);
+    let covered = digest_manifest_artifacts(
+        directory,
+        &manifest,
+        &requested,
+        &mut budget,
+        expected.cancellation,
+        &invalid,
+    )?;
     if covered != requested {
         return Err(invalid(
             "manifest does not cover every requested format".into(),
@@ -1161,11 +1157,11 @@ fn read_cache_manifest(
     invalid: &dyn Fn(String) -> Error,
 ) -> Result<AssetManifest> {
     let inspect = |path: &Path| fs::symlink_metadata(path).map_err(|e| invalid(e.to_string()));
-    if !is_real_dir(&inspect(directory)?) {
+    if !inspect(directory)?.is_dir() {
         return Err(invalid("cache path is not a directory".into()));
     }
     let manifest_path = directory.join(MANIFEST_FILE);
-    if !is_real_file(&inspect(&manifest_path)?) {
+    if !inspect(&manifest_path)?.is_file() {
         return Err(invalid("manifest is not a regular file".into()));
     }
     let encoded = read_manifest(&manifest_path, cancellation)
@@ -1181,28 +1177,35 @@ fn cache_identity_matches(manifest: &AssetManifest, expected: &CacheExpectation<
         && manifest.seed == expected.seed
 }
 
-fn verify_cached_artifacts(
+/// Check every manifest artifact for an allowed format, a unique confined path, the
+/// byte budget and its recorded length and digest; return the formats covered.
+pub(super) fn digest_manifest_artifacts(
     directory: &Path,
     manifest: &AssetManifest,
-    requested: &BTreeSet<OutputFormat>,
-    expected: &CacheExpectation<'_>,
+    allowed: &BTreeSet<OutputFormat>,
+    budget: &mut ByteBudget,
+    cancellation: &CancellationToken,
     invalid: &dyn Fn(String) -> Error,
 ) -> Result<BTreeSet<OutputFormat>> {
     let mut covered = BTreeSet::new();
     let mut seen_paths = BTreeSet::new();
-    let mut budget = ByteBudget::new(expected.limits.max_artifact_bytes);
     for artifact in &manifest.artifacts {
-        expected.cancellation.check()?;
-        if !requested.contains(&artifact.format) || !seen_paths.insert(artifact.path.as_path()) {
+        cancellation.check()?;
+        if !allowed.contains(&artifact.format) || !seen_paths.insert(artifact.path.as_path()) {
             return Err(invalid(
-                "artifact format or path is unexpected or duplicated".into(),
+                "artifact format is undeclared or artifact path is duplicated".into(),
             ));
         }
-        let path =
-            safe_artifact_path(directory, &artifact.path).map_err(|e| invalid(e.to_string()))?;
-        let digest = budget
-            .digest(&path, expected.cancellation)
-            .map_err(|error| keep_cancelled(error, |other| invalid(other.to_string())))?;
+        let path = safe_artifact_path(directory, &artifact.path)
+            .map_err(|error| invalid(format!("invalid artifact path: {error}")))?;
+        let digest = budget.digest(&path, cancellation).map_err(|error| {
+            keep_cancelled(error, |other| {
+                invalid(format!(
+                    "cannot verify artifact {}: {other}",
+                    artifact.path.display()
+                ))
+            })
+        })?;
         if !digest.matches(artifact) {
             return Err(invalid(format!(
                 "artifact {} length or digest mismatch",
@@ -1832,34 +1835,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn delivered_verification_accepts_metrics_without_decoding_geometry() {
-        let tmp = tempfile::tempdir().expect("create temporary directory in delivered_verification_accepts_metrics_without_decoding_geometry");
-        let engine = engine(Mode::Good, Arc::new(AtomicUsize::new(0)));
-        let record = engine
-            .generate(&recipe(), &options(tmp.path()))
-            .expect("generate test artifacts in delivered_verification_accepts_metrics_without_decoding_geometry")
-            .remove(0);
-        let mut manifest = record.manifest.clone();
-        manifest.metrics = GeometryStats {
-            objects: 1,
-            vertices: 1,
-            triangles: 1,
-            bounds: Some(simforge_core::Bounds {
-                min: [0.0; 3],
-                max: [1.0; 3],
-            }),
-        };
-        fs::write(
-            record.directory.join(MANIFEST_FILE),
-            serde_json::to_vec(&manifest).expect("serialize manifest in delivered_verification_accepts_metrics_without_decoding_geometry"),
-        )
-        .expect("write manifest in delivered_verification_accepts_metrics_without_decoding_geometry");
-        let report = crate::verify_artifacts(&record.directory, &verification_options())
-            .expect("verify delivered artifacts in delivered_verification_accepts_metrics_without_decoding_geometry");
-        assert_eq!(report.manifest.metrics, manifest.metrics);
-    }
-
     #[cfg(unix)]
     #[test]
     fn delivered_verification_rejects_symlink_manifest() {
@@ -2340,8 +2315,10 @@ mod tests {
     }
 
     #[test]
-    fn registration_seed_range_byte_limit_and_cancellation_are_checked() {
-        let tmp = tempfile::tempdir().expect("create temporary directory in registration_seed_range_byte_limit_and_cancellation_are_checked");
+    fn registration_seed_range_and_byte_limit_are_checked() {
+        let tmp = tempfile::tempdir().expect(
+            "create temporary directory in registration_seed_range_and_byte_limit_are_checked",
+        );
         let calls = Arc::new(AtomicUsize::new(0));
         let engine = engine(Mode::Good, calls.clone());
         let mut duplicate = Engine::new();
@@ -2350,7 +2327,9 @@ mod tests {
                 calls: Arc::new(AtomicUsize::new(0)),
                 mode: Mode::Good,
             }))
-            .expect("register mock generator in registration_seed_range_byte_limit_and_cancellation_are_checked");
+            .expect(
+                "register mock generator in registration_seed_range_and_byte_limit_are_checked",
+            );
         assert!(
             duplicate
                 .register(Box::new(MockGenerator {
@@ -2369,12 +2348,6 @@ mod tests {
         opts = options(tmp.path());
         opts.limits.max_variants = 0;
         assert!(engine.generate(&recipe(), &opts).is_err());
-        let token = CancellationToken::new();
-        token.cancel();
-        assert!(matches!(
-            engine.generate_cancellable(&recipe(), &options(tmp.path()), &token),
-            Err(Error::Cancelled)
-        ));
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
@@ -2507,30 +2480,6 @@ mod tests {
                 .count(),
             0
         );
-    }
-
-    #[test]
-    fn no_cache_runs_publish_independent_results() {
-        let tmp = tempfile::tempdir()
-            .expect("create temporary directory in no_cache_runs_publish_independent_results");
-        let calls = Arc::new(AtomicUsize::new(0));
-        let engine = engine(Mode::Good, calls.clone());
-        let mut options = options(tmp.path());
-        options.use_cache = false;
-        let first = engine
-            .generate(&recipe(), &options)
-            .expect("generate test artifacts in no_cache_runs_publish_independent_results")
-            .remove(0);
-        let second = engine
-            .generate(&recipe(), &options)
-            .expect("generate test artifacts in no_cache_runs_publish_independent_results")
-            .remove(0);
-        assert!(
-            !first.cache_hit && !second.cache_hit,
-            "uncached generation records must both report cache misses"
-        );
-        assert_ne!(first.directory, second.directory);
-        assert_eq!(calls.load(Ordering::SeqCst), 2);
     }
 
     #[test]

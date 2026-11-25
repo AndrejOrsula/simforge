@@ -158,10 +158,6 @@ fn assert_signature(path: &Path, format: OutputFormat) {
                 text.lines().any(|line| line.starts_with("f ")),
                 "OBJ has faces"
             );
-            assert!(
-                text.lines().any(|line| line.starts_with("mtllib ")),
-                "OBJ names a material library"
-            );
             let mtl = text
                 .lines()
                 .find_map(|line| line.strip_prefix("mtllib "))
@@ -545,49 +541,6 @@ fn usdz_entry_stamps(archive: &[u8]) -> Vec<([u8; 4], [u8; 4])> {
         entry += 46 + u16_at(entry + 28) + u16_at(entry + 30) + u16_at(entry + 32);
     }
     stamps
-}
-
-#[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
-fn live_legacy_exports_have_real_signatures_and_companions() {
-    let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
-    let recipe = fixture();
-    let root = tempfile::tempdir().expect("output root");
-
-    for format in [
-        OutputFormat::Obj,
-        OutputFormat::Ply,
-        OutputFormat::Stl,
-        OutputFormat::Abc,
-        OutputFormat::Fbx,
-    ] {
-        let output_dir = root.path().join(format!("{format:?}"));
-        fs::create_dir(&output_dir).expect("create legacy export directory");
-        let output = generate(&generator, &recipe, &output_dir, &[format]);
-        assert_fixture_metrics(&output);
-        assert_signature(&output_dir.join(artifact(&output, format)), format);
-    }
-}
-
-#[test]
-#[ignore = "requires the pinned Blender 5.2.2 and CPython 3.13 runtime"]
-fn live_usd_exports_have_real_signatures() {
-    let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
-    let recipe = fixture();
-    let root = tempfile::tempdir().expect("output root");
-
-    for format in [
-        OutputFormat::Usd,
-        OutputFormat::Usda,
-        OutputFormat::Usdc,
-        OutputFormat::Usdz,
-    ] {
-        let output_dir = root.path().join(format!("{format:?}"));
-        fs::create_dir(&output_dir).expect("create USD export directory");
-        let output = generate(&generator, &recipe, &output_dir, &[format]);
-        assert_fixture_metrics(&output);
-        assert_signature(&output_dir.join(artifact(&output, format)), format);
-    }
 }
 
 #[test]

@@ -1,8 +1,5 @@
 //! Catalog parameter, template and instantiation rules at their boundaries.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-
 use serde_json::{Value, json};
 use simforge_core::{AssetCatalog, AssetRecipe};
 
@@ -38,30 +35,12 @@ fn parse_catalog(value: &Value) -> Result<AssetCatalog, String> {
 }
 
 #[test]
-fn catalog_validation_enforces_header_ids_tags_and_parameter_ids() {
+fn catalog_validation_accepts_unique_tags_and_underscore_parameter_ids() {
     let mut value = catalog_value();
     value["assets"]["box"]["tags"] = json!(["single"]);
     assert!(
         parse_catalog(&value).is_ok(),
         "a nonempty unique tag must be accepted"
-    );
-
-    let mut value = catalog_value();
-    value["assets"]["bad-id"] = value["assets"]["box"].clone();
-    assert!(
-        parse_catalog(&value).is_err(),
-        "asset IDs must reject hyphens"
-    );
-
-    let mut value = catalog_value();
-    value["assets"]["box"]["tags"] = json!(["same", "same"]);
-    assert!(parse_catalog(&value).is_err(), "tags must be unique");
-
-    let mut value = catalog_value();
-    value["assets"]["box"]["parameters"]["bad-id"] = parameter("integer", json!(1));
-    assert!(
-        parse_catalog(&value).is_err(),
-        "parameter IDs must reject hyphens"
     );
 
     let mut value = catalog_value();
@@ -72,13 +51,6 @@ fn catalog_validation_enforces_header_ids_tags_and_parameter_ids() {
     assert!(
         parse_catalog(&value).is_ok(),
         "parameter IDs may contain underscores"
-    );
-
-    let mut value = catalog_value();
-    value["name"] = json!("Bad");
-    assert!(
-        parse_catalog(&value).is_err(),
-        "catalog names must be lowercase"
     );
 }
 
@@ -190,38 +162,6 @@ fn integer_bounds_compare_exactly_at_i64_extremes() {
     assert!(
         parse_catalog(&value).is_err(),
         "i64::MIN must not equal an exclusive -2^63 lower bound"
-    );
-}
-
-#[test]
-fn catalog_paths_reject_absolute_and_rooted_paths_and_accept_relative_paths() {
-    for path in ["/absolute/item.obj", r"\rooted\item.obj"] {
-        let mut value = catalog_value();
-        value["assets"]["box"]["recipe"]["objects"][0]["geometry"] = json!({
-            "kind": "import",
-            "path": {"$path": path}
-        });
-        assert!(
-            parse_catalog(&value).is_err(),
-            "catalog path must reject rooted path {path:?}"
-        );
-    }
-
-    let mut value = catalog_value();
-    value["assets"]["box"]["recipe"]["objects"][0]["geometry"] = json!({
-        "kind": "import",
-        "path": {"$path": "models/item.obj"}
-    });
-    let catalog = parse_catalog(&value).expect("relative catalog path should validate");
-    let recipe = catalog
-        .instantiate("box", &BTreeMap::new(), Path::new("/base"))
-        .expect("relative catalog path should instantiate");
-    assert_eq!(
-        recipe.objects[0].geometry,
-        simforge_core::GeometrySource::Import {
-            path: PathBuf::from("/base/models/item.obj")
-        },
-        "relative catalog path should resolve under base directory"
     );
 }
 

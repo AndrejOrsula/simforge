@@ -15,9 +15,11 @@ class FakeWorker {
   posted: Posted[] = [];
   terminated = false;
   readonly name: string;
+  readonly type: string;
 
-  constructor(_url: URL, options: { name: string }) {
+  constructor(_url: URL, options: { name: string; type: string }) {
     this.name = options.name;
+    this.type = options.type;
     FakeWorker.created.push(this);
   }
 
@@ -31,10 +33,14 @@ class FakeWorker {
   reply(data: unknown): void { this.onmessage?.({ data }); }
 }
 
-function setup(options: { timeoutMs?: number; name?: string } = {}): Generator {
+function installFakeWorker(): void {
   FakeWorker.created = [];
   FakeWorker.failPost = false;
   (globalThis as { Worker?: unknown }).Worker = FakeWorker;
+}
+
+function setup(options: { timeoutMs?: number; name?: string } = {}): Generator {
+  installFakeWorker();
   return new Generator({ wasmUrl: 'https://example.invalid/wasm.js', ...options });
 }
 
@@ -46,6 +52,7 @@ test('a result resolves with the report and the GLB bytes, and the worker is reu
   const generator = setup({ name: 'unit' });
   const first = generator.generate('{}', '18446744073709551615');
   assert.equal(worker().name, 'unit', 'the worker carries the configured name');
+  assert.equal(worker().type, 'module');
   assert.deepEqual(worker().posted[0], {
     type: 'generate', id: 1, recipe: '{}', seed: '18446744073709551615', wasmUrl: 'https://example.invalid/wasm.js',
   });
@@ -89,17 +96,17 @@ test('invalid input is rejected before any worker starts', async () => {
   await assert.rejects(accepted, { name: 'AbortError', message: 'Generation cancelled' });
 });
 
-test('a worker error rejects, drops the worker, and only a timeout keeps its name', async () => {
+test('a worker error rejects as a plain error and drops the worker', async () => {
   const generator = setup();
   const failed = generator.generate('{}', '0');
-  worker().reply({ type: 'error', id: 1, name: 'RangeError', message: 'bad recipe' });
+  worker().reply({ type: 'error', id: 1, message: 'bad recipe' });
   await assert.rejects(failed, { name: 'Error', message: 'bad recipe' });
   assert.equal(worker().terminated, true, 'a worker that failed is not reused');
 
-  const timedOut = generator.generate('{}', '0');
+  const next = generator.generate('{}', '0');
   assert.equal(FakeWorker.created.length, 2, 'the next request gets a fresh worker');
-  worker(1).reply({ type: 'error', id: 2, name: 'TimeoutError', message: 'too slow' });
-  await assert.rejects(timedOut, { name: 'TimeoutError', message: 'too slow' });
+  generator.cancel();
+  await assert.rejects(next, { name: 'AbortError' });
 });
 
 test('an empty or non-buffer GLB is rejected', async () => {
@@ -147,6 +154,10 @@ test('the time limit rejects with a TimeoutError and terminates the worker', asy
     name: 'TimeoutError', message: 'Generation exceeded the 5 ms time limit',
   });
   assert.equal(worker().terminated, true);
+  const recovered = generator.generate('{}', '1');
+  assert.equal(FakeWorker.created.length, 2, 'the next request gets a fresh worker');
+  worker(1).reply({ type: 'result', id: 2, report: REPORT, glb: glb() });
+  await recovered;
 });
 
 test('worker failures and undecodable messages reject the running request', async () => {
@@ -175,9 +186,7 @@ test('a request that cannot be posted rejects and drops the worker', async () =>
 });
 
 test('without a configured URL the WASM module resolves against the document', async () => {
-  FakeWorker.created = [];
-  FakeWorker.failPost = false;
-  (globalThis as { Worker?: unknown }).Worker = FakeWorker;
+  installFakeWorker();
   const scope = globalThis as { document?: { baseURI: string } };
   const generator = new Generator();
   await assert.rejects(generator.generate('{}', '0'), /document.baseURI is unavailable/);

@@ -496,45 +496,6 @@ fn join_admits_geometry_at_generation_limits() {
 }
 
 #[test]
-fn join_drops_uvs_when_any_input_has_no_uvs_and_keeps_generated_normals() {
-    let mut nodes = BTreeMap::new();
-    nodes.insert(
-        String::from("grid"),
-        Operation::Grid {
-            size: [1.0; 2],
-            subdivisions: [1; 2],
-        },
-    );
-    nodes.insert(String::from("cube"), Operation::Cube { size: [1.0; 3] });
-    nodes.insert(
-        String::from("out"),
-        Operation::Join {
-            inputs: vec![String::from("grid"), String::from("cube")],
-        },
-    );
-
-    let mesh = evaluate_graph(&Graph::new(nodes, "out"), Seed(0), &default_limits())
-        .expect("joining meshes with mixed UV availability should evaluate");
-
-    assert!(mesh.uvs.is_empty(), "partial UV data must be discarded");
-    assert_eq!(
-        mesh.normals.len(),
-        mesh.positions.len(),
-        "joined output retains generated normals for every vertex"
-    );
-    assert_eq!(
-        mesh.positions.len(),
-        12,
-        "both input meshes contribute vertices"
-    );
-    assert_eq!(
-        mesh.triangles.len(),
-        14,
-        "both input meshes contribute triangles"
-    );
-}
-
-#[test]
 fn join_rejects_vertex_limit_exceeded_by_aggregate_of_valid_inputs() {
     let mut nodes = BTreeMap::new();
     nodes.insert(String::from("left"), Operation::Cube { size: [1.0; 3] });

@@ -1,4 +1,4 @@
-export interface GraphLayoutNode {
+interface GraphLayoutNode {
   id: string;
   op: string;
   detail: string;
@@ -7,12 +7,12 @@ export interface GraphLayoutNode {
   output: boolean;
 }
 
-export interface GraphLayoutEdge {
+interface GraphLayoutEdge {
   from: string;
   to: string;
 }
 
-export interface GraphLayout {
+interface GraphLayout {
   nodes: GraphLayoutNode[];
   edges: GraphLayoutEdge[];
   columns: number;
@@ -30,7 +30,7 @@ function isObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function inputsOf(node: JsonObject): string[] {
+export function inputsOf(node: JsonObject): string[] {
   const inputs: string[] = [];
   if (typeof node.input === 'string') inputs.push(node.input);
   if (Array.isArray(node.inputs)) inputs.push(...node.inputs.filter((value): value is string => typeof value === 'string'));
@@ -177,14 +177,14 @@ export interface DiagramNode extends GraphLayoutNode {
   y: number;
 }
 
-export interface DiagramLane {
+interface DiagramLane {
   object: string;
   top: number;
   nodes: DiagramNode[];
   edges: string[];
 }
 
-export interface Diagram {
+interface Diagram {
   width: number;
   height: number;
   lanes: DiagramLane[];

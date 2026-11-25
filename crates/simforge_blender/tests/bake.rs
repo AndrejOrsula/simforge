@@ -30,8 +30,7 @@ fn bake_extension_is_strict_and_validated() {
     let spec = bake::parse_bake(&recipe)
         .expect("valid bake extension parses")
         .expect("bake extension is present");
-    let mut expected_normal = BakeMapSpec::new(BakeMap::Normal, 32, 4);
-    expected_normal.margin = None;
+    let expected_normal = BakeMapSpec::new(BakeMap::Normal, 32, 4);
     let mut expected_base = BakeMapSpec::new(BakeMap::BaseColor, 16, 1);
     expected_base.margin = Some(0);
     assert_eq!(spec.maps[0], expected_base);
@@ -547,7 +546,6 @@ fn live_bake_error_restores_metallic_and_removes_temporary_nodes() {
             )?;
 
             let mut recipe = AssetRecipe::cube("bake-error-fixture", [1.0; 3]);
-            recipe.objects[0].name = "bake-error-fixture".into();
             recipe.extensions.insert(
                 BAKE_EXTENSION.into(),
                 serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16,"samples":1,"margin":0}]}),
@@ -612,7 +610,6 @@ fn live_bake_metallic_converts_a_linked_color_like_the_metallic_socket() {
             )?;
 
             let mut recipe = AssetRecipe::cube("metallic-color-fixture", [1.0; 3]);
-            recipe.objects[0].name = "metallic-color-fixture".into();
             recipe.extensions.insert(
                 BAKE_EXTENSION.into(),
                 serde_json::json!({"schema_version":2,"maps":[{"map":"metallic","resolution":16,"samples":1,"margin":0}]}),
@@ -727,7 +724,6 @@ fn live_bake_replaces_surface_connected_principled_not_first_node() {
         .expect("create material with unused first Principled");
 
     let mut recipe = AssetRecipe::cube("unused-first", [1.0; 3]);
-    recipe.objects[0].name = "unused-first".into();
     recipe.extensions.insert(
         BAKE_EXTENSION.into(),
         serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16,"samples":1,"margin":0}]}),
@@ -865,7 +861,6 @@ fn live_bake_walks_shared_mix_shader_inputs_once() {
         .expect("create Mix Shader chain material");
 
     let mut recipe = AssetRecipe::cube("mix-chain", [1.0; 3]);
-    recipe.objects[0].name = "mix-chain".into();
     recipe.extensions.insert(
         BAKE_EXTENSION.into(),
         serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16,"samples":1,"margin":0}]}),
@@ -1004,7 +999,6 @@ fn live_bake_uses_geometry_nodes_evaluated_material_slots() {
         .expect("create GN material override fixture");
 
     let mut recipe = AssetRecipe::cube("gn-material-override", [1.0; 3]);
-    recipe.objects[0].name = "gn-material-override".into();
     recipe.extensions.insert(
         BAKE_EXTENSION.into(),
         serde_json::json!({"schema_version":2,"maps":[{"map":"base_color","resolution":16,"samples":1,"margin":0}]}),
@@ -1188,7 +1182,6 @@ fn live_roughness_bake(name: &str, setup: &CStr, inspect: &CStr) -> (Vec<f32>, S
             py.run(setup, Some(&namespace), Some(&namespace))?;
 
             let mut recipe = AssetRecipe::cube(name, [1.0; 3]);
-            recipe.objects[0].name = name.into();
             recipe.extensions.insert(
                 BAKE_EXTENSION.into(),
                 serde_json::json!({"schema_version":2,"maps":[{"map":"roughness","resolution":16,"samples":1,"margin":0}]}),

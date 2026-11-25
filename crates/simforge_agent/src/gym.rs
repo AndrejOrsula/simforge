@@ -18,7 +18,7 @@ use simforge_core::Seed;
 use simforge_graph::{Graph, GraphLimits};
 
 use crate::environment::{
-    EnvironmentError, EpisodeStatus, GraphAction, GraphEnvironment, GraphEvaluator, StepOutcome,
+    EpisodeStatus, GraphAction, GraphEnvironment, GraphEvaluator, StepOutcome,
 };
 
 /// Info key holding the committed episode step.
@@ -44,6 +44,7 @@ pub trait GymGraphEvaluator: GraphEvaluator {
 }
 
 /// Construction parameters for [`GraphEnv`].
+#[derive(Debug)]
 #[non_exhaustive]
 pub struct GraphEnvConfig<E> {
     /// Graph restored by every reset.
@@ -81,21 +82,6 @@ impl<E> GraphEnvConfig<E> {
             actions,
             evaluator,
         }
-    }
-}
-
-impl<E: fmt::Debug> fmt::Debug for GraphEnvConfig<E> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("GraphEnvConfig")
-            .field("graph", &self.graph)
-            .field("seed", &self.seed)
-            .field("max_steps", &self.max_steps)
-            .field("max_edits_per_step", &self.max_edits_per_step)
-            .field("graph_limits", &self.graph_limits)
-            .field("actions", &self.actions)
-            .field("evaluator", &self.evaluator)
-            .finish()
     }
 }
 
@@ -226,14 +212,6 @@ fn unchanged(operation: EnvironmentOperation, message: String) -> GymnasiumError
     )
 }
 
-/// Report an episode failure as Gymnasium's unchanged-state operation error.
-fn episode_error<D: fmt::Display>(
-    operation: EnvironmentOperation,
-    error: &EnvironmentError<D>,
-) -> GymnasiumError {
-    unchanged(operation, error.to_string())
-}
-
 impl<E> gymnasium::Env for GraphEnv<E>
 where
     E: GymGraphEvaluator,
@@ -304,7 +282,7 @@ where
         let outcome = self
             .episode
             .step(&self.actions[index])
-            .map_err(|error| episode_error(operation, &error))?;
+            .map_err(|error| unchanged(operation, error.to_string()))?;
         let observation = self.observation(operation, &outcome)?;
         let terminated = outcome.status == EpisodeStatus::Terminated;
         let truncated = outcome.status == EpisodeStatus::Truncated;
@@ -329,7 +307,7 @@ where
         let outcome = self
             .episode
             .reset()
-            .map_err(|error| episode_error(EnvironmentOperation::Reset, &error))?;
+            .map_err(|error| unchanged(EnvironmentOperation::Reset, error.to_string()))?;
         let observation = self.observation(EnvironmentOperation::Reset, &outcome)?;
         self.lifecycle = if outcome.status == EpisodeStatus::Running {
             Lifecycle::Running

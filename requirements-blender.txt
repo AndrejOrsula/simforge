@@ -1,5 +1,0 @@
-# Optional OpenUSD core dependency for the pinned Blender 5.2.2 runtime.
-# This hash covers the CPython 3.13 Linux x86_64 wheel (manylinux 2.27+).
-# Other Python/platform combinations require separately validated wheels and hashes.
-usd-core==26.11 \
-    --hash=sha256:da42ec136033a69975655b44c65c75c6a494ddc8f1e6a52d57cb7cd2dc4603a8

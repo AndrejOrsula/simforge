@@ -1,5 +1,4 @@
 [workspace]
-resolver = "3"
 
 [workspace.package]
 edition = "2024"
@@ -46,15 +45,10 @@ simforge_format = { path = "../simforge_format", version = "0.5.0" }
 simforge_native = { path = "../simforge_native", version = "0.5.0" }
 wasm-bindgen = "=0.2.130"
 
-# Test-only: `report_types_match_the_adapter` generates web/src/report.generated.ts.
+# Test-only: `typescript_reports_match_the_adapter` generates web/src/report.generated.ts.
 [dev-dependencies]
-simforge_core = { path = "../simforge_core", version = "0.5.0", features = ["typescript"] }
 simforge_native = { path = "../simforge_native", version = "0.5.0", features = ["typescript"] }
 ts-rs = "12.0.1"
-
-[[example]]
-name = "generate"
-path = "examples/generate.rs"
 
 [lints]
 workspace = true

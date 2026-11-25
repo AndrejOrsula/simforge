@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
-use simforge_graph::{Graph, GraphLimits, Operation};
+use simforge_graph::{Graph, GraphLimits};
 use thiserror::Error as ThisError;
 
-use crate::{CancellationToken, Error, GenerationLimits, Result, seed};
+use crate::{CancellationToken, Error, GenerationLimits, Result, generation};
 
 /// Stable asset categories used in recipes and manifests.
 #[non_exhaustive]
@@ -296,24 +296,6 @@ mod tests {
     use crate::{CancellationToken, Error};
 
     #[test]
-    fn cancellable_validation_matches_regular_validation() {
-        let mesh = Mesh::new(
-            vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-            vec![[0, 1, 2]],
-        );
-        assert!(mesh.validate().is_ok());
-        assert!(mesh.validate_cancellable(&CancellationToken::new()).is_ok());
-
-        let invalid = Mesh::new(vec![[0.0, 0.0, 0.0]], vec![[0, 0, 1]]);
-        assert_eq!(
-            invalid.validate().map_err(|error| error.to_string()),
-            invalid
-                .validate_cancellable(&CancellationToken::new())
-                .map_err(|error| error.to_string())
-        );
-    }
-
-    #[test]
     fn cancellable_validation_observes_cancelled_token() {
         let mesh = Mesh::new(vec![[0.0; 3]], Vec::new());
         let cancellation = CancellationToken::new();
@@ -501,25 +483,13 @@ impl AssetRecipe {
     #[must_use]
     pub fn cube(name: impl Into<String>, size: [f64; 3]) -> Self {
         let name = name.into();
-        let mut nodes = BTreeMap::new();
-        nodes.insert("cube".to_owned(), Operation::Cube { size });
-        Self {
-            schema_version: Self::SCHEMA_VERSION,
-            name: name.clone(),
-            kind: AssetKind::Model,
-            generator: "native".into(),
-            objects: vec![ObjectSpec {
-                name,
-                geometry: GeometrySource::Graph {
-                    graph: Graph::new(nodes, "cube"),
-                },
-                transform: Transform::default(),
-                material: None,
-            }],
-            materials: BTreeMap::new(),
-            metadata: BTreeMap::new(),
-            extensions: BTreeMap::new(),
-        }
+        let object = ObjectSpec::new(
+            name.clone(),
+            GeometrySource::Graph {
+                graph: Graph::cube(size),
+            },
+        );
+        Self::new(name, AssetKind::Model, "native", vec![object])
     }
 
     /// Validate recipe data and graph or mesh geometry under `limits`.
@@ -667,17 +637,20 @@ fn validate_recipe_materials(recipe: &AssetRecipe) -> Result<()> {
     Ok(())
 }
 
+/// Whether `value` is a nonempty name of lowercase ASCII letters, digits, `_`, `-` or `.`,
+/// as used by catalog names and both sides of extension keys.
+pub(crate) fn valid_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-' | b'.')
+        })
+}
+
 fn validate_recipe_extensions(recipe: &AssetRecipe) -> Result<()> {
     for key in recipe.extensions.keys() {
-        let valid = key.split_once(':').is_some_and(|(namespace, name)| {
-            !namespace.is_empty()
-                && !name.is_empty()
-                && namespace.bytes().chain(name.bytes()).all(|byte| {
-                    byte.is_ascii_lowercase()
-                        || byte.is_ascii_digit()
-                        || matches!(byte, b'_' | b'-' | b'.')
-                })
-        });
+        let valid = key
+            .split_once(':')
+            .is_some_and(|(namespace, name)| valid_name(namespace) && valid_name(name));
         if !valid {
             return Err(Error::InvalidRecipe(format!(
                 "invalid extension key {key:?}"
@@ -716,12 +689,7 @@ impl AssetRecipe {
     ///
     /// Returns [`Error::Json`] if serializing the recipe fails.
     pub fn canonical_hash(&self) -> Result<String> {
-        let bytes = serde_json::to_vec(self)?;
-        Ok(seed::versioned_hash(
-            b"simforge.asset-recipe",
-            self.schema_version,
-            &bytes,
-        ))
+        generation::canonical_hash("simforge.asset-recipe", self.schema_version, self)
     }
 }
 

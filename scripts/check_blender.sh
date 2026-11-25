@@ -35,7 +35,7 @@ if [[ ! -d "${toolchain_root}/lib/rustlib" ]]; then
     exit 2
 fi
 if [[ ! -d "${usd_python_root}/pxr" ]]; then
-    printf 'USD Python runtime not found at %s/pxr. Prepare the usd-core 26.11 CPython 3.13 runtime before running these checks.\n' "${usd_python_root}" >&2
+    printf 'USD Python runtime not found at %s/pxr. Install it with:\n  python3 -m pip install --target %s --platform manylinux_2_27_x86_64 --python-version 3.13 --implementation cp --abi cp313 --only-binary=:all: --no-deps usd-core==26.11\n' "${usd_python_root}" "${usd_python_root}" >&2
     exit 2
 fi
 

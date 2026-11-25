@@ -2,16 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
-import { packageNotices, selectWasmRustPackages } from '../scripts/wasm-notices.ts';
-
-interface CargoPackage {
-  name: string;
-  version: string;
-  source: string | null;
-  manifest_path: string;
-  license_file: string | null;
-}
+import test, { type TestContext } from 'node:test';
+import { packageNotices, selectRustPackages, type CargoPackage } from '../../scripts/rust-notices.ts';
 
 const packageRecord = (name: string, version: string, source: string | null = 'registry+https://example.invalid'): CargoPackage => ({
   name,
@@ -29,19 +21,25 @@ test('Cargo tree selection is complete, sorted, deduplicated, and target-only', 
     packageRecord('host-only', '7.8.9'),
   ];
   assert.deepEqual(
-    selectWasmRustPackages('simforge_web v0.1.0\nbeta v4.5.6\nalpha v1.2.3\nbeta v4.5.6 (*)\n', packages)
+    selectRustPackages('simforge_web v0.1.0\nbeta v4.5.6\nalpha v1.2.3\nbeta v4.5.6 (*)\n', packages, 'wasm32')
       .map(({ name, version }) => [name, version]),
     [['alpha', '1.2.3'], ['beta', '4.5.6']],
   );
-  assert.throws(() => selectWasmRustPackages('missing v9.8.7\n', packages),
+  assert.throws(() => selectRustPackages('missing v9.8.7\n', packages, 'wasm32'),
     /Cargo metadata did not resolve wasm32 dependency missing v9\.8\.7/);
 });
 
-test('package notices include license_file and supplemental notice files', async (t) => {
+/** Make an empty package directory removed after the test. */
+async function packageDirectory(t: TestContext): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'simforge-wasm-notices-'));
   t.after(async () => rm(root, { recursive: true, force: true }));
   const packageRoot = join(root, 'package');
   await mkdir(packageRoot);
+  return packageRoot;
+}
+
+test('package notices include license_file and supplemental notice files', async (t) => {
+  const packageRoot = await packageDirectory(t);
   await writeFile(join(packageRoot, 'TERMS.txt'), 'Primary license terms\n');
   await writeFile(join(packageRoot, 'NOTICE-extra'), 'Supplemental terms\n');
   await writeFile(join(packageRoot, 'README.md'), 'Not a license or notice\n');
@@ -57,20 +55,14 @@ test('package notices include license_file and supplemental notice files', async
 });
 
 test('package without license or notice text is rejected', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'simforge-wasm-notices-'));
-  t.after(async () => rm(root, { recursive: true, force: true }));
-  const packageRoot = join(root, 'package');
-  await mkdir(packageRoot);
+  const packageRoot = await packageDirectory(t);
   const pkg = { ...packageRecord('unlicensed', '1.0.0'), manifest_path: join(packageRoot, 'Cargo.toml') };
 
   assert.throws(() => packageNotices(pkg), /No license or notice text found for Rust dependency unlicensed 1\.0\.0/);
 });
 
 test('r-efi AUTHORS is accepted only when it contains all declared license terms', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'simforge-r-efi-notices-'));
-  t.after(async () => rm(root, { recursive: true, force: true }));
-  const packageRoot = join(root, 'package');
-  await mkdir(packageRoot);
+  const packageRoot = await packageDirectory(t);
   const pkg = { ...packageRecord('r-efi', '6.0.0'), manifest_path: join(packageRoot, 'Cargo.toml') };
   const authors = [
     'Permission is hereby granted, free of charge, to any person',

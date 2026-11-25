@@ -50,7 +50,7 @@ test('a finished strip is idle: stopping it later cancels nothing', async () => 
 });
 
 test('a new refresh cancels the running one and drops its late results', async () => {
-  const { calls, events, variations, settle, cancels } = harness();
+  const { calls, events, variations, cancels } = harness();
   const first = variations.refresh('old', ['1', '2']);
   const second = variations.refresh('new', ['9']);
   assert.equal(cancels(), 1, 'the running generation is cancelled');
@@ -61,7 +61,6 @@ test('a new refresh cancels the running one and drops its late results', async (
   assert.deepEqual([calls[1].recipe, calls[1].seed], ['new', '9']);
   calls[1].resolve('fresh');
   await second;
-  await settle();
   assert.deepEqual(events, ['show 0 9 img:fresh']);
 });
 

@@ -18,7 +18,7 @@ if not live_root.is_dir():
 
 cli = Path(os.environ.get("SIMFORGE_CLI", repo_root / "target/blender/debug/simforge"))
 if not cli.is_file():
-    raise SystemExit(f"feature-enabled SimForge CLI is missing: {cli}")
+    raise SystemExit(f"Blender SimForge CLI is missing: {cli}")
 
 
 def run(args):
@@ -73,7 +73,7 @@ print(f"CLI: {version}", flush=True)
 generators = json.loads(run(["generators"]).stdout)
 blender = next((item for item in generators if item.get("id") == "blender"), None)
 if blender is None or not blender.get("version", "").startswith("5.2.2+blr-0.2.0"):
-    raise RuntimeError(f"feature-enabled CLI did not report the expected Blender generator: {generators}")
+    raise RuntimeError(f"Blender CLI did not report the expected Blender generator: {generators}")
 if blender.get("execution") != "isolated_process":
     raise RuntimeError(f"Blender CLI generator is not isolated: {blender}")
 

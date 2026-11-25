@@ -5,7 +5,7 @@ use std::fs;
 
 use blr::pyo3::exceptions::PyRuntimeError;
 use blr::pyo3::prelude::*;
-use blr::pyo3::types::{PyAnyMethods, PyDict};
+use blr::pyo3::types::PyDict;
 use blr::{BlendProject, BlenderSession};
 use simforge_blender::BlenderGenerator;
 use simforge_blender::resources::{self, OPERATIONS_EXTENSION};

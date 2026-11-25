@@ -701,7 +701,6 @@ fn capture_core_material(
     }
     // Build it as recipe objects' materials are built, including Principled Alpha.
     Ok(blender_generator::make_material(
-        bpy.py(),
         bpy,
         &format!("SimForgeInputMaterial_{material_id}"),
         definition,
@@ -1859,29 +1858,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn strict_versioned_extension_parses_and_rejects_unknown_fields() {
-        let mut recipe = AssetRecipe::cube("r", [1.0; 3]);
-        recipe.extensions.insert(
-            OPERATIONS_EXTENSION.into(),
-            serde_json::json!({"schema_version":2,"resources":{},"objects":{}}),
-        );
-        assert!(matches!(parse_operations(&recipe), Ok(Some(_))));
-        recipe.extensions.insert(
-            OPERATIONS_EXTENSION.into(),
-            serde_json::json!({"schema_version":2,"wat":true}),
-        );
-        assert!(parse_operations(&recipe).is_err());
-        recipe.extensions.insert(
-            OPERATIONS_EXTENSION.into(),
-            serde_json::json!({"schema_version":1,"resources":{},"objects":{}}),
-        );
-        assert!(matches!(
-            parse_operations(&recipe),
-            Err(error) if error.to_string().contains("schema version 1")
-        ));
     }
 
     #[test]

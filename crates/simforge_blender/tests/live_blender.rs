@@ -450,16 +450,6 @@ fn live_geometry_nodes_evaluate_and_export_real_geometry(generator: &BlenderGene
         },
     );
     recipe.objects[0].material = Some("pbr".into());
-    let GeometrySource::Graph { graph } = &mut recipe.objects[0].geometry else {
-        panic!("cube helper must create a graph");
-    };
-    graph.nodes.insert(
-        "cube".into(),
-        Operation::Cube {
-            size: [2.0, 2.0, 2.0],
-        },
-    );
-    graph.output = "cube".into();
 
     let output = tempfile::tempdir().expect("temporary output directory");
     let formats = [OutputFormat::Glb];

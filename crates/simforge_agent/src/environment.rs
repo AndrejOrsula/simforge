@@ -118,6 +118,7 @@ pub struct StepOutcome<O> {
 /// commits only after validation and evaluation succeed. Errors preserve graph,
 /// step, and status; evaluator effects persist and panics propagate. Finished
 /// episodes reject steps. A successful reset may return `Terminated`.
+#[derive(Debug)]
 pub struct GraphEnvironment<E: GraphEvaluator> {
     initial_graph: Graph,
     graph: Graph,
@@ -128,23 +129,6 @@ pub struct GraphEnvironment<E: GraphEvaluator> {
     step: usize,
     status: EpisodeStatus,
     evaluator: E,
-}
-
-impl<E: GraphEvaluator + fmt::Debug> fmt::Debug for GraphEnvironment<E> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("GraphEnvironment")
-            .field("initial_graph", &self.initial_graph)
-            .field("graph", &self.graph)
-            .field("seed", &self.seed)
-            .field("max_steps", &self.max_steps)
-            .field("max_edits_per_step", &self.max_edits_per_step)
-            .field("graph_limits", &self.graph_limits)
-            .field("step", &self.step)
-            .field("status", &self.status)
-            .field("evaluator", &self.evaluator)
-            .finish()
-    }
 }
 
 impl<E: GraphEvaluator> GraphEnvironment<E> {
@@ -362,16 +346,10 @@ fn evaluate<E: GraphEvaluator>(
         return Err(EnvironmentError::Cancelled);
     }
     let evaluation = result.map_err(EnvironmentError::Evaluation)?;
-    validate_reward(evaluation.reward)?;
-    Ok(evaluation)
-}
-
-fn validate_reward<E>(reward: f64) -> Result<(), EnvironmentError<E>> {
-    if reward.is_finite() {
-        Ok(())
-    } else {
-        Err(EnvironmentError::NonFiniteReward)
+    if !evaluation.reward.is_finite() {
+        return Err(EnvironmentError::NonFiniteReward);
     }
+    Ok(evaluation)
 }
 
 /// Episode construction or operation failure. Only wrapped graph errors are
@@ -719,7 +697,6 @@ mod tests {
         ));
         let outcome = successful(env.step(&GraphAction::new(vec![])));
         assert_eq!(outcome.status, EpisodeStatus::Terminated);
-        assert_ne!(outcome.status, EpisodeStatus::Truncated);
     }
 
     #[test]

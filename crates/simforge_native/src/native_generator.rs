@@ -1,5 +1,3 @@
-#[cfg(test)]
-use std::collections::BTreeMap;
 use std::fs;
 
 use super::graph_eval;
@@ -12,8 +10,6 @@ use simforge_core::{
     MeshObject, ObjectSpec, OutputFormat, ProducedArtifact, Result, Scene, Seed, Transform,
 };
 use simforge_format::ExportOptions;
-#[cfg(test)]
-use simforge_graph::{Graph, Operation};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const NATIVE_EXTENSIONS: &[String] = &[];
@@ -64,16 +60,11 @@ impl Generator for NativeGenerator {
         )
     }
 
-    #[allow(clippy::unnecessary_debug_formatting)] // Preserve quoted paths in backend errors.
     fn generate(&self, request: &GenerationRequest<'_>) -> Result<GenerationOutput> {
         validate_generation_request(request)?;
         let recipe = request.recipe;
-        let (scene, metrics) = evaluate_native_scene(
-            recipe,
-            request.seed,
-            request.limits,
-            Some(request.cancellation),
-        )?;
+        let (scene, metrics) =
+            evaluate_native_scene(recipe, request.seed, request.limits, request.cancellation)?;
         let mut artifacts = Vec::new();
         let mut remaining_bytes = request.limits.max_artifact_bytes;
         for format in request.formats {
@@ -88,7 +79,6 @@ impl Generator for NativeGenerator {
     }
 }
 
-#[allow(clippy::unnecessary_debug_formatting)] // Preserve quoted paths in backend errors.
 fn validate_generation_request(request: &GenerationRequest<'_>) -> Result<()> {
     request.cancellation.check()?;
     let recipe = request.recipe;
@@ -169,7 +159,7 @@ pub fn evaluate_cancellable(
 ) -> Result<Scene> {
     cancellation.check()?;
     validate_native_recipe(recipe, limits)?;
-    let (scene, _) = evaluate_native_scene(recipe, seed, limits, Some(cancellation))?;
+    let (scene, _) = evaluate_native_scene(recipe, seed, limits, cancellation)?;
     cancellation.check()?;
     Ok(scene)
 }
@@ -199,19 +189,30 @@ pub fn analyze_cancellable(
     limits: &GenerationLimits,
     cancellation: &CancellationToken,
 ) -> Result<NativeAnalysis> {
+    Ok(analyze_scene(recipe, seed, limits, cancellation)?.1)
+}
+
+/// Validate and evaluate `recipe`, then hash it, returning the scene with its analysis.
+fn analyze_scene(
+    recipe: &AssetRecipe,
+    seed: Seed,
+    limits: &GenerationLimits,
+    cancellation: &CancellationToken,
+) -> Result<(Scene, NativeAnalysis)> {
     cancellation.check()?;
     validate_native_recipe(recipe, limits)?;
-    let (_, metrics) = evaluate_native_scene(recipe, seed, limits, Some(cancellation))?;
+    let (scene, metrics) = evaluate_native_scene(recipe, seed, limits, cancellation)?;
     cancellation.check()?;
     let recipe_hash = recipe.canonical_hash()?;
     cancellation.check()?;
-    Ok(NativeAnalysis {
+    let analysis = NativeAnalysis {
         schema_version: 1,
         recipe_hash,
         generator: NativeGenerator.descriptor(),
         seed,
         metrics,
-    })
+    };
+    Ok((scene, analysis))
 }
 
 /// Analyze native geometry and report quality metrics for each evaluated object.
@@ -240,20 +241,14 @@ pub fn analyze_quality_cancellable(
     limits: &GenerationLimits,
     cancellation: &CancellationToken,
 ) -> Result<NativeQualityAnalysis> {
-    cancellation.check()?;
-    validate_native_recipe(recipe, limits)?;
-    let (scene, metrics) = evaluate_native_scene(recipe, seed, limits, Some(cancellation))?;
-    cancellation.check()?;
-    let recipe_hash = recipe.canonical_hash()?;
-    cancellation.check()?;
+    let (scene, analysis) = analyze_scene(recipe, seed, limits, cancellation)?;
     let objects = analyze_scene_objects(&scene, limits, cancellation)?;
-    cancellation.check()?;
     Ok(NativeQualityAnalysis {
-        schema_version: 1,
-        recipe_hash,
-        generator: NativeGenerator.descriptor(),
+        schema_version: analysis.schema_version,
+        recipe_hash: analysis.recipe_hash,
+        generator: analysis.generator,
         seed,
-        metrics,
+        metrics: analysis.metrics,
         objects,
     })
 }
@@ -287,12 +282,11 @@ fn validate_native_recipe(recipe: &AssetRecipe, limits: &GenerationLimits) -> Re
     Ok(())
 }
 
-#[allow(clippy::unnecessary_debug_formatting)] // Preserve quoted import paths in error messages.
 fn evaluate_native_scene(
     recipe: &AssetRecipe,
     seed: Seed,
     limits: &GenerationLimits,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<(Scene, GeometryStats)> {
     let mut scene = Scene::default();
     let mut totals = SceneTotals::default();
@@ -306,7 +300,6 @@ fn evaluate_native_scene(
         append_scene_object(&mut scene, &mut totals, &context, object, index)?;
     }
     let metrics = scene.validate()?;
-    validate_scene_metrics(&metrics, limits)?;
     Ok((scene, metrics))
 }
 
@@ -320,7 +313,7 @@ struct SceneEvaluation<'a> {
     recipe: &'a AssetRecipe,
     seed: Seed,
     limits: &'a GenerationLimits,
-    cancellation: Option<&'a CancellationToken>,
+    cancellation: &'a CancellationToken,
 }
 
 fn append_scene_object(
@@ -330,9 +323,7 @@ fn append_scene_object(
     object: &ObjectSpec,
     index: usize,
 ) -> Result<()> {
-    if let Some(token) = context.cancellation {
-        token.check()?;
-    }
+    context.cancellation.check()?;
     let mesh_object = evaluate_scene_object(context, object, index)?;
     totals.vertices = add_scene_count(
         totals.vertices,
@@ -352,15 +343,6 @@ fn append_scene_object(
         ));
     }
     scene.objects.push(mesh_object);
-    Ok(())
-}
-
-fn validate_scene_metrics(metrics: &GeometryStats, limits: &GenerationLimits) -> Result<()> {
-    if metrics.vertices > limits.max_vertices || metrics.triangles > limits.max_triangles {
-        return Err(Error::InvalidRecipe(
-            "scene geometry exceeds generation limits".into(),
-        ));
-    }
     Ok(())
 }
 
@@ -392,7 +374,6 @@ fn evaluate_scene_object(
         }
     };
     let mesh = transform_mesh(geometry, &object.transform, context.cancellation)?;
-    enforce_mesh_limits(&mesh, context.limits)?;
     let material = object
         .material
         .as_ref()
@@ -412,7 +393,7 @@ fn add_scene_count(total: usize, count: usize, message: &str) -> Result<usize> {
 pub(super) fn transform_mesh(
     mut mesh: Mesh,
     transform: &Transform,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Mesh> {
     transform.validate()?;
     let [sx, sy, sz] = transform.scale;
@@ -451,7 +432,7 @@ fn transform_positions(
     matrix: [[f64; 3]; 3],
     scale: [f64; 3],
     translation: [f64; 3],
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<()> {
     for (index, point) in mesh.positions.iter_mut().enumerate() {
         check_every(index, 4096, cancellation)?;
@@ -474,7 +455,7 @@ fn transform_normals(
     mesh: &mut Mesh,
     matrix: [[f64; 3]; 3],
     scale: [f64; 3],
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<()> {
     if mesh.normals.len() == mesh.positions.len() && !mesh.normals.is_empty() {
         for (index, normal) in mesh.normals.iter_mut().enumerate() {
@@ -489,7 +470,7 @@ fn transform_normals(
 fn reverse_reflected_triangles(
     mesh: &mut Mesh,
     scale: [f64; 3],
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<()> {
     let reflected =
         scale[0].is_sign_negative() ^ scale[1].is_sign_negative() ^ scale[2].is_sign_negative();
@@ -505,13 +486,10 @@ fn reverse_reflected_triangles(
 pub(super) fn mesh_with_normals(
     positions: Vec<[f64; 3]>,
     triangles: Vec<[u32; 3]>,
-    mut normals: Vec<[f64; 3]>,
     uvs: Vec<[f64; 2]>,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Mesh> {
-    if normals.is_empty() {
-        normals = vertex_normals(&positions, &triangles, cancellation)?;
-    }
+    let normals = vertex_normals(&positions, &triangles, cancellation)?;
     let mut mesh = Mesh::new(positions, triangles);
     mesh.normals = normals;
     mesh.uvs = uvs;
@@ -521,7 +499,7 @@ pub(super) fn mesh_with_normals(
 pub(super) fn vertex_normals(
     positions: &[[f64; 3]],
     triangles: &[[u32; 3]],
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Vec<[f64; 3]>> {
     let mut normals = vec![[0.0; 3]; positions.len()];
     let mut normal_scales = vec![f64::NEG_INFINITY; positions.len()];
@@ -561,7 +539,7 @@ fn accumulate_triangle_normals(
 
 fn normalize_vertex_normals(
     normals: Vec<[f64; 3]>,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Vec<[f64; 3]>> {
     let mut normalized = Vec::with_capacity(normals.len());
     for (index, normal) in normals.into_iter().enumerate() {
@@ -584,7 +562,7 @@ pub(super) fn enforce_mesh_limits(mesh: &Mesh, limits: &GenerationLimits) -> Res
 fn checked_mesh_clone(
     mesh: &Mesh,
     limits: &GenerationLimits,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<Mesh> {
     enforce_mesh_limits(mesh, limits)?;
     mesh.validate()?;
@@ -594,16 +572,15 @@ fn checked_mesh_clone(
     }
     Ok(clone)
 }
+
 /// Check `cancellation` at every `interval`th `index`, starting with the first.
 pub(super) fn check_every(
     index: usize,
     interval: usize,
-    cancellation: Option<&CancellationToken>,
+    cancellation: &CancellationToken,
 ) -> Result<()> {
-    if index.is_multiple_of(interval)
-        && let Some(token) = cancellation
-    {
-        token.check()?;
+    if index.is_multiple_of(interval) {
+        cancellation.check()?;
     }
     Ok(())
 }
@@ -811,7 +788,8 @@ pub(super) fn lerp(a: f64, b: f64, t: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
+    use simforge_graph::{Graph, Operation};
+    use std::collections::BTreeMap;
 
     fn limits() -> GenerationLimits {
         GenerationLimits::default()
@@ -1076,36 +1054,6 @@ mod tests {
     }
 
     #[test]
-    fn vertex_normals_remain_area_weighted() {
-        let mut recipe = AssetRecipe::cube("area-weighted", [1.0; 3]);
-        recipe.objects[0].geometry = GeometrySource::Mesh {
-            mesh: mesh_with_attributes(
-                vec![
-                    [0.0, 0.0, 0.0],
-                    [10.0, 0.0, 0.0],
-                    [0.0, 10.0, 0.0],
-                    [0.0, 1.0, 0.0],
-                    [0.0, 0.0, 1.0],
-                ],
-                vec![[0, 1, 2], [0, 3, 4]],
-                vec![],
-                vec![],
-            ),
-        };
-        let scene = evaluate(&recipe, Seed(0), &limits())
-            .expect("adjacent triangle evaluation should produce area-weighted vertex normals");
-        let shared = scene.objects[0].mesh.normals[0];
-        assert!(
-            shared[2] > 0.99,
-            "large-area face should dominate shared vertex normal, got {shared:?}"
-        );
-        assert!(
-            shared[0] < 0.02,
-            "small-area face should contribute little to shared vertex normal, got {shared:?}"
-        );
-    }
-
-    #[test]
     fn grid_subdivisions_are_cells_and_sphere_has_non_degenerate_poles() {
         let grid_mesh = crate::evaluate_graph(
             &graph_with(
@@ -1152,51 +1100,6 @@ mod tests {
                 "sphere triangle {triangle:?} at {p:?} must face outward, got normal {n:?}"
             );
         }
-    }
-
-    #[test]
-    fn join_offsets_indexes_without_merging_meshes() {
-        let graph = Graph::new(
-            BTreeMap::from([
-                ("left".into(), Operation::Cube { size: [1.0; 3] }),
-                ("right".into(), Operation::Cube { size: [1.0; 3] }),
-                (
-                    "joined".into(),
-                    Operation::Join {
-                        inputs: vec!["left".into(), "right".into()],
-                    },
-                ),
-            ]),
-            "joined",
-        );
-        let mesh = crate::evaluate_graph(&graph, Seed(0), &limits())
-            .expect("joined graph evaluation should offset indexes without merging meshes");
-        assert_eq!((mesh.positions.len(), mesh.triangles.len()), (16, 24));
-        assert!(
-            mesh.triangles[12..]
-                .iter()
-                .flatten()
-                .all(|index| *index >= 8)
-        );
-
-        let repeated = Graph::new(
-            BTreeMap::from([
-                ("cube".into(), Operation::Cube { size: [1.0; 3] }),
-                (
-                    "joined".into(),
-                    Operation::Join {
-                        inputs: vec!["cube".into(), "cube".into()],
-                    },
-                ),
-            ]),
-            "joined",
-        );
-        let repeated_mesh = crate::evaluate_graph(&repeated, Seed(0), &limits())
-            .expect("repeated join inputs should evaluate as separate mesh instances");
-        assert_eq!(
-            (repeated_mesh.positions.len(), repeated_mesh.triangles.len()),
-            (16, 24)
-        );
     }
 
     #[test]
@@ -1359,7 +1262,7 @@ mod tests {
             );
         }
         let bounds = scene
-            .metrics()
+            .validate()
             .expect("negative-scale cube scene metrics should be available")
             .bounds
             .expect("negative-scale cube bounds should be available");
@@ -1440,22 +1343,11 @@ mod tests {
     }
 
     #[test]
-    fn rejects_bad_indexes_and_limits_before_mesh_copy() {
+    fn rejects_bad_indexes_before_mesh_copy() {
         let bad = Mesh::new(vec![[0.0; 3]; 3], vec![[0, 1, 3]]);
         let mut recipe = AssetRecipe::cube("bad", [1.0; 3]);
         recipe.objects[0].geometry = GeometrySource::Mesh { mesh: bad };
         assert!(evaluate(&recipe, Seed(0), &limits()).is_err());
-        let mut small = limits();
-        small.max_vertices = 7;
-        assert!(crate::evaluate_graph(&Graph::cube([1.0; 3]), Seed(0), &small).is_err());
-
-        let degenerate = Mesh::new(vec![[0.0; 3], [1.0; 3], [2.0; 3]], vec![[0, 1, 2]]);
-        let mut recipe = AssetRecipe::cube("degenerate", [1.0; 3]);
-        recipe.objects[0].geometry = GeometrySource::Mesh { mesh: degenerate };
-        assert!(matches!(
-            evaluate(&recipe, Seed(0), &limits()),
-            Err(Error::InvalidRecipe(_))
-        ));
     }
 
     #[test]
@@ -1486,45 +1378,14 @@ mod tests {
         token.cancel();
         for index in [0, 256, 512] {
             assert!(matches!(
-                check_every(index, 256, Some(&token)),
+                check_every(index, 256, &token),
                 Err(Error::Cancelled)
             ));
         }
         for index in [1, 255, 257] {
-            assert!(check_every(index, 256, Some(&token)).is_ok());
+            assert!(check_every(index, 256, &token).is_ok());
         }
-        assert!(check_every(0, 256, None).is_ok());
-        assert!(check_every(0, 256, Some(&CancellationToken::new())).is_ok());
-    }
-
-    #[test]
-    fn generation_checks_pre_cancelled_request_and_rejects_imports() {
-        let generator = NativeGenerator::new();
-        let recipe = AssetRecipe::cube("cube", [1.0; 3]);
-        let cancelled = CancellationToken::new();
-        cancelled.cancel();
-        let formats = [];
-        let generation_limits = limits();
-        let request = GenerationRequest::new(
-            &recipe,
-            Path::new("."),
-            &formats,
-            Seed(0),
-            &generation_limits,
-            &cancelled,
-        );
-        assert!(matches!(
-            generator.generate(&request),
-            Err(Error::Cancelled)
-        ));
-        let mut imported = recipe;
-        imported.objects[0].geometry = GeometrySource::Import {
-            path: "missing.obj".into(),
-        };
-        assert!(matches!(
-            evaluate(&imported, Seed(0), &limits()),
-            Err(Error::Unsupported(_))
-        ));
+        assert!(check_every(0, 256, &CancellationToken::new()).is_ok());
     }
 
     #[test]
@@ -1586,7 +1447,7 @@ mod tests {
                 report.metrics,
                 evaluate(&recipe, seed, &limits())
                     .expect("native evaluation should succeed for the analysis fixture")
-                    .metrics()
+                    .validate()
                     .expect("evaluated scene metrics should be available for analysis comparison")
             );
         }

@@ -389,14 +389,14 @@ def resave(stage_dir: Path, pack_dir: Path) -> None:
 # Stage 3: catalog (host).
 
 SEED = {"kind": "request_seed"}
-BAKE_SAMPLES = {"base_color": 3, "normal": 4, "roughness": 2, "metallic": 1, "emission": 1}
+BAKE_SAMPLES = {"base_color": 3, "normal": 4, "roughness": 2, "metallic": 1}
 POSITIVE = {"exclusive_minimum": 0.0}
 NON_NEGATIVE = {"minimum": 0.0}
 POSITIVE_INTEGER = {"minimum": 1}
 INPUT_KINDS = {"boolean": "boolean", "integer": "integer", "number": "float", "vector3": "vector"}
 
 
-def field(name, kind, default, bounds=None, description=None):
+def field(name, kind, default, bounds, description):
     return (name, kind, default, bounds or {}, description)
 
 
@@ -674,7 +674,7 @@ TRIANGULATE = ({"kind": "triangulate"}, [])
 #  legacy texture resolutions or None for geometry-only assets)
 ASSETS = [
     ("asteroid", "model", "Asteroid, baked textures", True, ["object", "rock"],
-     [ASTEROID], shader("AsteroidShader", ASTEROID_SHADER), [], {"base_color": 256, "normal": 1024}),
+     [ASTEROID], MATERIALS["asteroid"], [], {"base_color": 256, "normal": 1024}),
     ("asteroid_geo", "geometry", "Asteroid", True, ["object", "rock"], [ASTEROID], None, [], None),
     ("bag_random", "model", "Bag, random rock materials, baked textures", True, ["object"],
      [BAG, TRIANGULATE, random_material(BAG_MATERIALS)], None, BAG_MATERIALS,
@@ -688,14 +688,14 @@ ASSETS = [
     ("hole_geo", "geometry", "Module with randomized peg hole", True, ["object", "peg_in_hole"],
      [MODULE, HOLE, TRIANGULATE], None, [], None),
     ("mars_rock", "model", "Mars rock, baked textures", True, ["object", "rock", "mars"],
-     [ROCK], shader("MarsRockShader"), [], {"base_color": 256, "normal": 512, "roughness": 128}),
+     [ROCK], MATERIALS["mars_rock"], [], {"base_color": 256, "normal": 512, "roughness": 128}),
     ("mars_surface", "model", "Mars terrain, baked textures", True, ["terrain", "mars"],
      [surface("MarsSurface")], shader("MarsSurfaceShader"), [], {"base_color": 1024, "normal": 2048, "roughness": 512}),
     ("mars_surface_geo", "geometry", "Mars terrain", True, ["terrain", "mars"],
      [surface("MarsSurface")], None, [], None),
     ("module_geo", "geometry", "Peg-in-hole module", False, ["object", "peg_in_hole"], [MODULE], None, [], None),
     ("moon_rock", "model", "Moon rock, baked textures", True, ["object", "rock", "moon"],
-     [ROCK], shader("MoonRockShader", MOON_ROCK_SHADER), [], {"base_color": 256, "normal": 512, "roughness": 128}),
+     [ROCK], MATERIALS["moon_rock"], [], {"base_color": 256, "normal": 512, "roughness": 128}),
     ("moon_surface", "model", "Moon terrain, baked textures", True, ["terrain", "moon"],
      [surface("MoonSurface")], shader("MoonSurfaceShader"), [], {"base_color": 1024, "normal": 2048, "roughness": 512}),
     ("moon_surface_geo", "geometry", "Moon terrain", True, ["terrain", "moon"],

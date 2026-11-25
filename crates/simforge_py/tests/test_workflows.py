@@ -4,28 +4,7 @@ import threading
 import pytest
 
 import simforge
-
-
-def cube_recipe():
-    return {
-        "schema_version": 1,
-        "name": "workflow_cube",
-        "kind": "model",
-        "generator": "native",
-        "objects": [
-            {
-                "name": "cube",
-                "geometry": {
-                    "kind": "graph",
-                    "graph": {
-                        "schema_version": 1,
-                        "nodes": {"cube": {"op": "Cube", "size": [1, 1, 1]}},
-                        "output": "cube",
-                    },
-                },
-            }
-        ],
-    }
+from recipes import cube_recipe
 
 
 def test_mesh_quality_and_recipe_quality_reports():

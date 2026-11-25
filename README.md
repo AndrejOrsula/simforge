@@ -3,7 +3,7 @@
 Generate 3D models from JSON recipes. [Browser demo](https://andrejorsula.github.io/simforge-demo/).
 
 <p align="center">
-  <a href="https://andrejorsula.github.io/projects/simforge/#live-demo" title="Foundry models generated with SimForge 0.4.0 and Blender 4.5 LTS">
+  <a href="https://andrejorsula.github.io/projects/simforge/#live-demo" title="Foundry models generated with SimForge">
     <img src=".github/media/simforge.svg" width="720" alt="Six Foundry catalog models cycling through seeds 0 to 2: cubesat, moon_rock, asteroid, scoop_random, moon_surface and mars_surface.">
   </a>
 </p>

@@ -82,27 +82,12 @@ impl Scene {
         let mut stats = GeometryStats::default();
         let mut min = [f64::INFINITY; 3];
         let mut max = [f64::NEG_INFINITY; 3];
-        let mut has_points = false;
         let mut names = BTreeSet::new();
         for object in &self.objects {
-            validate_scene_object(
-                object,
-                &mut names,
-                &mut stats,
-                &mut min,
-                &mut max,
-                &mut has_points,
-            )?;
+            validate_scene_object(object, &mut names, &mut stats, &mut min, &mut max)?;
         }
-        stats.bounds = has_points.then_some(Bounds { min, max });
+        stats.bounds = (stats.vertices > 0).then_some(Bounds { min, max });
         Ok(stats)
-    }
-
-    /// # Errors
-    ///
-    /// Returns the same validation errors as [`Scene::validate`].
-    pub fn metrics(&self) -> Result<GeometryStats> {
-        self.validate()
     }
 }
 
@@ -112,7 +97,6 @@ fn validate_scene_object<'a>(
     stats: &mut GeometryStats,
     min: &mut [f64; 3],
     max: &mut [f64; 3],
-    has_points: &mut bool,
 ) -> Result<()> {
     recipe::validate_name("object", &object.name)?;
     if !names.insert(&object.name) {
@@ -126,7 +110,7 @@ fn validate_scene_object<'a>(
         material.validate()?;
     }
     accumulate_scene_counts(object, stats)?;
-    include_scene_positions(object, min, max, has_points);
+    include_scene_positions(object, min, max);
     Ok(())
 }
 
@@ -146,14 +130,8 @@ fn accumulate_scene_counts(object: &MeshObject, stats: &mut GeometryStats) -> Re
     Ok(())
 }
 
-fn include_scene_positions(
-    object: &MeshObject,
-    min: &mut [f64; 3],
-    max: &mut [f64; 3],
-    has_points: &mut bool,
-) {
+fn include_scene_positions(object: &MeshObject, min: &mut [f64; 3], max: &mut [f64; 3]) {
     for point in &object.mesh.positions {
-        *has_points = true;
         for axis in 0..3 {
             min[axis] = min[axis].min(point[axis]);
             max[axis] = max[axis].max(point[axis]);

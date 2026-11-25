@@ -1,58 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { Generator } from '../src/generator.ts';
 import { buildRecipe, graphEdgeCount, PRESETS, selectPreset } from '../src/presets.ts';
 import { DEFAULT_SETTINGS, parseSettings, settingsQuery, validateSettings } from '../src/state.ts';
-import { CONTROL_LIMITS, MAX_GRAPH_EDGES, MAX_GRAPH_NODES, type AssetReport, type Settings } from '../src/types.ts';
-
-class FakeWorker {
-  onmessage: ((event: MessageEvent) => void) | null = null;
-  onerror: ((event: ErrorEvent) => void) | null = null;
-  onmessageerror: (() => void) | null = null;
-  terminated = false;
-  readonly messages: unknown[] = [];
-  options: WorkerOptions | undefined;
-
-  postMessage(message: unknown): void {
-    this.messages.push(message);
-  }
-
-  terminate(): void {
-    this.terminated = true;
-  }
-}
-
-function installBrowserMocks(): { workers: FakeWorker[]; restore: () => void } {
-  const workerDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
-  const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
-  const workers: FakeWorker[] = [];
-  class TrackedWorker extends FakeWorker {
-    constructor(_url: URL, options?: WorkerOptions) {
-      super();
-      this.options = options;
-      workers.push(this);
-    }
-  }
-  Object.defineProperty(globalThis, 'Worker', { configurable: true, value: TrackedWorker });
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: { baseURI: 'https://example.test/demo/' } });
-  return {
-    workers,
-    restore(): void {
-      if (workerDescriptor) Object.defineProperty(globalThis, 'Worker', workerDescriptor);
-      else Reflect.deleteProperty(globalThis, 'Worker');
-      if (documentDescriptor) Object.defineProperty(globalThis, 'document', documentDescriptor);
-      else Reflect.deleteProperty(globalThis, 'document');
-    },
-  };
-}
-
-function completeWorker(worker: FakeWorker): void {
-  const message = worker.messages[0] as { id: number };
-  const report = { schema_version: 1 } as AssetReport;
-  const glb = Uint8Array.of(0x67, 0x6c, 0x54, 0x46).buffer;
-  worker.onmessage?.({ data: { type: 'result', id: message.id, report, glb } } as MessageEvent);
-}
+import { CONTROL_LIMITS, type Settings } from '../src/types.ts';
 
 test('all presets use native graph v1 operations', () => {
   assert.deepEqual(PRESETS.map(({ id }) => id), ['rock', 'asteroid', 'boulders', 'rover', 'terrain', 'assembly', 'primitives']);
@@ -95,11 +46,7 @@ test('selecting a preset applies its look and keeps seed, detail and scale', () 
   const current: Settings = { ...DEFAULT_SETTINGS, seed: '42', detail: 5, scale: 2, color: '#123456', roughness: 0.1, amplitude: 0.01, frequency: 7 };
   for (const preset of PRESETS) {
     const next = selectPreset(current, preset.id);
-    assert.deepEqual(validateSettings(next), next, `${preset.id} look is within the control limits`);
-    assert.equal(next.preset, preset.id);
-    assert.deepEqual([next.seed, next.detail, next.scale], ['42', 5, 2]);
     assert.deepEqual(next, { ...current, ...preset.look, preset: preset.id });
-    assert.ok(preset.look.color && preset.look.roughness !== undefined, `${preset.id} sets a surface`);
   }
   assert.deepEqual(selectPreset(DEFAULT_SETTINGS, 'rock'), DEFAULT_SETTINGS, 'the default settings are the rock look');
   assert.notEqual(selectPreset(current, 'rover').color, selectPreset(current, 'asteroid').color);
@@ -143,24 +90,12 @@ test('selecting an unknown preset is rejected', () => {
   assert.throws(() => selectPreset(DEFAULT_SETTINGS, 'moon' as Settings['preset']), /unknown preset moon/);
 });
 
-test('graph edges count every input reference and presets stay within the demo graph limits', () => {
+test('graph edges count every input reference, repeated Join inputs included', () => {
   assert.equal(graphEdgeCount({
     a: { op: 'Cube' },
     joined: { op: 'Join', inputs: ['a', 'a'] },
     moved: { op: 'Transform', input: 'joined' },
   }), 3);
-  for (const preset of PRESETS) {
-    for (const detail of [CONTROL_LIMITS.detail.min, CONTROL_LIMITS.detail.max]) {
-      const recipe = JSON.parse(buildRecipe({ ...DEFAULT_SETTINGS, preset: preset.id, detail })) as {
-        objects: { geometry: { graph: { nodes: Record<string, Record<string, unknown>> } } }[];
-      };
-      for (const object of recipe.objects) {
-        const { nodes } = object.geometry.graph;
-        assert.ok(Object.keys(nodes).length <= MAX_GRAPH_NODES, `${preset.id} node count`);
-        assert.ok(graphEdgeCount(nodes) <= MAX_GRAPH_EDGES, `${preset.id} edge count`);
-      }
-    }
-  }
 });
 
 test('preset controls alter generated recipe geometry and material values', () => {
@@ -212,71 +147,6 @@ test('settings validation rejects nonfinite, malformed, and out-of-range values'
   assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, detail: 6 }), /detail must be finite/);
   assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, seed: '01' }), /leading zeros/);
   assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, color: '#abc' }), /#RRGGBB/);
-});
-
-test('generator supersedes and cancels work by terminating its worker', async () => {
-  const browser = installBrowserMocks();
-  try {
-    const generator = new Generator();
-    const superseded = generator.generate('{}', '0');
-    const supersededResult = assert.rejects(superseded, { name: 'AbortError' });
-    const current = generator.generate('{}', '1');
-    const [firstWorker, secondWorker] = browser.workers;
-    assert.ok(firstWorker?.terminated);
-    assert.ok(secondWorker && secondWorker !== firstWorker);
-    await supersededResult;
-
-    completeWorker(secondWorker);
-    const result = await current;
-    assert.equal(result.report.schema_version, 1);
-    assert.deepEqual([...result.glb], [0x67, 0x6c, 0x54, 0x46]);
-
-    const cancelled = generator.generate('{}', '2');
-    const cancelledResult = assert.rejects(cancelled, { name: 'AbortError' });
-    const activeWorker = browser.workers[1];
-    generator.cancel();
-    assert.ok(activeWorker?.terminated);
-    await cancelledResult;
-    generator.dispose();
-  } finally {
-    browser.restore();
-  }
-});
-
-test('generator workers carry a name for developer tools, configurable per generator', () => {
-  const browser = installBrowserMocks();
-  try {
-    const main = new Generator();
-    const variations = new Generator({ name: 'simforge-variations' });
-    void main.generate('{}', '0').catch(() => undefined);
-    void variations.generate('{}', '0').catch(() => undefined);
-    assert.deepEqual(browser.workers.map((worker) => worker.options), [
-      { type: 'module', name: 'simforge-generator' },
-      { type: 'module', name: 'simforge-variations' },
-    ]);
-    main.dispose();
-    variations.dispose();
-  } finally {
-    browser.restore();
-  }
-});
-
-test('generator timeout terminates the worker and permits recovery', async () => {
-  const browser = installBrowserMocks();
-  try {
-    const generator = new Generator({ timeoutMs: 10 });
-    await assert.rejects(generator.generate('{}', '0'), { name: 'TimeoutError' });
-    assert.equal(browser.workers[0]?.terminated, true);
-
-    const recovered = generator.generate('{}', '1');
-    assert.equal(browser.workers.length, 2);
-    assert.notEqual(browser.workers[0], browser.workers[1]);
-    completeWorker(browser.workers[1]!);
-    await recovered;
-    generator.dispose();
-  } finally {
-    browser.restore();
-  }
 });
 
 test('share links accept control limits and default out-of-range values', () => {

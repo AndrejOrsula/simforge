@@ -57,9 +57,6 @@ create_exception!(
     "Work was cancelled."
 );
 
-const MAX_JSON_INPUT_BYTES: usize = MAX_RECIPE_JSON_BYTES;
-const MAX_BATCH_JSON_INPUT_BYTES: usize = MAX_BATCH_JSON_BYTES;
-
 #[pyclass(name = "CancellationToken", module = "simforge._simforge")]
 #[derive(Clone, Debug)]
 struct PyCancellationToken {
@@ -109,17 +106,11 @@ fn error_to_python(error: &Error) -> PyErr {
     }
 }
 
-fn recipe_json(recipe: &Bound<'_, PyAny>) -> PyResult<String> {
-    bounded_json(recipe, MAX_JSON_INPUT_BYTES)
-}
-
 fn bounded_json(value: &Bound<'_, PyAny>, max_bytes: usize) -> PyResult<String> {
     if let Ok(json_string) = value.cast::<PyString>() {
         let json = json_string.to_str()?;
         if json.len() > max_bytes {
-            return Err(PyValueError::new_err(format!(
-                "JSON input exceeds {max_bytes} byte limit"
-            )));
+            return Err(too_large(max_bytes));
         }
         return Ok(json.to_owned());
     }
@@ -135,17 +126,20 @@ fn bounded_json(value: &Bound<'_, PyAny>, max_bytes: usize) -> PyResult<String> 
     for chunk in chunks.try_iter()? {
         let chunk = chunk?;
         let chunk = chunk.cast::<PyString>()?.to_str()?;
-        let size = output.len().checked_add(chunk.len()).ok_or_else(|| {
-            PyValueError::new_err(format!("JSON input exceeds {max_bytes} byte limit"))
-        })?;
+        let size = output
+            .len()
+            .checked_add(chunk.len())
+            .ok_or_else(|| too_large(max_bytes))?;
         if size > max_bytes {
-            return Err(PyValueError::new_err(format!(
-                "JSON input exceeds {max_bytes} byte limit"
-            )));
+            return Err(too_large(max_bytes));
         }
         output.push_str(chunk);
     }
     Ok(output)
+}
+
+fn too_large(max_bytes: usize) -> PyErr {
+    PyValueError::new_err(format!("JSON input exceeds {max_bytes} byte limit"))
 }
 
 fn parse_json<T: DeserializeOwned>(json: &str) -> PyResult<T> {
@@ -153,7 +147,7 @@ fn parse_json<T: DeserializeOwned>(json: &str) -> PyResult<T> {
 }
 
 fn parse_recipe(recipe: &Bound<'_, PyAny>) -> PyResult<AssetRecipe> {
-    parse_json(&recipe_json(recipe)?)
+    parse_value(recipe, MAX_RECIPE_JSON_BYTES)
 }
 
 fn parse_value<T: DeserializeOwned>(value: &Bound<'_, PyAny>, max_bytes: usize) -> PyResult<T> {
@@ -177,6 +171,16 @@ fn path_buf(py: Python<'_>, path: &Bound<'_, PyAny>) -> PyResult<PathBuf> {
     Ok(PathBuf::from(value))
 }
 
+fn not_regular_catalog() -> PyErr {
+    PyValueError::new_err("catalog path must be a regular file")
+}
+
+fn catalog_too_large() -> PyErr {
+    PyValueError::new_err(format!(
+        "catalog JSON exceeds {MAX_CATALOG_JSON_BYTES} bytes"
+    ))
+}
+
 fn read_catalog(path: &Path) -> PyResult<(AssetCatalog, PathBuf)> {
     let canonical =
         fs::canonicalize(path).map_err(|error| PyIOError::new_err(error.to_string()))?;
@@ -187,33 +191,27 @@ fn read_catalog(path: &Path) -> PyResult<(AssetCatalog, PathBuf)> {
     let path_metadata =
         fs::metadata(&canonical).map_err(|error| PyIOError::new_err(error.to_string()))?;
     if !path_metadata.is_file() {
-        return Err(PyValueError::new_err("catalog path must be a regular file"));
+        return Err(not_regular_catalog());
     }
     if path_metadata.len() > MAX_CATALOG_JSON_BYTES as u64 {
-        return Err(PyValueError::new_err(format!(
-            "catalog JSON exceeds {MAX_CATALOG_JSON_BYTES} bytes"
-        )));
+        return Err(catalog_too_large());
     }
     let file = File::open(&canonical).map_err(|error| PyIOError::new_err(error.to_string()))?;
     let metadata = file
         .metadata()
         .map_err(|error| PyIOError::new_err(error.to_string()))?;
     if !metadata.is_file() {
-        return Err(PyValueError::new_err("catalog path must be a regular file"));
+        return Err(not_regular_catalog());
     }
     if metadata.len() > MAX_CATALOG_JSON_BYTES as u64 {
-        return Err(PyValueError::new_err(format!(
-            "catalog JSON exceeds {MAX_CATALOG_JSON_BYTES} bytes"
-        )));
+        return Err(catalog_too_large());
     }
     let mut bytes = Vec::with_capacity(MAX_CATALOG_JSON_BYTES);
     file.take(MAX_CATALOG_JSON_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| PyIOError::new_err(error.to_string()))?;
     if bytes.len() > MAX_CATALOG_JSON_BYTES {
-        return Err(PyValueError::new_err(format!(
-            "catalog JSON exceeds {MAX_CATALOG_JSON_BYTES} bytes"
-        )));
+        return Err(catalog_too_large());
     }
     let catalog = AssetCatalog::from_json_slice(&bytes).map_err(|error| error_to_python(&error))?;
     Ok((catalog, parent))
@@ -320,7 +318,6 @@ fn verify_formats(formats: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<Out
 
 /// Check recipe JSON or a mapping.
 #[pyfunction]
-#[pyo3(signature = (recipe))]
 fn validate_recipe(py: Python<'_>, recipe: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let recipe = parse_recipe(recipe)?;
     let limits = GenerationLimits::default();
@@ -364,7 +361,7 @@ fn evaluate_graph(
     seed: u64,
     cancellation: Option<PyRef<'_, PyCancellationToken>>,
 ) -> PyResult<Py<PyAny>> {
-    let graph = parse_json(&recipe_json(graph)?)?;
+    let graph = parse_value(graph, MAX_RECIPE_JSON_BYTES)?;
     let limits = GenerationLimits::default();
     let cancellation = cancellation_token(cancellation);
     let mesh = py
@@ -411,16 +408,6 @@ fn generate(
             )
         })
         .map_err(|error| error_to_python(&error))?;
-    let records = records
-        .into_iter()
-        .map(|record| {
-            serde_json::json!({
-                "directory": record.directory,
-                "manifest": record.manifest,
-                "cache_hit": record.cache_hit,
-            })
-        })
-        .collect::<Vec<_>>();
     Ok(json_value(py, &records)?.unbind())
 }
 
@@ -470,14 +457,15 @@ fn py_analyze_recipe(
     Ok(json_value(py, &analysis)?.unbind())
 }
 
-#[pyfunction(name = "_mesh_quality")]
+/// Report topology by vertex index, plus finite area and volume when available.
+#[pyfunction(name = "mesh_quality")]
 #[pyo3(signature = (mesh, *, cancellation=None))]
 fn py_mesh_quality(
     py: Python<'_>,
     mesh: &Bound<'_, PyAny>,
     cancellation: Option<PyRef<'_, PyCancellationToken>>,
 ) -> PyResult<Py<PyAny>> {
-    let mesh: Mesh = parse_value(mesh, MAX_JSON_INPUT_BYTES)?;
+    let mesh: Mesh = parse_value(mesh, MAX_RECIPE_JSON_BYTES)?;
     let limits = GenerationLimits::default();
     let cancellation = cancellation_token(cancellation);
     let report = py
@@ -510,7 +498,8 @@ fn py_analyze_recipe_quality(
     Ok(json_value(py, &report)?.unbind())
 }
 
-#[pyfunction(name = "_generate_batch")]
+/// Run native jobs in order. Failures keep completed outputs.
+#[pyfunction(name = "generate_batch")]
 #[pyo3(signature = (batch, output_dir, formats=None, use_cache=true, *, cancellation=None))]
 fn py_generate_batch(
     py: Python<'_>,
@@ -520,7 +509,7 @@ fn py_generate_batch(
     use_cache: bool,
     cancellation: Option<PyRef<'_, PyCancellationToken>>,
 ) -> PyResult<Py<PyAny>> {
-    let batch: GenerationBatch = parse_value(batch, MAX_BATCH_JSON_INPUT_BYTES)?;
+    let batch: GenerationBatch = parse_value(batch, MAX_BATCH_JSON_BYTES)?;
     let output_dir = path_buf(py, output_dir)?;
     let formats = generation_formats(formats)?;
     let options = BatchOptions {

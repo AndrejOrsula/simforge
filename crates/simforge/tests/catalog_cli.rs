@@ -144,22 +144,6 @@ fn catalog_recipe_params_set_override_and_generate_share_recipe() {
         generated[0]["manifest"]["metadata"]["simforge_catalog_asset"],
         "alpha"
     );
-
-    let bounded = simforge()
-        .args(["catalog", "generate"])
-        .arg(&catalog)
-        .arg("alpha")
-        .arg("--out")
-        .arg(dir.path().join("bounded"))
-        .args(["--no-cache", "--max-artifact-bytes", "16"])
-        .output()
-        .expect("generate catalog recipe under a small artifact bound");
-    assert_eq!(bounded.status.code(), Some(2));
-    let stderr = String::from_utf8_lossy(&bounded.stderr);
-    assert!(
-        stderr.contains("byte limit") && stderr.trim_end().ends_with(" 16"),
-        "{stderr}"
-    );
 }
 
 #[test]

@@ -8,7 +8,6 @@ members = [
     "crates/simforge_engine",
     "crates/simforge_agent",
 ]
-exclude = ["crates/simforge_blender", "crates/simforge_py", "crates/simforge_web"]
 resolver = "3"
 
 [workspace.package]

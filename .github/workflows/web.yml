@@ -26,9 +26,6 @@ jobs:
           persist-credentials: false
           path: 'SimForge checkout'
 
-      - name: Resolve the repository Rust toolchain
-        run: rustup show active-toolchain
-
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26.13.1
@@ -39,10 +36,11 @@ jobs:
 
       - name: Test and lint native web adapter
         run: |
+          cargo fmt --manifest-path crates/simforge_web/Cargo.toml --check
           cargo test --manifest-path crates/simforge_web/Cargo.toml --locked --all-targets
           cargo clippy --manifest-path crates/simforge_web/Cargo.toml --locked --all-targets -- -D warnings
 
-      - name: Build the WASM adapter
+      - name: Install the WASM target and wasm-bindgen
         run: |
           rustup target add wasm32-unknown-unknown
           cargo install wasm-bindgen-cli --version 0.2.130 --locked
@@ -58,12 +56,9 @@ jobs:
         working-directory: 'SimForge checkout/web'
         run: ./node_modules/.bin/playwright-core install --with-deps chromium
 
-      - name: Check Chromium and test the demo
+      - name: Test the demo in Chromium
         working-directory: 'SimForge checkout/web'
         run: |
           browser="$(node --input-type=module -e "import { chromium } from 'playwright-core'; process.stdout.write(chromium.executablePath())")"
-          expected="$(node -p "require('./node_modules/playwright-core/browsers.json').browsers.find((entry) => entry.name === 'chromium').browserVersion")"
           test -x "$browser"
-          actual="$("$browser" --version)"
-          [[ "$actual" == *"$expected"* ]] || { echo "Playwright expects Chromium $expected; installed executable reports $actual" >&2; exit 2; }
           CHROME_BIN="$browser" npm run test:browser -- --output "$RUNNER_TEMP/browser-results"

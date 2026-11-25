@@ -31,7 +31,7 @@ export function renderGraphs(container: HTMLElement, graphs: readonly RecipeGrap
   const diagram = graphDiagram(graphs);
   const root = svg('svg', { class: 'graph-svg', 'aria-hidden': 'true', focusable: 'false', viewBox: `-1 -1 ${diagram.width + 2} ${diagram.height + 2}`, width: diagram.width + 2, height: diagram.height + 2 });
   for (const lane of diagram.lanes) {
-    const group = svg('g', { class: 'graph-lane', transform: `translate(0 ${lane.top})` });
+    const group = svg('g', { transform: `translate(0 ${lane.top})` });
     group.append(svg('text', { class: 'graph-lane-label', y: 13 }, fit(lane.object, 40)));
     group.append(...lane.edges.map((d) => svg('path', { class: 'graph-edge', d })));
     group.append(...lane.nodes.map(nodeElement));

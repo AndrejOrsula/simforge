@@ -298,7 +298,7 @@ fn serve_requests(
 /// Sync and rename a response file written under a temporary name.
 fn write_response(directory: &Path, sequence: u64, response: &WorkerResponse) -> io::Result<()> {
     let mut writer = CappedWriter::new(MAX_RESPONSE_BYTES);
-    serde_json::to_writer(&mut writer, response).map_err(io_error)?;
+    serde_json::to_writer(&mut writer, response).map_err(io::Error::other)?;
     let partial = directory.join(format!("{}.partial", response_name(sequence)));
     let mut file = OpenOptions::new()
         .write(true)
@@ -752,10 +752,6 @@ fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>> {
         )));
     }
     Ok(bytes)
-}
-
-fn io_error(error: serde_json::Error) -> io::Error {
-    io::Error::other(error)
 }
 
 #[derive(Debug)]

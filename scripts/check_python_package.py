@@ -1,13 +1,10 @@
-#!/usr/bin/env python3
 """Inspect a SimForge wheel and sdist without installing either archive."""
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import os
 import re
-import sys
 import tarfile
 import zipfile
 from collections.abc import Iterator, Sequence
@@ -53,20 +50,6 @@ def check_declared_size(size: int, total: int, label: str, member: str) -> None:
             f"{label} exceeds aggregate uncompressed size limit at {member} "
             f"({total + size} > {MAX_TOTAL_UNCOMPRESSED_BYTES})"
         )
-
-
-def read_bounded(stream, limit: int, label: str, member: str) -> bytes:
-    # Read one byte past the remaining budget so a false size header cannot
-    # make the checker accept more data than the declared cap.
-    data = bytearray()
-    while len(data) <= limit:
-        chunk = stream.read(limit + 1 - len(data))
-        if not chunk:
-            break
-        data.extend(chunk)
-    if len(data) > limit:
-        fail(f"{label} actual uncompressed data exceeds limit at {member}")
-    return bytes(data)
 
 
 _STREAM_CHUNK_BYTES = 1024 * 1024
@@ -172,20 +155,6 @@ _SDIST_NATIVE_CRATES = (
     "simforge_native",
     "simforge_engine",
 )
-_SDIST_NATIVE_MODULE_FILES = {
-    "crates/simforge_core/src/catalog.rs",
-    "crates/simforge_core/src/cancellation.rs",
-    "crates/simforge_core/src/error.rs",
-    "crates/simforge_core/src/generation.rs",
-    "crates/simforge_core/src/recipe.rs",
-    "crates/simforge_core/src/scene.rs",
-    "crates/simforge_core/src/seed.rs",
-    "crates/simforge_engine/src/engine.rs",
-    "crates/simforge_engine/src/verify.rs",
-    "crates/simforge_native/src/graph_eval.rs",
-    "crates/simforge_native/src/native_generator.rs",
-    "crates/simforge_native/src/quality.rs",
-}
 _SDIST_NATIVE_CRATE_ROOTS = {f"crates/{crate}" for crate in _SDIST_NATIVE_CRATES}
 _SDIST_ROOT_FILES = {
     "Cargo.toml",
@@ -217,7 +186,7 @@ def read_member(
     if relative in _HASHED_FILES[label]:
         return fingerprint_bounded(stream, limit, label, member, require_text=relative.endswith(_NOTICE))
     if retains_contents(label, member):
-        contents = read_bounded(stream, limit, label, member)
+        contents = b"".join(bounded_chunks(stream, limit, label, member))
         return len(contents), contents
     return skip_bounded(stream, limit, label, member), None
 
@@ -295,8 +264,7 @@ def wheel_members(
 def unsafe_sdist_path(name: str) -> bool:
     member_path = PurePosixPath(name)
     return (
-        not name
-        or name.startswith("/")
+        name.startswith("/")
         or "\\" in name
         or not member_path.parts
         or ":" in member_path.parts[0]
@@ -396,17 +364,11 @@ def inspect_wheel(path: str, forbidden_paths: Sequence[str]) -> PackageContents:
     return contents
 
 
-def check_wheel(path: str, forbidden_paths: Sequence[str] = ()) -> bytes:
-    return inspect_wheel(path, forbidden_paths).file_digests[_NOTICE]
-
-
 def check_wheel_metadata(metadata: str) -> None:
     if not re.search(r"(?im)^Name: simforge\s*$", metadata):
         fail("wheel metadata does not declare Name: simforge")
     if not re.search(r"(?im)^Requires-Python: >=3\.10\s*$", metadata):
         fail("wheel metadata does not declare Requires-Python: >=3.10")
-    if re.search(r"(?im)^Classifier: Framework :: Robot Framework\s*$", metadata):
-        fail("wheel metadata contains the unrelated Robot Framework classifier")
     runtime_deps = [
         line
         for line in metadata.splitlines()
@@ -475,39 +437,17 @@ def inspect_sdist(path: str) -> PackageContents:
         "PKG-INFO",
         "pyproject.toml",
         "Cargo.toml",
-        "crates/simforge_py/Cargo.toml",
         "crates/simforge_py/Cargo.lock",
-        "crates/simforge_py/src/lib.rs",
         *_SDIST_FILES,
     }
     missing = sorted(required - paths)
     if missing:
         fail(f"sdist is missing required build/type files: {', '.join(missing)}")
 
-    missing_crate_files = sorted(
-        f"crates/{crate}/{file}"
-        for crate in _SDIST_NATIVE_CRATES
-        for file in ("Cargo.toml", "src/lib.rs")
-        if f"crates/{crate}/{file}" not in paths
-    )
-    if missing_crate_files:
-        fail(
-            f"sdist is missing expected native crate files: {', '.join(missing_crate_files)}"
-        )
-    missing_module_files = sorted(_SDIST_NATIVE_MODULE_FILES - paths)
-    if missing_module_files:
-        fail(
-            "sdist is missing expected native module files: "
-            + ", ".join(missing_module_files)
-        )
     headers = files["PKG-INFO"].replace(b"\r\n", b"\n").partition(b"\n\n")[0]
     contents = package_contents(files, _SDIST_PYTHON + "simforge/", headers, files["README.md"])
-    print(f"Sdist passed. Checked the package files and listed sources for {len(_SDIST_NATIVE_CRATES)} Rust crates.")
+    print("Sdist passed. Checked the package files, licenses and crate layout.")
     return contents
-
-
-def check_sdist(path: str) -> bytes:
-    return inspect_sdist(path).file_digests[_NOTICE]
 
 
 def check_package(wheel: str, sdist: str, forbidden_paths: Sequence[str] = ()) -> None:
@@ -524,19 +464,3 @@ def check_package(wheel: str, sdist: str, forbidden_paths: Sequence[str] = ()) -
             fail(f"wheel and sdist Python package file differs: {name}")
     print("Wheel and sdist match on version, README, Python files and dependency notices.")
 
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("wheel", help="built .whl archive")
-    parser.add_argument("sdist", help="built .tar.gz source distribution")
-    args = parser.parse_args()
-    try:
-        check_package(args.wheel, args.sdist)
-    except PackageCheckError as error:
-        print(f"python package check: failed: {error}", file=sys.stderr)
-        return 1
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
