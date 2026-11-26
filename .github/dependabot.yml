@@ -8,6 +8,7 @@ updates:
   - package-ecosystem: "cargo"
     directories:
       - "/"
+      - "/crates/simforge_blender"
       - "/crates/simforge_py"
       - "/crates/simforge_web"
     schedule:

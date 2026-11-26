@@ -56,7 +56,6 @@ build = subprocess.run(
     cwd=repo_root,
     capture_output=True,
     text=True,
-    timeout=timeout,
 )
 if build.returncode != 0:
     sys.stderr.write(build.stderr)
