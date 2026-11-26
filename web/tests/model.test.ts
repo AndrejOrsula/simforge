@@ -69,7 +69,7 @@ const PINNED_PRESET_DIGESTS: Record<string, string> = {
   rover: 'e31791162ffe876abe8daee2ef9913199d3c7d514f8cf323a8aa8f56dca2f34e',
   terrain: 'f4696d43daa86fc2e3ad5611b8b897abd5ca3178207773daace9d5ff2b828e9b',
   assembly: 'ff5a37b887ccf26457811e3e203e0d4cca588ac3f0c2c9fd4f070804a0bcd154',
-  primitives: '6c15a681528b216603695a9b2002fdbef8b25bead2e31059ac801a5865bcdbb8',
+  primitives: '5e0ba93a59c1020da9981b9fb5c67412b7e38dd2004cdae9d07b5eeda79d8e76',
 };
 
 test('preset recipes are pinned so existing share links keep reproducing the same asset', () => {
@@ -118,6 +118,16 @@ test('preset controls alter generated recipe geometry and material values', () =
   assert.equal(changed.objects[0]?.geometry.graph.nodes.rugged?.amplitude, 0.32);
   assert.deepEqual(changed.materials.surface.base_color, [1, 1, 1, 1]);
   assert.equal(changed.materials.surface.roughness, 0.25);
+});
+
+test('the primitive study keeps its shapes apart at every scale', () => {
+  for (const scale of [CONTROL_LIMITS.scale.min, 1, CONTROL_LIMITS.scale.max]) {
+    const recipe = JSON.parse(buildRecipe({ ...DEFAULT_SETTINGS, preset: 'primitives', scale })) as { objects: { transform: { translation: number[] } }[] };
+    const x = (index: number): number => recipe.objects[index]?.transform.translation[0] ?? Number.NaN;
+    // Half-widths along X at scale 1: cube 0.65, cylinder 0.65, cone 0.75.
+    assert.ok(x(1) - x(0) > 1.3 * scale, `cube and cylinder overlap at scale ${scale}`);
+    assert.ok(x(0) - x(2) > 1.4 * scale, `cube and cone overlap at scale ${scale}`);
+  }
 });
 
 test('share query round-trips settings without converting the seed through a number', () => {

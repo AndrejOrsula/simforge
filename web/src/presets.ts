@@ -233,11 +233,11 @@ export function buildRecipe(input: Settings): string {
         graphObject('cube', { cube: { op: 'Cube', size: [1.3, 1.3, 1.3] } }, 'cube', settings.scale),
         {
           ...graphObject('cylinder', { cylinder: { op: 'Cylinder', radius: 0.65, depth: 1.6, segments } }, 'cylinder', settings.scale),
-          transform: { translation: [1.8, 0, 0], rotation_xyz: [0, 0, 0], scale: [settings.scale, settings.scale, settings.scale] },
+          transform: { translation: [1.8 * settings.scale, 0, 0], rotation_xyz: [0, 0, 0], scale: [settings.scale, settings.scale, settings.scale] },
         },
         {
           ...graphObject('cone', { cone: { op: 'Cone', radius: 0.75, depth: 1.6, segments } }, 'cone', settings.scale),
-          transform: { translation: [-1.8, 0, 0], rotation_xyz: [0, 0, 0], scale: [settings.scale, settings.scale, settings.scale] },
+          transform: { translation: [-1.8 * settings.scale, 0, 0], rotation_xyz: [0, 0, 0], scale: [settings.scale, settings.scale, settings.scale] },
         },
       ];
       break;

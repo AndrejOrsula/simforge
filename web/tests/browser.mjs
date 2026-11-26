@@ -161,10 +161,37 @@ async function waitForReady(page) {
     return /ready|generated|complete/i.test(status) && download instanceof HTMLButtonElement && !download.disabled;
   }, undefined, { timeout: timeoutMs });
   assert.equal(await page.locator('#cancel-button').isVisible(), false, 'cancel control is hidden after generation completes');
-  // The first thumbnail confirms the background worker has loaded its modules.
-  // Cancelling or navigating earlier can abort that download in Chromium.
+  await waitForFirstVariation(page);
+}
+
+// The first thumbnail confirms the background worker has loaded its modules.
+// Cancelling or navigating earlier can abort that download in Chromium.
+async function waitForFirstVariation(page) {
   await page.locator('#variations[hidden], #variation-list button.variation:enabled').first()
     .waitFor({ state: 'attached', timeout: timeoutMs });
+}
+
+// Tags the thumbnails now on the page, so that a later wait can tell a redraw from leftovers.
+async function markVariations(page) {
+  await page.locator('#variation-list button.variation').evaluateAll((buttons) => buttons.forEach((button) => { button.dataset.stale = ''; }));
+}
+
+// Six drawn thumbnails, none tagged by markVariations, for the seeds after the last result's.
+async function waitForAllVariations(page, message) {
+  await page.waitForFunction(() => {
+    const buttons = [...document.querySelectorAll('#variation-list button.variation')];
+    return buttons.length === 6 && buttons.every((button) => !button.disabled && !('stale' in button.dataset) &&
+      button.querySelector('img')?.src.startsWith('data:image/png'));
+  }, undefined, { timeout: timeoutMs }).catch(() => assert.fail(message));
+  const seed = BigInt((await currentReport(page)).seed);
+  const seeds = await page.locator('#variation-list button.variation').evaluateAll((buttons) => buttons.map((button) => button.dataset.seed));
+  assert.deepEqual(seeds, [1, 2, 3, 4, 5, 6].map((step) => BigInt.asUintN(64, seed + BigInt(step)).toString()), message);
+}
+
+// The preview as displayed, once pending frames are drawn.
+async function canvasPng(page) {
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  return page.locator('#asset-canvas').screenshot();
 }
 
 async function generateCurrent(page) {
@@ -525,10 +552,7 @@ async function main() {
     results.checks.push('live mode regenerates after a settings change, reports timing, and turns off persistently');
 
     const variationSeed = await page.locator('#seed-input').inputValue();
-    await page.waitForFunction(() => {
-      const buttons = [...document.querySelectorAll('#variation-list button.variation')];
-      return buttons.length === 6 && buttons.every((button) => !button.disabled && button.querySelector('img')?.src.startsWith('data:image/png'));
-    }, undefined, { timeout: timeoutMs });
+    await waitForAllVariations(page, 'a result draws six variations');
     const variationSeeds = await page.locator('#variation-list button.variation').evaluateAll((buttons) => buttons.map((button) => button.dataset.seed));
     assert.deepEqual(variationSeeds, [1, 2, 3, 4, 5, 6].map((step) => (BigInt(variationSeed) + BigInt(step)).toString()), 'variations show the next six seeds');
     const pickedSeed = variationSeeds[2];
@@ -647,7 +671,9 @@ async function main() {
     await page.locator('#seed-input').fill('12345');
     await generateCurrent(page);
     const firstRock = await currentReport(page);
+    const firstRun = await page.evaluate(() => window.__browserAcceptanceWorkerEvent.id);
     await generateCurrent(page);
+    assert.notEqual(await page.evaluate(() => window.__browserAcceptanceWorkerEvent.id), firstRun, 'the replay is a new run');
     const replayRock = await currentReport(page);
     assert.deepEqual(replayRock.scene, firstRock.scene, 'same-seed mesh replay is stable');
     await page.locator('#seed-input').fill('12346');
@@ -664,6 +690,7 @@ async function main() {
     await page.locator('#apply-recipe').click();
     await page.locator('#seed-help').waitFor({ state: 'visible' });
     assert.deepEqual(await currentReport(page), priorInvalidSeedReport, 'invalid seed blocks Apply recipe and preserves the last result');
+    assert.match(await page.locator('#generation-status').innerText(), /invalid seed/i, 'Apply recipe reports the invalid seed');
     assert.equal(await page.locator('#cancel-button').isVisible(), false, 'invalid seed does not start generation');
     await page.locator('#seed-input').fill('12346');
     await generateCurrent(page);
@@ -688,13 +715,16 @@ async function main() {
     const graph = graphObject.geometry.graph;
     const outputNode = graph.nodes[graph.output];
     graph.nodes[graph.output] = { ...outputNode, op: 'UnknownOperation' };
+    await markVariations(page);
     await applyRecipe(page, JSON.stringify(validValue));
     await waitForFailure(page, /unknown|operation|graph|invalid/i);
+    await waitForAllVariations(page, 'a failed run redraws the variations it interrupted');
     const capRecipe = JSON.parse(validRecipe);
     const capGraph = capRecipe.objects.find((object) => object.geometry?.kind === 'graph').geometry.graph;
     for (let index = 0; index < 129; index += 1) capGraph.nodes[`cap_${index}`] = { op: 'Cube', size: [1, 1, 1] };
     await applyRecipe(page, JSON.stringify(capRecipe));
     await waitForFailure(page, /limit|node|128|graph/i);
+    await waitForFirstVariation(page);
     await applyRecipe(page, validRecipe);
     await waitForReady(page);
     assert.equal(await page.locator('#share-button').isDisabled(), true, 'custom recipe disables share links');
@@ -747,6 +777,7 @@ async function main() {
     const settingsBeforeShare = await readSettings(page);
     await page.locator('#share-button').click();
     const shareText = await page.evaluate(() => navigator.clipboard.readText());
+    assert.equal(await page.locator('.download-row #share-note').innerText(), 'Preset link copied.', 'the copy is confirmed beside the Share button');
     const shared = new URL(shareText);
     assert.equal(shared.origin, origin);
     const params = shared.searchParams;
@@ -885,7 +916,9 @@ async function main() {
     await page.locator('#fit-button').focus();
     await page.keyboard.press('Enter');
     await page.locator('#asset-canvas').focus();
+    const beforeOrbit = await canvasPng(page);
     await page.keyboard.press('ArrowLeft');
+    assert.equal(beforeOrbit.equals(await canvasPng(page)), false, 'an arrow key orbits the preview');
     await page.keyboard.press('Home');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'asset-canvas', 'canvas receives keyboard navigation');
     await page.locator('#grid-toggle').click();
@@ -903,26 +936,51 @@ async function main() {
     assert.equal(await page.locator('#seed-input').inputValue(), '18446744073709551614', 'latest rapid request seed is retained');
     assert.equal((await currentReport(page))?.seed, '18446744073709551614', 'latest rapid request produced the last worker result');
     assert.match(await page.locator('#stats-grid').textContent() ?? '', /18446744073709551614/, 'latest rapid request result is the displayed report');
-    await page.evaluate(() => {
+    // Start and cancel a run as the first new thumbnail appears: its worker has loaded and five thumbnails are still to come.
+    await page.evaluate((timeout) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('no new thumbnail appeared')), timeout);
+      new MutationObserver((_, observer) => {
+        observer.disconnect();
+        clearTimeout(timer);
+        for (const button of document.querySelectorAll('#variation-list button.variation')) button.dataset.stale = '';
+        document.querySelector('#generate-button').click();
+        document.querySelector('#cancel-button').click();
+        resolve();
+      }).observe(document.querySelector('#variation-list'), { subtree: true, attributeFilter: ['disabled'] });
       document.querySelector('#generate-button').click();
-      document.querySelector('#cancel-button').click();
-    });
+    }), timeoutMs);
     await waitForFailure(page, /cancelled/i);
+    await waitForAllVariations(page, 'a cancelled run redraws the variations it interrupted');
+    // Caching the page drops a Live update that is still waiting for its debounce.
+    await page.locator('#live-toggle').click();
+    await page.evaluate(() => {
+      const seed = document.querySelector('#seed-input');
+      seed.value = '987654320';
+      seed.dispatchEvent(new Event('change', { bubbles: true }));
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    await page.waitForFunction(() => window.__browserAcceptanceReport?.seed === '987654320', undefined, { timeout: timeoutMs })
+      .catch(() => assert.fail('a restored page resumes the Live update its caching dropped'));
+    await page.locator('#live-toggle').click();
+    await waitForReady(page);
     await page.locator('#seed-input').fill('987654321');
     await generateCurrent(page);
-    results.checks.push('rapid replacement, cancellation, and subsequent generation preserve the latest result');
+    results.checks.push('rapid replacement, cancellation, and subsequent generation preserve the latest result and its variations');
 
+    await markVariations(page);
     await page.evaluate(() => {
       window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
     });
+    await waitForAllVariations(page, 'a restored page redraws the variations its caching interrupted');
     await generateCurrent(page);
     const lifecycleReport = await currentReport(page);
     assert.ok(lifecycleReport?.stats.vertices > 0 && lifecycleReport.stats.triangles > 0, 'generation works after persisted page lifecycle events');
     results.screenshots.lifecycleRestored = await screenshotCanvas(page, path.join(options.output, 'lifecycle-restored.png'));
     results.artifacts.lifecycleRestored = 'lifecycle-restored.png';
     results.lifecycle = { mode: 'synthetic persisted PageTransitionEvent dispatch', limitation: 'does not prove browser back-forward cache eligibility or restoration' };
-    results.checks.push('synthetic persisted pagehide/pageshow events preserve generation and canvas rendering');
+    results.checks.push('synthetic persisted pagehide/pageshow events preserve generation, variations and canvas rendering');
 
     const reports = await page.evaluate(() => ({
       summary: document.querySelector('#summary-counts')?.textContent,
@@ -952,6 +1010,7 @@ async function main() {
       results.nativeParity = await compareNative(finalReportPath, finalNativeGlb, browserReport, finalGlbPath);
     }
 
+    const beforeLoss = await canvasPng(page);
     const lossResult = await page.evaluate(async () => {
       const canvas = document.querySelector('#asset-canvas');
       const gl = canvas?.getContext('webgl2');
@@ -975,6 +1034,7 @@ async function main() {
     assert.equal(lossResult.overlayVisible, true, 'context loss displays the preview recovery overlay');
     assert.equal(lossResult.restoration, 'restored', 'context restoration reaches the viewer handler');
     assert.equal(lossResult.overlayHidden, true, 'restored context clears the preview overlay');
+    assert.equal(beforeLoss.equals(await canvasPng(page)), true, 'a restored context draws the preview as before, lighting included');
     results.checks.push('controlled WebGL context loss and restoration clears the preview overlay');
 
     // Exercise the renderer's user-facing failure without changing the real browser context.

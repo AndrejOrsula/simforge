@@ -93,7 +93,11 @@ function setShareAvailability(): void {
 function updateQuery(): void {
   if (customRecipe) return;
   const next = `${window.location.pathname}?${settingsQuery(settings)}${window.location.hash}`;
-  window.history.replaceState(window.history.state, '', next);
+  try {
+    window.history.replaceState(window.history.state, '', next);
+  } catch {
+    // Browsers limit how often a page may rewrite its address, and a dragged slider can exceed that.
+  }
 }
 
 function syncControls(): void {
@@ -134,6 +138,7 @@ function installPresets(): void {
     description.textContent = preset.description;
     button.append(title, description);
     button.addEventListener('click', () => {
+      if (customRecipe) cancelRun();
       customRecipe = false;
       changeSettings(selectPreset(settings, preset.id));
     });
@@ -152,15 +157,24 @@ function refreshRecipeForSettings(): void {
   }
 }
 
-function stopObsoleteRun(reason?: string): void {
+function stopObsoleteRun(reason?: string): boolean {
   live.cancel();
-  if (!active) return;
+  if (!active) return false;
   runId += 1;
   active = false;
   generator.cancel();
   cancelButton.hidden = true;
   generateButton.disabled = false;
   if (reason !== undefined) setStatus(reason);
+  return true;
+}
+
+/** Cancels the active run. Unless the caller starts another, redraws the variations that run had stopped. */
+function cancelRun(reason?: string): void {
+  if (!stopObsoleteRun(reason)) return;
+  queueMicrotask(() => {
+    if (!active) restoreVariations();
+  });
 }
 
 function changeSettings(next: Settings): void {
@@ -173,7 +187,7 @@ function changeSettings(next: Settings): void {
       setStatus('Updating preview…', 'working');
       live.request();
     } else {
-      stopObsoleteRun();
+      cancelRun();
       describeDraft();
     }
     setShareAvailability();
@@ -187,11 +201,16 @@ function describeDraft(): void {
   else setStatus(lastResult ? 'Generate to apply settings.' : 'Ready to generate.');
 }
 
+/** Whether the preset settings differ from the recipe or seed of the last result. */
+function previewStale(): boolean {
+  return !customRecipe && (lastResultRecipe !== recipeText || lastResult?.report.seed !== settings.seed);
+}
+
 function setLive(enabled: boolean): void {
   liveEnabled = enabled;
   liveButton.setAttribute('aria-pressed', String(enabled));
   writeFlag(preferences(), LIVE_KEY, enabled);
-  const stale = !customRecipe && lastResultRecipe !== recipeText;
+  const stale = previewStale();
   if (enabled && stale) {
     setStatus('Updating preview…', 'working');
     live.request();
@@ -359,7 +378,6 @@ function applyScene(scene: AssetReport['scene']): void {
   viewer.setScene(scene);
   viewer.setWireframe(wireframeVisible);
   viewer.setGrid(gridVisible);
-  message.hidden = true;
 }
 
 const variations = new SeedVariations<Scene>({
@@ -417,10 +435,16 @@ function refreshVariations(source: string, seed: string): void {
       variationSection.hidden = true;
       return;
     }
+    variationSection.hidden = false;
   }
   const seeds = neighborSeeds(seed, VARIATION_COUNT);
   variationList.replaceChildren(...seeds.map(variationItem));
   void variations.refresh(source, seeds);
+}
+
+/** Redraws the last result's variations after a run that stopped them ended without a new result. */
+function restoreVariations(): void {
+  if (lastResult && lastResultRecipe !== null) refreshVariations(lastResultRecipe, lastResult.report.seed);
 }
 
 function adoptSeed(seed: string): void {
@@ -479,6 +503,7 @@ async function generate(source: string, snapshot: Settings, custom: boolean): Pr
       const detail = error instanceof Error ? error.message : String(error);
       setStatus(`Generation failed. ${detail}`, 'error');
       if (custom) setRecipeError(error);
+      restoreVariations();
     }
   } finally {
     if (thisRun === runId) {
@@ -586,11 +611,11 @@ generateButton.addEventListener('click', () => {
   const source = customRecipe ? editor.value : buildRecipe(settings);
   void generate(source, { ...settings, seed }, customRecipe);
 });
-cancelButton.addEventListener('click', () => stopObsoleteRun('Cancelled. Preview unchanged.'));
+cancelButton.addEventListener('click', () => cancelRun('Cancelled. Preview unchanged.'));
 
 editor.addEventListener('input', () => {
   customRecipe = true;
-  stopObsoleteRun();
+  cancelRun();
   describeDraft();
   setShareAvailability();
   clearRecipeError();
@@ -661,15 +686,19 @@ window.addEventListener('pagehide', (event) => {
   } else {
     generator.dispose();
     variationGenerator.dispose();
-    thumbnailer?.dispose();
-    thumbnailer = null;
   }
+  thumbnailer?.dispose();
+  thumbnailer = null;
   viewer?.dispose();
   viewer = null;
 });
 
 window.addEventListener('pageshow', (event) => {
-  if (event.persisted) initializeViewer();
+  if (!event.persisted) return;
+  initializeViewer();
+  // Resume what caching stopped: the first model, or a Live update of changed settings.
+  if (previewStale() && (liveEnabled || !lastResult)) void generate(recipeText, { ...settings }, false);
+  else restoreVariations();
 });
 
 void generate(recipeText, { ...settings }, false);

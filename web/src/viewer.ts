@@ -21,17 +21,13 @@ const SPIN_EVENT = 'simforge-viewer-spin';
 
 /** Image-based light, a key light whose shadows follow the content, a fill light and a shadow-only ground. */
 class StageLighting {
-  private readonly environment: THREE.Texture;
+  private environment: THREE.Texture | null = null;
   private readonly key = new THREE.DirectionalLight(0xfff3e2, 1.9);
   private readonly catcher = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.28, depthWrite: false }));
   private readonly keyDirection = new THREE.Vector3(-0.45, -0.6, 0.9).normalize();
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
-    // A procedural room gives metals and glossy paint reflections without downloads.
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    this.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
-    scene.environment = this.environment;
+    this.bakeEnvironment(renderer, scene);
     scene.environmentIntensity = 0.35;
 
     const ambient = new THREE.HemisphereLight(0xf5f8ff, 0x6b604f, 0.4);
@@ -45,6 +41,15 @@ class StageLighting {
     this.catcher.receiveShadow = true;
     this.catcher.visible = false;
     scene.add(ambient, fill, this.key, this.key.target, this.catcher);
+  }
+
+  /** Renders the image-based light. It lives on the GPU only, so a restored WebGL context needs it again. */
+  bakeEnvironment(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
+    // A procedural room gives metals and glossy paint reflections without downloads.
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    this.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+    scene.environment = this.environment;
   }
 
   /** Aims the key light and sizes its shadow frustum and the shadow ground to the content bounds. */
@@ -72,7 +77,7 @@ class StageLighting {
     this.catcher.geometry.dispose();
     this.catcher.material.dispose();
     this.key.shadow.map?.dispose();
-    this.environment.dispose();
+    this.environment?.dispose();
   }
 }
 
@@ -231,7 +236,6 @@ class Preview implements Viewer {
   private readonly ground: GroundGrid;
   private readonly content = new THREE.Group();
   private readonly resizeObserver: ResizeObserver;
-  private readonly previousTouchAction: string;
   private bounds = new THREE.Box3();
   private spinning = false;
   private wireframe = false;
@@ -256,7 +260,6 @@ class Preview implements Viewer {
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = false;
     this.controls.screenSpacePanning = true;
-    this.previousTouchAction = canvas.style.touchAction;
     canvas.style.touchAction = 'pan-y';
     this.controls.addEventListener('change', this.onRender);
     this.controls.addEventListener('start', this.onInteractionStart);
@@ -362,6 +365,7 @@ class Preview implements Viewer {
 
   private restoreContext(): void {
     this.contextLost = false;
+    this.lighting.bakeEnvironment(this.renderer, this.scene);
     this.render();
     this.canvas.dispatchEvent(new CustomEvent(RESTORED_EVENT));
   }
@@ -387,7 +391,6 @@ class Preview implements Viewer {
     this.controls.removeEventListener('change', this.onRender);
     this.controls.removeEventListener('start', this.onInteractionStart);
     this.controls.dispose();
-    this.canvas.style.touchAction = this.previousTouchAction;
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.canvas.removeEventListener('keydown', this.onKeyDown);
@@ -438,6 +441,8 @@ class ThumbnailStage implements Thumbnailer {
     clearContent(this.content);
     this.lighting.dispose();
     this.renderer.dispose();
+    // Nothing else releases the context of a canvas that never joined the page.
+    this.renderer.forceContextLoss();
   }
 }
 

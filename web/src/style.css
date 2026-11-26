@@ -161,6 +161,7 @@ h1 { margin: 0 0 7px; color: var(--demo-text-strong); font-size: clamp(29px, 3.1
 .material-row output { color: var(--demo-muted); font-family: var(--demo-mono); font-size: 10px; }
 .material-group .range-field { margin-top: 9px; }
 .download-row { display: flex; align-items: center; gap: 8px; padding: 10px 15px 12px; border-top: 1px solid var(--demo-border); }
+#share-note { min-width: 0; margin: 0; color: var(--demo-muted); font-size: 10px; overflow-wrap: anywhere; }
 
 .inspector { margin-top: 16px; overflow: hidden; }
 .inspector > summary { display: flex; min-height: 65px; align-items: center; justify-content: space-between; gap: 18px; padding: 12px 17px; cursor: pointer; list-style: none; }
