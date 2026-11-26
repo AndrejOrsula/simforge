@@ -463,4 +463,3 @@ def check_package(wheel: str, sdist: str, forbidden_paths: Sequence[str] = ()) -
                 fail("wheel and sdist Python dependency notices differ")
             fail(f"wheel and sdist Python package file differs: {name}")
     print("Wheel and sdist match on version, README, Python files and dependency notices.")
-
