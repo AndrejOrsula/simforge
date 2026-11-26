@@ -86,7 +86,7 @@ def test_catalog_load_assets_and_recipe(tmp_path):
     }
 
 
-def test_catalog_paths_are_canonical_and_instantiation_validates(tmp_path):
+def test_catalog_load_and_instantiation_validate(tmp_path):
     path = tmp_path / "catalog.json"
     catalog = cube_catalog()
     catalog["assets"]["cube"]["parameters"]["size"]["default"] = 0.0

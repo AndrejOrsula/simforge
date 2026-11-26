@@ -45,7 +45,8 @@ impl GenerationBatch {
     /// # Errors
     ///
     /// Returns [`Error::InvalidRecipe`] for an unsupported schema, an empty or
-    /// over-limit batch, or an invalid recipe.
+    /// over-limit batch, or an invalid recipe, and [`Error::Graph`] for an
+    /// invalid graph in a recipe.
     pub fn validate(&self, limits: &GenerationLimits) -> Result<()> {
         if self.schema_version != GENERATION_BATCH_SCHEMA_VERSION {
             return Err(Error::InvalidRecipe(format!(
@@ -499,8 +500,8 @@ fn validate_variant_range(options: &GenerateOptions) -> Result<()> {
 
 fn prepare_output_root(output_dir: &Path, cancellation: &CancellationToken) -> Result<PathBuf> {
     cancellation.check()?;
-    fs::create_dir_all(output_dir)?;
-    Ok(fs::canonicalize(output_dir)?)
+    fs::create_dir_all(output_dir).map_err(|error| with_path(&error, output_dir))?;
+    Ok(fs::canonicalize(output_dir).map_err(|error| with_path(&error, output_dir))?)
 }
 
 struct VariantRun<'run> {
@@ -726,7 +727,7 @@ fn collect_imports(
     let mut budget = ByteBudget::new(max_bytes);
     for path in paths {
         cancellation.check()?;
-        let canonical_path = fs::canonicalize(&path)?;
+        let canonical_path = fs::canonicalize(&path).map_err(|error| with_path(&error, &path))?;
         require_allowed_root(&canonical_path, allowed_roots)?;
         let digest = budget.digest(&canonical_path, cancellation)?;
         imports.push(ImportIdentity {
@@ -815,6 +816,11 @@ pub(super) fn keep_cancelled(error: Error, wrap: impl FnOnce(Error) -> Error) ->
     }
 }
 
+/// The same I/O error with the path it concerns in its message.
+fn with_path(error: &io::Error, path: &Path) -> io::Error {
+    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+}
+
 fn read_chunk(
     file: &mut impl Read,
     buffer: &mut [u8],
@@ -826,7 +832,7 @@ fn read_chunk(
 
 fn exceeds_byte_limit(path: &Path, max_bytes: u64) -> Error {
     Error::InvalidRecipe(format!(
-        "file {} exceeds byte limit {max_bytes}",
+        "file {} exceeds byte limit ({max_bytes} bytes left)",
         path.display()
     ))
 }
@@ -1037,10 +1043,7 @@ struct CappedWriter<'writer, W> {
 impl<W: Write> Write for CappedWriter<'_, W> {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
         if self.cancellation.is_cancelled() {
-            return Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "manifest serialization cancelled",
-            ));
+            return Err(cancelled_write());
         }
         if buffer.len() > MAX_MANIFEST_BYTES - self.written {
             self.exceeded = true;
@@ -1056,13 +1059,16 @@ impl<W: Write> Write for CappedWriter<'_, W> {
 
     fn flush(&mut self) -> io::Result<()> {
         if self.cancellation.is_cancelled() {
-            return Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "manifest serialization cancelled",
-            ));
+            return Err(cancelled_write());
         }
         self.inner.flush()
     }
+}
+
+/// The error a cancelled manifest write returns. It is not `Interrupted`, which
+/// `Write::write_all` retries without end while the token stays cancelled.
+fn cancelled_write() -> io::Error {
+    io::Error::other("manifest serialization cancelled")
 }
 
 fn settle<T, E: Into<Error>>(
@@ -1969,10 +1975,13 @@ mod tests {
         file.set_len(MAX_MANIFEST_BYTES as u64 + 1).expect(
             "set sparse manifest length in oversized_sparse_cache_manifest_is_rejected_before_read",
         );
-        assert!(matches!(
-            engine.generate(&recipe(), &options),
-            Err(Error::Cache(_))
-        ));
+        let error = engine
+            .generate(&recipe(), &options)
+            .expect_err("an oversized manifest is rejected");
+        assert!(
+            matches!(&error, Error::Cache(message) if message.contains("exceeds the 8 MiB size limit")),
+            "{error}"
+        );
         assert_eq!(
             fs::metadata(manifest_path)
                 .expect("read artifact metadata in oversized_sparse_cache_manifest_is_rejected_before_read")
@@ -2528,12 +2537,73 @@ mod tests {
         let tmp = tempfile::tempdir()
             .expect("create temporary directory in artifact_symlink_is_rejected");
         let staging = tmp.path().join("stage");
-        let outside = tmp.path().join("outside");
         fs::create_dir(&staging).expect("create staging directory in artifact_symlink_is_rejected");
-        fs::write(&outside, b"mesh").expect("write test file in artifact_symlink_is_rejected");
-        symlink(&outside, staging.join("asset.obj"))
+        let target = staging.join("real.obj");
+        fs::write(&target, b"mesh").expect("write test file in artifact_symlink_is_rejected");
+        symlink(&target, staging.join("asset.obj"))
             .expect("create filesystem symlink in artifact_symlink_is_rejected");
-        assert!(safe_artifact_path(&staging, Path::new("asset.obj")).is_err());
+        let error = safe_artifact_path(&staging, Path::new("asset.obj"))
+            .expect_err("a symlinked artifact is rejected even inside staging");
+        assert!(
+            matches!(&error, Error::Backend(message) if message.contains("contains a symlink")),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn cancelled_manifest_write_fails_instead_of_retrying() {
+        let cancellation = CancellationToken::new();
+        cancellation.cancel();
+        let mut sink = Vec::new();
+        let mut writer = CappedWriter {
+            inner: &mut sink,
+            written: 0,
+            exceeded: false,
+            cancellation: &cancellation,
+        };
+        // `write_all` retries `Interrupted`, so that kind would never return here.
+        let error = writer
+            .write_all(b"{}")
+            .expect_err("a cancelled manifest write fails");
+        assert_ne!(error.kind(), io::ErrorKind::Interrupted);
+        assert!(matches!(
+            settle(Err::<(), _>(error), false, &cancellation),
+            Err(Error::Cancelled)
+        ));
+        assert_eq!(sink, b"", "a cancelled write stores nothing");
+    }
+
+    #[test]
+    fn missing_import_and_blocked_output_root_name_their_paths() {
+        let tmp = tempfile::tempdir().expect(
+            "create temporary directory in missing_import_and_blocked_output_root_name_their_paths",
+        );
+        let engine = engine(Mode::Good, Arc::new(AtomicUsize::new(0)));
+        let missing = tmp.path().join("missing.glb");
+        let mut import = recipe();
+        import.objects[0].geometry = GeometrySource::Import {
+            path: missing.clone(),
+        };
+        let error = engine
+            .generate(&import, &options(&tmp.path().join("out")))
+            .expect_err("a missing import fails");
+        assert!(
+            matches!(&error, Error::Io(io) if io.to_string().contains(&missing.display().to_string())),
+            "{error}"
+        );
+
+        let blocker = tmp.path().join("file");
+        fs::write(&blocker, b"not a directory").expect(
+            "write blocking file in missing_import_and_blocked_output_root_name_their_paths",
+        );
+        let output_root = blocker.join("out");
+        let error = engine
+            .generate(&recipe(), &options(&output_root))
+            .expect_err("an output root below a file fails");
+        assert!(
+            matches!(&error, Error::Io(io) if io.to_string().contains(&output_root.display().to_string())),
+            "{error}"
+        );
     }
 
     #[test]

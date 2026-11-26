@@ -165,8 +165,14 @@ impl Proposal {
             ));
         }
         self.recipe.validate(&policy.generation_limits)?;
-        self.recipe
-            .validate_extensions(&policy.allowed_extensions)?;
+        if let Some(key) = self
+            .recipe
+            .extensions
+            .keys()
+            .find(|key| !policy.allowed_extensions.contains(key))
+        {
+            return Err(ProposalError::DisallowedExtension(key.clone()));
+        }
         visit_import_paths(&self.recipe, policy, &mut visit_import)?;
         if let Some(provenance) = &self.provenance {
             validate_provenance(provenance, policy.max_provenance_bytes)?;
@@ -279,6 +285,8 @@ pub enum ProposalError {
     UnsupportedVersion(u32),
     /// Proposal selects a generator absent from the policy allowlist.
     DisallowedGenerator(String),
+    /// Recipe uses an extension absent from the policy allowlist.
+    DisallowedExtension(String),
     /// Proposal contains an import while imports are disabled.
     ImportsDenied(PathBuf),
     /// Import is missing, is not a file, or is outside every allowed root.
@@ -318,6 +326,10 @@ impl fmt::Display for ProposalError {
                 formatter,
                 "generator `{id}` is not allowed by proposal policy"
             ),
+            Self::DisallowedExtension(key) => write!(
+                formatter,
+                "extension `{key}` is not allowed by proposal policy"
+            ),
             Self::ImportsDenied(path) => {
                 write!(formatter, "external imports are denied: {}", path.display())
             }
@@ -346,6 +358,7 @@ impl StdError for ProposalError {
             Self::JsonTooLarge { .. }
             | Self::UnsupportedVersion(_)
             | Self::DisallowedGenerator(_)
+            | Self::DisallowedExtension(_)
             | Self::ImportsDenied(_)
             | Self::ImportOutsideRoots(_)
             | Self::ProvenanceTooLarge
@@ -485,7 +498,7 @@ mod tests {
     }
 
     #[test]
-    fn proposal_policy_rejects_versions_generators_imports_and_extensions() {
+    fn proposal_policy_rejects_versions_generators_and_extensions() {
         let mut proposal = Proposal::new(recipe());
         proposal.schema_version = 2;
         assert!(
@@ -512,7 +525,7 @@ mod tests {
         assert!(
             matches!(
                 proposal.validate(&ProposalPolicy::default()),
-                Err(ProposalError::Recipe(_))
+                Err(ProposalError::DisallowedExtension(key)) if key == "vendor:feature"
             ),
             "extensions outside the policy allowlist must be rejected"
         );
@@ -716,6 +729,10 @@ mod tests {
             (
                 ProposalError::DisallowedGenerator("blender".into()),
                 "generator `blender` is not allowed by proposal policy",
+            ),
+            (
+                ProposalError::DisallowedExtension("blender:bake".into()),
+                "extension `blender:bake` is not allowed by proposal policy",
             ),
             (
                 ProposalError::ImportsDenied(PathBuf::from("mesh.obj")),

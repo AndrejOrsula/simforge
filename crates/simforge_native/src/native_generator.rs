@@ -67,8 +67,9 @@ impl Generator for NativeGenerator {
             evaluate_native_scene(recipe, request.seed, request.limits, request.cancellation)?;
         let mut artifacts = Vec::new();
         let mut remaining_bytes = request.limits.max_artifact_bytes;
+        let stem = artifact_stem(&recipe.name);
         for format in request.formats {
-            let produced = export_format(request, &scene, &recipe.name, *format, remaining_bytes)?;
+            let produced = export_format(request, &scene, &stem, *format, remaining_bytes)?;
             remaining_bytes =
                 subtract_artifact_bytes(remaining_bytes, artifact_bytes(request, &produced)?)?;
             artifacts.extend(produced);
@@ -92,6 +93,26 @@ fn validate_generation_request(request: &GenerationRequest<'_>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// File stem of a recipe's artifacts: its name, with `_` for every character the exporters
+/// reject, so that no character of a valid recipe name fails the export.
+fn artifact_stem(name: &str) -> String {
+    let stem: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "_-.&".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if stem == "." || stem == ".." {
+        "_".repeat(stem.len())
+    } else {
+        stem
+    }
 }
 
 fn export_format(
@@ -544,7 +565,13 @@ fn normalize_vertex_normals(
     let mut normalized = Vec::with_capacity(normals.len());
     for (index, normal) in normals.into_iter().enumerate() {
         check_every(index, 4096, cancellation)?;
-        normalized.push(normalize(normal)?);
+        // The sum is zero for a vertex that no triangle with an area uses.
+        normalized.push(normalize(normal).map_err(|_| {
+            Error::InvalidRecipe(format!(
+                "cannot derive a normal for vertex {index}: no triangle gives it a direction; \
+                 supply normals or remove the vertex"
+            ))
+        })?);
     }
     Ok(normalized)
 }
@@ -1351,6 +1378,26 @@ mod tests {
     }
 
     #[test]
+    fn unused_vertex_without_normals_is_named_in_the_error() {
+        let positions = vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [5.0; 3]];
+        let mut recipe = AssetRecipe::cube("unused", [1.0; 3]);
+        recipe.objects[0].geometry = GeometrySource::Mesh {
+            mesh: Mesh::new(positions.clone(), vec![[0, 1, 2]]),
+        };
+        let error = evaluate(&recipe, Seed(0), &limits())
+            .expect_err("a vertex without a derivable normal is rejected");
+        assert!(
+            matches!(&error, Error::InvalidRecipe(message) if message.contains("normal for vertex 3")),
+            "{error}"
+        );
+
+        let mut mesh = Mesh::new(positions, vec![[0, 1, 2]]);
+        mesh.normals = vec![[0.0, 0.0, 1.0]; 4];
+        recipe.objects[0].geometry = GeometrySource::Mesh { mesh };
+        evaluate(&recipe, Seed(0), &limits()).expect("supplied normals make the mesh valid");
+    }
+
+    #[test]
     fn rejects_float_overflow_and_skips_unreachable_large_geometry() {
         let mut overflow = AssetRecipe::cube("overflow", [1.0e308, 1.0, 1.0]);
         overflow.objects[0].transform.scale = [1.0e308, 1.0, 1.0];
@@ -1582,10 +1629,14 @@ mod tests {
             &small_limits,
             &cancellation,
         );
-        assert!(matches!(
-            generator.generate(&request),
-            Err(Error::InvalidRecipe(_))
-        ));
+        // The exporter's own message: the generator's later accounting reports another.
+        let error = generator
+            .generate(&request)
+            .expect_err("an export over the artifact budget fails");
+        assert!(
+            matches!(&error, Error::InvalidRecipe(message) if message.contains("export byte limit")),
+            "{error}"
+        );
     }
 
     #[test]

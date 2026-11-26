@@ -270,18 +270,15 @@ impl<E: GraphEvaluator> GraphEnvironment<E> {
     ///
     /// Returns an error when cancellation is observed, the episode has
     /// finished, the action exceeds its edit bound, graph validation fails,
-    /// the step counter overflows, evaluation fails, or the reward is
-    /// non-finite.
+    /// evaluation fails, or the reward is non-finite.
     pub fn step_cancellable(
         &mut self,
         action: &GraphAction,
         cancellation: &CancellationToken,
     ) -> Result<StepOutcome<E::Observation>, EnvironmentError<E::Error>> {
         let candidate = self.candidate(action, cancellation)?;
-        let next_step = self
-            .step
-            .checked_add(1)
-            .ok_or(EnvironmentError::StepOverflow)?;
+        // A running episode has `step < max_steps`, so this cannot overflow.
+        let next_step = self.step + 1;
         let seed = self.seed.derive(
             "simforge_agent.step",
             u64::try_from(self.step).unwrap_or(u64::MAX),
@@ -371,11 +368,9 @@ pub enum EnvironmentError<E> {
     },
     /// A step was attempted after the episode had finished.
     EpisodeFinished(EpisodeStatus),
-    /// The episode step counter cannot be incremented.
-    StepOverflow,
     /// The evaluator returned a non-finite reward.
     NonFiniteReward,
-    /// Applying the action failed graph validation.
+    /// The initial graph, or the graph an action produces, failed validation.
     Graph(GraphError),
     /// Evaluating the candidate graph failed.
     Evaluation(E),
@@ -394,9 +389,8 @@ impl<E: fmt::Display> fmt::Display for EnvironmentError<E> {
             Self::EpisodeFinished(status) => {
                 write!(formatter, "episode has finished with status {status:?}")
             }
-            Self::StepOverflow => formatter.write_str("episode step counter overflow"),
             Self::NonFiniteReward => formatter.write_str("evaluator returned a non-finite reward"),
-            Self::Graph(error) => write!(formatter, "graph edit failed: {error}"),
+            Self::Graph(error) => write!(formatter, "graph validation failed: {error}"),
             Self::Evaluation(error) => write!(formatter, "evaluation failed: {error}"),
         }
     }
@@ -410,7 +404,6 @@ impl<E: fmt::Debug + fmt::Display> StdError for EnvironmentError<E> {
             | Self::InvalidLimit(_)
             | Self::TooManyEdits { .. }
             | Self::EpisodeFinished(_)
-            | Self::StepOverflow
             | Self::NonFiniteReward
             | Self::Evaluation(_) => None,
         }
@@ -762,7 +755,7 @@ mod tests {
 
     #[test]
     fn every_error_states_what_failed() {
-        let cases: [(EnvironmentError<String>, &str); 8] = [
+        let cases: [(EnvironmentError<String>, &str); 7] = [
             (EnvironmentError::Cancelled, "operation cancelled"),
             (
                 EnvironmentError::InvalidLimit("max_steps"),
@@ -780,16 +773,12 @@ mod tests {
                 "episode has finished with status Truncated",
             ),
             (
-                EnvironmentError::StepOverflow,
-                "episode step counter overflow",
-            ),
-            (
                 EnvironmentError::NonFiniteReward,
                 "evaluator returned a non-finite reward",
             ),
             (
                 EnvironmentError::Graph(GraphError::Cycle),
-                "graph edit failed: graph contains a cycle",
+                "graph validation failed: graph contains a cycle",
             ),
             (
                 EnvironmentError::Evaluation("solver diverged".to_owned()),

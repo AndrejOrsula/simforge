@@ -211,8 +211,10 @@ def test_output_format_parser_keeps_exact_names_and_error():
             simforge.verify_artifacts("missing-output", formats=[output_format])
 
 
-def test_analysis_matches_generation_and_replays_without_writes(tmp_path):
+def test_analysis_matches_generation_and_replays_without_writes(tmp_path, monkeypatch):
     recipe = cube_recipe()
+    # Analysis takes no output path, so a stray write would land in the working directory.
+    monkeypatch.chdir(tmp_path)
     before = set(tmp_path.iterdir())
     analysis = simforge.analyze_recipe(recipe, seed=37)
     assert analysis["schema_version"] == 1

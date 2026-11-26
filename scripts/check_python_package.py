@@ -18,8 +18,9 @@ class PackageCheckError(Exception):
     pass
 
 
-# These limits are deliberately well above current SimForge package sizes while
-# keeping archive inspection bounded when an input archive is untrusted.
+# These limits are well above current SimForge package sizes. They bound the member
+# count and the bytes read from members. `tarfile` reads an archive's extended headers
+# before these checks apply, so they do not make an untrusted archive safe to inspect.
 MAX_ARCHIVE_MEMBERS = 100_000
 MAX_MEMBER_UNCOMPRESSED_BYTES = 1 * 1024 * 1024 * 1024
 MAX_TOTAL_UNCOMPRESSED_BYTES = 4 * 1024 * 1024 * 1024

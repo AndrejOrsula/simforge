@@ -111,7 +111,8 @@ impl AssetCatalog {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidRecipe`] for oversized or invalid catalogs, or
+    /// Returns [`Error::InvalidRecipe`] for oversized or invalid catalogs,
+    /// [`Error::Graph`] for an invalid graph in a default recipe, or
     /// [`Error::Json`] when input is not valid JSON for this schema.
     pub fn from_json_slice(bytes: &[u8]) -> Result<Self> {
         if bytes.len() > MAX_CATALOG_JSON_BYTES {
@@ -129,7 +130,8 @@ impl AssetCatalog {
     /// # Errors
     ///
     /// Returns [`Error::InvalidRecipe`] for an invalid schema, declaration,
-    /// placeholder, or default recipe.
+    /// placeholder, or default recipe, or [`Error::Graph`] for an invalid graph
+    /// in a default recipe.
     pub fn validate(&self) -> Result<()> {
         validate_catalog_header(self)?;
         for (asset_id, asset) in &self.assets {
@@ -144,7 +146,8 @@ impl AssetCatalog {
     /// # Errors
     ///
     /// Returns [`Error::InvalidRecipe`] for unknown assets or parameters, invalid
-    /// values or templates, or an invalid instantiated recipe.
+    /// values or templates, or an invalid instantiated recipe, or [`Error::Graph`]
+    /// for an invalid graph in that recipe.
     pub fn instantiate(
         &self,
         asset: &str,
@@ -897,7 +900,7 @@ mod tests {
     }
 
     #[test]
-    fn validates_bounds_enums_and_parameter_id_grammar() {
+    fn validates_bounds_and_enums() {
         let mut definition = asset(cube_template(json!([{"$param":"x"}, 1, 1])));
         let mut x = parameter(ParameterType::Integer, json!(2));
         x.minimum = Some(1.0);

@@ -194,15 +194,19 @@ fn sdf_metadata_rejects_invalid_uri_spellings() {
             "{mesh_uri:?} is reported as not being a relative path"
         );
     }
+    // The directory exists, so only the empty component can fail.
+    fs::create_dir(dir.path().join("meshes")).expect("mesh directory can be created");
+    fs::write(dir.path().join("meshes/mesh.glb"), b"glb").expect("mesh fixture can be written");
+    let error = write_sdf_metadata(
+        dir.path(),
+        "model",
+        "meshes//mesh.glb",
+        &ExportOptions::default(),
+    )
+    .expect_err("an empty path component is rejected");
     assert!(
-        write_sdf_metadata(
-            dir.path(),
-            "model",
-            "meshes//mesh.glb",
-            &ExportOptions::default()
-        )
-        .is_err(),
-        "an empty path component is rejected"
+        error.to_string().contains("in an SDF mesh URI: \"\""),
+        "{error}"
     );
 }
 
@@ -210,13 +214,18 @@ fn sdf_metadata_rejects_invalid_uri_spellings() {
 fn sdf_metadata_rejects_control_characters_in_names_and_uris() {
     let dir = temp();
     fs::write(dir.path().join("mesh.glb"), b"glb").expect("mesh fixture can be written");
-    for (model_name, mesh_uri) in [("bad\u{1}", "mesh.glb"), ("model", "mesh\u{1}.glb")] {
-        assert!(
-            write_sdf_metadata(dir.path(), model_name, mesh_uri, &ExportOptions::default())
-                .is_err(),
-            "control characters must be rejected before SDF XML is written"
-        );
+    for (model_name, mesh_uri, place) in [
+        ("bad\u{1}", "mesh.glb", "in an export stem"),
+        ("model", "mesh\u{1}.glb", "in an SDF mesh URI"),
+    ] {
+        let error = write_sdf_metadata(dir.path(), model_name, mesh_uri, &ExportOptions::default())
+            .expect_err("control characters are rejected before SDF XML is written");
+        assert!(error.to_string().contains(place), "{error}");
     }
+    assert!(
+        !dir.path().join("model.sdf").exists(),
+        "a rejected name or URI writes no SDF"
+    );
 }
 
 #[test]

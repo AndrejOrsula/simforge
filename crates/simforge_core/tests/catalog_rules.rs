@@ -55,7 +55,7 @@ fn catalog_validation_accepts_unique_tags_and_underscore_parameter_ids() {
 }
 
 #[test]
-fn catalog_validation_enforces_supported_and_finite_bounds() {
+fn catalog_validation_enforces_supported_bounds() {
     for bound in [
         "minimum",
         "maximum",
