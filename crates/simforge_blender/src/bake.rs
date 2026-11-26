@@ -1865,13 +1865,19 @@ fn configure_cycles_bake<'py>(bpy: &Bound<'py, PyAny>) -> PyResult<CyclesBakeSet
 }
 
 /// Set the active render engine to Cycles CPU and return the `scene.cycles` settings object.
+/// Cycles then reads the image files that the inputs list and no other: with the texture
+/// cache it would read a `.tx` file from a `blender_tx` directory beside an image in place
+/// of the image, and with Open Shading Language a script node's file whatever its mode.
 fn configure_cycles_engine<'py>(
     scene: &Bound<'py, PyAny>,
     render: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let cycles = scene.getattr("cycles")?;
     render.setattr("engine", "CYCLES")?;
+    render.setattr("use_texture_cache", false)?;
+    render.setattr("use_auto_generate_texture_cache", false)?;
     cycles.setattr("device", "CPU")?;
+    cycles.setattr("shading_system", false)?;
     Ok(cycles)
 }
 

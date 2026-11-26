@@ -37,6 +37,25 @@ jobs:
       - name: Lint all workspace features
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
+  blender:
+    name: Blender backend format and lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Format and lint with the locked BLR
+        run: |
+          export PYO3_PYTHON="${pythonLocation}/bin/python"
+          cargo fmt --manifest-path crates/simforge_blender/Cargo.toml --check
+          cargo clippy --manifest-path crates/simforge_blender/Cargo.toml --all-targets --locked -- -D warnings
+
   msrv:
     name: Minimum supported Rust version
     runs-on: ubuntu-24.04

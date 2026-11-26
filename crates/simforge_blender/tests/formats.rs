@@ -392,7 +392,9 @@ fn live_portable_exports_have_real_signatures_geometry_and_materials() {
 #[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_all_formats_export_in_one_request() {
     let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
-    let recipe = fixture();
+    let mut recipe = fixture();
+    // Every character outside the file-stem set becomes `_` in every artifact name.
+    recipe.name = "two boxes.v2".into();
     let root = tempfile::tempdir().expect("output root");
     let formats = [
         OutputFormat::Glb,
@@ -412,8 +414,25 @@ fn live_all_formats_export_in_one_request() {
     let output = generate(&generator, &recipe, root.path(), &formats);
     assert_fixture_metrics(&output);
     for format in formats {
-        assert_signature(&root.path().join(artifact(&output, format)), format);
+        let path = artifact(&output, format);
+        let stem = if format == OutputFormat::Sdf {
+            "model"
+        } else {
+            "two_boxes_v2"
+        };
+        assert_eq!(
+            path.file_stem().and_then(|stem| stem.to_str()),
+            Some(stem),
+            "{format:?} artifact is named after the recipe: {}",
+            path.display()
+        );
+        assert_signature(&root.path().join(path), format);
     }
+    let sdf = fs::read_to_string(root.path().join("model.sdf")).expect("read model.sdf");
+    assert!(
+        sdf.contains(r#"<model name="two_boxes_v2">"#),
+        "the SDF model takes the same name: {sdf}"
+    );
     assert_pbr_materials(&recipe);
 }
 

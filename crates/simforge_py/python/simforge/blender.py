@@ -95,7 +95,9 @@ def _run(argv: Sequence[str], timeout: float | None) -> subprocess.CompletedProc
         argv,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
+        # The CLI writes UTF-8 whatever the locale is; other bytes must not hide its error.
+        encoding="utf-8",
+        errors="replace",
         start_new_session=posix,
     ) as process:
         try:

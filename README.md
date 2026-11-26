@@ -23,7 +23,7 @@ simforge generate cube.json
 `catalogs/foundry` has 19 CC0 assets, including the models above. They need the Blender backend, with `bpy==5.3.0` and [BLR](https://github.com/AndrejOrsula/blr) 0.2.0:
 
 ```sh
-cargo run --manifest-path crates/simforge_blender/Cargo.toml --bin simforge -- catalog generate catalogs/foundry/catalog.json moon_rock --format usdz
+cargo run --locked --manifest-path crates/simforge_blender/Cargo.toml --bin simforge -- catalog generate catalogs/foundry/catalog.json moon_rock --format usdz
 ```
 
 `moon_surface` and `mars_surface` can outlast the default 20-minute worker timeout; raise it with `--worker-timeout <seconds>`.

@@ -897,6 +897,16 @@ fn live_grid_and_join_match_portable_contract(generator: &BlenderGenerator) {
             },
         ),
     ]);
+    // A repeated input joins one copy per reference, as the portable evaluator does.
+    let repeated = BTreeMap::from([
+        ("cube".to_owned(), Operation::Cube { size: [1.0; 3] }),
+        (
+            "thrice".to_owned(),
+            Operation::Join {
+                inputs: vec!["cube".into(), "cube".into(), "cube".into()],
+            },
+        ),
+    ]);
     for (name, graph, vertices, triangles, expected_bounds) in [
         (
             "gn-grid",
@@ -904,6 +914,13 @@ fn live_grid_and_join_match_portable_contract(generator: &BlenderGenerator) {
             12,
             12,
             ([-1.0, -2.0, 0.0], [1.0, 2.0, 0.0]),
+        ),
+        (
+            "gn-join-repeated",
+            Graph::new(repeated, "thrice"),
+            24,
+            36,
+            ([-0.5; 3], [0.5; 3]),
         ),
         (
             "gn-join",

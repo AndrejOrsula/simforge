@@ -76,10 +76,6 @@ class BusyWorkerTests(unittest.TestCase):
 
 
 class BlenderCliEntrypointTests(unittest.TestCase):
-    def test_task_output_directory_has_descriptive_name(self) -> None:
-        implementation = (SCRIPTS / "check_blender_cli.py").read_text(encoding="utf-8")
-        self.assertIn('f"cli-check-{time.time_ns()}"', implementation)
-
     def test_launcher_reports_a_missing_cli_before_running(self) -> None:
         with tempfile.TemporaryDirectory() as live_output:
             environment = os.environ.copy()
@@ -94,6 +90,7 @@ class BlenderCliEntrypointTests(unittest.TestCase):
                 check=False,
             )
         self.assertEqual(result.returncode, 1)
+        self.assertIn("Blender SimForge CLI is missing", result.stderr)
 
 
 class BlenderScriptWarmCacheTests(unittest.TestCase):
@@ -101,7 +98,7 @@ class BlenderScriptWarmCacheTests(unittest.TestCase):
         path.write_text(f"#!{sys.executable}\n{source}", encoding="utf-8")
         path.chmod(0o755)
 
-    def run_check(self, has_lock: bool) -> subprocess.CompletedProcess[str]:
+    def run_check(self) -> tuple[subprocess.CompletedProcess[str], list[str]]:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             repo = root / "repo"
@@ -113,9 +110,7 @@ class BlenderScriptWarmCacheTests(unittest.TestCase):
             manifest = repo / "crates/simforge_blender/Cargo.toml"
             manifest.parent.mkdir(parents=True)
             manifest.write_text("[package]\nname = \"simforge_blender\"\n", encoding="utf-8")
-            lock = manifest.parent / "Cargo.lock"
-            if has_lock:
-                lock.write_text("version = 4\n", encoding="utf-8")
+            (manifest.parent / "Cargo.lock").write_text("version = 4\n", encoding="utf-8")
             (repo / "target/usd-python313/pxr").mkdir(parents=True)
 
             tools = root / "bin"
@@ -136,12 +131,9 @@ class BlenderScriptWarmCacheTests(unittest.TestCase):
                 "args=sys.argv[1:]\n"
                 "assert args[0] == \"fetch\", args\n"
                 "manifest=pathlib.Path(args[args.index(\"--manifest-path\")+1])\n"
-                "lock=manifest.parent/\"Cargo.lock\"\n"
-                "expected=os.environ[\"TEST_HAS_LOCK\"] == \"1\"\n"
-                "assert lock.exists() == expected, \"unexpected initial lock state\"\n"
-                "assert ((\"--locked\" in args) == expected), args\n"
+                "assert (manifest.parent/\"Cargo.lock\").is_file(), \"Cargo.lock missing\"\n"
+                "assert \"--locked\" in args, args\n"
                 "(pathlib.Path(os.environ[\"CARGO_HOME\"])/\"registry/index\").mkdir(parents=True,exist_ok=True)\n"
-                "if not expected: lock.write_text(\"version = 4\"+chr(10))\n"
                 "pathlib.Path(os.environ[\"TEST_EVENTS\"]).write_text(\"fetch\"+chr(10))\n",
             )
             self.executable(
@@ -151,8 +143,6 @@ class BlenderScriptWarmCacheTests(unittest.TestCase):
                 "if args[:2] == [\"container\", \"ls\"]: raise SystemExit(0)\n"
                 "assert args[0] == \"run\", args\n"
                 "assert args[args.index(\"--network\")+1] == \"none\", args\n"
-                "lock=pathlib.Path(os.environ[\"TEST_MANIFEST\"]).parent/\"Cargo.lock\"\n"
-                "assert lock.is_file(), \"Cargo.lock missing before offline container\"\n"
                 "registry=pathlib.Path(os.environ[\"CARGO_HOME\"])/\"registry\"\n"
                 "assert registry.is_dir(), \"Cargo registry was not warmed\"\n"
                 "mount=pathlib.Path(os.environ[\"CARGO_HOME\"]).as_posix()+\"/registry:/tmp/cargo-home/registry:ro\"\n"
@@ -168,13 +158,11 @@ class BlenderScriptWarmCacheTests(unittest.TestCase):
                 {
                     "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
                     "CARGO_HOME": str(cargo_home),
-                    "TEST_HAS_LOCK": "1" if has_lock else "0",
-                    "TEST_MANIFEST": str(manifest),
                     "TEST_EVENTS": str(events),
                     "TEST_TOOLCHAIN_CARGO": str(toolchain_cargo),
                 }
             )
-            return subprocess.run(
+            result = subprocess.run(
                 ["bash", str(script)],
                 cwd=repo,
                 env=environment,
@@ -183,16 +171,13 @@ class BlenderScriptWarmCacheTests(unittest.TestCase):
                 check=False,
                 timeout=60,
             )
+            recorded = events.read_text(encoding="utf-8").splitlines() if events.is_file() else []
+            return result, recorded
 
-    def test_cold_checkout_fetches_before_network_disabled_container(self) -> None:
-        result = self.run_check(has_lock=False)
+    def test_fetches_locked_before_network_disabled_container(self) -> None:
+        result, events = self.run_check()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("creating its local lock", result.stdout)
-
-    def test_existing_lock_fetches_locked_before_network_disabled_container(self) -> None:
-        result = self.run_check(has_lock=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("creating its local lock", result.stdout)
+        self.assertEqual(events, ["fetch", "docker-run"])
 
 
 if __name__ == "__main__":

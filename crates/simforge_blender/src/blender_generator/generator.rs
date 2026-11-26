@@ -186,6 +186,22 @@ impl BlenderGenerator {
         let mut collector = ArtifactCollector::new(artifacts);
         for format in request.formats {
             request.cancellation.check()?;
+            // Two of Blender's exporters handle image files by themselves. Saving a blend
+            // file in between moves what `//` stands for, so each export is checked.
+            match *format {
+                // The glTF exporter, which also writes the mesh of an SDF model, opens them.
+                OutputFormat::Sdf | OutputFormat::Glb | OutputFormat::Gltf => {
+                    dependencies::reject_gltf_exporter_misreads(&self.session)?;
+                }
+                // The USD exporter names a file after an image that has no stored path.
+                OutputFormat::Usd
+                | OutputFormat::Usda
+                | OutputFormat::Usdc
+                | OutputFormat::Usdz => {
+                    dependencies::reject_usd_exporter_escapes(&self.session)?;
+                }
+                _ => {}
+            }
             match *format {
                 OutputFormat::Sdf => {
                     self.export_sdf_format(project, request, &mut collector)?;
@@ -219,7 +235,7 @@ impl BlenderGenerator {
         let options = remaining_export_options(request, "SDF artifact byte count overflow")?;
         let exported = simforge_format::write_sdf_metadata(
             request.output_dir,
-            &request.recipe.name,
+            &safe_stem(&request.recipe.name),
             "meshes/model.glb",
             &options,
         )?;
@@ -483,6 +499,8 @@ fn import_source(path: &Path) -> Result<PathBuf> {
     dependencies::canonical_import(path)
 }
 
+/// File stem of a recipe's artifacts and its SDF model name: the recipe name, with `_` for
+/// every character outside ASCII letters, digits, `_` and `-`.
 fn safe_stem(name: &str) -> String {
     let stem: String = name
         .chars()
@@ -655,7 +673,7 @@ fn export_native_scene_format(
         scene,
         format,
         request.output_dir,
-        &request.recipe.name,
+        &safe_stem(&request.recipe.name),
         &options,
     )?;
     collector.push_unique(exported);

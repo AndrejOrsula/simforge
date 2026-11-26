@@ -1246,15 +1246,18 @@ fn live_bake_gives_used_empty_slots_the_default_surface_and_drops_unused_ones() 
     let (pixels, slots) = live_roughness_bake(
         "empty-slot-fixture",
         c"bpy.ops.mesh.primitive_cube_add()\nobject = bpy.context.object\nobject.name = name\nobject.data.materials.append(None)\nobject.data.materials.append(None)\n",
-        c"result = ','.join(slot.material.name for slot in bpy.data.objects[name].material_slots) + '|' + str('SimForgeDefaultSurface.simforge-bake-source' in bpy.data.materials)\n",
+        c"result = ','.join(slot.material.name for slot in bpy.data.objects[name].material_slots) + '|' + str('SimForgeDefaultSurface.simforge-bake-source' in bpy.data.materials)\nscene = bpy.context.scene\nresult += '|' + str([scene.render.use_texture_cache, scene.render.use_auto_generate_texture_cache, scene.cycles.shading_system])\n",
     );
     // Blender's default Principled BSDF has roughness 0.5.
     assert!(
         pixels.iter().any(|value| (value - 0.5).abs() < 0.02),
         "faces in an empty slot bake Blender's default surface"
     );
+    // With its texture cache or with Open Shading Language, Cycles would read files that
+    // the inputs do not list.
     assert_eq!(
-        slots, "SimForgeDefaultSurface|True",
-        "the unused empty slot is removed and the used one gets the default surface"
+        slots, "SimForgeDefaultSurface|True|[False, False, False]",
+        "the unused empty slot is removed, the used one gets the default surface, and the \
+         bake turns off the texture cache and Open Shading Language"
     );
 }

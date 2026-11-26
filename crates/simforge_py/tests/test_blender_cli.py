@@ -120,6 +120,41 @@ def test_generate_cli_error_and_json_error(tmp_path, recorded_recipes):
     assert not os.path.exists(recipes[1][0])
 
 
+def test_generate_decodes_cli_output_as_utf8_in_an_ascii_locale(tmp_path):
+    cli = tmp_path / "simforge"
+    cli.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "sys.stdout.buffer.write('[{\"directory\": \"caf\\u00e9\"}]'.encode('utf-8'))\n",
+        encoding="utf-8",
+    )
+    cli.chmod(0o755)
+    recipe = tmp_path / "recipe.json"
+    recipe.write_text("{}", encoding="utf-8")
+    code = (
+        "import json, sys\n"
+        "from simforge.blender import generate\n"
+        "print(json.dumps(generate(sys.argv[1], sys.argv[2], executable=sys.argv[3])))\n"
+    )
+    # Without UTF-8 mode and locale coercion, the C locale decodes pipes as ASCII.
+    env = {
+        **os.environ,
+        "LC_ALL": "C",
+        "LANG": "C",
+        "PYTHONUTF8": "0",
+        "PYTHONCOERCECLOCALE": "0",
+    }
+    done = subprocess.run(
+        [sys.executable, "-c", code, str(recipe), str(tmp_path / "out"), str(cli)],
+        env=env,
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [{"directory": "caf\u00e9"}]
+
+
 def test_generate_catalog_asset_uses_native_recipe_function(tmp_path, monkeypatch):
     cli = fake_cli(tmp_path / "simforge")
     calls = []

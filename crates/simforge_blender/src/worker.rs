@@ -297,16 +297,29 @@ fn serve_requests(
 
 /// Sync and rename a response file written under a temporary name.
 fn write_response(directory: &Path, sequence: u64, response: &WorkerResponse) -> io::Result<()> {
-    let mut writer = CappedWriter::new(MAX_RESPONSE_BYTES);
-    serde_json::to_writer(&mut writer, response).map_err(io::Error::other)?;
+    let bytes = response_bytes(response)?;
     let partial = directory.join(format!("{}.partial", response_name(sequence)));
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&partial)?;
-    file.write_all(&writer.into_inner())?;
+    file.write_all(&bytes)?;
     file.sync_all()?;
     fs::rename(&partial, directory.join(response_name(sequence)))
+}
+
+/// The JSON of `response` within [`MAX_RESPONSE_BYTES`]. A larger response becomes an error
+/// response that names the reason.
+fn response_bytes(response: &WorkerResponse) -> io::Result<Vec<u8>> {
+    let mut writer = CappedWriter::new(MAX_RESPONSE_BYTES);
+    match serde_json::to_writer(&mut writer, response) {
+        Ok(()) => Ok(writer.into_inner()),
+        Err(error) => serde_json::to_vec(&WorkerResponse {
+            protocol_version: WORKER_PROTOCOL_VERSION,
+            result: Err(error.to_string()),
+        })
+        .map_err(io::Error::other),
+    }
 }
 
 /// Kill this process when its parent changes. If the parent is already gone at startup, stdin EOF
@@ -1199,6 +1212,20 @@ mod tests {
             .expect_err("response exceeding limit is rejected during serialization");
         assert!(error.to_string().contains("response exceeds size limit"));
         assert!(writer.bytes.len() as u64 <= MAX_RESPONSE_BYTES);
+
+        assert_eq!(
+            response_bytes(&response).expect("response fits limit"),
+            expected,
+            "a response within the limit is written as it is"
+        );
+        let replaced: WorkerResponse = serde_json::from_slice(
+            &response_bytes(&oversized).expect("oversized response is replaced"),
+        )
+        .expect("replacement parses");
+        assert!(
+            matches!(&replaced.result, Err(message) if message.contains("response exceeds size limit")),
+            "an oversized response becomes an error response: {replaced:?}"
+        );
     }
 
     #[test]

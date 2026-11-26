@@ -40,12 +40,7 @@ if [[ ! -d "${usd_python_root}/pxr" ]]; then
 fi
 
 blender_manifest="${repo_root}/crates/simforge_blender/Cargo.toml"
-if [[ -f "${repo_root}/crates/simforge_blender/Cargo.lock" ]]; then
-    CARGO_HOME="${cargo_home}" cargo fetch --locked --manifest-path "${blender_manifest}"
-else
-    printf 'Fetching Blender registry dependencies and creating its local lock before offline checks.\n'
-    CARGO_HOME="${cargo_home}" cargo fetch --manifest-path "${blender_manifest}"
-fi
+CARGO_HOME="${cargo_home}" cargo fetch --locked --manifest-path "${blender_manifest}"
 if [[ ! -d "${cargo_home}/registry" ]]; then
     printf 'Cargo fetch did not create the registry cache at %s/registry.\n' "${cargo_home}" >&2
     exit 2

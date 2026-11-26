@@ -1859,7 +1859,7 @@ mod tests {
     }
 
     #[test]
-    fn validates_resource_references_and_modifier_ranges() {
+    fn decimate_ratio_outside_its_range_is_rejected() {
         let mut recipe = AssetRecipe::cube("r", [1.0; 3]);
         recipe.extensions.insert(OPERATIONS_EXTENSION.into(), serde_json::json!({"schema_version":2,"resources":{},"objects":{"r":{"modifiers":[{"kind":"decimate_collapse","ratio":2.0}]}}}));
         assert!(matches!(

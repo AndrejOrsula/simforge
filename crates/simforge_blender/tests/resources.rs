@@ -2,6 +2,8 @@
 //! request seeds, checked before Blender mutation.
 
 use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs as unix_fs;
 
 use blr::pyo3::exceptions::PyRuntimeError;
 use blr::pyo3::prelude::*;
@@ -793,6 +795,101 @@ fn live_generator_group_takes_request_seed_and_named_materials() {
     .expect("live generator test");
 }
 
+#[cfg(unix)]
+#[test]
+#[ignore = "requires pinned Blender 5.3.0 and CPython 3.13 runtime"]
+fn live_generation_rejects_an_image_the_gltf_exporter_would_misread() {
+    let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
+    let fixture = tempfile::tempdir().expect("resource tempdir");
+    let root = fs::canonicalize(fixture.path()).expect("canonical fixture directory");
+    let resource = root.join("textured.blend");
+    let texture = root.join("texture.png");
+    let decoy = root.join("sub/texture.png");
+    // Blender resolves `..` by name and reads `texture.png`. Its glTF exporter opens the path
+    // after the symlink, where `..` leads to the directory `sub`.
+    fs::create_dir_all(root.join("sub/deep")).expect("create directories");
+    unix_fs::symlink("sub/deep", root.join("link")).expect("create directory symlink");
+    for path in [&texture, &decoy] {
+        fs::write(path, b"not read as an image").expect("write texture");
+    }
+    Python::attach(BlenderSession::from_attached)
+        .expect("attach Blender to author the resource")
+        .run(|access| {
+            let py = access.raw_python();
+            let globals = PyDict::new(py);
+            globals.set_item("resource", resource.to_string_lossy().as_ref())?;
+            globals.set_item("texture", texture.to_string_lossy().as_ref())?;
+            globals.set_item(
+                "detour",
+                root.join("link/../texture.png").to_string_lossy().as_ref(),
+            )?;
+            py.import("builtins")?.call_method1(
+                "exec",
+                (
+                    concat!(
+                        "import bpy\n",
+                        "image = bpy.data.images.load(texture)\n",
+                        "image.filepath_raw = detour\n",
+                        "material = bpy.data.materials.new('Textured')\n",
+                        "material.use_nodes = True\n",
+                        "material.node_tree.nodes.new('ShaderNodeTexImage').image = image\n",
+                        "bpy.data.libraries.write(resource, {material}, fake_user=True)\n",
+                        "bpy.data.materials.remove(material)\n",
+                        "bpy.data.images.remove(image)\n",
+                    ),
+                    globals,
+                ),
+            )?;
+            Ok(())
+        })
+        .expect("author a material that reads an image");
+    let digest = blake3::hash(&fs::read(&resource).expect("read resource"))
+        .to_hex()
+        .to_string();
+    let mut recipe = AssetRecipe::cube("textured", [1.0; 3]);
+    recipe.generator = "blender".into();
+    recipe.extensions.insert(OPERATIONS_EXTENSION.into(), serde_json::json!({
+        "schema_version": 2,
+        "resources": {"lib": {"path": resource, "blake3": digest, "dependencies": [texture]}},
+        "objects": {"textured": {"material": {"kind": "library", "resource": "lib", "material": "Textured"}}}
+    }));
+    let inputs = generator
+        .input_files(&recipe)
+        .expect("discover the resource and the image that Blender reads");
+    assert!(
+        inputs.contains(&texture) && !inputs.contains(&decoy),
+        "inputs: {inputs:?}"
+    );
+
+    let limits = GenerationLimits::default();
+    let cancellation = CancellationToken::new();
+    let generate = |format: OutputFormat| {
+        let output = tempfile::tempdir().expect("temporary output directory");
+        let formats = [format];
+        let request = GenerationRequest::new(
+            &recipe,
+            output.path(),
+            &formats,
+            Seed(0),
+            &limits,
+            &cancellation,
+        );
+        generator.generate(&request).map(|_| ())
+    };
+    // The PLY writer reads no image.
+    generate(OutputFormat::Ply).expect("generate a format that reads no image file");
+    for format in [OutputFormat::Glb, OutputFormat::Gltf, OutputFormat::Sdf] {
+        let error = generate(format)
+            .expect_err("the exporter would read a file that is no input")
+            .to_string();
+        assert!(
+            error.contains("glTF exporter would read image")
+                && error.contains(decoy.to_string_lossy().as_ref()),
+            "{format}: {error}"
+        );
+    }
+}
+
 #[test]
 #[ignore = "requires pinned Blender 5.3.0 and CPython 3.13 runtime"]
 fn live_generation_rejects_oversized_request_seed_before_scene_mutation() {
@@ -963,4 +1060,92 @@ fn add_socket(
     kwargs.set_item("socket_type", socket_type)?;
     let socket = interface.call_method("new_socket", (name,), Some(&kwargs))?;
     socket.getattr("identifier")?.extract()
+}
+
+#[test]
+#[ignore = "requires the pinned Blender 5.3.0 and CPython 3.13 runtime"]
+fn live_usd_export_rejects_an_image_named_as_a_path() {
+    let generator = BlenderGenerator::try_new().expect("initialize Blender runtime");
+    let fixture = tempfile::tempdir().expect("resource tempdir");
+    let root = fs::canonicalize(fixture.path()).expect("canonical fixture directory");
+    let resource = root.join("named.blend");
+    // Blender's USD exporter names the file of an image that has no stored path after the
+    // datablock, and writes the bytes packed into it.
+    Python::attach(BlenderSession::from_attached)
+        .expect("attach Blender to author the resource")
+        .run(|access| {
+            let py = access.raw_python();
+            let globals = PyDict::new(py);
+            globals.set_item("resource", resource.to_string_lossy().as_ref())?;
+            py.import("builtins")?.call_method1(
+                "exec",
+                (
+                    concat!(
+                        "import bpy\n",
+                        "image = bpy.data.images.new('../../escaped', 4, 4)\n",
+                        "image.pack(data=b'not an image', data_len=12)\n",
+                        "assert [file.filepath for file in image.packed_files] == ['']\n",
+                        "material = bpy.data.materials.new('Named')\n",
+                        "material.use_nodes = True\n",
+                        "tree = material.node_tree\n",
+                        "texture = tree.nodes.new('ShaderNodeTexImage')\n",
+                        "texture.image = image\n",
+                        // The exporter writes the image of a texture that a shader uses.
+                        "shader = tree.nodes['Principled BSDF']\n",
+                        "tree.links.new(texture.outputs['Color'], shader.inputs['Base Color'])\n",
+                        "assert shader.inputs['Base Color'].is_linked\n",
+                        "bpy.data.libraries.write(resource, {material}, fake_user=True)\n",
+                        "bpy.data.materials.remove(material)\n",
+                        "bpy.data.images.remove(image)\n",
+                    ),
+                    globals,
+                ),
+            )?;
+            Ok(())
+        })
+        .expect("author a material with a packed image that has no path");
+    let digest = blake3::hash(&fs::read(&resource).expect("read resource"))
+        .to_hex()
+        .to_string();
+    let mut recipe = AssetRecipe::cube("named", [1.0; 3]);
+    recipe.generator = "blender".into();
+    recipe.extensions.insert(OPERATIONS_EXTENSION.into(), serde_json::json!({
+        "schema_version": 2,
+        "resources": {"lib": {"path": resource, "blake3": digest, "dependencies": []}},
+        "objects": {"named": {"material": {"kind": "library", "resource": "lib", "material": "Named"}}}
+    }));
+    let limits = GenerationLimits::default();
+    let cancellation = CancellationToken::new();
+    let generate = |format: OutputFormat, name: &str| {
+        // The exporter would write two directories above its textures directory.
+        let output = root.join(name).join("output");
+        fs::create_dir_all(&output).expect("create the output directory");
+        let formats = [format];
+        let request =
+            GenerationRequest::new(&recipe, &output, &formats, Seed(0), &limits, &cancellation);
+        generator.generate(&request).map(|_| ())
+    };
+    generate(OutputFormat::Ply, "ply").expect("generate a format that writes no image");
+    for format in [
+        OutputFormat::Usd,
+        OutputFormat::Usda,
+        OutputFormat::Usdc,
+        OutputFormat::Usdz,
+    ] {
+        let name = format.to_string();
+        let error = generate(format, &name)
+            .expect_err("the exporter would write outside the output directory")
+            .to_string();
+        assert!(
+            error.contains("USD exporter would name a file after image")
+                && error.contains("../../escaped"),
+            "{format}: {error}"
+        );
+        for escaped in ["escaped", "escaped.png"] {
+            assert!(
+                !root.join(&name).join(escaped).exists() && !root.join(escaped).exists(),
+                "{format} wrote {escaped}"
+            );
+        }
+    }
 }

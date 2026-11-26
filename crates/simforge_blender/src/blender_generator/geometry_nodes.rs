@@ -1,7 +1,7 @@
 //! Translation of a portable graph into a Blender Geometry Nodes modifier.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::{array, result};
+use std::{array, result, slice};
 
 use super::generator::{self, BlenderGenerator};
 use super::materials;
@@ -14,6 +14,10 @@ use blr::runtime::SessionAccess;
 use blr::types::nodes::{NodeTreeExt, NodeTreeInterfaceExt, NodeTreeNewExt};
 use simforge_core::{Material, Result, Seed, Transform};
 use simforge_graph::{Graph, GraphLimits, Operation};
+
+/// Links Blender keeps on an output socket or a multi-input socket. Adding one more removes
+/// them all.
+const MAX_SOCKET_LINKS: usize = 4095;
 
 struct GeometryTreeParts<'py> {
     tree: GeometryNodeTree,
@@ -142,29 +146,47 @@ fn collect_reachable_nodes(graph: &Graph, graph_limits: &GraphLimits) -> PyResul
         .validate(graph_limits)
         .map_err(|e| PyErr::new::<PyValueError, _>(e.to_string()))?;
     let mut reachable = BTreeSet::new();
+    // Each use of a node as an input is one link from its output socket.
+    let mut uses = BTreeMap::<&str, usize>::new();
     let mut pending = vec![graph.output.as_str()];
     while let Some(node_key) = pending.pop() {
         if !reachable.insert(node_key) {
             continue;
         }
-        match &graph.nodes[node_key] {
+        let inputs = match &graph.nodes[node_key] {
             Operation::Transform { input, .. } | Operation::NoiseDisplace { input, .. } => {
-                pending.push(input);
+                slice::from_ref(input)
             }
-            Operation::Join { inputs } => {
-                pending.extend(inputs.iter().map(String::as_str));
-            }
+            Operation::Join { inputs } => inputs.as_slice(),
             Operation::Cube { .. }
             | Operation::Grid { .. }
             | Operation::UvSphere { .. }
             | Operation::Cylinder { .. }
-            | Operation::Cone { .. } => {}
+            | Operation::Cone { .. } => &[],
             _ => {
                 return Err(PyValueError::new_err(format!(
                     "unsupported Blender graph operation: {:?}",
                     graph.nodes[node_key]
                 )));
             }
+        };
+        if inputs.len() > MAX_SOCKET_LINKS {
+            return Err(PyValueError::new_err(format!(
+                "Join node {node_key:?} has {} inputs; Blender keeps at most \
+                 {MAX_SOCKET_LINKS} links on one socket",
+                inputs.len()
+            )));
+        }
+        for input in inputs {
+            let count = uses.entry(input).or_default();
+            *count += 1;
+            if *count > MAX_SOCKET_LINKS {
+                return Err(PyValueError::new_err(format!(
+                    "node {input:?} is an input more than {MAX_SOCKET_LINKS} times; Blender \
+                     keeps at most that many links on one socket"
+                )));
+            }
+            pending.push(input);
         }
     }
     Ok(analysis
@@ -344,8 +366,16 @@ fn build_join_node(
     outputs: &BTreeMap<String, Py<PyAny>>,
 ) -> PyResult<Py<PyAny>> {
     let node = new_node(ctx.nodes, "GeometryNodeJoinGeometry")?;
+    let mut linked = BTreeSet::new();
     for input in input_ids {
-        link_output_to_input(ctx, &outputs[input], &node, "Geometry")?;
+        if linked.insert(input) {
+            link_output_to_input(ctx, &outputs[input], &node, "Geometry")?;
+        } else {
+            // Blender keeps one link from an output to this socket, so a repeated input
+            // passes through an identity transform, whose output is a socket of its own.
+            let copy = build_transform_node(ctx, &outputs[input], [0.0; 3], [0.0; 3], [1.0; 3])?;
+            link_output_to_input(ctx, &copy, &node, "Geometry")?;
+        }
     }
     output_socket(&node, "Geometry")
 }
@@ -596,4 +626,75 @@ fn link_socket(
     links
         .call_method1("new", (output.bind(py), input.bind(py)))
         .map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A graph whose output joins `inputs` cubes.
+    fn join_graph(inputs: usize) -> Graph {
+        let names = (0..inputs).map(|index| format!("cube{index}"));
+        let mut nodes = names
+            .clone()
+            .map(|name| {
+                (
+                    name,
+                    serde_json::json!({"op": "Cube", "size": [1.0, 1.0, 1.0]}),
+                )
+            })
+            .collect::<serde_json::Map<_, _>>();
+        let inputs = names.collect::<Vec<_>>();
+        nodes.insert(
+            "join".into(),
+            serde_json::json!({"op": "Join", "inputs": inputs}),
+        );
+        serde_json::from_value(serde_json::json!({
+            "schema_version": 1,
+            "nodes": nodes,
+            "output": "join",
+        }))
+        .expect("graph fixture")
+    }
+
+    /// A graph whose output joins two Joins that use one cube `first` and `second` times.
+    fn shared_cube_graph(first: usize, second: usize) -> Graph {
+        serde_json::from_value(serde_json::json!({
+            "schema_version": 1,
+            "nodes": {
+                "cube": {"op": "Cube", "size": [1.0, 1.0, 1.0]},
+                "first": {"op": "Join", "inputs": vec!["cube"; first]},
+                "second": {"op": "Join", "inputs": vec!["cube"; second]},
+                "join": {"op": "Join", "inputs": ["first", "second"]},
+            },
+            "output": "join",
+        }))
+        .expect("graph fixture")
+    }
+
+    #[test]
+    fn join_width_is_limited_to_what_blender_links() {
+        let limits = GraphLimits::default();
+        assert!(
+            collect_reachable_nodes(&join_graph(MAX_SOCKET_LINKS), &limits).is_ok(),
+            "a Join at the limit is built"
+        );
+        assert!(
+            collect_reachable_nodes(&join_graph(MAX_SOCKET_LINKS + 1), &limits).is_err(),
+            "one more input would make Blender drop every link"
+        );
+    }
+
+    #[test]
+    fn uses_of_one_output_are_limited_to_what_blender_links() {
+        let limits = GraphLimits::default();
+        assert!(
+            collect_reachable_nodes(&shared_cube_graph(MAX_SOCKET_LINKS - 1, 1), &limits).is_ok(),
+            "an output at the limit keeps its links"
+        );
+        assert!(
+            collect_reachable_nodes(&shared_cube_graph(MAX_SOCKET_LINKS - 1, 2), &limits).is_err(),
+            "one more use would make Blender drop every link from the cube"
+        );
+    }
 }
