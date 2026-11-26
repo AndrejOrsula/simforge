@@ -36,6 +36,8 @@ Requires `bpy==5.3.0` and [BLR](https://github.com/AndrejOrsula/blr) 0.2.0.
 cargo run --manifest-path crates/simforge_blender/Cargo.toml --bin simforge -- catalog generate catalogs/foundry/catalog.json moon_rock --format usdz
 ```
 
+`moon_surface` and `mars_surface` can outlast the default 20-minute worker timeout; raise it with `--worker-timeout <seconds>`.
+
 ## Python
 
 Requires Python 3.10+ and Rust 1.92+. Install with `python -m pip install .`.

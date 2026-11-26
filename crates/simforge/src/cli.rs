@@ -224,7 +224,7 @@ struct ArtifactGenerationArgs {
     /// Limit output bytes and estimated Blender bake buffers.
     #[arg(long, default_value_t = GenerationLimits::default().max_artifact_bytes)]
     max_artifact_bytes: u64,
-    /// Includes Blender startup. Increase for long bakes.
+    /// Limit each Blender worker request, startup included. Increase for long bakes.
     #[arg(long, value_name = "SECONDS", default_value_t = DEFAULT_WORKER_TIMEOUT_SECONDS,
           value_parser = clap::value_parser!(u64).range(1..))]
     worker_timeout: u64,
