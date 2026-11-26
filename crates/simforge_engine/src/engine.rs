@@ -45,7 +45,8 @@ impl GenerationBatch {
     /// # Errors
     ///
     /// Returns [`Error::InvalidRecipe`] for an unsupported schema, an empty or
-    /// over-limit batch, or an invalid recipe.
+    /// over-limit batch, or an invalid recipe, and [`Error::Graph`] for an
+    /// invalid graph in a recipe.
     pub fn validate(&self, limits: &GenerationLimits) -> Result<()> {
         if self.schema_version != GENERATION_BATCH_SCHEMA_VERSION {
             return Err(Error::InvalidRecipe(format!(
@@ -826,7 +827,7 @@ fn read_chunk(
 
 fn exceeds_byte_limit(path: &Path, max_bytes: u64) -> Error {
     Error::InvalidRecipe(format!(
-        "file {} exceeds byte limit {max_bytes}",
+        "file {} exceeds byte limit ({max_bytes} bytes left)",
         path.display()
     ))
 }

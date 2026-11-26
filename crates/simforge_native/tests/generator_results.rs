@@ -104,6 +104,37 @@ fn native_descriptor_matches_advertised_contract() {
 }
 
 #[test]
+fn recipe_names_outside_the_file_alphabet_still_export() {
+    for (name, file) in [
+        ("unit cube", "unit_cube.stl"),
+        ("a/b", "a_b.stl"),
+        ("..", "__.stl"),
+        ("β.v2", "_.v2.stl"),
+    ] {
+        let recipe = AssetRecipe::cube(name, [1.0; 3]);
+        let directory = tempfile::tempdir().expect("generator test should create output directory");
+        let formats = [OutputFormat::Stl];
+        let limits = GenerationLimits::default();
+        let cancellation = CancellationToken::new();
+        let request = GenerationRequest::new(
+            &recipe,
+            directory.path(),
+            &formats,
+            Seed(0),
+            &limits,
+            &cancellation,
+        );
+        NativeGenerator
+            .generate(&request)
+            .expect("every valid recipe name should export");
+        assert!(
+            directory.path().join(file).is_file(),
+            "recipe {name:?} should export {file}"
+        );
+    }
+}
+
+#[test]
 fn generation_applies_xyz_rotation_scale_translation_and_reflection_winding() {
     let transform = Transform {
         translation: [5.0, -6.0, 7.0],

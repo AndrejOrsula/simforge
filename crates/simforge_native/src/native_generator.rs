@@ -67,8 +67,9 @@ impl Generator for NativeGenerator {
             evaluate_native_scene(recipe, request.seed, request.limits, request.cancellation)?;
         let mut artifacts = Vec::new();
         let mut remaining_bytes = request.limits.max_artifact_bytes;
+        let stem = artifact_stem(&recipe.name);
         for format in request.formats {
-            let produced = export_format(request, &scene, &recipe.name, *format, remaining_bytes)?;
+            let produced = export_format(request, &scene, &stem, *format, remaining_bytes)?;
             remaining_bytes =
                 subtract_artifact_bytes(remaining_bytes, artifact_bytes(request, &produced)?)?;
             artifacts.extend(produced);
@@ -92,6 +93,26 @@ fn validate_generation_request(request: &GenerationRequest<'_>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// File stem of a recipe's artifacts: its name, with `_` for every character the exporters
+/// reject, so that every valid recipe name exports.
+fn artifact_stem(name: &str) -> String {
+    let stem: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "_-.&".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if stem == "." || stem == ".." {
+        "_".repeat(stem.len())
+    } else {
+        stem
+    }
 }
 
 fn export_format(

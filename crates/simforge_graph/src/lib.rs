@@ -471,9 +471,6 @@ pub enum GraphError {
         /// Configured maximum edge count.
         limit: usize,
     },
-    /// Counting input references overflowed `usize`.
-    #[error("graph edge count overflow")]
-    EdgeCountOverflow,
     /// A node exceeds the configured maximum graph depth.
     #[error("graph depth {actual} exceeds limit {limit}")]
     TooDeep {
@@ -566,17 +563,12 @@ impl Graph {
                 limit: limits.max_nodes,
             });
         }
-        let mut edge_count = 0usize;
-        for op in self.nodes.values() {
-            edge_count = edge_count
-                .checked_add(op.inputs().len())
-                .ok_or(GraphError::EdgeCountOverflow)?;
-            if edge_count > limits.max_edges {
-                return Err(GraphError::TooManyEdges {
-                    actual: edge_count,
-                    limit: limits.max_edges,
-                });
-            }
+        let edge_count: usize = self.nodes.values().map(|op| op.inputs().len()).sum();
+        if edge_count > limits.max_edges {
+            return Err(GraphError::TooManyEdges {
+                actual: edge_count,
+                limit: limits.max_edges,
+            });
         }
         Ok(())
     }

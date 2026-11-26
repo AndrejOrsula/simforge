@@ -554,7 +554,10 @@ fn write_stl_triangle(
     c: [f64; 3],
 ) -> Result<()> {
     for component in face_normal(a, b, c) {
-        writer.write_bytes(&checked_f32(component, "STL normal")?.to_le_bytes())?;
+        // A unit normal is in range; a component too small for f32 is zero.
+        #[allow(clippy::cast_possible_truncation)]
+        let component = component as f32;
+        writer.write_bytes(&component.to_le_bytes())?;
     }
     for point in [a, b, c] {
         for component in point {
@@ -933,8 +936,9 @@ fn append_gltf_attributes(
     if !object.mesh.uvs.is_empty() {
         let offset = data.begin_view();
         for uv in &object.mesh.uvs {
-            for component in uv {
-                data.append_le_bytes(checked_f32(*component, "glTF UV")?.to_le_bytes(), state)?;
+            // glTF measures V down from the top of the image.
+            for component in [uv[0], 1.0 - uv[1]] {
+                data.append_le_bytes(checked_f32(component, "glTF UV")?.to_le_bytes(), state)?;
             }
         }
         let view = data.finish_view(offset, 34962);
@@ -1425,10 +1429,11 @@ mod tests {
     #[test]
     fn gltf_binary_buffer_is_pinned_little_endian_f32_attributes_and_u32_indices() {
         // Z-up positions and normals become Y-up `[x, z, -y]`; negating a zero
-        // keeps its sign bit, so the expected bytes carry `-0.0`.
+        // keeps its sign bit, so the expected bytes carry `-0.0`. UVs become
+        // `[u, 1 - v]`.
         let positions = [[0.0_f32, 0.0, -0.0], [1.0, 0.0, -0.0], [0.0, 0.0, -1.0]];
         let normals = [[0.0_f32, 1.0, -0.0]; 3];
-        let uvs = [[0.0_f32, 0.0], [1.0, 0.0], [0.0, 1.0]];
+        let uvs = [[0.0_f32, 1.0], [1.0, 1.0], [0.0, 0.0]];
         let mut expected = Vec::new();
         for component in positions.iter().chain(&normals).flatten() {
             expected.extend_from_slice(&component.to_le_bytes());

@@ -194,7 +194,8 @@ pub struct Mesh {
     /// Optional normals, either empty or one per position.
     #[serde(default)]
     pub normals: Vec<[f64; 3]>,
-    /// Optional UV coordinates, either empty or one per position.
+    /// Optional UV coordinates, either empty or one per position. V runs up from
+    /// the bottom of the image, as in OBJ; the glTF exporters flip it.
     #[serde(default)]
     pub uvs: Vec<[f64; 2]>,
 }

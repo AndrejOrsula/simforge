@@ -63,8 +63,8 @@ impl GeneratedAsset {
 ///
 /// # Errors
 ///
-/// Returns an error for invalid input, unsupported recipes, evaluation or quality failures, or
-/// report/GLB size limits. Native diagnostics are preserved.
+/// Returns an error for invalid input, unsupported recipes, evaluation or quality failures, or a
+/// GLB over its size limit. Native diagnostics are preserved.
 pub fn generate_asset(recipe_json: &str, seed: &str) -> Result<GeneratedAsset, String> {
     if recipe_json.len() > MAX_RECIPE_BYTES {
         return Err(format!(
