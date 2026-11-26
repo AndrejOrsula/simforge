@@ -92,6 +92,7 @@ enum Command {
     /// Build models from a recipe.
     #[command(alias = "gen")]
     Generate {
+        /// Recipe JSON file.
         recipe: PathBuf,
         #[command(flatten)]
         generation: GenerationArgs,
@@ -102,20 +103,31 @@ enum Command {
         command: CatalogCommand,
     },
     /// Hash files with BLAKE3.
-    Hash { files: Vec<PathBuf> },
+    Hash {
+        /// Files to hash.
+        files: Vec<PathBuf>,
+    },
     /// List outputs, or delete with --yes after generation in this directory finishes.
     Clean {
+        /// Output directory of earlier runs.
         out: PathBuf,
         /// Delete the listed entries.
         #[arg(short, long)]
         yes: bool,
     },
     /// Check a recipe.
-    Validate { recipe: PathBuf },
+    Validate {
+        /// Recipe JSON file.
+        recipe: PathBuf,
+    },
     /// Show recipe or manifest JSON with defaults.
-    Inspect { path: PathBuf },
+    Inspect {
+        /// Recipe file, manifest file or result directory.
+        path: PathBuf,
+    },
     /// Check files against their manifest.
     Verify {
+        /// Result directory or its manifest file.
         path: PathBuf,
         /// Require exactly these formats. Repeat per format.
         #[arg(long, value_parser = output_format_parser())]
@@ -126,24 +138,34 @@ enum Command {
     },
     /// Measure native geometry in memory.
     Analyze {
+        /// Recipe JSON file.
         recipe: PathBuf,
+        /// Seed to evaluate with.
         #[arg(long, default_value_t = 0)]
         seed: u64,
     },
     /// Measure native geometry and mesh quality.
     Quality {
+        /// Recipe JSON file.
         recipe: PathBuf,
+        /// Seed to evaluate with.
         #[arg(long, default_value_t = 0)]
         seed: u64,
     },
     /// Report mesh quality.
-    MeshQuality { mesh: PathBuf },
+    MeshQuality {
+        /// Mesh JSON file with positions and triangles.
+        mesh: PathBuf,
+    },
     /// Run a batch file.
     Batch(BatchArgs),
     /// List generators and formats.
     Generators,
     /// Print a recipe example.
-    Example { name: ExampleName },
+    Example {
+        /// Example to print.
+        name: ExampleName,
+    },
     /// Internal Blender worker command.
     #[command(name = "__worker", hide = true)]
     Worker {
@@ -155,9 +177,17 @@ enum Command {
 #[derive(Debug, Subcommand)]
 enum CatalogCommand {
     /// List assets by ID.
-    List { catalog: PathBuf },
+    List {
+        /// Catalog JSON file.
+        catalog: PathBuf,
+    },
     /// Show asset details.
-    Show { catalog: PathBuf, asset: String },
+    Show {
+        /// Catalog JSON file.
+        catalog: PathBuf,
+        /// Asset ID from `catalog list`.
+        asset: String,
+    },
     /// Print an asset recipe.
     Recipe(CatalogRecipeArgs),
     /// Generate a catalog asset.
@@ -171,9 +201,11 @@ enum CatalogCommand {
 
 #[derive(Debug, Args)]
 struct CatalogRecipeArgs {
+    /// Catalog JSON file.
     catalog: PathBuf,
+    /// Asset ID from `catalog list`.
     asset: String,
-    /// Overrides --params. Use each name once.
+    /// Set one parameter, overriding --params. Use each name once.
     #[arg(long = "set", value_name = "NAME=JSON")]
     set: Vec<String>,
     /// Read parameters from JSON.
@@ -195,7 +227,9 @@ impl CatalogRecipeArgs {
 
 #[derive(Debug, Args)]
 struct BatchArgs {
+    /// Batch JSON file with one recipe and seed per job.
     batch: PathBuf,
+    /// Output directory. Each result gets its own subdirectory.
     #[arg(long)]
     out: PathBuf,
     #[command(flatten)]
@@ -204,10 +238,13 @@ struct BatchArgs {
 
 #[derive(Debug, Args)]
 struct GenerationArgs {
+    /// Output directory. Each result gets its own subdirectory.
     #[arg(long, default_value = "simforge-output")]
     out: PathBuf,
+    /// Seed of the first variant.
     #[arg(long, default_value_t = 0)]
     seed: u64,
+    /// Number of variants. Each one adds one to the seed.
     #[arg(long, default_value_t = 1)]
     count: u32,
     #[command(flatten)]
@@ -216,15 +253,16 @@ struct GenerationArgs {
 
 #[derive(Debug, Args)]
 struct ArtifactGenerationArgs {
-    /// Repeat for multiple formats.
+    /// Output format, glb when omitted. Repeat for multiple formats.
     #[arg(long, value_parser = output_format_parser())]
     format: Vec<OutputFormat>,
+    /// Generate again into a new directory instead of reusing a stored result.
     #[arg(long)]
     no_cache: bool,
     /// Limit output bytes and estimated Blender bake buffers.
     #[arg(long, default_value_t = GenerationLimits::default().max_artifact_bytes)]
     max_artifact_bytes: u64,
-    /// Includes Blender startup. Increase for long bakes.
+    /// Limit each Blender worker request, startup included. Increase for long bakes.
     #[arg(long, value_name = "SECONDS", default_value_t = DEFAULT_WORKER_TIMEOUT_SECONDS,
           value_parser = clap::value_parser!(u64).range(1..))]
     worker_timeout: u64,

@@ -10,49 +10,20 @@ Generate 3D models from JSON recipes. [Browser demo](https://andrejorsula.github
 
 ## Quick start
 
-Requires Rust 1.92+.
-
 ```sh
 cargo install --locked --path crates/simforge
 simforge example cube > cube.json
 simforge generate cube.json
 ```
 
-See `simforge generate --help` for seeds and formats, and `simforge --help` for other commands.
+`simforge --help` lists the other commands. `python -m pip install .` installs the Python bindings.
 
-## Foundry catalog
+## Foundry
 
-`catalogs/foundry` has 19 CC0 assets, including the models above.
-
-```sh
-simforge catalog recipe catalogs/foundry/catalog.json moon_rock --set 'scale=[0.2,0.2,0.1]'
-```
-
-## Blender backend
-
-Requires `bpy==5.3.0` and [BLR](https://github.com/AndrejOrsula/blr) 0.2.0.
+`catalogs/foundry` has 19 CC0 assets, including the models above. They need the Blender backend, with `bpy==5.3.0` and [BLR](https://github.com/AndrejOrsula/blr) 0.2.0:
 
 ```sh
 cargo run --manifest-path crates/simforge_blender/Cargo.toml --bin simforge -- catalog generate catalogs/foundry/catalog.json moon_rock --format usdz
 ```
 
-## Python
-
-Requires Python 3.10+ and Rust 1.92+. Install with `python -m pip install .`.
-
-```python
-from pathlib import Path
-import simforge
-
-simforge.generate(Path("cube.json").read_text(), "output", formats=["glb"])
-```
-
-## Rust
-
-```rust
-use simforge::AssetRecipe;
-
-let cube = AssetRecipe::cube("cube", [1.0; 3]);
-```
-
-The optional `gymnasium` feature (Rust 1.95+) exposes graph-edit episodes as [Gymnasium](https://crates.io/crates/gymnasium) environments.
+`moon_surface` and `mars_surface` can outlast the default 20-minute worker timeout; raise it with `--worker-timeout <seconds>`.

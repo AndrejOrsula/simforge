@@ -98,6 +98,16 @@ fn format_help_and_parser_keep_canonical_lowercase_values_in_order() {
     let expected =
         "[possible values: obj, stl, ply, glb, gltf, sdf, blend, abc, fbx, usd, usda, usdc, usdz]";
     assert!(help.contains(expected), "format help changed: {help}");
+    for described in [
+        "Recipe JSON file",
+        "Output directory",
+        "Seed of the first variant",
+        "Number of variants",
+        "glb when omitted",
+        "instead of reusing a stored result",
+    ] {
+        assert!(help.contains(described), "{described:?} is missing: {help}");
+    }
 
     for format in [
         "obj", "stl", "ply", "glb", "gltf", "sdf", "blend", "abc", "fbx", "usd", "usda", "usdc",
