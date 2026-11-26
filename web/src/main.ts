@@ -628,10 +628,6 @@ byId<HTMLButtonElement>('apply-recipe').addEventListener('click', () => {
     if (new TextEncoder().encode(source).byteLength > MAX_RECIPE_BYTES) throw new RangeError(`Recipe exceeds the ${MAX_RECIPE_BYTES.toLocaleString()} byte limit.`);
     const parsed: unknown = JSON.parse(source);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new TypeError('Recipe must be a JSON object.');
-    clearRecipeError();
-    recipeText = source;
-    customRecipe = true;
-    setShareAvailability();
     void generate(source, { ...settings, seed }, true);
   } catch (error) {
     setRecipeError(error);

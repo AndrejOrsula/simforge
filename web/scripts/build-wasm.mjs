@@ -72,7 +72,7 @@ const existingRustFlags = inheritedRustFlags();
 const userHome = resolve(process.env.HOME || homedir());
 const cargoHome = resolve(process.env.CARGO_HOME || join(homedir(), '.cargo'));
 const rustupHome = resolve(process.env.RUSTUP_HOME || join(homedir(), '.rustup'));
-const sysrootResult = spawnSync('rustc', ['--print', 'sysroot'], { encoding: 'utf8' });
+const sysrootResult = spawnSync(process.env.RUSTC || 'rustc', ['--print', 'sysroot'], { encoding: 'utf8' });
 if (sysrootResult.error || sysrootResult.status !== 0) {
   throw new Error('could not determine Rust sysroot for reproducible path remapping', {
     cause: sysrootResult.error,

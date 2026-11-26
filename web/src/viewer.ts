@@ -157,18 +157,8 @@ class GroundGrid {
     this.canvas = canvas;
   }
 
-  private cssColor(variables: string[], fallback: string): THREE.Color {
-    const style = getComputedStyle(this.canvas);
-    const value = variables.map((name) => style.getPropertyValue(name).trim()).find(Boolean) || fallback;
-    return new THREE.Color(opaqueCssColor(value));
-  }
-
-  private themeColors(): { grid: THREE.Color; gridMajor: THREE.Color } {
-    const isLight = this.cssColor(['--demo-bg', '--lab-canvas'], '#111827').getHSL({ h: 0, s: 0, l: 0 }).l > 0.52;
-    return {
-      grid: this.cssColor(['--lab-canvas-grid'], isLight ? '#738096' : '#8190a8'),
-      gridMajor: this.cssColor(['--demo-accent'], isLight ? '#53647d' : '#afc3e8'),
-    };
+  private cssColor(variable: string): THREE.Color {
+    return new THREE.Color(opaqueCssColor(getComputedStyle(this.canvas).getPropertyValue(variable)));
   }
 
   remove(): void {
@@ -185,8 +175,7 @@ class GroundGrid {
     const size = bounds.getSize(new THREE.Vector3());
     const center = bounds.getCenter(new THREE.Vector3());
     const scale = Math.max(size.length(), 0.02);
-    const colors = this.themeColors();
-    const grid = new THREE.GridHelper(Math.max(scale * 3.2, 0.2), 24, colors.gridMajor, colors.grid);
+    const grid = new THREE.GridHelper(Math.max(scale * 3.2, 0.2), 24, this.cssColor('--demo-accent'), this.cssColor('--lab-canvas-grid'));
     grid.rotation.x = Math.PI / 2;
     grid.position.set(center.x, center.y, bounds.min.z - Math.max(scale * 0.012, 0.002));
     for (const material of materialsOf(grid)) {

@@ -108,7 +108,7 @@ class HostedWorkflowTest(unittest.TestCase):
     def test_browser_uses_the_locked_playwright_version(self) -> None:
         workflow = WEB_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("npm ci", workflow)
-        self.assertIn("playwright-core install --with-deps chromium", workflow)
+        self.assertIn("./node_modules/.bin/playwright-core install --with-deps chromium", workflow)
 
 
 if __name__ == "__main__":

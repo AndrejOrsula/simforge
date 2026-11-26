@@ -5,10 +5,10 @@ import { buildRecipe, PRESETS } from '../src/presets.ts';
 import { DEFAULT_SETTINGS } from '../src/state.ts';
 import { CONTROL_LIMITS, type AssetReport, type Settings } from '../src/types.ts';
 
-// The real adapter, as built by `npm run build` (CI builds before running unit tests).
+// The real adapter, as built by `npm run build`. CI builds first, so a missing build fails there.
 const wasmDirectory = new URL('../public/wasm/', import.meta.url);
 const built = existsSync(new URL('simforge_web_bg.wasm', wasmDirectory));
-const skip = built ? false : 'public/wasm is not built; run npm run build first';
+const skip = built || process.env.CI ? false : 'public/wasm is not built; run npm run build first';
 
 type Adapter = { generate(recipe: string, seed: string): { report_json(): string; free(): void } };
 
