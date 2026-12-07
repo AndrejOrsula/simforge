@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1f1f1f" />
+    <meta name="description" content="Make and download 3D models in your browser." />
+    <title>SimForge model maker</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <script src="./demo-kit/theme.js"></script>
+    <link rel="stylesheet" href="./demo-kit/tokens.css" />
+    <style>@font-face{font-family:Inter SimForge;src:url(./fonts/Inter4.woff2)format("woff2");font-weight:100 900;font-display:swap}:root{--demo-font:"Inter SimForge", Inter, Helvetica, Arial, sans-serif}</style>
+    <script type="module" crossorigin src="./assets/index-DygJvrqz.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CNsODwKp.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#workspace">Skip to workspace</a>
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="SimForge home">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span>SimForge</span>
+      </a>
+      <nav class="top-links" aria-label="Demo links">
+        <a class="demo-home" href="https://andrejorsula.github.io/">Portfolio</a>
+        <button class="demo-theme-toggle" type="button" data-demo-theme-toggle aria-label="Toggle color theme" aria-pressed="false"></button>
+      </nav>
+    </header>
+
+    <main id="workspace" class="page-shell">
+      <section class="intro" aria-labelledby="page-title">
+        <h1 id="page-title">Make a 3D model</h1>
+      </section>
+
+      <div class="workspace-grid">
+        <section class="preview-card" aria-label="3D model preview">
+          <div class="preview-topline">
+            <div class="preview-title-wrap">
+              <span class="live-dot" aria-hidden="true"></span>
+              <div>
+                <p id="asset-title" class="asset-title">Weathered rock</p>
+              </div>
+            </div>
+            <div class="viewport-tools" role="group" aria-label="Preview options">
+              <button id="spin-toggle" class="tool-button" type="button" aria-pressed="false" title="Drag to stop spinning">Spin</button>
+              <button id="wireframe-toggle" class="tool-button" type="button" aria-pressed="false">Wireframe</button>
+              <button id="grid-toggle" class="tool-button" type="button" aria-pressed="true">Grid</button>
+              <button id="fit-button" class="tool-button tool-square" type="button" aria-label="Fit model in view" title="Fit view">⌗</button>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="asset-canvas" aria-label="Interactive 3D preview" aria-describedby="canvas-help" tabindex="0"></canvas>
+            <div id="preview-message" class="preview-message" role="status" hidden></div>
+            <p id="canvas-help" class="canvas-hint"><span>Drag to rotate · scroll to zoom</span><span class="keyboard-hint">Arrows rotate · +/− zoom · Home fit</span></p>
+          </div>
+          <div class="preview-foot">
+            <p id="generation-status" class="status-line" role="status" aria-live="polite">Loading…</p>
+            <div class="preview-actions">
+              <button id="live-toggle" class="button button-quiet live-toggle" type="button" aria-pressed="true" title="Auto-update preview">Live</button>
+              <button id="cancel-button" class="button button-quiet" type="button" hidden>Cancel</button>
+              <button id="generate-button" class="button button-primary" type="button">Generate <span aria-hidden="true">↗</span></button>
+            </div>
+          </div>
+          <div class="download-row">
+            <button id="download-glb" class="button button-download" type="button" disabled><span aria-hidden="true">↓</span> Download GLB</button>
+            <button id="download-recipe" class="button button-text" type="button">Recipe JSON</button>
+            <button id="share-button" class="button button-text" type="button" aria-describedby="share-note">Share</button>
+            <p id="share-note" class="visually-hidden"></p>
+          </div>
+          <section id="variations" class="graph-strip" aria-labelledby="variations-heading">
+            <div class="graph-heading">
+              <div><h2 id="variations-heading">Seed variations</h2></div>
+            </div>
+            <ul id="variation-list" class="variation-list" aria-label="Seed variations"></ul>
+          </section>
+          <section class="graph-strip" aria-labelledby="graph-heading">
+            <div class="graph-heading">
+              <div><h2 id="graph-heading">Build steps</h2></div>
+              <p id="graph-summary" class="graph-summary"></p>
+            </div>
+            <div id="graph-view" class="graph-view" role="img" tabindex="0" aria-label="Waiting for build steps"></div>
+          </section>
+        </section>
+
+        <aside class="controls-card" aria-labelledby="controls-title">
+          <div class="panel-heading">
+            <h2 id="controls-title">Settings</h2>
+          </div>
+
+          <fieldset class="control-group preset-group">
+            <legend>Preset</legend>
+            <div id="preset-list" class="preset-list" aria-label="Choose a preset"></div>
+          </fieldset>
+
+          <fieldset class="control-group">
+            <legend>Shape</legend>
+            <div class="field">
+              <label for="seed-input">Seed <span>Replay a variation</span></label>
+              <div class="seed-control">
+                <input id="seed-input" name="seed" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="seed-help" />
+                <button id="random-seed" class="button button-quiet random-button" type="button" aria-label="Random seed">Random</button>
+              </div>
+              <small id="seed-help" class="field-error" hidden></small>
+            </div>
+            <label class="range-field" for="detail-input"><span>Detail <output id="detail-value" for="detail-input"></output></span><input id="detail-input" type="range" min="1" max="5" step="1" /></label>
+            <label class="range-field" for="amplitude-input"><span>Relief <output id="amplitude-value" for="amplitude-input"></output></span><input id="amplitude-input" type="range" min="0" max="0.45" step="0.01" /></label>
+            <label class="range-field" for="frequency-input"><span>Pattern <output id="frequency-value" for="frequency-input"></output></span><input id="frequency-input" type="range" min="0.1" max="8" step="0.1" /></label>
+            <label class="range-field" for="scale-input"><span>Scale <output id="scale-value" for="scale-input"></output></span><input id="scale-input" type="range" min="0.25" max="3" step="0.05" /></label>
+          </fieldset>
+
+          <fieldset class="control-group material-group">
+            <legend>Surface</legend>
+            <div class="material-row">
+              <label for="color-input">Color</label>
+              <input id="color-input" type="color" aria-label="Surface color" />
+              <output id="color-value" for="color-input"></output>
+            </div>
+            <label class="range-field" for="roughness-input"><span>Roughness <output id="roughness-value" for="roughness-input"></output></span><input id="roughness-input" type="range" min="0" max="1" step="0.01" /></label>
+          </fieldset>
+        </aside>
+      </div>
+
+      <details class="inspector" id="inspector">
+        <summary>
+          <strong>Recipe and mesh</strong>
+          <span class="inspector-summary"><span id="summary-counts" aria-live="polite">No report</span><span class="summary-chevron" aria-hidden="true">⌄</span></span>
+        </summary>
+        <div class="inspector-content">
+          <section class="recipe-pane" aria-labelledby="recipe-heading">
+            <div class="pane-heading"><h2 id="recipe-heading">Recipe JSON</h2><button id="apply-recipe" class="button button-small" type="button">Apply recipe</button></div>
+            <textarea id="recipe-editor" rows="15" aria-labelledby="recipe-heading" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+            <p id="recipe-error" class="error-line" role="alert" hidden></p>
+          </section>
+          <section class="quality-pane" aria-labelledby="quality-heading">
+            <div class="pane-heading"><h2 id="quality-heading">Mesh checks</h2><span id="quality-badge" class="quality-badge">No checks</span></div>
+            <p id="quality-note" class="pane-note quality-intro"></p>
+            <div id="stats-grid" class="stats-grid" aria-live="polite"></div>
+            <div id="quality-list" class="quality-list"></div>
+          </section>
+        </div>
+      </details>
+
+      <footer class="page-footer">
+        <span>SimForge</span>
+        <a class="footer-link" href="https://andrejorsula.github.io/demos/">More demos <span aria-hidden="true">↗</span></a>
+      </footer>
+    </main>
+  </body>
+</html>
