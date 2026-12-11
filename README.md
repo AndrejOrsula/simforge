@@ -1,6 +1,6 @@
 # SimForge
 
-Generate 3D models from JSON recipes. [Browser demo](https://andrejorsula.github.io/simforge-demo/).
+Generate 3D models from JSON recipes. [Browser demo](https://andrejorsula.github.io/simforge/).
 
 <p align="center">
   <a href="https://andrejorsula.github.io/projects/simforge/#live-demo" title="Foundry models generated with SimForge">
